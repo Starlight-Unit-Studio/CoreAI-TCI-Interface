@@ -45,7 +45,18 @@ TESTS (in dieser Sitzung ausgefuehrt)
   edit-tolerance, task-journal, file-change-pause, plan-autocontinue, native-tools, preflight-sync,
   terminal-language, TCI-Sprache, Terran-Terminologie, branding, cache-bust --verify,
   version-merge-check (0.8.35 -> 0.8.36): OK.
-- Gesamte Testreihe auf dem Endstand: wird nach dem Lauf hier nachgetragen.
+- Gesamte Testreihe (alle scripts/*selftest*, tests/*) auf 747ba0b: 228 bestanden, 3 fehlgeschlagen,
+  alle drei auf main 0.8.35 in derselben Umgebung genauso: browse-image-selftest.py (Playwright fuer
+  Python fehlt), image-service-selftest.py (Python 3.13 dieser Umgebung: "posix_spawn: setsid
+  unavailable on this platform"; in der CI gruen), storage-ui-selftest.cjs (unzuverlaessig: auf main
+  1 von 8, auf dem Branch 2 von 8 Laeufen gruen; zwei Dateien mit gleichem Zeitstempel kommen in
+  wechselnder Reihenfolge, "ton.webm" statt "bericht.pdf"). Keiner davon beruehrt die geaenderten
+  Dateien.
+- GitHub-Jobs auf 747ba0b: 15 von 15 gruen.
+
+BEOBACHTUNG (nicht geaendert)
+- storage-ui-selftest.cjs ist zeitabhaengig unzuverlaessig (gleicher Zeitstempel ohne feste
+  Zweitsortierung). Eigener Fix in einer naechsten Version.
 
 NICHT GETESTET
 - Ein echter Lauf mit gpt-6-luna.
