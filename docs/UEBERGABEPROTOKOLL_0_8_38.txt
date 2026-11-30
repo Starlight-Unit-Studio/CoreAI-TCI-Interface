@@ -53,7 +53,10 @@ TESTS (in dieser Sitzung ausgefuehrt)
 - agent-loop, stabilize-loop, stabilize-loop-journal, file-change-pause, project-env,
   run-multiline, work-events-ui, preflight-sync, terminal-language, TCI-Sprache, Terran-
   Terminologie, branding, cache-bust --verify, version-merge-check (0.8.37 -> 0.8.38): OK.
-- Gesamte Testreihe auf dem Endstand: wird nach dem Lauf hier nachgetragen.
+- Gesamte Testreihe (alle scripts/*selftest*, tests/*) auf 91d3e6a: 230 bestanden, 2 fehlgeschlagen,
+  beide auf main in derselben Umgebung genauso: browse-image-selftest.py (Playwright fuer Python
+  fehlt), image-service-selftest.py (posix_spawn setsid der Umgebung; in der CI gruen).
+- GitHub-Jobs auf 91d3e6a: 15 von 15 gruen.
 
 NICHT GETESTET
 - Ein echter Lauf mit gpt-6-luna.
