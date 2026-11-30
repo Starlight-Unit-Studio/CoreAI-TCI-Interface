@@ -161,9 +161,15 @@ const names = page => page.$$eval('#stList .st-item b', l => l.map(x => x.childN
     assert.equal(await page.evaluate(() => document.getElementById('stFilter').classList.contains('is-active')), true);
     await page.click('#stFilter');
     await page.click('#stTypeMenu [data-value=""]');
+    // 0.8.36: wait until the type filter is really reset. The audio list also had one item, so the old
+    // wait for "one item" could pass on that stale list and read "ton.webm" (failed in most local runs).
+    await until(page, () => document.querySelectorAll('#stList .st-item').length === 4);
     // Search.
     await page.fill('#stSearch', 'beri');
-    await until(page, () => document.querySelectorAll('#stList .st-item').length === 1);
+    await until(page, () => {
+      const items = document.querySelectorAll('#stList .st-item b');
+      return items.length === 1 && items[0].childNodes[0].textContent === 'bericht.pdf';
+    });
     assert.deepEqual(await names(page), ['bericht.pdf']);
     await page.fill('#stSearch', 'nichtda');
     await until(page, () => !document.getElementById('stEmpty').hidden);

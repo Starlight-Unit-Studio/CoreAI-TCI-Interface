@@ -45,7 +45,7 @@ TESTS (in dieser Sitzung ausgefuehrt)
   edit-tolerance, task-journal, file-change-pause, plan-autocontinue, native-tools, preflight-sync,
   terminal-language, TCI-Sprache, Terran-Terminologie, branding, cache-bust --verify,
   version-merge-check (0.8.35 -> 0.8.36): OK.
-- Gesamte Testreihe (alle scripts/*selftest*, tests/*) auf 747ba0b: 228 bestanden, 3 fehlgeschlagen,
+- Gesamte Testreihe (alle scripts/*selftest*, tests/*) auf 747ba0b (vor dem Nachtrag): 228 bestanden, 3 fehlgeschlagen,
   alle drei auf main 0.8.35 in derselben Umgebung genauso: browse-image-selftest.py (Playwright fuer
   Python fehlt), image-service-selftest.py (Python 3.13 dieser Umgebung: "posix_spawn: setsid
   unavailable on this platform"; in der CI gruen), storage-ui-selftest.cjs (unzuverlaessig: auf main
@@ -54,9 +54,14 @@ TESTS (in dieser Sitzung ausgefuehrt)
   Dateien.
 - GitHub-Jobs auf 747ba0b: 15 von 15 gruen.
 
-BEOBACHTUNG (nicht geaendert)
-- storage-ui-selftest.cjs ist zeitabhaengig unzuverlaessig (gleicher Zeitstempel ohne feste
-  Zweitsortierung). Eigener Fix in einer naechsten Version.
+NACHTRAG (Freigabe des Betreibers: "jap")
+- storage-ui-selftest.cjs: die Ursache war kein Zeitstempel, sondern ein Wettlauf im Test. Nach dem
+  Audio-Filter (ein Eintrag: ton.webm) setzte der Test den Filter zurueck, suchte "beri" und wartete
+  auf "ein Eintrag"; die alte Audio-Liste erfuellte das schon. Der Test wartet jetzt auf vier Eintraege
+  nach dem Zuruecksetzen und darauf, dass der eine Eintrag bericht.pdf ist; die Pruefung danach ist
+  unveraendert. 10 von 10 Laeufen gruen, vorher auf main 1 von 8, auf dem Branch 2 von 8. Nur der
+  Test geaendert; die Oberflaeche zeigt am Ende die richtige Liste (die neue Wartebedingung
+  verlangt genau sie).
 
 NICHT GETESTET
 - Ein echter Lauf mit gpt-6-luna.
