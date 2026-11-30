@@ -47,7 +47,11 @@ TESTS (in dieser Sitzung ausgefuehrt)
 - update-runner, uninstall-runner, host-swap, image-spike, sandbox-image, update-auto,
   voice-service, preflight-sync, terminal-language, TCI-Sprache, Terran-Terminologie, branding,
   cache-bust --verify, version-merge-check (0.8.36 -> 0.8.37): OK.
-- Gesamte Testreihe auf dem Endstand: wird nach dem Lauf hier nachgetragen.
+- Gesamte Testreihe (alle scripts/*selftest*, tests/*) auf 20d89ef: 229 bestanden, 2 fehlgeschlagen,
+  beide auf main in derselben Umgebung genauso: browse-image-selftest.py (Playwright fuer Python
+  fehlt), image-service-selftest.py (posix_spawn setsid der Umgebung). storage-ui-selftest.cjs ist
+  seit 0.8.36 gruen.
+- GitHub-Jobs auf 20d89ef: 14 von 14 gestarteten gruen.
 
 NICHT GETESTET
 - Der Preflight auf dem echten Server.
