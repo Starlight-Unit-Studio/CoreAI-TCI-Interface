@@ -1,0 +1,27 @@
+COREAI: TCI INTERFACE // CHANGELOG 0.8.36
+Datum: 30.11.2026
+
+EIN BEFEHL UEBER MEHRERE ZEILEN BEENDET DEN PROJEKTLAUF NICHT MEHR
+- Mit einem externen Core brach ein Projektlauf nach 25 Schritten mit
+  "Projektauftrag ohne bestaetigten Abschluss unterbrochen" ab
+  (task_decision_invalid, Fehlertyp "ein mehrzeiliger AUSFUEHREN-Aufruf"):
+  der Core schrieb [AUSFUEHREN: ...] ueber mehrere Zeilen, auch nach der
+  Korrektur.
+- Einfache Zeilen werden jetzt mit && zu einem Befehl verbunden (eine
+  spaetere Zeile laeuft nur, wenn die vorige gelungen ist); eine Zeile, die
+  mit &&, ||, | oder ; endet, wird mit einem Leerzeichen angeschlossen, ein
+  Backslash am Zeilenende setzt die Zeile fort, Kommentar- und Leerzeilen
+  entfallen.
+- Abgelehnt bleiben, mit der bisherigen Korrektur: Here-Documents, offene
+  Anfuehrungszeichen, Shell-Bloecke (if, for, while, case, Funktionen,
+  Klammern), mehr als 12 Zeilen oder mehr als 400 Zeichen. Die Korrektur
+  sagt jetzt auch, dass einfache Befehle mit && verbunden werden.
+- Eine erste Zeile, die mit ] endet, aber noch ein offenes [ hat
+  ("test -f a && [ -s a ]" und weitere Zeilen), gilt nicht mehr als Ende
+  des Befehls. Ein verbundener Befehl in einem DONE-Block bleibt abgelehnt.
+
+TESTS
+- run-multiline-selftest.php (neu, in beiden Preflights registriert;
+  10 von 10 Fehlereinbauten erkannt).
+
+Version: 0.8.36

@@ -1,0 +1,56 @@
+COREAI: TCI INTERFACE // UEBERGABEPROTOKOLL 0.8.36
+Datum: 30.11.2026
+Repository: Starlight-Unit-Studio/CoreAI-TCI-Interface
+Basis: main 0.8.35 nach PR #398
+Branch: claude/bold-galileo-myoyi0
+
+AUFTRAG
+Betreiber: Update lief, Bilder gehen wieder. Neuer Screenshot eines Projektlaufs mit dem externen
+Core gpt-6-luna: "abgesehen von der Dauer und das die llm oefters selber abbricht bzw auch key
+dafuer schreibt lief es bis es hier zur Weiterbearbeitung weiter ging".
+
+BEFUND
+- Abbruch in Planungsabschnitt 25: "Projektauftrag ohne bestaetigten Abschluss unterbrochen",
+  Grund task_decision_invalid, Fehlertyp command_multiline, Core-Endgrund stop. Der Core schrieb
+  [AUSFUEHREN: ...] ueber mehrere Zeilen. coreui_task_multiline_command lehnte jeden solchen Aufruf
+  ab, die eine Korrektur verlangte eine Zeile, der Core wiederholte die mehrzeilige Form, der Lauf
+  endete. Der Sandbox-Speicher (coreui_pruns_command) nimmt keine Zeilenumbrueche an.
+
+UMSETZUNG
+- api/project_file_tools.php: coreui_pftools_extract_multiline_run und
+  coreui_pftools_join_run_lines. Ende des Befehls ist das erste "]" am Zeilenende mit
+  ausgeglichenen Klammern davor. Verbinden mit " && ", nach &&, ||, | oder ; mit Leerzeichen,
+  Backslash setzt fort, Kommentar- und Leerzeilen entfallen. Abgelehnt: <<, ungerade Zahl von ',
+  " oder `, Shell-Bloecke, mehr als 12 Zeilen oder 400 Zeichen. coreui_pftools_extract_run nimmt
+  die einzeilige Form wie bisher, ausser ihr Befehl hat ein offenes "[".
+- api/console_task_control.php: coreui_task_multiline_command meldet nur noch einen Aufruf ueber
+  mehrere Zeilen, aus dem kein Befehl entsteht; die Korrektur nennt && fuer einfache Befehle.
+
+UNVERAENDERT
+- Modelfile, SYSTEM-Prompts, Installer, Datenbank (keine Migration), der Sandbox-Speicher (ein
+  Befehl bleibt einzeilig, hoechstens 400 Zeichen).
+
+OFFEN
+- "Dauer" und "die LLM bricht oefters selber ab bzw. schreibt den Schluessel dafuer": ohne
+  Screenshot nicht zuzuordnen. Fuer einen externen Core zeigt der Arbeitsweg je Schritt die Zeit des
+  Anbieters; ein Abbruch mit COREUI_TASK_BLOCKED steht im Arbeitsweg mit Maras Begruendung. Ein
+  Screenshot davon zeigt, ob der Core zu frueh blockiert oder CoreAI einen Schritt ablehnt.
+
+TESTS (in dieser Sitzung ausgefuehrt)
+- php -l fuer die geaenderten PHP-Dateien, bash -n fuer beide Preflights: ohne Fehler.
+- run-multiline-selftest.php (neu): 9 verbundene, 7 abgelehnte, 4 einzeilige Faelle, Entscheidung
+  (Aktion, DONE-Block, Shell-Block), Korrekturtext, ein Projektlauf mit mehrzeiligem Befehl bis DONE.
+  10 von 10 Fehlereinbauten erkannt.
+- agent-loop, project-file-tools, project-env, stabilize-loop, stabilize-loop-journal,
+  edit-tolerance, task-journal, file-change-pause, plan-autocontinue, native-tools, preflight-sync,
+  terminal-language, TCI-Sprache, Terran-Terminologie, branding, cache-bust --verify,
+  version-merge-check (0.8.35 -> 0.8.36): OK.
+- Gesamte Testreihe auf dem Endstand: wird nach dem Lauf hier nachgetragen.
+
+NICHT GETESTET
+- Ein echter Lauf mit gpt-6-luna.
+
+NAECHSTER SCHRITT
+- Nach dem Update den Lauf mit "Erneut versuchen" oder "weiter" fortsetzen.
+
+Version: 0.8.36

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.35: the image folder belongs to PHP again; the image self-test runs as www-data without reading root-only files.
+# CoreAI: TCI Interface 0.8.36: a project command written over several lines is joined safely instead of ending the run.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -246,6 +246,7 @@ UI_FILES=(
   scripts/project-file-tools-selftest.php
   scripts/edit-tolerance-selftest.php
   scripts/file-change-pause-selftest.php
+  scripts/run-multiline-selftest.php
   scripts/stabilize-security-selftest.php
   scripts/stabilize-history-selftest.php
   scripts/stabilize-backend-selftest.php
@@ -1600,6 +1601,15 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
   else
     file_change_pause_test_exit=$?
     fail "File change pause self-test (exit ${file_change_pause_test_exit}): ${file_change_pause_test:-No PHP output; inspect the PHP service logs}"
+  fi
+
+  # 0.8.36: [AUSFUEHREN: ...] over several lines: simple lines joined with &&, shell blocks refused.
+  run_multiline_test=''
+  if run_multiline_test="$(compose exec -T php php -d display_errors=stderr -d log_errors=1 scripts/run-multiline-selftest.php 2>&1)"; then
+    ok 'Project runs: commands over several lines are joined safely or refused with a repair.'
+  else
+    run_multiline_test_exit=$?
+    fail "Multi-line run self-test (exit ${run_multiline_test_exit}): ${run_multiline_test:-No PHP output; inspect the PHP service logs}"
   fi
 
   # 0.8.34 stabilization.

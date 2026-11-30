@@ -74,9 +74,17 @@ function coreui_task_unclosed_tool_block(string $reply): bool {
   return preg_match_all('~\[PY\]~i', $reply) > preg_match_all('~\[/PY\]~i', $reply);
 }
 
-/** A command spanning lines cannot pass the single-line project command parser. */
+/**
+ * A command spanning lines that cannot be joined safely into one line (0.8.36: simple lines are joined,
+ * coreui_pftools_extract_multiline_run; a here-document, an open quote or a shell block stay refused).
+ */
 function coreui_task_multiline_command(string $reply): bool {
-  return preg_match('~(?:\A|\R)[ \t]*\[\s*AUSF(?:UE|Ü)HREN[ \t]*:[^\]\r\n]*\R~iu', $reply) === 1;
+  if (!function_exists('coreui_pftools_extract_run')) {
+    return preg_match('~(?:\A|\R)[ \t]*\[\s*AUSF(?:UE|Ü)HREN[ \t]*:[^\]\r\n]*\R~iu', $reply) === 1;
+  }
+  // A run marker whose line does not end the command, and nothing that can run: refused with its own repair.
+  return preg_match('~(?:\A|\R)[ \t]*\[\s*AUSF(?:UE|Ü)HREN[ \t]*:[^\r\n]*\R~iu', $reply) === 1
+    && coreui_pftools_extract_run($reply) === null;
 }
 
 /**
@@ -188,6 +196,8 @@ function coreui_task_decision_repair_prompt(string $verifiedContext, string $sha
   if ($shape === 'command_multiline' || ($shape === 'output_truncated' && coreui_task_multiline_command($previous))) {
     $echo = "\nDer vorige AUSFUEHREN-Aufruf war mehrzeilig und wurde nicht ausgefuehrt. "
         . "Nutze einen einzigen vollstaendigen [AUSFUEHREN: befehl]-Marker auf einer Zeile. "
+        // 0.8.36: simple lines are joined; a here-document, a shell block or an open quote is not.
+        . "Mehrere einfache Befehle verbinde mit && auf dieser einen Zeile. "
         . "Wenn du ein laengeres Pruefskript brauchst, speichere es zuerst mit DATEI_NEU.";
   } elseif (in_array($shape, ['tool_unclosed', 'output_truncated'], true)) {
     $echo = coreui_task_truncation_repair_text($shape);
