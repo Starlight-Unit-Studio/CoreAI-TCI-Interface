@@ -39,6 +39,28 @@ function coreui_feedback_reply_prompt(string $assistantName, string $senderName,
 }
 
 /**
+ * 0.8.40: the Core that answers a rating is the one this account chats with (an external Core, another
+ * local Core or Mara's own), with the same persona text as in the chat. The endpoint applies the account's
+ * Core settings first (coreui_ai_runtime_apply); without them every rating went to the default Core.
+ */
+function coreui_feedback_model_reply(string $prompt): ?string {
+  $model = ember_model();
+  $response = ember_call_ollama(
+    $model, ember_turn_persona_system(), $prompt, ember_timeout_for_model($model),
+    ['__skills'=>'none'], null, false, false
+  );
+  $meta = ember_last_call_meta();
+  return empty($meta['ok']) ? null : $response;
+}
+
+/** The Core a rating reaction goes to, for the work view (no address, no key). */
+function coreui_feedback_core_meta(): array {
+  $external = function_exists('coreui_provider_active') ? coreui_provider_active() : null;
+  if ($external !== null) return ['model'=>(string)$external['model'], 'provider'=>'external'];
+  return ['model'=>function_exists('ember_model') ? ember_model() : '', 'provider'=>'ollama'];
+}
+
+/**
  * Finish a saved feedback event with one model-authored Mara message.
  * The existing global serialized Ollama queue is responsible for concurrency.
  * $callModel is injectable for isolated tests; production explicitly disables
@@ -69,18 +91,8 @@ function coreui_feedback_reply_run(PDO $pdo, int $uid, string $sessionId,
     );
     coreui_work_record($pdo,'model','running','Mara reagiert auf die Bewertung',
       ['reason'=>'feedback_reply','rating'=>$claim['rating'],
-       'source_message_id'=>(int)$claim['message_id']]);
-    if ($callModel === null) {
-      $model = ember_model();
-      $response = ember_call_ollama(
-        $model, '', $prompt, ember_timeout_for_model($model),
-        ['__skills'=>'none'], null, false, false
-      );
-      $meta = ember_last_call_meta();
-      if (empty($meta['ok'])) $response = null;
-    } else {
-      $response = $callModel($prompt);
-    }
+       'source_message_id'=>(int)$claim['message_id']] + coreui_feedback_core_meta());
+    $response = $callModel === null ? coreui_feedback_model_reply($prompt) : $callModel($prompt);
     $text = is_string($response) ? ember_sanitize_public_reply($response, '') : '';
     if ($text === '' || (function_exists('coreui_agent_next_tool')
         && coreui_agent_next_tool($text, ['web','browse','python','archive','skill','image']) !== null)

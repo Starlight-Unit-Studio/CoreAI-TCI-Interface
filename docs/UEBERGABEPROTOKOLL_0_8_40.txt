@@ -1,0 +1,61 @@
+COREAI: TCI INTERFACE // UEBERGABEPROTOKOLL 0.8.40
+Datum: 30.11.2026
+Repository: Starlight-Unit-Studio/CoreAI-TCI-Interface
+Basis: main 0.8.39 nach PR #402 (e71dc71)
+Branch: claude/bold-galileo-myoyi0
+
+AUFTRAG
+Betreiber mit Screenshot (Core gpt-6-luna gewaehlt, Antwort mit Daumen hoch bewertet, darauf
+"Danke für den Daumen hoch."): "ich glaube wenn ich ne nachricht bewerte wird immer das lokale core
+angesprochen statt das aktuell geladene".
+
+BEFUND
+- Bestaetigt. Die Reaktion auf eine Bewertung laeuft ueber api/console_actions.php (Aktion
+  feedback_reply) und coreui_feedback_reply_run (api/console_feedback.php). Der Endpunkt rief
+  coreui_ai_runtime_apply nie auf: ember_model() lieferte deshalb den Standard-Core
+  (STU_EMBER_MODEL), und coreui_provider_active() war leer. Ein externer oder anderer lokaler Core
+  aus dem Core-Menue blieb unbeachtet; der lokale Standard-Core wurde fuer das "Danke" geladen.
+- Die Reaktion ging ausserdem ohne Persona-Text an den Core (System leer). Fuer Maras eigenen Core
+  ist das richtig (Modelfile-SYSTEM), fuer einen externen Core nicht.
+- Derselbe Fehler im selben Endpunkt: "Jetzt komprimieren" (Aktion compact) fasste mit dem
+  Standard-Core zusammen, waehrend die Verdichtung im Chat (console_stream.php) den Core des Kontos
+  nutzt.
+
+UMSETZUNG
+- api/console_actions.php: coreui_ai_runtime_apply($pdo, (int)$uid) vor der Bewertungsreaktion
+  (vor ember_prepare_background_runtime) und vor "Jetzt komprimieren".
+- api/console_feedback.php: coreui_feedback_model_reply (Core des Kontos, ember_turn_persona_system
+  wie im Chat, ohne Thinking und Werkzeuge wie bisher), coreui_feedback_core_meta (Core und Anbindung
+  fuer den Arbeitsweg, ohne Adresse und Schluessel).
+- README (aktueller Stand), beide Preflights (Dateiliste und Testlauf, nativ als www-data).
+
+UNVERAENDERT
+- Modelfile, SYSTEM-Prompts, Installer, Datenbank (keine Migration). Gaeste nutzen weiterhin
+  immer den Standard-Core; Freigaben fuer externe Cores gelten wie im Chat.
+
+TESTS (in dieser Sitzung ausgefuehrt)
+- php -l (console_actions.php, console_feedback.php, feedback-core-selftest.php), bash -n beider
+  Preflights: ohne Fehler.
+- feedback-core-selftest.php (neu): gegen einen Ersatzserver mit Ollama- und OpenAI-Schnittstelle,
+  die Wahl des Kontos in SQLite im Speicher und das echte coreui_ai_runtime_apply(): externer Core
+  (gpt-6-luna) bekommt die Reaktion mit Maras Persona, anderer lokaler Core mit seiner Chat-Persona,
+  ohne Wahl der Standard-Core, fehlgeschlagener Aufruf ohne Reaktion; ohne die Einstellungen des
+  Kontos geht die Reaktion an den Standard-Core (der gemeldete Fehler). 8 von 8 absichtlich
+  eingebauten Fehlern erkannt (u. a. fehlendes runtime_apply in feedback_reply oder compact, leere
+  Persona, falscher Core im Arbeitsweg).
+- feedback-ui-selftest.php: OK. message-actions-selftest.php braucht die Datenbank und wurde hier
+  uebersprungen (SKIPPED, keine MariaDB erreichbar).
+- preflight-sync, terminal-language, cache-bust --verify, version-merge-check (0.8.39 -> 0.8.40):
+  OK.
+- Gesamte Testreihe (alle scripts/*selftest*, tests/*): 232 bestanden, 2 fehlgeschlagen, beide
+  in dieser Umgebung schon vorher genauso: browse-image-selftest.py (Playwright fuer Python
+  fehlt), image-service-selftest.py (posix_spawn setsid der Umgebung; in der CI gruen).
+
+NICHT GETESTET
+- Eine echte Bewertung mit gpt-6-luna auf dem Server.
+
+NAECHSTER SCHRITT
+- Nach dem Update mit gewaehltem externem Core eine Antwort bewerten; unter "technische Schritte"
+  nennt der Arbeitsweg den Core, der reagiert hat.
+
+Version: 0.8.40

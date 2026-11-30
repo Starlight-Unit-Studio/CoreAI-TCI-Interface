@@ -1,0 +1,33 @@
+COREAI: TCI INTERFACE // CHANGELOG 0.8.40
+Datum: 30.11.2026
+
+EINE BEWERTUNG BEANTWORTET DER CORE, MIT DEM DU CHATTEST
+- Mit gewaehltem externem Core (gpt-6-luna) antwortete auf einen Daumen
+  hoch der lokale Standard-Core ("Danke für den Daumen hoch."), der dafuer
+  auch geladen werden musste.
+- Ursache: Der Endpunkt fuer die Bewertung (api/console_actions.php,
+  feedback_reply) wendete die Core-Einstellungen des Kontos nie an. Die
+  Reaktion ging deshalb immer an den Standard-Core; ein im Core-Menue
+  gewaehlter externer oder anderer lokaler Core blieb unbeachtet.
+- Der Endpunkt wendet sie jetzt zuerst an. Die Reaktion bekommt denselben
+  Persona-Text wie der Chat (ein externer Core hat kein Modelfile-SYSTEM;
+  Maras eigener Core behaelt sein Modelfile). Der Arbeitsweg nennt den
+  Core, der geantwortet hat.
+- Derselbe Fehler betraf "Jetzt komprimieren" (⇊, compact): Die
+  Zusammenfassung macht jetzt der Core des Kontos, wie bei der
+  Verdichtung waehrend eines Chats. Ein Gast nutzt weiterhin immer den
+  Standard-Core.
+
+TESTS
+- feedback-core-selftest.php (neu, in beiden Preflights registriert):
+  durchgehend gegen einen Ersatzserver, die Wahl des Kontos in einer
+  SQLite im Speicher und das echte coreui_ai_runtime_apply(): externer
+  Core bekommt die Reaktion mit Maras Persona (Schluessel im Header, nie im
+  Log), ein anderer lokaler Core mit seiner Chat-Persona, ohne Wahl
+  antwortet der Standard-Core, ein fehlgeschlagener Aufruf gibt keine
+  Reaktion; ohne die Einstellungen des Kontos erreicht die Reaktion den
+  Standard-Core (der gemeldete Fehler); der Endpunkt wendet die
+  Einstellungen vor beiden Core-Aufrufen an. 8 von 8
+  absichtlichen Fehlern erkannt.
+
+Version: 0.8.40
