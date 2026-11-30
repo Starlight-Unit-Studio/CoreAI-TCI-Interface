@@ -1,5 +1,11 @@
 # CoreAI: TCI Interface
 
+## 0.8.36 - 30.11.2026
+
+- **A command over several lines no longer ends a project run:** With an external Core a project run broke off after 25 steps with "Projektauftrag ohne bestaetigten Abschluss unterbrochen" (task_decision_invalid, error type "ein mehrzeiliger AUSFUEHREN-Aufruf"): the Core wrote `[AUSFUEHREN: ...]` over several lines, and again after the repair. Simple lines are now joined into one command with `&&` (a later line runs only after the earlier one succeeded); a line ending in `&&`, `||`, `|` or `;` joins with a space, a trailing backslash continues the line, and comment and empty lines are dropped. A here-document, an open quote, shell blocks (`if`, `for`, `while`, `case`, functions, braces), more than 12 lines or more than 400 characters stay refused with the existing repair, which now also says to join simple commands with `&&`. A first line that ends in `]` with an open `[` (`test -f a && [ -s a ]` followed by more lines) is no longer taken as the end of the command. A joined command inside a DONE block is still refused.
+- **Storage page self-test no longer fails at random:** `storage-ui-selftest.cjs` waited for "one item" after resetting the type filter and searching, but the audio list before it also had one item, so the wait could pass on that stale list (it failed in most local runs). It now waits until the filter is reset and until the one item is the searched file.
+- **Tests:** `run-multiline-selftest.php` (new, registered in both preflights; 10 of 10 deliberate faults caught), `storage-ui-selftest.cjs` (10 of 10 runs green, before 1 to 2 of 8).
+
 ## 0.8.35 - 25.11.2026
 
 - **Image folder repaired on every update:** The 0.8.34 preflight on the operator's server confirmed the cause of "Das Bild konnte nicht dauerhaft gespeichert werden": `var/console_media/images` belonged to root, so PHP-FPM could not save any image ("Image folder var/console_media/images is not writable for PHP"). With the operator's approval the Docker installer's `prepare_permissions` now creates the folder for PHP (33:33) and hands it and the files in it back on every install and update, so the built-in updater repairs an affected server by itself. The native installer already hands `var/console_media` to `www-data` recursively.

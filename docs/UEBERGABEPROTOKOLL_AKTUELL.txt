@@ -1,3 +1,11 @@
+COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 30.11.2026
+Version main: 0.8.35, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.36).
+ZIEL 0.8.36: ein [AUSFUEHREN: ...] ueber mehrere Zeilen wird sicher zu einem
+Befehl verbunden statt den Projektlauf zu beenden. Keine Migration.
+Dokument: docs/UEBERGABEPROTOKOLL_0_8_36.txt.
+Naechster Schritt: Lauf fortsetzen; Screenshot eines Abbruchs durch den Core.
+Nach Merge naechste Version 0.8.37.
+--- VORHERIGER STAND ---
 COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 25.11.2026
 Version main: 0.8.34, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.35).
 ZIEL 0.8.35: der Installer gibt var/console_media/images bei jeder Installation

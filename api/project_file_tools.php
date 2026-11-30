@@ -122,7 +122,59 @@ function coreui_pftools_extract_write(string $reply): ?string { return coreui_pf
  * that line; then, and in the middle of a line, it ends at the first "]".
  */
 function coreui_pftools_extract_run(string $reply): ?string {
-  return coreui_pftools_extract_command($reply, 'AUSF(?:UE|Ü)HREN');
+  $single = coreui_pftools_extract_command($reply, 'AUSF(?:UE|Ü)HREN');
+  // 0.8.36: a first line ending in "]" with an open "[" ("test -f a && [ -s a ]" and more lines) is not the end.
+  if ($single !== null && substr_count($single, '[') <= substr_count($single, ']')) return $single;
+  return coreui_pftools_extract_multiline_run($reply) ?? $single;
+}
+
+/**
+ * 0.8.36: [AUSFUEHREN: ...] written over several lines (pure). Cores, external ones above all, write
+ * "[AUSFUEHREN: npm install" and "npm test]" on two lines; the run then broke off with
+ * task_decision_invalid (command_multiline), although the repair asked for one line. The command ends
+ * at the first "]" at a line end where the brackets before it are balanced ([ -f a ] stays inside).
+ * Simple lines are joined with " && " (a later line runs only after the earlier one succeeded); a line
+ * ending in &&, ||, | or ; joins with a space, a line ending in a backslash continues. Comment and empty
+ * lines are dropped. A here-document, an open quote, shell blocks (if, for, while, case, functions,
+ * braces), more than 12 lines or more than 400 characters stay refused (null): their meaning would change.
+ */
+function coreui_pftools_extract_multiline_run(string $reply): ?string {
+  if (preg_match('~\[\s*AUSF(?:UE|Ü)HREN[ \t]*:[ \t]*~u', $reply, $m, PREG_OFFSET_CAPTURE) !== 1) return null;
+  $rest = substr($reply, $m[0][1] + strlen($m[0][0]), 2000);
+  $body = null;
+  $offset = 0;
+  while (preg_match('~\][ \t]*(?:\r?\n|\z)~u', $rest, $close, PREG_OFFSET_CAPTURE, $offset) === 1) {
+    $candidate = substr($rest, 0, $close[0][1]);
+    if (substr_count($candidate, '[') === substr_count($candidate, ']')) { $body = $candidate; break; }
+    $offset = $close[0][1] + 1;
+  }
+  if ($body === null || preg_match('~\R~u', $body) !== 1) return null;
+  return coreui_pftools_join_run_lines($body);
+}
+
+/** 0.8.36: the lines of a multi-line command as one line, or null when joining could change it (pure). */
+function coreui_pftools_join_run_lines(string $body): ?string {
+  $lines = [];
+  $carry = '';
+  foreach (preg_split('~\R~u', $body) ?: [] as $line) {
+    $line = trim($carry . trim($line));
+    $carry = '';
+    if (str_ends_with($line, '\\')) { $carry = rtrim(substr($line, 0, -1)) . ' '; continue; }
+    if ($line === '' || str_starts_with($line, '#')) continue;
+    $lines[] = $line;
+  }
+  if ($carry !== '' || $lines === [] || count($lines) > 12) return null;
+  $joined = '';
+  foreach ($lines as $line) {
+    if (str_contains($line, '<<') || substr_count($line, "'") % 2 === 1
+        || substr_count(str_replace('\\"', '', $line), '"') % 2 === 1 || substr_count($line, '`') % 2 === 1
+        || preg_match('~^(?:if|then|else|elif|fi|for|while|until|do|done|case|esac|function|select)\b|^[{}()]\s*$|[{(]\s*$~', $line) === 1) {
+      return null;
+    }
+    $joined .= $joined === '' ? $line : (preg_match('~(?:&&|\|\||\||;)\s*$~', $joined) === 1 ? ' ' : ' && ') . $line;
+  }
+  $joined = trim($joined);
+  return $joined !== '' && mb_strlen($joined, 'UTF-8') <= 400 ? $joined : null;
 }
 
 /** A marker [NAME: text] whose text may hold brackets, read as for [AUSFUEHREN:] (pure). 0.7.91. */
