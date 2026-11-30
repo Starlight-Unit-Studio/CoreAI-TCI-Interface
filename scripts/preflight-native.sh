@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.37: self-tests run their stand-in programs where the host allows it (a noexec /tmp no longer fails the preflight).
+# CoreAI: TCI Interface 0.8.38: a file compacted out of the project prompt may be read again without ending the run.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -230,6 +230,7 @@ UI_FILES=(
   scripts/edit-tolerance-selftest.php
   scripts/file-change-pause-selftest.php
   scripts/run-multiline-selftest.php
+  scripts/reread-after-compaction-selftest.php
   scripts/stabilize-security-selftest.php
   scripts/stabilize-history-selftest.php
   scripts/stabilize-backend-selftest.php
@@ -1389,6 +1390,15 @@ if command -v php >/dev/null 2>&1; then
   else
     run_multiline_test_exit=$?
     fail "Multi-line run self-test (exit ${run_multiline_test_exit}): ${run_multiline_test:-No PHP output; inspect the PHP service logs}"
+  fi
+
+  # 0.8.38: reading a file again after the prompt compacted it is not a read loop.
+  reread_compaction_test=''
+  if reread_compaction_test="$(runuser -u www-data -- php -d display_errors=stderr -d log_errors=1 "$PROJECT_ROOT/scripts/reread-after-compaction-selftest.php" 2>&1)"; then
+    ok 'Project runs: a file compacted out of the prompt may be read again; visible rereads still stop.'
+  else
+    reread_compaction_test_exit=$?
+    fail "Reread after compaction self-test (exit ${reread_compaction_test_exit}): ${reread_compaction_test:-No PHP output; inspect the PHP service logs}"
   fi
 
   # 0.8.34 stabilization.

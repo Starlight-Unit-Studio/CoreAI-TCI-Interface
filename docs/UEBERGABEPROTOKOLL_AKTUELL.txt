@@ -1,4 +1,13 @@
 COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 30.11.2026
+Version main: 0.8.37, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.38).
+ZIEL 0.8.38: eine Datei, deren Inhalt der Prompt verdichtet hat, darf neu
+gelesen werden, ohne dass die Lesebremse den Lauf beendet; "Arbeitsschritte
+gesamt" im Arbeitsweg. Keine Migration.
+Dokument: docs/UEBERGABEPROTOKOLL_0_8_38.txt.
+Naechster Schritt: Lauf fortsetzen.
+Nach Merge naechste Version 0.8.39.
+--- VORHERIGER STAND ---
+COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 30.11.2026
 Version main: 0.8.36, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.37).
 ZIEL 0.8.37: Selbsttests starten ihre Ersatzprogramme in einem Ordner, der
 das erlaubt; ein noexec-/tmp auf dem Server laesst den Preflight nicht mehr
