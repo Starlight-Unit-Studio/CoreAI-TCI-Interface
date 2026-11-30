@@ -1,0 +1,28 @@
+COREAI: TCI INTERFACE // CHANGELOG 0.8.37
+Datum: 30.11.2026
+
+PREFLIGHT AUF EINEM SERVER MIT NOEXEC-/TMP
+- Nach dem Update auf 0.8.36 stoppte der Compose-Preflight des Betreibers
+  mit fuenf Fehlern: Host-Updater-Test ("coreai-updater.sh: Keine
+  Berechtigung"), Deinstallations-Test ("Compose down missing"),
+  Sandbox-Image-Test (".npm-cache/bin/x: Permission denied"), Bildtest
+  (args.jsonl fehlt) und Bilddienst-Test (PermissionError fuer sd-cli).
+- Alle fuenf schrieben Ersatzprogramme (oder das /work der Sandbox) nach
+  /tmp und starteten sie dort. /tmp auf dem Server erlaubt keine Programme
+  (noexec), das gilt auch fuer root.
+- CoreAI selbst ist nicht betroffen: Updater und Installer starten ihre
+  Skripte ueber bash, Sandbox-Laeufe nutzen var/ember_py.
+- Die fuenf Tests nehmen jetzt einen temporaeren Ordner, in dem ein kleines
+  Probeprogramm wirklich laeuft: TMPDIR, /tmp, /var/tmp, /dev/shm, dann
+  var/cache des Projekts (scripts/lib/exec-tmp.sh,
+  scripts/lib/coreai_exec_tmp.py). Nichts abgeschwaecht; die Tests pruefen
+  genau dasselbe wie vorher.
+
+TESTS
+- preflight-sync-selftest.py lehnt fuer diese fuenf Tests einen festen
+  /tmp-Ordner fuer Ersatzprogramme ab.
+- Hier mit einem noexec-Mount nachgestellt: die alten Bildtests fallen mit
+  den Meldungen vom Server, die neuen laufen; ein Helfer ohne Probe faellt
+  wieder.
+
+Version: 0.8.37

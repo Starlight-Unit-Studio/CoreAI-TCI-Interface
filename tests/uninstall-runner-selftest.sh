@@ -7,7 +7,10 @@ ORIGINAL="$BASE/scripts/uninstall.sh"
 [[ -f "$ORIGINAL" ]] || { echo 'Uninstall test: missing runner' >&2; exit 1; }
 bash -n "$ORIGINAL"
 
-WORK="$(mktemp -d /tmp/coreai-uninstall-selftest.XXXXXX)"
+# 0.8.37: a temporary folder where the stand-in programs may run (a hardened host mounts /tmp noexec).
+# shellcheck source=scripts/lib/exec-tmp.sh
+source "$BASE/scripts/lib/exec-tmp.sh"
+WORK="$(coreai_exec_mktemp coreai-uninstall-selftest "$BASE")" || { echo 'Uninstall test: no temporary folder allows running programs' >&2; exit 1; }
 trap 'rm -rf -- "$WORK"' EXIT
 mkdir -p "$WORK/bin" "$WORK/units" "$WORK/opt"
 printf "Description=CoreAI: TCI Interface Test unit\n" > "$WORK/units/coreai-update.path"

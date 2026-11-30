@@ -6,7 +6,10 @@ set -Eeuo pipefail
 IFS=$'\n\t'
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
-WORK="$(mktemp -d /tmp/coreai-updater-test.XXXXXX)"
+# 0.8.37: a temporary folder where the stand-in programs may run (a hardened host mounts /tmp noexec).
+# shellcheck source=scripts/lib/exec-tmp.sh
+source "$ROOT/scripts/lib/exec-tmp.sh"
+WORK="$(coreai_exec_mktemp coreai-updater-test "$ROOT")" || { echo 'Update runner test: no temporary folder allows running programs' >&2; exit 1; }
 trap 'rm -rf -- "$WORK"' EXIT
 APP="$WORK/opt/ember-coreui"
 BIN="$WORK/bin"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.36: a project command written over several lines is joined safely instead of ending the run.
+# CoreAI: TCI Interface 0.8.37: self-tests run their stand-in programs where the host allows it (a noexec /tmp no longer fails the preflight).
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -393,6 +393,8 @@ UI_FILES=(
   css/coreui-update.css
   scripts/coreai-updater.sh
   scripts/lib/coreai_update_state.py
+  scripts/lib/exec-tmp.sh
+  scripts/lib/coreai_exec_tmp.py
   scripts/update-selftest.php
   api/account_delete.php
   scripts/account-delete-selftest.php

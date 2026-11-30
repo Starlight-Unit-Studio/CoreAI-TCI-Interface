@@ -301,6 +301,17 @@ def verify(root: Path) -> list[str]:
                 or "Image folder var/console_media/images is not writable for PHP" not in body):
             failures.append(f"{rel}: image folder write check for PHP missing")
 
+    # 0.8.37: self-tests that run stand-in programs take a temporary folder that allows running them
+    # (a hardened host mounts /tmp noexec; five tests failed there with "Permission denied").
+    for rel in ("tests/update-runner-selftest.sh", "tests/uninstall-runner-selftest.sh"):
+        text = (root / rel).read_text(encoding="utf-8")
+        if "mktemp -d /tmp/" in text or 'source "$' not in text or "coreai_exec_mktemp " not in text:
+            failures.append(f"{rel}: stand-in programs must run from coreai_exec_mktemp, not a fixed /tmp folder")
+    for rel in ("scripts/image-spike-selftest.py", "scripts/image-service-selftest.py", "scripts/sandbox-image-selftest.py"):
+        text = (root / rel).read_text(encoding="utf-8")
+        if "EXEC_TMP = exec_tmp_base(ROOT)" not in text or re.search(r"tempfile\.(?:TemporaryDirectory|mkdtemp)\((?![^)]*dir=EXEC_TMP)", text):
+            failures.append(f"{rel}: temporary folders for stand-in programs must use exec_tmp_base")
+
     for rel in ("scripts/model-project-intent-selftest.php",
                 "scripts/contextual-project-selftest.php"):
         text = (root / rel).read_text(encoding="utf-8")

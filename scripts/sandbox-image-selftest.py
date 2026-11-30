@@ -20,6 +20,11 @@ import sys
 import tempfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+# 0.8.37: the sandbox's /work comes from a host folder where programs may run (a hardened host
+# mounts /tmp noexec; the npm cache programs in /work then failed with "Permission denied").
+sys.path.insert(0, os.path.join(ROOT, "scripts", "lib"))
+from coreai_exec_tmp import exec_tmp_base  # noqa: E402
+EXEC_TMP = exec_tmp_base(ROOT)
 TAG = "ember-py:2"
 
 
@@ -93,7 +98,7 @@ def walls(workdir, command):
 
 
 def project(files):
-    work = tempfile.mkdtemp(prefix="coreai-image-")
+    work = tempfile.mkdtemp(prefix="coreai-image-", dir=EXEC_TMP)
     os.chmod(work, 0o777)
     for rel, content in files.items():
         target = os.path.join(work, *rel.split("/"))
