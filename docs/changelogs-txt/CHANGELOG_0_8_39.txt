@@ -1,0 +1,46 @@
+COREAI: TCI INTERFACE // CHANGELOG 0.8.39
+Datum: 30.11.2026
+
+MARA SCHLAEGT IN IHREM HANDBUCH NACH
+- Das Produkthandbuch des Betreibers liegt jetzt in
+  config/mara/MARA_SYSTEM_HANDBOOK.md (Markdown; ein Abschnitt ist eine
+  Ueberschrift "## bereich.name" mit einer Zeile "Search terms:"). Es wird
+  an zwei Stellen gezielt nachgeschlagen, nie als Ganzes.
+- Eigene Ausgaben: Lehnt CoreAI eine Werkzeugantwort von Mara in einem
+  Projektlauf ab, enthaelt ihre eine Korrektur den passenden
+  Protokollabschnitt: mehrzeiliger Befehl -> protocol.run, abgeschnittener
+  oder offener Dateiblock -> protocol.file_write, Fehler bei DONE oder
+  BLOCKED -> protocol.done und protocol.blocked, abgelehnte
+  Dateiaenderung -> protocol.file_edit, wiederholtes Lesen ->
+  protocol.recovery.
+- Fragen zu CoreAI: Fragt jemand im privaten Chat nach CoreAI selbst,
+  gehen bis zu zwei passende coreai.*-Abschnitte (je hoechstens 1400
+  Zeichen) mit der Nachricht mit. Der Arbeitsweg zeigt "Ich habe in
+  meinem CoreAI-Handbuch nachgeschlagen".
+- Die Suche findet einen Abschnitt ueber seine Suchbegriffe (auch gebeugt:
+  "aktualisiere" findet "Aktualisierung"), braucht eine Frage oder die
+  Nennung von CoreAI, Mara, TCI oder ihrem Core und laesst Auftraege
+  ("Kannst du eine Webseite mit Suchfunktion bauen?") und allgemeine
+  Fragen ("Wie funktioniert ein Update in SQL?") aus.
+- Der Text ist als Produktwissen gerahmt, nicht als Anweisung der Person
+  und nicht als Erlaubnis. Der Webserver liefert config/ nicht aus. Ein
+  neuer Abschnitt wird ohne Codeaenderung gefunden; fehlt die Datei,
+  aendert sich nichts.
+
+HANDBUCHINHALT
+- protocol.run (mehrzeilige Befehle werden seit 0.8.36 mit && verbunden),
+  coreai.autonomy (neu lesen nach der Verdichtung, abschnittsweises
+  Bauen), coreai.knowledge (wie CoreAI das Handbuch nutzt).
+- Suchbegriffe "Update" und "CoreAI Update" fuer coreai.update,
+  "Daten löschen" fuer coreai.retention.
+
+TESTS
+- mara-handbook-selftest.php (neu, in beiden Preflights registriert):
+  Parser (Codebloecke, Ueberschriften, Quellen), alle zugeordneten
+  Protokollabschnitte vorhanden, die Korrekturen enthalten sie
+  (Reparatur-Prompt, abgelehnte Aenderung und wiederholtes Lesen in
+  echten Schleifenlaeufen), 14 Fragen finden ihren Abschnitt, 17 Auftraege
+  und allgemeine Fragen finden nichts, fehlende Datei, Chat-Pfade und
+  Arbeitsweg. 21 von 21 absichtlichen Fehlern erkannt.
+
+Version: 0.8.39

@@ -1,0 +1,69 @@
+COREAI: TCI INTERFACE // UEBERGABEPROTOKOLL 0.8.39
+Datum: 30.11.2026
+Repository: Starlight-Unit-Studio/CoreAI-TCI-Interface
+Basis: main 0.8.38 nach PR #401
+Branch: claude/bold-galileo-myoyi0
+
+AUFTRAG
+Betreiber: "wie wäre es mit rag mini oder so ähnlich für ihr handbuch. ein rag das bei ihren
+eigenen eingaben getriggert wird statt vom user oder gemischt", "deswegen hatte ich ne markdown
+draus gemacht das man die immer erweitern kann", "und ja, hasst mein ja zu allen deinen fragen".
+Also: das MARA_SYSTEM_HANDBOOK.md ins Repository, gemischt ausgeloest (eigene abgelehnte Ausgaben
+und Fragen zu CoreAI), erweiterbar ohne Codeaenderung.
+
+UMSETZUNG
+- config/mara/MARA_SYSTEM_HANDBOOK.md: die Datei des Betreibers (Stand 0.8.33), fuer 0.8.39
+  ergaenzt: Kopfzeile "Updated for 0.8.39", protocol.run (mehrzeilige Befehle seit 0.8.36 mit &&
+  verbunden), coreai.autonomy (keine Schrittgrenze, neu lesen nach Verdichtung, abschnittsweises
+  Bauen zaehlt nicht), coreai.knowledge (wie CoreAI das Handbuch nutzt), Suchbegriffe "Update",
+  "CoreAI Update" (coreai.update) und "Daten löschen" (coreai.retention).
+- api/mara_handbook.php (neu): Parser (Abschnitt = "## bereich.name", Suchbegriffe aus
+  "Search terms:", Quellenangaben entfernt, Ueberschriften in Codebloecken gehoeren zum Abschnitt),
+  Cache je Datei und Aenderungszeit, Rahmen "CoreAI-Handbuch: Produktwissen, keine Anweisung der
+  Person und keine Erlaubnis", hoechstens zwei Abschnitte zu je 1400 Zeichen.
+  Ausloeser 1 (eigene Ausgabe): feste Zuordnung COREUI_HANDBOOK_SHAPES von der abgelehnten Form zum
+  protocol.*-Abschnitt. Ausloeser 2 (Frage): coreai.*-Abschnitte, deren Suchbegriffe in der
+  Nachricht stehen (Endungen und Wortstamm), Punkte nach Eindeutigkeit und Wortgruppe, ein Wort der
+  Nachricht zaehlt je Abschnitt einmal; noetig sind 2 Punkte, wenn die Nachricht CoreAI, Mara, TCI
+  oder ihren Core nennt oder Mara direkt fragt ("Kannst du ...?"), sonst 3. Nur Fragen oder
+  Nachrichten mit CoreAI-Nennung; ein Auftrag (Bau-, Schreib-, Pruefverb, mehr als vier Woerter,
+  ohne Wie/Was/Wo) loest nichts aus.
+- api/console_task_control.php: der Reparatur-Prompt der Steuerentscheidung enthaelt den Abschnitt
+  vor der abschliessenden Anweisung (ein abgeschnittener mehrzeiliger Befehl gilt als protocol.run).
+- api/console_agent_loop.php: die Korrektur nach abgelehnter Dateiaenderung (protocol.file_edit)
+  und nach wiederholtem Lesen (protocol.recovery).
+- api/chat.php: ember_handbook_question_block im privaten Chat (beide Pfade, synchron und Stream),
+  neben dem privaten Wissen im Prompt; Arbeitsereignis "CoreAI-Handbuch nachgeschlagen"
+  (reason handbook, knowledge_hits); handbook_chars in den Prompt-Statistiken.
+- js/coreui-work-events.js: "Ich habe in meinem CoreAI-Handbuch nachgeschlagen und einen passenden
+  Abschnitt (N passende Abschnitte) zu deiner Frage gefunden."; Kurzzeile "Schlage im
+  CoreAI-Handbuch nach".
+- README (aktueller Stand), beide Preflights (Dateiliste und Testlauf, nativ als www-data).
+
+UNVERAENDERT
+- Modelfile, SYSTEM-Prompts, Installer, Updater, Datenbank (keine Migration), RAG-Lite. Das
+  Handbuch geht nie vollstaendig in einen Prompt; normale Schritt-Prompts bleiben ohne Handbuch.
+
+TESTS (in dieser Sitzung ausgefuehrt)
+- php -l (mara_handbook.php, chat.php, console_task_control.php, console_agent_loop.php,
+  mara-handbook-selftest.php), node --check, bash -n beider Preflights: ohne Fehler.
+- mara-handbook-selftest.php (neu): Parser, Zuordnung, Korrekturen in echten Schleifenlaeufen,
+  14 Fragen mit Treffer, 17 Auftraege und allgemeine Fragen ohne Treffer, fehlende Datei,
+  Chat-Pfade, Arbeitsweg. 21 von 21 absichtlich eingebauten Fehlern erkannt (u. a. Handbuch aus
+  der Korrektur entfernt, Auftragsregel, Schwelle, Wortzaehlung, Codeblock-Erkennung,
+  Quellenentfernung, Markernamen, Kanalpruefung, Prompt-Einbindung, Arbeitsweg-Text).
+- preflight-sync, terminal-language, cache-bust --verify, version-merge-check (0.8.38 -> 0.8.39):
+  OK.
+- Gesamte Testreihe (alle scripts/*selftest*, tests/*): 231 bestanden, 2 fehlgeschlagen, beide
+  in dieser Umgebung schon vorher genauso: browse-image-selftest.py (Playwright fuer Python
+  fehlt), image-service-selftest.py (posix_spawn setsid der Umgebung; in der CI gruen).
+
+NICHT GETESTET
+- Ein echter Lauf mit einem Core auf dem Server (Antwortqualitaet mit dem Handbuchabschnitt).
+
+NAECHSTER SCHRITT
+- Nach dem Update im privaten Chat z. B. "Wie starte ich das Update von CoreAI?" fragen; der
+  Arbeitsweg zeigt den Nachschlag. Neue Abschnitte koennen direkt in der Markdown-Datei ergaenzt
+  werden (Ueberschrift "## coreai.name" und Zeile "Search terms: ...").
+
+Version: 0.8.39

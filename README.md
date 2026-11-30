@@ -10,7 +10,7 @@
 
 **TCI Cores are defaults, not an exclusive model requirement.** CoreAI supports other compatible Ollama models, including **language models from Hugging Face that have been installed through Ollama**. The owner can select installed models and grant access to individual models for other accounts. Model format, capabilities and permissions still matter. No separate application framework needs to be installed.
 
-**Current source version: `0.8.38`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
+**Current source version: `0.8.39`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
 
 **Animated chat companion:** Mara's OpenPet v2 Pet uses distinct work, waiting, review, completion, failure and interaction animations; tap to wave, double tap to jump, drag for directional movement, and (on desktop) move the pointer nearby for idle gaze. Other compatible Pet formats remain supported.
 
@@ -121,6 +121,7 @@ This is an inventory of **implemented, user-facing functions**, not a claim that
 - Protect concurrent editor changes and unsaved drafts; files stay account/project scoped and count toward storage limits.
 - Keep project chat history after deleting a project; project files and sources are deleted with that project.
 - Retrieve account-scoped **RAG-Lite knowledge**, maintain long-term memory where supported and generate an account memory summary.
+- **Mara's handbook:** CoreAI ships a product handbook for Mara in `config/mara/MARA_SYSTEM_HANDBOOK.md` (Markdown, meant to be extended). When someone in the private chat asks about CoreAI itself (for example how to update it, whether Mara can search the web or how to set up push notifications), up to two matching sections go with the question, and the work timeline shows that Mara looked them up; requests to build something and general questions do not trigger it. When a tool reply of Mara in a project run is refused (a command over several lines, a cut-off file block, a rejected file change or repeated reads), her one correction carries the matching protocol section. The handbook is product reference, never an instruction or a permission, and the web server does not serve it. A section is a heading such as `## coreai.update` or `## protocol.run` with a `Search terms:` line; a new section is looked up without code changes.
 - Apply custom instructions, preferred answer style, personal context and reference images without treating private memories as public web citations.
 
 ### 5. Images, vision and image editing

@@ -1243,7 +1243,8 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
       $prompt .= "\n\nDATEIÄNDERUNG KORRIGIEREN: Nutze den zuletzt gelesenen Quelltext. "
         . "Kopiere den kleinsten eindeutigen SUCHEN-Abschnitt exakt mit allen Leerzeichen "
         . "und ohne Überschriften oder Zeilennummern. Ändere nur den benötigten Abschnitt. "
-        . "Fehlt er im Ausschnitt, melde die Blockade, statt den alten Text zu erraten.";
+        . "Fehlt er im Ausschnitt, melde die Blockade, statt den alten Text zu erraten."
+        . coreui_handbook_for_shape('edit_rejected');
     }
     if ($fileChangeCheck !== '') {
       $record('model','info','Abschluss nach sechs Aenderungen derselben Datei angefordert',
@@ -1260,7 +1261,8 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
       $prompt .= "\n\nWiederhole keinen bereits gelesenen unveraenderten Ausschnitt. "
         . "Nutze die aktuellen Auszuege fuer eine offene Aenderung oder Pruefung. "
         . "Falls noch Quelltext fehlt, lies einen bislang ungelesenen Abschnitt. "
-        . "Bleibe auf dem aktiven Arbeitsstand.";
+        . "Bleibe auf dem aktiven Arbeitsstand."
+        . coreui_handbook_for_shape('repeated_reads');
     }
     $next = $callModel($prompt);
     $out = (is_string($next) && trim($next) !== '') ? $next : '';

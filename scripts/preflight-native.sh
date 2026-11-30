@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.38: a file compacted out of the project prompt may be read again without ending the run.
+# CoreAI: TCI Interface 0.8.39: Mara looks up her handbook for a refused tool reply and for questions about CoreAI itself.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -231,6 +231,9 @@ UI_FILES=(
   scripts/file-change-pause-selftest.php
   scripts/run-multiline-selftest.php
   scripts/reread-after-compaction-selftest.php
+  api/mara_handbook.php
+  config/mara/MARA_SYSTEM_HANDBOOK.md
+  scripts/mara-handbook-selftest.php
   scripts/stabilize-security-selftest.php
   scripts/stabilize-history-selftest.php
   scripts/stabilize-backend-selftest.php
@@ -1399,6 +1402,15 @@ if command -v php >/dev/null 2>&1; then
   else
     reread_compaction_test_exit=$?
     fail "Reread after compaction self-test (exit ${reread_compaction_test_exit}): ${reread_compaction_test:-No PHP output; inspect the PHP service logs}"
+  fi
+
+  # 0.8.39: Mara's handbook as a small, targeted lookup.
+  mara_handbook_test=''
+  if mara_handbook_test="$(runuser -u www-data -- php -d display_errors=stderr -d log_errors=1 "$PROJECT_ROOT/scripts/mara-handbook-selftest.php" 2>&1)"; then
+    ok 'Handbook: a refused output gets its protocol record, a question about CoreAI its product record, a task none.'
+  else
+    mara_handbook_test_exit=$?
+    fail "Mara handbook self-test (exit ${mara_handbook_test_exit}): ${mara_handbook_test:-No PHP output; inspect the PHP service logs}"
   fi
 
   # 0.8.34 stabilization.
