@@ -18,6 +18,7 @@ require_once __DIR__ . '/project_files_store.php';
 require_once __DIR__ . '/project_file_tools.php';
 require_once __DIR__ . '/profile_store.php';
 require_once __DIR__ . '/knowledge_store.php';
+require_once __DIR__ . '/mara_handbook.php';
 require_once __DIR__ . '/guest_access.php';
 require_once __DIR__ . '/console_compaction.php';
 require_once __DIR__ . '/console_agent_loop.php';
@@ -2124,6 +2125,22 @@ function ember_record_knowledge_lookup(PDO $pdo): void {
   if (!empty($last['followup'])) $meta['reason'] = 'followup_context';
   coreui_work_record($pdo, 'tool', (int)$last['hits'] > 0 ? 'success' : 'info',
     'Privates Wissen durchsucht', $meta);
+}
+
+/**
+ * 0.8.39: the CoreAI handbook (config/mara/MARA_SYSTEM_HANDBOOK.md) for a question about CoreAI itself,
+ * in the private chat only. Up to two short records, '' for anything else; a hit is a work event.
+ */
+function ember_handbook_question_block(PDO $pdo, string $channel, string $question): string {
+  if ($channel !== 'console') return '';
+  $block = coreui_handbook_user_block($question);
+  $ids = $GLOBALS['COREUI_HANDBOOK_LAST'] ?? [];
+  unset($GLOBALS['COREUI_HANDBOOK_LAST']);
+  if ($block !== '' && is_array($ids) && $ids !== [] && function_exists('coreui_work_record')) {
+    coreui_work_record($pdo, 'tool', 'success', 'CoreAI-Handbuch nachgeschlagen',
+      ['reason'=>'handbook', 'knowledge_hits'=>count($ids)]);
+  }
+  return $block;
 }
 
 function ember_weather_code_de($code): string {
@@ -5618,6 +5635,7 @@ function ember_build_chat_prompt(
         ember_knowledge_followup_query($ctx), $profile['compact'] ? 2800 : 7000)
     : '';
   if ($channel === 'console') ember_record_knowledge_lookup($pdo);
+  $handbookBlock = ember_handbook_question_block($pdo, $channel, $cleanLoreQuestion);
 
   $emberZeit = ember_formatted_chat_time($channel);
   // 0.5.76: empty for Mara's own Core (Modelfile SYSTEM), her persona for other Cores.
@@ -5692,7 +5710,7 @@ function ember_build_chat_prompt(
   $savedPlanBlock = ($channel === 'console' && $consoleSessionId !== null
       && $existingProjectSourcesState === false)
     ? coreui_plan_prompt_block($pdo,$uid,(string)$consoleSessionId,$profile['plan']) : '';
-  $u = "[SERVERZEIT (nur dein Hintergrundwissen - Datum/Uhrzeit im Gespraech NUR nennen, wenn in der NEU-Nachricht danach gefragt wird; fuer erzeugte Inhalte wie Copyright-Jahr oder Stand-Angaben gilt dieses Datum, nicht das Jahr aus deinem Trainingswissen): {$emberZeit}]{$memBlock}{$repBlock}{$playerStateBlock}{$attachBlock}{$userPromptBlock}{$profilePromptBlock}{$privateKnowledgeBlock}{$projectPromptBlock}{$projectChatBlock}{$projectKnowledgeBlock}{$savedPlanBlock}\n" . "Kontext (letzte Zeilen - Zeilen mit (du) sind DEINE eigenen, bereits gesendeten Antworten; beantworte sie NICHT erneut):\n" . ($ctx !== '' ? $ctx : "(leer)")
+  $u = "[SERVERZEIT (nur dein Hintergrundwissen - Datum/Uhrzeit im Gespraech NUR nennen, wenn in der NEU-Nachricht danach gefragt wird; fuer erzeugte Inhalte wie Copyright-Jahr oder Stand-Angaben gilt dieses Datum, nicht das Jahr aus deinem Trainingswissen): {$emberZeit}]{$memBlock}{$repBlock}{$playerStateBlock}{$attachBlock}{$userPromptBlock}{$profilePromptBlock}{$privateKnowledgeBlock}{$handbookBlock}{$projectPromptBlock}{$projectChatBlock}{$projectKnowledgeBlock}{$savedPlanBlock}\n" . "Kontext (letzte Zeilen - Zeilen mit (du) sind DEINE eigenen, bereits gesendeten Antworten; beantworte sie NICHT erneut):\n" . ($ctx !== '' ? $ctx : "(leer)")
    . $loreBlock
    . "
 
@@ -5728,6 +5746,7 @@ AKTUELLER ABSENDER (WICHTIG): {$senderChar['name']} [{$senderChar['id']}]
     'one_shot' => 1,
     'lore_preview' => mb_substr(trim($lore), 0, 120, 'UTF-8'),
     'private_knowledge_chars' => strlen($privateKnowledgeBlock),
+    'handbook_chars' => strlen($handbookBlock),
     'sys_preview' => mb_substr(trim($sys), 0, 80, 'UTF-8'),
   ];
 
@@ -6213,6 +6232,7 @@ function ember_generate_reply(
         ember_knowledge_followup_query($ctx), $promptProfile['compact'] ? 2800 : 7000)
     : '';
   if ($channel === 'console') ember_record_knowledge_lookup($pdo);
+  $handbookBlock = ember_handbook_question_block($pdo, $channel, $cleanLoreQuestion);
 
   // Lore-Kontext wird im $sysBase-Pfad eingebunden (siehe unten: $sys .= $lore)
   // Der separate Lore-Fastpath wurde entfernt - er umging Embers Stimme und Memory.
@@ -6282,7 +6302,7 @@ function ember_generate_reply(
   $projectKnowledgeBlock = ($channel === 'console' && ($projectScope['id'] ?? '') !== '')
     ? coreui_project_knowledge_block($pdo,$uid,(string)$projectScope['id'],
         $cleanLoreQuestion,$promptProfile['compact'] ? 1500 : 3600) : '';
-  $u = "[SERVERZEIT (nur dein Hintergrundwissen - Datum/Uhrzeit im Gespraech NUR nennen, wenn in der NEU-Nachricht danach gefragt wird; fuer erzeugte Inhalte wie Copyright-Jahr oder Stand-Angaben gilt dieses Datum, nicht das Jahr aus deinem Trainingswissen): {$emberZeit}]{$memBlock}{$repBlock}{$playerStateBlock}{$attachBlock}{$userPromptBlock}{$profilePromptBlock}{$privateKnowledgeBlock}{$projectPromptBlock}{$projectChatBlock}{$projectKnowledgeBlock}\n" . "Kontext (letzte Zeilen - Zeilen mit (du) sind DEINE eigenen, bereits gesendeten Antworten; beantworte sie NICHT erneut):\n" . ($ctx !== '' ? $ctx : "(leer)")
+  $u = "[SERVERZEIT (nur dein Hintergrundwissen - Datum/Uhrzeit im Gespraech NUR nennen, wenn in der NEU-Nachricht danach gefragt wird; fuer erzeugte Inhalte wie Copyright-Jahr oder Stand-Angaben gilt dieses Datum, nicht das Jahr aus deinem Trainingswissen): {$emberZeit}]{$memBlock}{$repBlock}{$playerStateBlock}{$attachBlock}{$userPromptBlock}{$profilePromptBlock}{$privateKnowledgeBlock}{$handbookBlock}{$projectPromptBlock}{$projectChatBlock}{$projectKnowledgeBlock}\n" . "Kontext (letzte Zeilen - Zeilen mit (du) sind DEINE eigenen, bereits gesendeten Antworten; beantworte sie NICHT erneut):\n" . ($ctx !== '' ? $ctx : "(leer)")
    . $loreBlock
    . "
 
@@ -6317,6 +6337,7 @@ AKTUELLER ABSENDER (WICHTIG): {$senderChar['name']} [{$senderChar['id']}]
     'one_shot' => 1,
     'lore_preview' => mb_substr(trim($lore), 0, 120, 'UTF-8'),
     'private_knowledge_chars' => strlen($privateKnowledgeBlock),
+    'handbook_chars' => strlen($handbookBlock),
     'sys_preview' => mb_substr(trim($sys), 0, 80, 'UTF-8'),
     // v1.1.1.88: macht Fehlentscheidungen des Lore-Gates im Log nachvollziehbar
     'is_calc' => ember_msg_is_calculation(ember_msg_lower($userMsg)) ? 1 : 0,

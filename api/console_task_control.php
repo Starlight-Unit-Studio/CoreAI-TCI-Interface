@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/mara_handbook.php';
 
 /**
  * E.M.B.E.R. agent task-control protocol.
@@ -207,7 +208,9 @@ function coreui_task_decision_repair_prompt(string $verifiedContext, string $sha
   // Stabilize 0.8.33: a repair built on the full step prompt (same prefix, cached by the model server)
   // already ends with the protocol; it is not repeated.
   $protocol = str_contains($verifiedContext, coreui_task_protocol_prompt()) ? '' : coreui_task_protocol_prompt();
-  return $verifiedContext . $protocol . $echo
+  // 0.8.39: the handbook record for exactly this refused shape (a cut-off multi-line command is a run question).
+  $handbook = coreui_handbook_for_shape($shape === 'output_truncated' && coreui_task_multiline_command($previous) ? 'command_multiline' : $shape);
+  return $verifiedContext . $protocol . $echo . $handbook
     . "\nDeine letzte Ausgabe war keine gueltige Steuerentscheidung"
     . ($seen !== '' ? ' (erkannt: ' . $seen . ')' : '') . ". "
     . "Beantworte mit genau einem erlaubten Werkzeugmarker oder einem "

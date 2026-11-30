@@ -169,6 +169,11 @@
             + Number(event.meta.knowledge_sources || 1) + ' Quelle(n) gefunden'
             + (event.meta.reason === 'followup_context' ? ', anhand des bisherigen Gesprächs' : '') + '.'
           : 'Ich habe in deinem hochgeladenen Wissen (RAG-Lite) gesucht, aber keinen passenden Abschnitt gefunden.';
+      // 0.8.39: a question about CoreAI itself found its answer in Mara's handbook.
+      case 'CoreAI-Handbuch nachgeschlagen':
+        return 'Ich habe in meinem CoreAI-Handbuch nachgeschlagen und '
+          + (Number(event.meta.knowledge_hits) === 1 ? 'einen passenden Abschnitt' : Number(event.meta.knowledge_hits) + ' passende Abschnitte')
+          + ' zu deiner Frage gefunden.';
       case 'Kontextfenster ermittelt':
         return 'Mir steht ein Kontextfenster' + windowSize + ' zur Verfügung. Ich teile Auftrag '
           + 'und Plan pro Datei so zu, dass Platz für den eigentlichen Quelltext bleibt.';
@@ -635,6 +640,7 @@
   var NARRATED = {
     'Kontextfenster ermittelt':1,'Projektdateien geplant':1,
     'Anhang wird angesehen':1,'Aufnahme wird angehoert':1,'Aufnahme wird mitgeschrieben':1,'Tonspur wird mitgeschrieben':1,'Privates Wissen durchsucht':1,
+    'CoreAI-Handbuch nachgeschlagen':1,
     'Browserauftrag eingereiht':1,
     'Mara hat die Umsetzung des gespeicherten Plans gewaehlt':1,
     'Mara hat ein natives Werkzeug angefordert':1,
@@ -723,7 +729,7 @@
     'Python-Job eingereiht':'Python läuft','Werkzeugantwort wird einmal korrigiert':'Korrigiere die Werkzeugantwort',
     'Mara hat selbst den Projekt-Writer aufgerufen':'Starte den Projekt-Writer',
     'Projektdateien geplant':'Plane die Projektdateien','Kontextfenster ermittelt':'Plane den Kontext',
-    'Privates Wissen durchsucht':'Durchsuche dein Wissen','Anhang wird angesehen':'Ich sehe mir den Anhang an','Aufnahme wird angehoert':'Ich höre die Stimmsequenz an',
+    'Privates Wissen durchsucht':'Durchsuche dein Wissen','CoreAI-Handbuch nachgeschlagen':'Schlage im CoreAI-Handbuch nach','Anhang wird angesehen':'Ich sehe mir den Anhang an','Aufnahme wird angehoert':'Ich höre die Stimmsequenz an',
     'Aufnahme wird mitgeschrieben':'Ich schreibe die Stimmsequenz mit','Tonspur wird mitgeschrieben':'Ich schreibe den Ton des Videos mit',
     'Websuche gestartet':'Prüfe Webquellen','Websuche beendet':'Ordne Quellen ein'
   };

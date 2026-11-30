@@ -1,4 +1,14 @@
 COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 30.11.2026
+Version main: 0.8.38, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.39).
+ZIEL 0.8.39: Maras Handbuch (config/mara/MARA_SYSTEM_HANDBOOK.md) als kleines
+Nachschlagewerk: abgelehnte eigene Werkzeugantworten bekommen den passenden
+Protokollabschnitt, Fragen zu CoreAI bis zu zwei Produktabschnitte. Keine
+Migration.
+Dokument: docs/UEBERGABEPROTOKOLL_0_8_39.txt.
+Naechster Schritt: im privaten Chat eine Frage zu CoreAI stellen.
+Nach Merge naechste Version 0.8.40.
+--- VORHERIGER STAND ---
+COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 30.11.2026
 Version main: 0.8.37, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.38).
 ZIEL 0.8.38: eine Datei, deren Inhalt der Prompt verdichtet hat, darf neu
 gelesen werden, ohne dass die Lesebremse den Lauf beendet; "Arbeitsschritte
