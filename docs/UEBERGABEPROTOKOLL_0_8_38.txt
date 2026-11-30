@@ -1,0 +1,64 @@
+COREAI: TCI INTERFACE // UEBERGABEPROTOKOLL 0.8.38
+Datum: 30.11.2026
+Repository: Starlight-Unit-Studio/CoreAI-TCI-Interface
+Basis: main 0.8.37 nach PR #400 (8559444)
+Branch: claude/bold-galileo-myoyi0
+
+AUFTRAG
+Betreiber mit Screenshot eines Projektlaufs (externer Core gpt-6-luna): "Ich habe dieselben
+Projektdateien wiederholt im gleichen Stand gelesen. Der Auftrag ist deshalb unterbrochen."
+(Grund repeated_project_file_reads, 13 Schritte). Frage: "das liegt doch mit sicherheit daran wie
+chatgpt vorgeht oder". Dazu ein MARA_SYSTEM_HANDBOOK.md (Produktreferenz fuer RAG-Lite, Stand 0.8.33).
+
+BEFUND
+- Nicht nur der Core: CoreAI verdichtet fruehere Werkzeugergebnisse, sobald sie die Marke
+  ueberschreiten (seit 0.8.34 nach Kontextfenster; fuer externe Cores ohne bekanntes Fenster 96 KB).
+  Aeltere Dateiinhalte erscheinen dann nur als Groesse und SHA-256 mit dem Hinweis "lies die Quelle
+  bei Bedarf erneut". Die Bremse fuer wiederholte Lesevorgaenge (console_agent_loop.php) zaehlte jede
+  Wiederholung mit gleicher Signatur, haengte nach der ersten "Lies keine unveraenderte Datei erneut"
+  an, verlangte ab drei eine Korrektur und stoppte, wenn der naechste Schritt irgendeine schon
+  gelesene Datei las, auch eine, die der Core nicht mehr sehen konnte.
+- Mit dem Code von 0.8.37 nachgestellt: fuenf grosse Dateien lesen, dann drei davon erneut -> Stopp
+  mit repeated_project_file_reads nach 8 Lesevorgaengen, wie beim Betreiber.
+- Dass GPT-Modelle Dateien gern noch einmal pruefen, verstaerkt das; die Ursache des Abbruchs liegt
+  aber in der Bremse.
+- Nebenbei: der Arbeitsweg beschriftete die Gesamtschritte eines Projektlaufs als
+  "Bildschritte gesamt".
+
+UMSETZUNG
+- api/console_agent_loop.php: $fileReadSteps merkt den Schritt des letzten Lesevorgangs je Datei
+  und Startzeile; $readStillShown prueft am Prompt, den der Core gerade gesehen hat ($promptView:
+  Marke und eingefrorene Texte; $projectCompact), ob der Inhalt noch vollstaendig dasteht. Nur dann
+  zaehlt eine Wiederholung, und nur dann stoppt der Lauf nach der Warnung beim Lesen einer schon
+  gelesenen Datei.
+- js/coreui-work-events.js: "Arbeitsschritte gesamt" fuer steps ausserhalb von Bildern.
+
+HANDBUCH (MARA_SYSTEM_HANDBOOK.md)
+- Geprueft: eine sachlich passende Produktreferenz (Stand 0.8.33) fuer RAG-Lite, ausdruecklich
+  kein SYSTEM-Prompt und keine Berechtigung. Es behebt diesen Fehler nicht (der lag in CoreAI) und
+  wurde nicht ins Repository uebernommen. Als Wissensquelle im KI-Profil ist es fuer Produktfragen
+  geeignet; dauerhaft in jeden Prompt gelegt wuerde es jeden Schritt um rund 43 KB verlaengern.
+  Seit 0.8.36 gilt zusaetzlich: einfache mehrzeilige AUSFUEHREN-Befehle werden verbunden.
+
+UNVERAENDERT
+- Modelfile, SYSTEM-Prompts, Installer, Datenbank (keine Migration). Die Bremse fuer sichtbare
+  Wiederholungen und no_progress bleiben.
+
+TESTS (in dieser Sitzung ausgefuehrt)
+- php -l, JS-Syntax, bash -n beider Preflights: ohne Fehler.
+- reread-after-compaction-selftest.php (neu): sichtbare Wiederholung stoppt wie bisher;
+  Wiederholung verdichteter Dateien laeuft bis DONE; nach der Warnung darf eine verdichtete Datei
+  gelesen werden; Beschriftung. Mit dem Code von 0.8.37 faellt er mit repeated_project_file_reads
+  nach 8 Lesevorgaengen; beide Pruefungen und die Beschriftung einzeln zurueckgenommen: erkannt.
+- agent-loop, stabilize-loop, stabilize-loop-journal, file-change-pause, project-env,
+  run-multiline, work-events-ui, preflight-sync, terminal-language, TCI-Sprache, Terran-
+  Terminologie, branding, cache-bust --verify, version-merge-check (0.8.37 -> 0.8.38): OK.
+- Gesamte Testreihe auf dem Endstand: wird nach dem Lauf hier nachgetragen.
+
+NICHT GETESTET
+- Ein echter Lauf mit gpt-6-luna.
+
+NAECHSTER SCHRITT
+- Nach dem Update den Lauf mit "Erneut versuchen" oder "weiter" fortsetzen.
+
+Version: 0.8.38

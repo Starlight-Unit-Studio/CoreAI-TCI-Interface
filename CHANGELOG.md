@@ -1,5 +1,11 @@
 # CoreAI: TCI Interface
 
+## 0.8.38 - 30.11.2026
+
+- **Reading a file again after the prompt compacted it no longer ends the run:** A project run with an external Core stopped after 13 steps: "Ich habe dieselben Projektdateien wiederholt im gleichen Stand gelesen. Der Auftrag ist deshalb unterbrochen." (repeated_project_file_reads). When earlier tool results grow past the mark, CoreAI shows older file reads only as size and hash and tells the Core to read the source again when it needs it; the read loop guard then counted exactly those rereads, added "Lies keine unveraenderte Datei erneut" and stopped the run. A reread now counts only while the earlier read is still shown in full, and after the guard's warning a file that was compacted may still be read. A Core that rereads files it can still see is stopped as before.
+- **Work view:** The total steps of a project run are labelled "Arbeitsschritte gesamt"; "Bildschritte gesamt" stays for images.
+- **Tests:** `reread-after-compaction-selftest.php` (new, registered in both preflights). With the 0.8.37 code it fails with the operator's error (repeated_project_file_reads after 8 reads); each of the two changes in the guard and the label are caught when reverted.
+
 ## 0.8.37 - 30.11.2026
 
 - **Preflight on a host with a noexec /tmp:** After the update to 0.8.36 the operator's Compose preflight stopped with five errors: the host updater test (`coreai-updater.sh: Keine Berechtigung`), the uninstall runner test ("Compose down missing"), the sandbox image test (`.npm-cache/bin/x: Permission denied`), the image test (`args.jsonl` missing) and the image service test (`PermissionError` for `sd-cli`). All five wrote stand-in programs (or the sandbox's `/work`) into `/tmp` and ran them there; the server's `/tmp` does not allow running programs (`noexec`), which even root cannot override. CoreAI itself is not affected: the updater and installer run their scripts through `bash`, and sandbox runs use `var/ember_py`. The five tests now take a temporary folder where a small probe program really runs: `TMPDIR`, `/tmp`, `/var/tmp`, `/dev/shm`, then the project's `var/cache` (`scripts/lib/exec-tmp.sh`, `scripts/lib/coreai_exec_tmp.py`). Nothing was weakened; the tests check exactly what they checked before.

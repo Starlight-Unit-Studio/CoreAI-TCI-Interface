@@ -1,0 +1,29 @@
+COREAI: TCI INTERFACE // CHANGELOG 0.8.38
+Datum: 30.11.2026
+
+EINE DATEI NACH DER VERDICHTUNG NEU LESEN BEENDET DEN LAUF NICHT MEHR
+- Ein Projektlauf mit einem externen Core stoppte nach 13 Schritten: "Ich
+  habe dieselben Projektdateien wiederholt im gleichen Stand gelesen. Der
+  Auftrag ist deshalb unterbrochen." (repeated_project_file_reads).
+- Wachsen die frueheren Werkzeugergebnisse ueber die Marke, zeigt CoreAI
+  aeltere Dateiinhalte nur noch mit Groesse und Pruefsumme und sagt dem
+  Core, er solle die Quelle bei Bedarf neu lesen. Die Schleifenbremse fuer
+  Lesevorgaenge zaehlte genau diese Wiederholungen, haengte "Lies keine
+  unveraenderte Datei erneut" an und stoppte den Lauf.
+- Eine Wiederholung zaehlt jetzt nur, solange der fruehere Lesevorgang noch
+  vollstaendig im Prompt steht; nach der Warnung darf eine verdichtete
+  Datei weiter gelesen werden. Ein Core, der Dateien neu liest, die er noch
+  sieht, wird wie bisher gestoppt.
+
+ARBEITSWEG
+- Die Gesamtschritte eines Projektlaufs heissen "Arbeitsschritte gesamt";
+  "Bildschritte gesamt" bleibt fuer Bilder.
+
+TESTS
+- reread-after-compaction-selftest.php (neu, in beiden Preflights
+  registriert). Mit dem Code von 0.8.37 faellt er mit dem Fehler des
+  Betreibers (repeated_project_file_reads nach 8 Lesevorgaengen); beide
+  Aenderungen an der Bremse und die Beschriftung werden beim Zuruecknehmen
+  erkannt.
+
+Version: 0.8.38

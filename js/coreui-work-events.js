@@ -803,8 +803,10 @@
       details.appendChild(summary);
       var definition = el('dl','');
       keys.forEach(function (key) {
+        // 0.8.38: "steps" of a project run are work steps, not image steps.
         definition.appendChild(el('dt','',event.meta.source === 'image' && key === 'step'
-          ? 'Bestätigter Bildschritt' : DETAIL_LABELS[key]));
+          ? 'Bestätigter Bildschritt'
+          : (key === 'steps' && event.meta.source !== 'image' ? 'Arbeitsschritte gesamt' : DETAIL_LABELS[key])));
         definition.appendChild(el('dd','',event.meta[key]));
       });
       if (event.time) {

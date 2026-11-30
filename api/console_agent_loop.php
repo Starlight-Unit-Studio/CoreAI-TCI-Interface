@@ -902,6 +902,16 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
   $resultCounts = [];
   $webMisses = 0;
   $fileReadSignatures = [];
+  // 0.8.38: the step of the last read of a file section, and whether the prompt the Core just saw still
+  // showed it in full (not compacted to size and hash, not the compact recovery prompt).
+  $fileReadSteps = [];
+  $readStillShown = static function (string $path, int $line) use (&$fileReadSteps, &$promptView, &$steps, &$projectCompact): bool {
+    $at = $fileReadSteps[$path][$line] ?? null;
+    if ($at === null || $projectCompact) return false;
+    $marker = (int)($promptView['marker'] ?? 0);
+    if ($at >= $marker || !array_key_exists($at, $promptView['frozen'] ?? [])) return true;
+    return $promptView['frozen'][$at] === (string)($steps[$at]['result'] ?? '');
+  };
   $fileReadContinuations = [];
   $continuedBlockedRead = false;
   $repairedExecutionClaim = false;
@@ -1013,7 +1023,7 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
     if ($treeChanged) {
       // The active source tree changed. Leave previous tool receipts intact
       // but do not feed source from the old tree back as current context.
-      $fileReadSignatures = $fileReadContinuations = [];
+      $fileReadSignatures = $fileReadContinuations = $fileReadSteps = [];
       $fileEditFailures = $pendingEdits = $fileShadows = $fileVersions = $resultCounts = [];
       foreach ($steps as $i => &$step) {
         if (($step['tool'] ?? '') === 'pfile_read') {
@@ -1054,9 +1064,13 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
       }
 
       [, $startLine] = coreui_pftools_read_target($readInput);
+      // 0.8.38: a reread counts only while the earlier read is still shown in full. After the prompt
+      // compacted it to size and hash ("lies die Quelle bei Bedarf erneut"), reading it again is what
+      // CoreAI asked for; counting it stopped runs with repeated_project_file_reads.
       $repeatedFileReads = ($fileReadSignatures[$filePath][$startLine] ?? '') === $readSignature
-        ? $repeatedFileReads + 1 : 0;
+        && $readStillShown($filePath, $startLine) ? $repeatedFileReads + 1 : 0;
       $fileReadSignatures[$filePath][$startLine] = $readSignature;
+      $fileReadSteps[$filePath][$startLine] = $lastStep;
       if ($repeatedFileReads > 0) {
         $steps[$lastStep]['result'] .= "\n[CoreAI: Diese Datei wurde bereits im gleichen Stand gelesen. "
           . "Nutze die vorliegenden Dateiinhalte jetzt fuer die naechste Aenderung oder eine konkrete Pruefung. "
@@ -1257,7 +1271,8 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
       $nextPath = coreui_agent_file_target($nextTool);
       $nextLine = $nextKind === 'pfile_read' ? coreui_pftools_read_target((string)$nextTool['input'])[1] : 0;
       if (in_array($nextKind, ['pvcs_branch','pvcs_merge'], true)
-          || ($nextKind === 'pfile_read' && isset($fileReadSignatures[$nextPath][$nextLine]))
+          || ($nextKind === 'pfile_read' && isset($fileReadSignatures[$nextPath][$nextLine])
+            && $readStillShown($nextPath, $nextLine))
           || $readDecision['kind'] === 'invalid') {
         $stopReason = 'repeated_project_file_reads';
         $record('tool','error','Projektarbeit nach unveränderten Dateilesevorgängen unterbrochen',
