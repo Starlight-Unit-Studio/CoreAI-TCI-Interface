@@ -28,6 +28,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
+# 0.8.37: stand-in programs run from a folder that allows it (a hardened host mounts /tmp noexec).
+sys.path.insert(0, str(ROOT / 'scripts' / 'lib'))
+from coreai_exec_tmp import exec_tmp_base  # noqa: E402
+EXEC_TMP = exec_tmp_base(ROOT)
 sys.path.insert(0, str(ROOT / 'tools' / 'image_spike'))
 import run as spike  # noqa: E402
 
@@ -109,7 +113,7 @@ LOG = ('[INFO ] model.cpp:1426 - loading tensors completed, taking 21.40s (read:
 check(spike.timings(LOG) == {'load_s': 21.4, 'text_s': 4.2, 'sampling_s': 61.75, 'decode_s': 6.1}, 'the times: ' + str(spike.timings(LOG)))
 check(spike.timings('nothing') == {'load_s': None, 'text_s': None, 'sampling_s': None, 'decode_s': None}, 'no times: None')
 
-with tempfile.TemporaryDirectory(prefix='coreai-image-spike-') as tmp_name:
+with tempfile.TemporaryDirectory(prefix='coreai-image-spike-', dir=EXEC_TMP) as tmp_name:
     tmp = Path(tmp_name)
     (tmp / 'a.png').write_bytes(png(64, 32))
     (tmp / 'b.png').write_bytes(b'not a png')

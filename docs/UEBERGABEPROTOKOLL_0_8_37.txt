@@ -1,0 +1,63 @@
+COREAI: TCI INTERFACE // UEBERGABEPROTOKOLL 0.8.37
+Datum: 30.11.2026
+Repository: Starlight-Unit-Studio/CoreAI-TCI-Interface
+Basis: main 0.8.36 nach PR #399 (de1a94f)
+Branch: claude/bold-galileo-myoyi0
+
+AUFTRAG
+Betreiber mit fuenf Screenshots des Compose-Preflights nach dem Update auf 0.8.36
+("Preflight stopped early: 5 issue(s)").
+
+BEFUND
+- [ERROR] Update service: tests/update-runner-selftest.sh Zeile 103: /tmp/coreai-updater-test.*/
+  opt/ember-coreui/scripts/coreai-updater.sh: Keine Berechtigung.
+- [ERROR] Uninstallation: host runner self-test failed: Compose down missing (die Ersatz-docker
+  in /tmp lief nicht, also wurde nichts protokolliert).
+- [ERROR] Sandbox-Image-self-test: .npm-cache/bin/x: Permission denied (das /work der Sandbox kam
+  aus einem /tmp-Ordner des Hosts; noexec gilt im Bind-Mount weiter).
+- [ERROR] Image test-self-test: args.jsonl fehlt (das Ersatz-sd-cli in /tmp lief nicht).
+- [ERROR] Image service-self-test: PermissionError fuer /tmp/coreai-image-service-*/sd-cli.
+- Gemeinsame Ursache: /tmp ist auf dem Server mit noexec eingehaengt (root bekommt beim Start
+  einer frisch ausfuehrbar gemachten Datei "Permission denied"; das erklaert nur noexec). Im
+  Preflight von 0.8.34 liefen dieselben Tests noch, die Einhaengung hat sich also auf dem Server
+  geaendert. CoreAI selbst ist nicht betroffen: coreai-updater.sh startet setup.sh mit bash,
+  Installer und Updater ebenso, Sandbox-Laeufe und Prozesse nutzen var/ember_py.
+
+UMSETZUNG
+- scripts/lib/exec-tmp.sh (coreai_exec_mktemp) und scripts/lib/coreai_exec_tmp.py
+  (exec_tmp_base): erster Ordner aus TMPDIR, /tmp, /var/tmp, /dev/shm, var/cache des Projekts, in
+  dem ein Probeprogramm wirklich laeuft.
+- tests/update-runner-selftest.sh, tests/uninstall-runner-selftest.sh, scripts/image-spike-
+  selftest.py, scripts/image-service-selftest.py, scripts/sandbox-image-selftest.py nutzen ihn.
+- Beide Preflights fuehren die zwei Helfer in der Dateiliste; preflight-sync-selftest.py lehnt
+  einen festen /tmp-Ordner fuer Ersatzprogramme in diesen fuenf Tests ab.
+
+UNVERAENDERT
+- Installer, Updater, Modelfile, Datenbank, Produktcode. Die Tests pruefen dasselbe wie vorher.
+
+TESTS (in dieser Sitzung ausgefuehrt)
+- Nachgestellt mit einem tmpfs-Mount mit noexec als TMPDIR: alte image-spike- und image-service-
+  Tests fallen mit den Meldungen vom Server (args.jsonl fehlt, PermissionError sd-cli), die neuen
+  kommen daran vorbei; update-runner und uninstall-runner laufen mit TMPDIR auf noexec gruen.
+- Fehlereinbauten: Helfer ohne Probe (Bash und Python) fallen wieder mit noexec; preflight-sync
+  erkennt einen festen /tmp-Ordner und ein TemporaryDirectory ohne dir=EXEC_TMP.
+- image-service-selftest.py faellt in dieser Testumgebung weiter an "posix_spawn: setsid
+  unavailable on this platform" (Python 3.13 der Umgebung, auf main genauso, in der CI gruen);
+  sandbox-image-selftest.py ueberspringt hier die Laeufe im Image (kein Docker).
+- update-runner, uninstall-runner, host-swap, image-spike, sandbox-image, update-auto,
+  voice-service, preflight-sync, terminal-language, TCI-Sprache, Terran-Terminologie, branding,
+  cache-bust --verify, version-merge-check (0.8.36 -> 0.8.37): OK.
+- Gesamte Testreihe (alle scripts/*selftest*, tests/*) auf 20d89ef: 229 bestanden, 2 fehlgeschlagen,
+  beide auf main in derselben Umgebung genauso: browse-image-selftest.py (Playwright fuer Python
+  fehlt), image-service-selftest.py (posix_spawn setsid der Umgebung). storage-ui-selftest.cjs ist
+  seit 0.8.36 gruen.
+- GitHub-Jobs auf 20d89ef: 14 von 14 gestarteten gruen.
+
+NICHT GETESTET
+- Der Preflight auf dem echten Server.
+
+NAECHSTER SCHRITT
+- Update starten; der Preflight sollte ohne diese fuenf Fehler durchlaufen. Optional auf dem
+  Server pruefen: findmnt /tmp zeigt noexec.
+
+Version: 0.8.37

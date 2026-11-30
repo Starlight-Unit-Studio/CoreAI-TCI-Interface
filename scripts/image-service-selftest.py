@@ -29,6 +29,10 @@ import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+# 0.8.37: stand-in programs run from a folder that allows it (a hardened host mounts /tmp noexec).
+sys.path.insert(0, str(ROOT / 'scripts' / 'lib'))
+from coreai_exec_tmp import exec_tmp_base  # noqa: E402
+EXEC_TMP = exec_tmp_base(ROOT)
 
 
 def check(ok: bool, why: str) -> None:
@@ -129,7 +133,7 @@ def png(width: int, height: int) -> bytes:
         + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b'')
 
 
-with tempfile.TemporaryDirectory(prefix='coreai-image-service-') as tmp_name:
+with tempfile.TemporaryDirectory(prefix='coreai-image-service-', dir=EXEC_TMP) as tmp_name:
     tmp = Path(tmp_name)
 
     # The image service only resolves canonical and UUID-indexed account references.
