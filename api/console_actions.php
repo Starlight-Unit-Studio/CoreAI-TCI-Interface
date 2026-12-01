@@ -155,6 +155,9 @@ try {
     $characterId = trim((string)($body['character_id'] ?? ''));
     $char = chat_require_character($pdo, (int)$uid, $characterId);
     if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+    // 0.8.40: the account's Core (external, another local Core) answers, as in the chat; without this
+    // every rating reaction went to the default Core and loaded it.
+    coreui_ai_runtime_apply($pdo, (int)$uid);
     ember_prepare_background_runtime();
     $done = coreui_feedback_reply_run($pdo, (int)$uid, $sessionId, $eventId,
       (string)($char['name'] ?? 'Du'));
@@ -183,6 +186,8 @@ try {
   // the summary now (several rounds for a long chat), archive word for word.
   if ($action === 'compact') {
     if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+    // 0.8.40: "Chat komprimieren" summarises with the account's Core, like the compaction during a chat.
+    coreui_ai_runtime_apply($pdo, (int)$uid);
     @set_time_limit(900);
     $folded = 0;
     $result = ['status'=>'not_needed', 'folded'=>0, 'total'=>0];

@@ -1,4 +1,13 @@
 COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 30.11.2026
+Version main: 0.8.39, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.40).
+ZIEL 0.8.40: Die Reaktion auf eine Bewertung und "Jetzt komprimieren" nutzen
+den Core des Kontos (extern oder lokal) statt des Standard-Cores. Keine
+Migration.
+Dokument: docs/UEBERGABEPROTOKOLL_0_8_40.txt.
+Naechster Schritt: mit externem Core eine Antwort bewerten.
+Nach Merge naechste Version 0.8.41.
+--- VORHERIGER STAND ---
+COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 30.11.2026
 Version main: 0.8.38, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.39).
 ZIEL 0.8.39: Maras Handbuch (config/mara/MARA_SYSTEM_HANDBOOK.md) als kleines
 Nachschlagewerk: abgelehnte eigene Werkzeugantworten bekommen den passenden

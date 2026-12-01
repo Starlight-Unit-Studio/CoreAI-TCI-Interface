@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.39: Mara looks up her handbook for a refused tool reply and for questions about CoreAI itself.
+# CoreAI: TCI Interface 0.8.40: a rating is answered by the Core the account chats with, not by the default Core.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -251,6 +251,7 @@ UI_FILES=(
   api/mara_handbook.php
   config/mara/MARA_SYSTEM_HANDBOOK.md
   scripts/mara-handbook-selftest.php
+  scripts/feedback-core-selftest.php
   scripts/stabilize-security-selftest.php
   scripts/stabilize-history-selftest.php
   scripts/stabilize-backend-selftest.php
@@ -1634,6 +1635,15 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
   else
     mara_handbook_test_exit=$?
     fail "Mara handbook self-test (exit ${mara_handbook_test_exit}): ${mara_handbook_test:-No PHP output; inspect the PHP service logs}"
+  fi
+
+  # 0.8.40: a rating is answered by the account's Core, not by the default Core.
+  feedback_core_test=''
+  if feedback_core_test="$(compose exec -T php php -d display_errors=stderr -d log_errors=1 scripts/feedback-core-selftest.php 2>&1)"; then
+    ok 'Ratings: the reaction and "compact chat" use the Core the account chats with (external or local).'
+  else
+    feedback_core_test_exit=$?
+    fail "Feedback Core self-test (exit ${feedback_core_test_exit}): ${feedback_core_test:-No PHP output; inspect the PHP service logs}"
   fi
 
   # 0.8.34 stabilization.
