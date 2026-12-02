@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.41: the sign-in page as a Terra-Net stage with Mara, a console and what CoreAI can do.
+# CoreAI: TCI Interface 0.8.42: six skills deepened with reference plans, the user handbook and an updated Mara handbook.
 set -Eeuo pipefail
 IFS=$'\n\t'
 

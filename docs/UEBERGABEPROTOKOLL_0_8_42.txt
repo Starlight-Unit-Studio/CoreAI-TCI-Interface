@@ -1,0 +1,53 @@
+COREAI: TCI INTERFACE // UEBERGABEPROTOKOLL 0.8.42
+Datum: 02.12.2026
+Repository: Starlight-Unit-Studio/CoreAI-TCI-Interface
+Basis: main 0.8.41 nach PR #404 (517f2d1)
+Branch: claude/bold-galileo-myoyi0
+
+AUFTRAG
+Betreiber: "wir haben ja noch drei pr's ... kannste mal gucken was wir davon schon umgesetzt haben und
+das was noch nicht ist umsetzen? danach sollten wir mal die issues liste abklappern".
+
+BEFUND DER DREI ENTWURFS-PRS
+- #396 (docs: user and Mara handbooks, Stand 0.8.33): MARA_SYSTEM_HANDBOOK.md ist identisch mit der
+  Datei, die seit 0.8.39 als config/mara/MARA_SYSTEM_HANDBOOK.md nachgeschlagen wird (umgesetzt).
+  USER_HANDBOOK.md fehlte. docs/mara-handbook/SKILL_INSTRUCTIONS.md und SKILL_REFERENCE_PLANS.md sind
+  Kopien von skills/*/SKILL.md und skills/*/references/*.md (106 und 48 Dateien) und wuerden veralten;
+  die Runtime laedt die Originale.
+- #133 (Skills vertiefen, 0.5.82): nicht umgesetzt. Branch ohne gemeinsame Historie mit main (git
+  merge-base leer), Versionsdateien auf 0.5.82. Die Doku-Aenderungen des Entwurfs sind durch main
+  ueberholt (main laedt Referenzplaene seit seinem eigenen 0.5.82).
+- #69 (Pilot universal project manifest und verifiziertes ZIP, 0.5.31, abgeschaltet): durch den
+  Projektarbeitsbereich (Dateien, DATEI/DATEI_NEU/DATEI_AENDERN, AUSFUEHREN, Versionen, ZIP mit Git)
+  und gepruefte Dateikarten (SHA-256) ueberholt.
+
+UMSETZUNG
+- skills/react, nextjs, debugging, unit-testing, academic-research, threat-modeling: SKILL.md aus
+  #133; Referenzplaene neu (react/nextjs/debugging/unit-testing references/IMPLEMENTATION.md,
+  academic-research/references/NOTEBOOK_WORKFLOW.md, threat-modeling/references/STATIC_ANALYSIS.md),
+  jeweils mit dem Ladehinweis [SKILL: id/references/DATEI.md] statt der veralteten Aussage.
+- docs/COREAI_CLAUDE_SKILL_PORTABILITY.md (aktualisiert, ohne externe Links), docs/COREUI_SKILLS.md
+  (Abschnitt 0.8.42).
+- docs/USER_HANDBOOK.md aus #396, Name nach docs/PRODUCT_NAMING.md, Stand 0.8.42 (Anmeldeseite,
+  Bewertungsreaktion, mehrzeilige Befehle, Neulesen nach Verdichtung, Aenderungszaehlung,
+  Bildspeicherursachen, Mara-Handbuch).
+- config/mara/MARA_SYSTEM_HANDBOOK.md: Kopfzeilen, Teil III ohne tote Links, coreai.actions,
+  coreai.security.
+- README: Dokumentationskarte mit Benutzerhandbuch und Mara-Handbuch.
+
+UNVERAENDERT
+- Programmcode, Skill-Katalog (106 Eintraege), Loader, Modelfile, Installer, Datenbank.
+
+TESTS (in dieser Sitzung ausgefuehrt)
+- skills-selftest.php, mara-handbook-selftest.php, skill-revisions-selftest.php, branding,
+  preflight-sync, terminal-language, TCI-Sprache, Terran-Terminologie, cache-bust --verify,
+  version-merge-check (0.8.41 -> 0.8.42): OK.
+- Gesamte Testreihe (alle scripts/*selftest*, tests/*): 233 bestanden, 2 fehlgeschlagen, beide in
+  dieser Umgebung schon vorher genauso: browse-image-selftest.py (Playwright fuer Python fehlt),
+  image-service-selftest.py (posix_spawn setsid der Umgebung; in der CI gruen).
+
+NAECHSTER SCHRITT
+- Die drei Entwurfs-PRs nach Freigabe des Betreibers mit Verweis auf diesen Stand schliessen.
+- Danach die offene Issue-Liste durchgehen.
+
+Version: 0.8.42
