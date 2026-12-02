@@ -1,0 +1,72 @@
+COREAI: TCI INTERFACE // UEBERGABEPROTOKOLL 0.8.45
+Datum: 02.12.2026
+Repository: Starlight-Unit-Studio/CoreAI-TCI-Interface
+Basis: main 0.8.44 nach PR #407
+Branch: claude/bold-galileo-myoyi0
+
+ANLASS
+Issue #274. Betreiber: "arbeitsumgebung wollten wir doch mara eigentlich eh so machen wie wir es hier
+von claude code kennen ... du installierst ja auch nicht jedes mal deinen testserver neu mit mysql
+usw." und "kann mara dann auch alles benoetigte selbst installieren so wie du es mit sql datenbanken
+und allem machst?". Vorgaben (ohne Widerspruch uebernommen): eine Umgebung je Arbeitsbereich, Pause
+nach 30 Minuten, Loeschen nach 7 Tagen, einstellbar; root mit apt nur fuer Inhaber und Admin.
+
+UMSETZUNG
+- tools/ember_project_env.py (neu): Container ember-env-<projekt-id> (docker run -d --init, sleep
+  infinity), Ordner var/ember_py/envs/<id>/{work,home,manifest.json}; Befehle mit docker exec in
+  eigener Prozessgruppe (setsid, Wrapper mit trap, umask 022, PGID-Datei), Beenden per os.killpg.
+  Modus root (--user 0:0, beschreibbares System, feste Faehigkeiten) oder user (65534, --read-only).
+  Abgleich der gespeicherten Dateien mit Manifest (linksicher), prepare() mit Zuruecksetzen vor dem
+  naechsten Befehl und Rollenwechsel, tend() alle 30 s (Zuruecksetzen, Loeschen, Pause; nie bei
+  laufendem Befehl/Prozess, erneute Pruefung unter der Sperre), pause_all() beim Worker-Start.
+- tools/ember_project_runs.py: Laeufe in der Umgebung (run_in_env), wenn Migration 059 da und
+  eingeschaltet; sonst wie bisher frischer Container.
+- tools/ember_project_procs.py: Prozesse in der Umgebung (start_env, Stop mit TERM/KILL der Gruppe,
+  Abgleich in den laufenden Arbeitsordner unter der Projektsperre).
+- tools/ember_py_worker.py: pause_all vor Prozess-Thread und Hauptschleife, tend alle 30 s.
+- database/migrations/059_project_envs.sql: stu_console_project_envs.
+- api/project_env_store.php (neu): Status, Zuruecksetzen, Modus, Loeschtag, Maras Hinweis.
+- api/project_files.php: GET ?env=1, POST env_reset (CSRF). api/project_file_tools.php: Hinweis,
+  Ausfuehren-Zeile und Lauf-Notiz je nach Umgebung.
+- js/coreui-project-files.js, css/coreui-project-files.css: Zeile und Knopf unter Ausfuehren.
+- scripts/uninstall.sh: entfernt ember-env-<32 Hex> nach dem Anhalten des Workers.
+- Doku: README, CAPABILITIES, USER_HANDBOOK, OPERATIONS (Deinstallationssatz korrigiert),
+  MARA_SYSTEM_HANDBOOK (coreai.run, coreai.process, protocol.run), CHANGELOG.
+- Installer, Modelfile, Ollama unveraendert. Der Worker laeuft als root (systemd-Vorlage und
+  Container) und darf unter var/ember_py schreiben (ReadWritePaths), die Umgebungen liegen dort.
+
+GEFUNDEN UND BEHOBEN WAEHREND DER ARBEIT
+- docker exec startet mit umask 0000: ohne Korrektur waere alles, was Befehle anlegen,
+  fuer alle beschreibbar (z. B. ignoriert MariaDB solche Konfigurationsdateien). Jetzt umask 022.
+- Abgebrochener Worker: per docker exec gestartete Befehle laufen im Container weiter. Deshalb
+  pausiert der Worker beim Start alle laufenden Umgebungen.
+- Deinstallation haette die Umgebungs-Container (nicht Teil des Compose-Projekts) laufen lassen.
+- README/Operations nannten fuer das interaktive Deinstallationsskript "COREAI ENTFERNEN", das
+  Skript verlangt "COREAI UNINSTALL" (der Satz im Admin-Dialog bleibt "COREAI ENTFERNEN").
+
+TESTS (in dieser Sitzung ausgefuehrt, mit echtem Docker-Dienst und lokal gebautem ember-py:2)
+- project-env-worker-selftest.py, project-env-store-selftest.php, project-env-ui-selftest.cjs: OK.
+  Mutationen (je Datei mehrere eingebaute Fehler): alle erkannt.
+- project-runs/procs-worker-selftest.py, project-env-selftest.php, project-runs/procs/files-
+  selftest.php, UI-Tests fuer Dateien, Laeufe, Prozesse, Vorschau, Projekt: OK.
+- mara-handbook-selftest.php (neue Fragen zur Umgebung), preflight-sync, terminal-language,
+  Branding, cache-bust --verify, version-merge-check (0.8.44 -> 0.8.45): OK.
+- Gesamte Testreihe: @@SUITE@@
+- NICHT getestet: apt-Downloads (Testcontainer ohne Netz). Offline geprueft: apt-get installiert
+  ein lokal gebautes Paket mit postinst (Systemnutzer) und init-Skript; der mit service
+  gestartete Dienst laeuft unter eigenem Nutzer und antwortet ueber localhost; Paket bleibt nach
+  Pause installiert.
+
+AUF DEM SERVER PRUEFEN
+- Nach dem Update: Migration 059 laeuft mit, Worker neu gestartet. In einem Chat als Inhaber:
+  "apt-get update && apt-get install -y mariadb-server", dann "service mariadb start" und
+  "mariadb -e 'select 1'". Danach einen zweiten Befehl: Paket noch da.
+- Als normales Konto: apt wird abgelehnt (schreibgeschuetzt), npm/pip bleiben zwischen Befehlen.
+- Unter Ausfuehren: Zeile, Groesse, Zuruecksetzen.
+
+OFFEN
+- Issue #274 bleibt bis zur Pruefung auf dem Server offen (apt mit Netz).
+- Speicher je Umgebung: Standard 1024 MB (STU_EMBER_ENV_MEMORY); fuer MariaDB plus Node-Build
+  eventuell mehr einstellen.
+
+Version: 0.8.45

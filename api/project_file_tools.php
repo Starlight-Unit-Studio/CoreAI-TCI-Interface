@@ -42,6 +42,7 @@ require_once __DIR__ . '/project_files_store.php';
 require_once __DIR__ . '/project_runs_store.php';
 require_once __DIR__ . '/project_vcs_store.php';
 require_once __DIR__ . '/project_procs_store.php';
+require_once __DIR__ . '/project_env_store.php';
 
 const COREUI_PFTOOLS_READ_CHARS = 16000;
 const COREUI_PFTOOLS_HINT_FILES = 40;
@@ -326,8 +327,8 @@ function coreui_pftools_clip(string $text, int $limit = COREUI_PFTOOLS_RUN_CHARS
   return mb_substr($text, 0, $head, 'UTF-8') . "\n[... gekuerzt ...]\n" . mb_substr($text, -($limit - $head), null, 'UTF-8');
 }
 
-/** What Mara reads after a run (pure). */
-function coreui_pftools_run_result(array $run): string {
+/** What Mara reads after a run (pure). $lasting: the run used the workspace's lasting environment (0.8.45). */
+function coreui_pftools_run_result(array $run, bool $lasting = false): string {
   $text = 'Befehl: ' . $run['command'] . "\n" . coreui_pruns_summary($run);
   if (coreui_pruns_active((string)$run['status'])) {
     return $text . "\nDer Lauf ist noch nicht fertig. Das Ergebnis steht danach im Tab Dateien unter Ausfuehren.";
@@ -337,7 +338,10 @@ function coreui_pftools_run_result(array $run): string {
   if ($out !== '') $text .= "\n--- Ausgabe (stdout) ---\n" . coreui_pftools_clip($out);
   if ($err !== '') $text .= "\n--- Fehlerausgabe (stderr) ---\n" . coreui_pftools_clip($err);
   if ($out === '' && $err === '' && $run['status'] === 'done') $text .= "\n(Keine Ausgabe.)";
-  return $text . "\n(Lauf im Sandbox-Container mit den gespeicherten Projektdateien; was der Befehl an Dateien aendert, bleibt nicht erhalten.)";
+  return $text . ($lasting
+    ? "\n(Lauf in der dauerhaften Umgebung des Arbeitsbereichs mit den gespeicherten Projektdateien; was der Befehl anlegt oder "
+      . "installiert, bleibt dort fuer spaetere Befehle, ist aber nicht im Projekt gespeichert.)"
+    : "\n(Lauf im Sandbox-Container mit den gespeicherten Projektdateien; was der Befehl an Dateien aendert, bleibt nicht erhalten.)");
 }
 
 /** Split the tool input "path\nbody" (pure). */
@@ -821,7 +825,7 @@ function coreui_pftools_run(PDO $pdo, int $uid, string $sessionId, array $tool, 
       $ok = $run['status'] === 'done' && (int)$run['exit_code'] === 0;
       coreui_pftools_record($pdo, $ok ? 'success' : ($run['status'] === 'done' ? 'info' : 'error'),
         $run['status'] === 'done' ? 'Projekt ausgefuehrt, Exitcode ' . (int)$run['exit_code'] : 'Projektlauf ohne Ergebnis', ['count'=>1]);
-      return coreui_pftools_run_result($run);
+      return coreui_pftools_run_result($run, !empty(coreui_pftools_lasting($pdo, $uid, $projectId, true)['enabled']));
     }
     if (in_array($kind, ['pvcs_commit', 'pvcs_branch', 'pvcs_merge'], true)) {
       return coreui_pftools_vcs($pdo, $uid, $projectId, $kind, trim((string)$tool['input']));
@@ -935,6 +939,16 @@ function coreui_pftools_run(PDO $pdo, int $uid, string $sessionId, array $tool, 
   return 'Unbekanntes Datei-Werkzeug.';
 }
 
+/** 0.8.45 (#274): the workspace's lasting environment as Mara needs it; ['enabled' => false] when it is off or unknown. */
+function coreui_pftools_lasting(PDO $pdo, int $uid, string $projectId, bool $canRun): array {
+  if (!$canRun) return ['enabled' => false];
+  try {
+    return coreui_penv_status($pdo, $uid, $projectId);
+  } catch (Throwable $e) {
+    return ['enabled' => false];
+  }
+}
+
 /**
  * 0.7.91: the environment of the project in Mara's prompt (P10): the sandbox, the preview the
  * person sees, the processes and the process running now. $canRun: commands (Python tool and
@@ -955,9 +969,12 @@ function coreui_pftools_env_hint(PDO $pdo, int $uid, string $projectId, bool $co
       $now = '';
     }
   }
+  // 0.8.45 (#274): the workspace's lasting environment, when it is on.
+  $lasting = coreui_pftools_lasting($pdo, $uid, $projectId, $canRun || $canProcs);
   if ($compact) {
     if (!$canRun && !$canProcs) return ' Ausfuehren und Prozesse sind in diesem Chat nicht verfuegbar.';
     return ' Umgebung: Sandbox mit Python 3.12 und Node.js 24 (npm, npx) und Internet; die Person sieht Seiten im Tab Dateien unter Vorschau.'
+      . coreui_penv_hint($lasting, true)
       . ($canProcs ? ' Prozesse und Server: [PROZESS_STARTEN: befehl], [SERVER_STARTEN: port befehl], [PROZESS_AUSGABE], '
         . '[PROZESS_EINGABE: zeile], [PROZESS_BEENDEN], [SERVER_ABRUF: /pfad]. ' . $now : '');
   }
@@ -967,9 +984,12 @@ function coreui_pftools_env_hint(PDO $pdo, int $uid, string $projectId, bool $co
     return "UMGEBUNG: " . $preview . " Befehle, Tests und Prozesse sind in diesem Chat nicht verfuegbar (das Python-Werkzeug ist aus "
       . "oder auf dem Server nicht eingerichtet); sag das, statt eine Ausfuehrung zu behaupten.\n";
   }
-  $env = "UMGEBUNG: Zum Projekt gehoert ein Sandbox-Container mit Python 3.12 und Node.js 24 (npm, npx) und Internetzugang. "
-    . "Arbeitsordner sind die gespeicherten Projektdateien, das System ist schreibgeschuetzt, du arbeitest dort als einfacher Nutzer. "
-    . "Was ein Befehl an Dateien aendert, bleibt nicht erhalten; Projektdateien aenderst du mit den Werkzeugen oben. " . $preview . "\n";
+  $env = !empty($lasting['enabled'])
+    ? "UMGEBUNG: Zum Arbeitsbereich gehoert ein Sandbox-Container mit Python 3.12 und Node.js 24 (npm, npx) und Internetzugang, "
+      . "Arbeitsordner /work. Projektdateien aenderst du mit den Werkzeugen oben. " . $preview . "\n" . coreui_penv_hint($lasting, false)
+    : "UMGEBUNG: Zum Projekt gehoert ein Sandbox-Container mit Python 3.12 und Node.js 24 (npm, npx) und Internetzugang. "
+      . "Arbeitsordner sind die gespeicherten Projektdateien, das System ist schreibgeschuetzt, du arbeitest dort als einfacher Nutzer. "
+      . "Was ein Befehl an Dateien aendert, bleibt nicht erhalten; Projektdateien aenderst du mit den Werkzeugen oben. " . $preview . "\n";
   if (!$canProcs) return $env;
   return $env
     . "PROZESSE (einer je Projekt; er laeuft weiter, hoechstens 30 Minuten, und endet nach 5 Minuten, in denen niemand hinsieht):\n"
@@ -1066,7 +1086,10 @@ function coreui_pftools_hint(PDO $pdo, int $uid, string $sessionId, bool $compac
     . ($canRun ? "- [AUSFUEHREN: befehl] fuehrt einen Befehl mit den gespeicherten Dateien im Sandbox-Container aus (Python 3.12 und "
       . "Node.js 24 mit npm), zum Beispiel [AUSFUEHREN: python -m unittest -v] oder [AUSFUEHREN: npm test]; du bekommst die echte "
       . "Ausgabe und den Exitcode. "
-      . "Nach einer Aenderung fuehrst du die Tests erneut aus. Was der Befehl an Dateien aendert, bleibt nicht erhalten.\n"
+      . "Nach einer Aenderung fuehrst du die Tests erneut aus. "
+      . (!empty(coreui_pftools_lasting($pdo, $uid, $projectId, true)['enabled'])
+        ? "Was der Befehl anlegt oder installiert, bleibt in der Umgebung (siehe DAUERHAFTE UMGEBUNG).\n"
+        : "Was der Befehl an Dateien aendert, bleibt nicht erhalten.\n")
       // 0.8.17: a static page has no test suite; a run was declared blocked for want of a test.
       . "  Eine statische Webseite ohne Testsuite pruefst du selbst, zum Beispiel mit [AUSFUEHREN: node --check script.js] "
       . "oder einem kurzen Python-Befehl, der die HTML-Dateien einliest; eine fehlende Pruefung ist keine Blockade.\n" : '')

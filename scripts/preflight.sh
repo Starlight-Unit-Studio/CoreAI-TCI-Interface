@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.44: the sandbox worker never writes or removes through a link a sandboxed program put into its work directory.
+# CoreAI: TCI Interface 0.8.45: every workspace keeps a lasting work environment (installs stay; root with apt for the owner and admins), paused when idle and deleted after days without use.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -286,6 +286,12 @@ UI_FILES=(
   scripts/project-procs-worker-selftest.py
   scripts/project-procs-ui-selftest.cjs
   scripts/project-env-selftest.php
+  database/migrations/059_project_envs.sql
+  api/project_env_store.php
+  tools/ember_project_env.py
+  scripts/project-env-store-selftest.php
+  scripts/project-env-worker-selftest.py
+  scripts/project-env-ui-selftest.cjs
   api/model_provider.php
   scripts/external-provider-selftest.php
   scripts/external-provider-ui-selftest.cjs
@@ -373,6 +379,7 @@ UI_FILES=(
   database/migrations/013_console_agent_runs.sql
   database/migrations/057_task_journal.sql
   database/migrations/058_project_file_history.sql
+  database/migrations/059_project_envs.sql
   api/console_task_journal.php
   scripts/task-journal-selftest.php
   api/console_work_events.php
@@ -718,6 +725,15 @@ if project_procs_worker_test="$(python3 "$PROJECT_ROOT/scripts/project-procs-wor
   ok 'Project process worker self-test passed.'
 else
   fail "Project processes worker-self-test: ${project_procs_worker_test:-Unknown error}"
+fi
+
+# 0.8.45 (#274): the lasting work environment per workspace; with Docker and the sandbox image real
+# environments in user and root mode (installs stay, pause, localhost, process groups, reset).
+project_lasting_env_worker_test=''
+if project_lasting_env_worker_test="$(python3 "$PROJECT_ROOT/scripts/project-env-worker-selftest.py" 2>&1)"; then
+  ok 'Lasting work environment worker self-test passed.'
+else
+  fail "Lasting work environment worker self-test: ${project_lasting_env_worker_test:-Unknown error}"
 fi
 
 # 0.7.79: the Dockerfile, one tag everywhere and, with Docker, Node.js tests behind the sandbox walls.
@@ -1748,6 +1764,15 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     fail "Project environment self-test (exit ${project_env_test_exit}): ${project_env_test:-No PHP output; inspect the PHP service logs and container OOM/kill events}"
   fi
 
+  # 0.8.45 (#274): the lasting work environment as the tab Dateien and Mara see it (status, reset, mode, hint).
+  project_lasting_env_test=''
+  if project_lasting_env_test="$(compose exec -T php php -d display_errors=stderr -d log_errors=1 scripts/project-env-store-selftest.php 2>&1)"; then
+    ok 'Lasting work environment store self-test passed.'
+  else
+    project_lasting_env_test_exit=$?
+    fail "Lasting work environment store self-test (exit ${project_lasting_env_test_exit}): ${project_lasting_env_test:-No PHP output; inspect the PHP service logs and container OOM/kill events}"
+  fi
+
   # 0.8.11: the external OpenAI-compatible adapter (translation, permission, connection test, end to end
   # against a stand-in server on 127.0.0.1; the key never reaches a log). 0.8.15: external Cores offered
   # from the provider's list, releases per account, the turn per account, Mara's SYSTEM text.
@@ -2279,6 +2304,16 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
       fi
     else
       warn 'Project runs: UI test skipped (Playwright for Node.js is not installed).'
+    fi
+    # 0.8.45 (#274): the lasting work environment under Ausfuehren; needs Playwright for Node.
+    if node -e "require('playwright')" >/dev/null 2>&1; then
+      if node "$PROJECT_ROOT/scripts/project-env-ui-selftest.cjs" >/dev/null 2>&1; then
+        ok 'Lasting work environment: state, size, times, reset and full environment verified in browser.'
+      else
+        fail 'Lasting work environment: UI test failed.'
+      fi
+    else
+      warn 'Lasting work environment: UI test skipped (Playwright for Node.js is not installed).'
     fi
     # 0.7.80 (P11 A): the panel Versionen in the tab Dateien; needs Playwright for Node.
     if node -e "require('playwright')" >/dev/null 2>&1; then

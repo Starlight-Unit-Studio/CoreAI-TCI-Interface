@@ -1,4 +1,13 @@
 COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 02.12.2026
+Version main: 0.8.44, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.45).
+ZIEL 0.8.45: dauerhafte Arbeitsumgebung je Arbeitsbereich (#274): Installiertes
+bleibt, root mit apt fuer Inhaber und Admin, Pause nach 30 Minuten, Loeschen nach
+7 Tagen, Zuruecksetzen im Tab Dateien. Migration 059.
+Dokument: docs/UEBERGABEPROTOKOLL_0_8_45.txt.
+Naechster Schritt: apt mit Netz auf dem Server pruefen (MariaDB installieren).
+Nach Merge naechste Version 0.8.46.
+--- VORHERIGER STAND ---
+COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 02.12.2026
 Version main: 0.8.43, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.44).
 ZIEL 0.8.44: Sicherheitskorrektur, der Sandbox-Worker schreibt und loescht
 nicht mehr durch Links im Arbeitsordner laufender Prozesse. Keine Migration.

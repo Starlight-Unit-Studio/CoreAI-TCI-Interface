@@ -36,6 +36,7 @@ import threading
 import time
 
 from ember_project_runs import safe_relpath, safe_remove, safe_write, stage_files
+import ember_project_env
 
 PROC_TABLE = "stu_console_project_procs"
 INPUT_TABLE = "stu_console_project_proc_input"
@@ -207,6 +208,8 @@ class Proc(object):
         self.owner = None
         self.flushed_at = 0.0
         self.pending = b""
+        # 0.8.45: in the workspace's lasting environment (ember_project_env.prepare result), else None.
+        self.env = None
 
     def start(self, cfg, base, files):
         """files: path => (content, sha256). Raises ValueError for an unsafe path and
@@ -218,9 +221,31 @@ class Proc(object):
         os.chmod(self.workdir, 0o777)
         stage_files(dict((p, c) for p, (c, _) in files.items()), self.workdir)
         self.staged = dict((p, s) for p, (_, s) in files.items())
+        self._spawn(docker_command(cfg, self.container, self.workdir, self.command))
+
+    def start_env(self, info):
+        """0.8.45: start the command in the workspace's lasting environment (docker exec); the files
+        are already synced by ember_project_env.prepare. FileNotFoundError without docker."""
+        self.env = info
+        self.workdir = info["paths"]["work"]
+        self.staged = ember_project_env.read_manifest(info["paths"])
+        self._spawn(ember_project_env.exec_command(info["project_id"], info["mode"], self.command,
+                                                   "p%d" % self.id, interactive=True))
+
+    def target(self):
+        """The container the preview's requests go to."""
+        return ember_project_env.container_name(self.env["project_id"]) if self.env else self.container
+
+    def confirm_end(self, stop_container):
+        """After the program ended by itself: is its sandbox gone (own container) or the program
+        ended (environment, which keeps running)?"""
+        if self.env:
+            return True
+        return stop_container(self.container)
+
+    def _spawn(self, line):
         self.synced = time.monotonic()
-        self.popen = subprocess.Popen(docker_command(cfg, self.container, self.workdir, self.command),
-                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.popen = subprocess.Popen(line, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         self.started = time.monotonic()
         # Input never blocks the manager: what the program does not read yet waits in self.pending.
         os.set_blocking(self.popen.stdin.fileno(), False)
@@ -281,6 +306,8 @@ class Proc(object):
 
     def stop(self, stop_container, grace=STOP_GRACE):
         """SIGTERM through the init, SIGKILL after `grace` seconds. Returns (exit code, confirmed)."""
+        if self.env:
+            return self._stop_in_env(grace)
         try:
             subprocess.run(["docker", "stop", "-t", str(int(grace)), self.container],
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=grace + 20)
@@ -301,9 +328,47 @@ class Proc(object):
         self.wait_output()
         return rc, confirmed
 
+    def _stop_in_env(self, grace):
+        """0.8.45: TERM to the program's process group in the environment, KILL after grace; the
+        environment keeps running. A program ended by KILL reports 137 as before."""
+        pid, mode, tag = self.env["project_id"], self.env["mode"], "p%d" % self.id
+        try:
+            subprocess.run(ember_project_env.kill_command(pid, mode, tag, "TERM"), stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=20)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        rc = None
+        killed = False
+        if self.popen is not None:
+            try:
+                rc = self.popen.wait(timeout=max(1, grace))
+            except subprocess.TimeoutExpired:
+                killed = True
+                try:
+                    subprocess.run(ember_project_env.kill_command(pid, mode, tag, "KILL"), stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, timeout=20)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+                try:
+                    rc = self.popen.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    self.popen.kill()
+                    rc = None
+        if killed and rc == 9:
+            rc = 137
+        self.wait_output()
+        return rc, rc is not None
+
     def sync(self, current, load):
         """Bring the work directory to the saved state: current is path => sha256, load(paths)
         returns path => content. Returns True when something changed."""
+        if self.env:
+            paths = self.env["paths"]
+            with ember_project_env.project_lock(self.env["project_id"]):
+                written, removed, _ = ember_project_env.sync_files(paths, current, load)
+            self.staged = ember_project_env.read_manifest(paths)
+            self.synced = time.monotonic()
+            return bool(written or removed)
         changed, removed = sync_plan(self.staged, current)
         if changed:
             contents = load(changed)
@@ -326,7 +391,7 @@ class Proc(object):
         if not self.port:
             return {"error": "no_port"}
         try:
-            line = fetch_command(self.container, method, self.port, path, content_type)
+            line = fetch_command(self.target(), method, self.port, path, content_type)
         except ValueError as exc:
             return {"error": str(exc)}
         try:
@@ -341,6 +406,8 @@ class Proc(object):
         return parse_fetch(done.stdout)
 
     def cleanup(self):
+        if self.env:
+            return
         if self.root:
             shutil.rmtree(self.root, ignore_errors=True)
 
@@ -480,12 +547,44 @@ class ProcManager(object):
                     out[r["path"]] = r["content"]
         return out
 
+    def use_env(self, conn):
+        """0.8.45: processes run in the workspace's lasting environment when it is switched on and
+        its table exists (migration 059)."""
+        if not ember_project_env.settings(self.cfg)["enabled"]:
+            return False
+        if getattr(self, "_env_ready", None) is None:
+            self._env_ready = ember_project_env.table_ready(conn)
+        return self._env_ready
+
     def launch(self, conn, row):
         proc = Proc(row["id"], str(row["command"]), row.get("port"))
         proc.owner = (row["project_id"], row["user_id"])
         meta = self.files_meta(conn, row)
         if not meta:
             self.finish(conn, proc, "error", None, "no_files")
+            return
+        if self.use_env(conn):
+            try:
+                info = ember_project_env.prepare(conn, self.cfg, self.base, row["project_id"], row["user_id"],
+                                                 lambda: self.files_meta(conn, row),
+                                                 lambda paths: self.files_content(conn, row, paths),
+                                                 caller=("proc", row["id"]))
+                info["project_id"] = str(row["project_id"])
+                proc.start_env(info)
+            except FileNotFoundError:
+                self.finish(conn, proc, "error", None, "docker_missing")
+                return
+            except RuntimeError as exc:
+                self.finish(conn, proc, "error", None, str(exc)[:60])
+                return
+            except ValueError as exc:
+                self.finish(conn, proc, "error", None, str(exc)[:60])
+                return
+            with conn.cursor() as cur:
+                cur.execute("UPDATE %s SET files_count=%%s, files_sha256=%%s, synced_at=NOW() WHERE id=%%s" % PROC_TABLE,
+                            (len(proc.staged), digest_meta(proc.staged), proc.id))
+            self.procs[proc.id] = proc
+            self.log("[proc %d] gestartet in der Umgebung (%s, %s): %s" % (proc.id, info["mode"], info["step"], proc.command[:80]))
             return
         contents = self.files_content(conn, row, sorted(meta))
         files = dict((p, (contents[p], meta[p])) for p in meta if p in contents)
@@ -534,7 +633,7 @@ class ProcManager(object):
         if rc is not None:
             proc.wait_output()
             self.flush(conn, proc, True)
-            status, code, error = end_state(None, rc, self.stop_container(proc.container))
+            status, code, error = end_state(None, rc, proc.confirm_end(self.stop_container))
             self.end(conn, proc, status, code, error)
             return
         reason = None
@@ -567,6 +666,8 @@ class ProcManager(object):
 
     def end(self, conn, proc, status, code, error):
         self.finish(conn, proc, status, code, error)
+        if proc.env:
+            ember_project_env.touch(conn, proc.env["project_id"])
         if error != "sandbox_stop_unconfirmed":
             proc.cleanup()
         self.procs.pop(proc.id, None)
