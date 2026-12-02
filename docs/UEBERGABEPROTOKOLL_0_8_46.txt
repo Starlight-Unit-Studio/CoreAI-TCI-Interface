@@ -1,0 +1,43 @@
+COREAI: TCI INTERFACE // UEBERGABEPROTOKOLL 0.8.46
+Datum: 02.12.2026
+Repository: Starlight-Unit-Studio/CoreAI-TCI-Interface
+Basis: main 0.8.45 nach PR #408
+Branch: claude/bold-galileo-myoyi0
+
+ANLASS
+Test des Betreibers nach 0.8.45 (Issue #274): in einem neuen Chat ohne gespeicherte Dateien sollte
+Mara apt-get update, apt-get install mariadb-server, service mariadb start und mariadb -e "SELECT
+VERSION();" nacheinander ausfuehren. Schon der erste Schritt scheiterte: "Projektdatei nicht
+verfuegbar", Grund tool_result_error, danach repeated_identical_tool_result und no_progress.
+
+URSACHE
+coreui_pruns_enqueue (api/project_runs_store.php) und coreui_pprocs_start
+(api/project_procs_store.php) lehnten einen Arbeitsbereich ohne gespeicherte Dateien mit no_files
+ab; Mara bekam "das Projekt hat noch keine Dateien" und wiederholte den Befehl. Der Worker
+(process_run, ProcManager.launch) und die Seite (Knoepfe nur mit Dateien) hatten dieselbe Annahme.
+Fuer frische Container pro Befehl war das sinnvoll, fuer die dauerhafte Umgebung nicht.
+
+UMSETZUNG
+- api/project_env_store.php: coreui_penv_enabled() (eingeschaltet und Migration 059 vorhanden).
+- api/project_runs_store.php, api/project_procs_store.php: die Pruefung auf Dateien nur noch ohne
+  dauerhafte Umgebung.
+- tools/ember_project_runs.py (process_run), tools/ember_project_procs.py (launch): ohne Dateien in
+  der Umgebung starten, ohne Umgebung weiter no_files.
+- api/project_files.php: die Dateiliste liefert env_enabled.
+- js/coreui-project-files.js: Ausfuehren und Prozesse ohne Dateien, wenn die Umgebung an ist;
+  Versionen und ZIP weiter nur mit Dateien.
+- Doku: README, CAPABILITIES, USER_HANDBOOK, MARA_SYSTEM_HANDBOOK (coreai.run), CHANGELOG.
+- Keine Migration. Installer, Modelfile, Ollama unveraendert.
+
+TESTS (IN DIESER SITZUNG AUSGEFUEHRT)
+- scripts/project-env-store-selftest.php (SQLite): OK.
+- scripts/project-env-worker-selftest.py mit echtem Docker und ember-py:2: OK.
+- scripts/project-env-ui-selftest.cjs (Playwright): OK.
+- Mutationspruefungen: 13 von 13 eingebauten Fehlern erkannt (Store 6, Worker 4, Seite 3).
+- Bestehende Tests, php -l, Preflight-Sync, Terminalsprache, Branding, Cache-Bust und
+  Versionspruefung: siehe PR.
+- Nicht testbar hier: apt-Downloads von den Debian-Spiegeln (Testcontainer ohne Netz).
+
+NAECHSTER SCHRITT
+Nach dem Update denselben Auftrag an Mara noch einmal senden (oder "Erneut versuchen"). Laeuft
+MariaDB mit Netz, kann Issue #274 geschlossen werden.

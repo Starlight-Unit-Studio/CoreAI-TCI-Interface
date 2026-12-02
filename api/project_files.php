@@ -206,7 +206,8 @@ try {
       exit;
     }
     if ($path !== '') stu_json(['ok'=>true, 'file'=>coreui_pfiles_get($pdo, $uid, $projectId, $path)]);
-    stu_json(['ok'=>true] + coreui_pfiles_list($pdo, $uid, $projectId) + ['csrf_token'=>stu_csrf_token()]);
+    stu_json(['ok'=>true] + coreui_pfiles_list($pdo, $uid, $projectId) + ['env_enabled'=>coreui_penv_enabled($pdo),
+      'csrf_token'=>stu_csrf_token()]);
   }
 
   if ($method !== 'POST') stu_json(['ok'=>false, 'error'=>'method_not_allowed'], 405);

@@ -18,11 +18,16 @@ worker start pauses what an earlier worker left running; a reset removes contain
 Stand-ins: a pending reset or a changed role is carried out before the next command unless another
 command of the workspace runs; tend re-checks under the lock. No network is needed (apt downloads are
 not covered here).
+0.8.46: a workspace without saved files (a fresh chat) runs commands and processes in its environment
+(stand-ins for the run and the process start, and a real empty environment); without the environment it
+is still refused with no_files.
 """
 import os
 import shutil
 import subprocess
 import sys
+import contextlib
+import io
 import tempfile
 import time
 
@@ -336,6 +341,61 @@ check(0 < worker.index("ember_project_env.pause_all(conn") < worker.index("ember
       and worker.index("ember_project_env.pause_all(conn") < worker.index("while not _STOP:"),
       "the worker pauses the environments at its start, before processes and runs")
 
+# 0.8.46: a workspace without saved files (a fresh chat, "apt-get update" first) runs in the environment.
+real_runs = dict((k, getattr(runs, k)) for k in ("env_ready", "load_files", "run_in_env", "finish_run", "run_command"))
+real_env = dict((k, getattr(env, k)) for k in ("prepare", "touch", "measure"))
+seen, finished = [], []
+try:
+    runs.load_files = lambda c, run: {}
+    runs.finish_run = lambda c, run_id, pid, result: finished.append(result)
+    runs.run_command = lambda *a, **kw: seen.append("sandbox") or {"status": "done", "stdout": "", "stderr": "", "exit_code": 0,
+                                                                     "duration_ms": 1, "error": None, "files_count": 0, "files_sha256": ""}
+    env.prepare = lambda c, cfg, base, project_id, user_id, load_meta, load_content, caller=None: seen.append(
+        ("prepare", project_id, load_meta(), load_content([]), caller)) or {"mode": "root", "paths": {}, "blocked": [], "step": "created"}
+    runs.run_in_env = lambda cfg, run_id, info, command, cancelled=None: seen.append(("exec", info["project_id"], command)) or {
+        "status": "done", "stdout": "Hit:1 deb.debian.org\n", "stderr": "", "exit_code": 0, "duration_ms": 5, "error": None}
+    env.touch = lambda c, pid: None
+    env.measure = lambda c, base, pid, mode: 0
+    run = {"id": 21, "project_id": PA, "user_id": 7, "command": "apt-get update"}
+    runs.env_ready = lambda c, cfg: True
+    with contextlib.redirect_stdout(io.StringIO()):
+        lasting = runs.process_run(None, {}, run, "/nonexistent", None)
+    check(seen == [("prepare", PA, {}, {}, ("run", 21)), ("exec", PA, "apt-get update")] and lasting["status"] == "done"
+          and lasting["exit_code"] == 0 and lasting["files_count"] == 0 and finished == [lasting],
+          "a workspace without saved files runs its command in the environment: %r %r" % (seen, lasting))
+    seen, finished = [], []
+    runs.env_ready = lambda c, cfg: False
+    with contextlib.redirect_stdout(io.StringIO()):
+        refused_run = runs.process_run(None, {}, run, "/nonexistent", None)
+    check(seen == [] and refused_run["status"] == "error" and refused_run["error"] == "no_files" and finished == [refused_run],
+          "without the environment a workspace without files is still refused: %r" % refused_run)
+    # The process start: the same in the process manager.
+    started, ended = [], []
+    real_start_env = procs.Proc.start_env
+    procs.Proc.start_env = lambda self, info: started.append((self.id, info["project_id"])) or setattr(self, "staged", {})
+    try:
+        for lasting_on in (True, False):
+            seen = []
+            mgr = procs.ProcManager(None, {}, "/nonexistent", lambda name: True, 1, log=lambda text: None)
+            mgr.files_meta = lambda c, row: {}
+            mgr.files_content = lambda c, row, paths: {}
+            mgr.use_env = lambda c, on=lasting_on: on
+            mgr.finish = lambda c, proc, status, code, error: ended.append((proc.id, status, error))
+            mgr.launch(Conn(), {"id": 31, "command": "service mariadb start && sleep infinity", "port": None, "project_id": PA, "user_id": 7})
+            if lasting_on:
+                check(started == [(31, PA)] and 31 in mgr.procs and ended == [] and seen == [("prepare", PA, {}, {}, ("proc", 31))],
+                      "a process starts in the environment of a workspace without saved files: %r %r" % (started, ended))
+            else:
+                check(started == [(31, PA)] and 31 not in mgr.procs and ended == [(31, "error", "no_files")] and seen == [],
+                      "without the environment a process in a workspace without files ends with no_files: %r" % ended)
+    finally:
+        procs.Proc.start_env = real_start_env
+finally:
+    for k, v in real_runs.items():
+        setattr(runs, k, v)
+    for k, v in real_env.items():
+        setattr(env, k, v)
+
 
 # --- Real environments (Docker and ember-py:2) -------------------------------------------------------------
 def docker_ready():
@@ -360,9 +420,9 @@ if docker_ready():
     base = tempfile.mkdtemp(prefix="coreai-env-")
     os.chmod(base, 0o755)
     cfg = {"STU_EMBER_PY_IMAGE": "ember-py:2", "STU_EMBER_PROJECT_RUN_TIMEOUT": "60"}
-    ids = {"user": "c" * 32, "root": "d" * 32}
+    ids = {"user": "c" * 32, "root": "d" * 32, "empty": "f" * 32}
     try:
-        for mode, pid in sorted(ids.items()):
+        for mode, pid in sorted((m, p) for m, p in ids.items() if m != "empty"):
             p = env.env_paths(base, pid)
             env.ensure_dirs(p)
             env.sync_files(p, {"app.py": "1", "index.html": "2"},
@@ -438,6 +498,20 @@ if docker_ready():
             check(orphan["stdout"].split() == ["0", "da"], mode + ": without the left-over command, with everything installed: %r" % orphan)
             check(env.remove_env(base, pid) and env.container_state(pid) == "missing" and not os.path.exists(p["root"]),
                   mode + ": a reset removes container and folders")
+        # 0.8.46: a fresh chat without saved files: the environment starts empty, a command and a server run in it.
+        pid = ids["empty"]
+        info = env.prepare(Conn(), cfg, base, pid, 7, lambda: {}, lambda ps: {}, caller=("run", 1))
+        check(info["mode"] == "root" and info["written"] == [] and os.listdir(info["paths"]["work"]) == [],
+              "an environment without saved files starts empty: %r" % os.listdir(info["paths"]["work"]))
+        info["project_id"] = pid
+        empty = runs.run_in_env(cfg, 16, info, "id -u; ls -A /work | wc -l; mkdir -p db && echo angelegt > db/x && cat db/x")
+        check(empty["exit_code"] == 0 and empty["stdout"].split() == ["0", "0", "angelegt"], "a command runs in the empty environment: %r" % empty)
+        server = procs.Proc(9300, "python3 -m http.server 8000", 8000)
+        server.start_env(info)
+        check(wait_for(lambda: server.fetch("GET", "/db/x").get("body") == b"angelegt\n"), "a server runs in it and serves what a command made")
+        rc, confirmed = server.stop(None, grace=2)
+        check(confirmed and rc == 143, "and ends with its real exit code: %r" % rc)
+        check(env.remove_env(base, pid), "the empty environment is removed")
         # Uninstall removes CoreAI's environments (they are not part of the Compose project) and nothing else.
         import re
         source = open(os.path.join(ROOT, "scripts", "uninstall.sh"), encoding="utf-8").read()
@@ -460,6 +534,7 @@ if docker_ready():
         shutil.rmtree(base, ignore_errors=True)
     sandbox = ("echte Umgebungen in ember-py:2 (venv, Home und Build bleiben, Pause, System schreibgeschuetzt bzw. als root beschreibbar, "
                "Dienstnutzer, apt-Paket mit Dienst ohne Netz, umask 022, Server ueber localhost, Abgleich, Beenden, Zeitlimit, Abbruch, "
-               "Prozessgruppe, Exitcode, Pause beim Worker-Start, Zuruecksetzen, Deinstallation)")
+               "Prozessgruppe, Exitcode, Pause beim Worker-Start, Zuruecksetzen, leerer Arbeitsbereich, Deinstallation)")
 
-print("CoreAI Arbeitsumgebung (Worker): Namen, Einstellungen, Modus, Docker-Zeilen, Lebenszyklus, Abgleich, Datenbankseite OK; " + sandbox)
+print("CoreAI Arbeitsumgebung (Worker): Namen, Einstellungen, Modus, Docker-Zeilen, Lebenszyklus, Abgleich, Datenbankseite, "
+      "Befehl und Prozess ohne gespeicherte Dateien OK; " + sandbox)

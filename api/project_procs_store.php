@@ -153,9 +153,12 @@ function coreui_pprocs_start(PDO $pdo, int $uid, string $projectId, $command, $p
   $project = coreui_pfiles_require($pdo, $uid, $projectId);
   $command = coreui_pruns_command($command);
   $port = coreui_pprocs_port($port);
-  $st = $pdo->prepare('SELECT COUNT(*) FROM stu_console_project_files WHERE project_id=? AND user_id=?');
-  $st->execute([$project['id'], $uid]);
-  if ((int)$st->fetchColumn() === 0) throw new RuntimeException('no_files');
+  // 0.8.46: in the lasting environment a process needs no saved files.
+  if (!coreui_penv_enabled($pdo)) {
+    $st = $pdo->prepare('SELECT COUNT(*) FROM stu_console_project_files WHERE project_id=? AND user_id=?');
+    $st->execute([$project['id'], $uid]);
+    if ((int)$st->fetchColumn() === 0) throw new RuntimeException('no_files');
+  }
   coreui_pprocs_reap($pdo, $uid);
   $st = $pdo->prepare("SELECT project_id FROM stu_console_project_procs WHERE user_id=? AND status IN ('queued','running')");
   $st->execute([$uid]);

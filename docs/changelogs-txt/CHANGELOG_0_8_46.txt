@@ -1,0 +1,33 @@
+COREAI: TCI INTERFACE // CHANGELOG 0.8.46
+Datum: 02.12.2026
+
+BEFEHLE IN EINEM ARBEITSBEREICH OHNE GESPEICHERTE DATEIEN (ISSUE #274)
+- In einem neuen Chat konnte Mara nicht mit apt-get update beginnen: der
+  Lauf wurde mit "das Projekt hat noch keine Dateien" (no_files)
+  abgelehnt, und nach dem wiederholten gleichen Befehl endete ihre Arbeit
+  ohne Fortschritt.
+- Mit eingeschalteter dauerhafter Arbeitsumgebung (Migration 059) laufen
+  Befehle und Prozesse jetzt auch vor der ersten gespeicherten Datei:
+  Mara kann zuerst Pakete installieren, eine Datenbank einrichten oder
+  ein Projekt mit npm anlegen und danach Dateien schreiben.
+- Die Seite zeigt im Tab Dateien Ausfuehren und Prozesse auch ohne
+  Dateien (Versionen und der ZIP-Download brauchen weiter Dateien).
+- Ohne Migration 059 oder mit ausgeschalteter Umgebung wird ein
+  Arbeitsbereich ohne Dateien wie bisher abgelehnt.
+- Die Dateiliste (GET api/project_files.php) sagt jetzt, ob die Umgebung
+  eingeschaltet ist (env_enabled).
+
+TESTS
+- project-env-store-selftest.php: Mara fuehrt apt-get update in einem
+  Chat ohne Dateien aus, Befehl und Prozess werden fuer einen leeren
+  Arbeitsbereich eingereiht, nichts wird dabei gespeichert; ohne
+  Migration 059 oder ausgeschaltet weiter no_files.
+- project-env-worker-selftest.py: Stellvertreter fuer Lauf und
+  Prozessstart mit und ohne Umgebung; eine echte leere Umgebung in
+  ember-py:2, in der ein Befehl Dateien anlegt und ein Server sie
+  ausliefert.
+- project-env-ui-selftest.cjs: die Knoepfe ohne Dateien mit und ohne
+  Umgebung, ein Befehl im leeren Arbeitsbereich.
+- Alle 13 eingebauten Fehler werden erkannt.
+
+Version: 0.8.46

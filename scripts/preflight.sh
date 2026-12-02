@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.45: every workspace keeps a lasting work environment (installs stay; root with apt for the owner and admins), paused when idle and deleted after days without use.
+# CoreAI: TCI Interface 0.8.46: commands and processes run in the lasting work environment also before the first saved file (apt-get update in a new chat).
 set -Eeuo pipefail
 IFS=$'\n\t'
 

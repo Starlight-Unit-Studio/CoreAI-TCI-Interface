@@ -373,10 +373,12 @@ def process_run(conn, cfg, run, base, stop):
     run_id = int(run["id"])
     pid = os.getpid()
     files = load_files(conn, run)
-    if not files:
+    # 0.8.46: in the lasting environment a command needs no saved files (apt-get, a database, npm init).
+    lasting = env_ready(conn, cfg)
+    if not files and not lasting:
         result = {"status": "error", "stdout": "", "stderr": "", "exit_code": None, "duration_ms": 0,
                   "error": "no_files", "files_count": 0, "files_sha256": files_digest({})}
-    elif env_ready(conn, cfg):
+    elif lasting:
         import ember_project_env
         meta = dict((p, hashlib.sha256(c.encode("utf-8")).hexdigest()) for p, c in files.items())
         try:

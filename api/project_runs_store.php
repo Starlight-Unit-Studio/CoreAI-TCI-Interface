@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/project_files_store.php';
+require_once __DIR__ . '/project_env_store.php';
 
 /*
  * 0.7.77 (P10 B): commands on the saved files of a project.
@@ -141,9 +142,12 @@ function coreui_pruns_enqueue(PDO $pdo, int $uid, string $projectId, $command, ?
   if (!coreui_pruns_ready($pdo)) throw new RuntimeException('project_runs_migration_required');
   $project = coreui_pfiles_require($pdo, $uid, $projectId);
   $command = coreui_pruns_command($command);
-  $st = $pdo->prepare('SELECT COUNT(*) FROM stu_console_project_files WHERE project_id=? AND user_id=?');
-  $st->execute([$project['id'], $uid]);
-  if ((int)$st->fetchColumn() === 0) throw new RuntimeException('no_files');
+  // 0.8.46: in the lasting environment a command needs no saved files (apt-get, a database, a new npm project).
+  if (!coreui_penv_enabled($pdo)) {
+    $st = $pdo->prepare('SELECT COUNT(*) FROM stu_console_project_files WHERE project_id=? AND user_id=?');
+    $st->execute([$project['id'], $uid]);
+    if ((int)$st->fetchColumn() === 0) throw new RuntimeException('no_files');
+  }
   coreui_pruns_reap($pdo, $uid, $project['id']);
   $st = $pdo->prepare("SELECT COUNT(*) FROM stu_console_project_runs WHERE user_id=? AND project_id=? AND status IN ('queued','running')");
   $st->execute([$uid, $project['id']]);

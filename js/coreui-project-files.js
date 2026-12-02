@@ -24,7 +24,7 @@
     file: null, draft: '', history: false, compare: null, query: '', results: null, folders: {},
     form: null, status: '', statusKind: '', conflict: false, busy: false, preview: null,
     run: { open: false, list: [], current: null, command: '', suggestion: '', allowed: true, ready: true, error: '', sending: false },
-    env: null,
+    env: null, envOn: false,
     proc: freshProc(), vcs: freshVcs() };
   function freshVcs() {
     return { open: false, ready: true, data: null, error: '', busy: false, message: '', view: null, form: null, merge: null };
@@ -185,7 +185,7 @@
   // --- Loading ------------------------------------------------------------------------------
   function load() {
     return getJson({ project_id: state.project }).then(function (d) {
-      state.files = d.files || []; state.bytes = d.bytes || 0; state.limits = d.limits || null;
+      state.files = d.files || []; state.bytes = d.bytes || 0; state.limits = d.limits || null; state.envOn = d.env_enabled === true;
       state.csrf = d.csrf_token || state.csrf; state.loaded = true; state.error = '';
     }).catch(function (e) { state.loaded = true; state.error = message(e); });
   }
@@ -1317,9 +1317,12 @@
       bar.appendChild(button('Vorschau', 'project-files-secondary', function () { openPreview(startPage()); },
         { id: 'projectFilesPreview' }));
     }
-    if (state.files.length) {
+    // 0.8.46: with the lasting environment commands and processes also run before the first file.
+    if (state.files.length || state.envOn) {
       bar.appendChild(button('Ausführen', 'project-files-secondary', openRuns, { id: 'projectFilesRun', 'aria-expanded': String(state.run.open) }));
       bar.appendChild(button('Prozesse', 'project-files-secondary', openProcs, { id: 'projectFilesProcs', 'aria-expanded': String(state.proc.open) }));
+    }
+    if (state.files.length) {
       bar.appendChild(button('Versionen', 'project-files-secondary', openVcs, { id: 'projectFilesVcs', 'aria-expanded': String(state.vcs.open) }));
     }
     if (state.files.length) {
@@ -1526,7 +1529,7 @@
   }
   function reset() {
     state.project = ''; state.files = []; state.file = null; state.draft = ''; state.query = ''; state.results = null;
-    state.form = null; state.compare = null; state.loaded = false; state.conflict = false; setStatus('');
+    state.form = null; state.compare = null; state.loaded = false; state.conflict = false; state.envOn = false; setStatus('');
     if (state.preview) closePreview();
     stopRunPoll();
     state.run = { open: false, list: [], current: null, command: '', suggestion: '', allowed: true, ready: true, error: '', sending: false };
