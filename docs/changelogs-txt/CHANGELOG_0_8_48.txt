@@ -1,0 +1,49 @@
+COREAI: TCI INTERFACE // CHANGELOG 0.8.48
+Datum: 02.12.2026
+
+DER PREFLIGHT BERUEHRT KEINE ARBEITSUMGEBUNGEN DES SERVERS MEHR
+- Der Selbsttest der dauerhaften Arbeitsumgebung laeuft bei jedem Update
+  und Preflight auf dem Server des Betreibers mit dem echten Docker.
+- Seine Pruefung "Worker-Start pausiert" hielt jeden laufenden
+  ember-env-*-Container an, und seine Deinstallationspruefung rief
+  remove_work_environments auf, das alle diese Container entfernt.
+- Folge: Eine pausierte Umgebung des Betreibers (MariaDB per apt-get
+  installiert) wurde beim Update auf 0.8.47 geloescht. Der naechste
+  Befehl mariadb --version legte eine frische Umgebung an und endete mit
+  Exitcode 127. Lief die Umgebung dagegen, schlug der Preflight fehl
+  ("a worker start pauses the running environment") und hielt sie an.
+- Jetzt: Die Pausenpruefung sieht nur die eigenen Testcontainer. Die
+  Deinstallationspruefung fuehrt die echte Funktion gegen einen
+  docker-Ersatz aus, der nur die Testcontainer auflistet und jede andere
+  Entfernung verweigert. Eine neue Pruefung bestaetigt, dass alle vorher
+  vorhandenen Umgebungen danach noch da sind.
+- Dateien unter /work und der Home-Ordner waren nicht betroffen;
+  Systempakete einer geloeschten Umgebung muessen neu installiert werden.
+
+MARAS ABSCHLUSSANTWORT NACH EINEM FEHLGESCHLAGENEN SCHRITT WIRD GEZEIGT
+- War der letzte Schritt eines Projektauftrags nicht erfolgreich (zum
+  Beispiel Exitcode 127) und schrieb der Core trotzdem seinen
+  Abschlussblock, wurde der Text durch "Der Projektauftrag ist noch nicht
+  abgeschlossen (Grund: task_completion_unverified) ..." ersetzt. Maras
+  richtige Erklaerung ("MariaDB ist nicht installiert") ging verloren.
+- Jetzt erscheint ihre Antwort mit demselben Hinweis wie eine einfache
+  Antwort ohne bestaetigte Schritte: Nicht jeder Werkzeugschritt ist
+  bestaetigt, deshalb gilt der Auftrag noch nicht als abgeschlossen.
+- Der Lauf bleibt unterbrochen und kann fortgesetzt werden; nichts wird
+  als abgeschlossen markiert.
+
+MARA-HANDBUCH
+- protocol.done sagt, was mit einem Abschlusstext ohne bestaetigte
+  Schritte geschieht.
+
+TESTS
+- project-env-worker-selftest.py: Pausen- und Deinstallationspruefung
+  nur fuer die eigenen Testcontainer; eine laufende und eine pausierte
+  fremde Umgebung ueberstehen den ganzen Test.
+- agent-loop-selftest.php: fehlgeschlagenes Werkzeug und DONE (Text mit
+  Hinweis, Lauf unterbrochen); mariadb --version mit Exitcode 127 und
+  DONE; der Filter fuer oeffentliche Antworten greift.
+- stabilize-loop-selftest.php: ein unbestaetigter DONE-Text mit Hinweis.
+- Alle 8 absichtlich eingebauten Fehler werden erkannt.
+
+Keine Migration. Installer, Modelfile und Ollama unveraendert.

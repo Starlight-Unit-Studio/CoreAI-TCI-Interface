@@ -421,6 +421,16 @@ if docker_ready():
     os.chmod(base, 0o755)
     cfg = {"STU_EMBER_PY_IMAGE": "ember-py:2", "STU_EMBER_PROJECT_RUN_TIMEOUT": "60"}
     ids = {"user": "c" * 32, "root": "d" * 32, "empty": "f" * 32}
+    own_names = {env.container_name(p) for p in list(ids.values()) + ["e" * 32]} | {"coreai-selftest-ember-env-" + "e" * 32}
+
+    def foreign_envs():
+        # 0.8.48: the server's own work environments, which this test must never remove. Only their names: the real
+        # worker may pause one or Mara may start one while the preflight runs.
+        out = subprocess.run(["docker", "ps", "-a", "--filter", "name=ember-env-", "--format", "{{.Names}}"],
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30).stdout.decode().split()
+        return {name for name in out if name not in own_names}
+
+    foreign_before = foreign_envs()
     try:
         for mode, pid in sorted((m, p) for m, p in ids.items() if m != "empty"):
             p = env.env_paths(base, pid)
@@ -491,8 +501,17 @@ if docker_ready():
             orphan = runs.run_in_env(cfg, 11, info, "python3 -c \"import os;print(sum(1 for d in os.listdir('/proc') if d.isdigit() and open('/proc/'+d+'/cmdline','rb').read().startswith(b'sleep\\x0030')))\"")
             check(orphan["stdout"].strip() == "1", mode + ": the left-over command runs: %r" % orphan)
             pconn = TendConn([], [], now)
-            check(pid in env.running_envs() and pid in env.pause_all(pconn, log=lambda line: None) and env.container_state(pid) == "stopped"
-                  and pconn.paused == [pid], mode + ": a worker start pauses the running environment")
+            # 0.8.48: the preflight runs this on the operator's server. The worker-start pause sees only this
+            # test's containers; before, it also stopped the person's real environments (and failed on them).
+            was_running = pid in env.running_envs()
+            real_running = env.running_envs
+            env.running_envs = lambda: [p for p in real_running() if p in ids.values()]
+            try:
+                paused_now = env.pause_all(pconn, log=lambda line: None)
+            finally:
+                env.running_envs = real_running
+            check(was_running and paused_now == [pid] and env.container_state(pid) == "stopped"
+                  and pconn.paused == [pid], mode + ": a worker start pauses the running environment: %r" % paused_now)
             check(env.ensure_container(cfg, pid, p, mode) == "started", mode + ": and the next command starts it again")
             orphan = runs.run_in_env(cfg, 12, info, "python3 -c \"import os;print(sum(1 for d in os.listdir('/proc') if d.isdigit() and open('/proc/'+d+'/cmdline','rb').read().startswith(b'sleep\\x0030')))\"; cat $HOME/notiz.txt")
             check(orphan["stdout"].split() == ["0", "da"], mode + ": without the left-over command, with everything installed: %r" % orphan)
@@ -517,10 +536,26 @@ if docker_ready():
         source = open(os.path.join(ROOT, "scripts", "uninstall.sh"), encoding="utf-8").read()
         func = re.search(r"^remove_work_environments\(\) \{.*?^\}", source, re.S | re.M).group(0)
         keep = "coreai-selftest-ember-env-" + "e" * 32
+        test_ids = []
         for name in (env.container_name("e" * 32), keep):
             subprocess.run(["docker", "run", "-d", "--name", name, "--network", "none", "ember-py:2", "sleep", "60"],
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
-        gone = subprocess.run(["bash", "-c", "die() { echo \"$1\" >&2; exit 1; }\n" + func + "\nremove_work_environments"],
+            test_ids.append(subprocess.run(["docker", "inspect", "-f", "{{.Id}}", name], stdout=subprocess.PIPE,
+                                           stderr=subprocess.DEVNULL, timeout=30).stdout.decode().strip()[:12])
+        check(all(len(i) == 12 for i in test_ids), "the uninstall test containers start: %r" % test_ids)
+        # 0.8.48: the real filter of uninstall.sh runs against the real Docker, but only this test's two containers
+        # can be listed or removed: on the operator's server it would otherwise remove every real environment.
+        allowed = " ".join(test_ids)
+        shim = ("docker() {\n"
+                "  case \"$1\" in\n"
+                "    ps) command docker \"$@\" | grep -Fx -e " + " -e ".join(test_ids) + " || true ;;\n"
+                "    rm) shift; [ \"$1\" = -f ] && shift\n"
+                "        for id in \"$@\"; do case \" " + allowed + " \" in *\" $id \"*) command docker rm -f \"$id\" ;;\n"
+                "          *) echo \"refused: $id\" >&2; return 1 ;; esac; done ;;\n"
+                "    *) echo \"refused: docker $1\" >&2; return 1 ;;\n"
+                "  esac\n"
+                "}\n")
+        gone = subprocess.run(["bash", "-c", "die() { echo \"$1\" >&2; exit 1; }\n" + shim + func + "\nremove_work_environments"],
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
         names = subprocess.run(["docker", "ps", "-a", "--format", "{{.Names}}"], stdout=subprocess.PIPE, timeout=30).stdout.decode().split()
         subprocess.run(["docker", "rm", "-f", keep], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -528,13 +563,16 @@ if docker_ready():
               "uninstall removes only CoreAI's work environment containers: %r %r" % (gone.stderr, names))
         check(source.index("stop_units\nlog 'Removing only CoreAI work environment containers.'\nremove_work_environments\n") > source.index("stop_containers\n"),
               "uninstall removes them after the worker has stopped")
+        check(foreign_before <= foreign_envs(), "the server's own work environments are all still there: %r -> %r"
+              % (sorted(foreign_before), sorted(foreign_envs())))
     finally:
         for pid in list(ids.values()) + ["e" * 32]:
             subprocess.run(["docker", "rm", "-f", env.container_name(pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         shutil.rmtree(base, ignore_errors=True)
     sandbox = ("echte Umgebungen in ember-py:2 (venv, Home und Build bleiben, Pause, System schreibgeschuetzt bzw. als root beschreibbar, "
                "Dienstnutzer, apt-Paket mit Dienst ohne Netz, umask 022, Server ueber localhost, Abgleich, Beenden, Zeitlimit, Abbruch, "
-               "Prozessgruppe, Exitcode, Pause beim Worker-Start, Zuruecksetzen, leerer Arbeitsbereich, Deinstallation)")
+               "Prozessgruppe, Exitcode, Pause beim Worker-Start, Zuruecksetzen, leerer Arbeitsbereich, Deinstallation, "
+               "fremde Umgebungen unberuehrt)")
 
 print("CoreAI Arbeitsumgebung (Worker): Namen, Einstellungen, Modus, Docker-Zeilen, Lebenszyklus, Abgleich, Datenbankseite, "
       "Befehl und Prozess ohne gespeicherte Dateien OK; " + sandbox)

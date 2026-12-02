@@ -1,0 +1,67 @@
+COREAI: TCI INTERFACE // UEBERGABEPROTOKOLL 0.8.48
+Datum: 02.12.2026
+Repository: Starlight-Unit-Studio/CoreAI-TCI-Interface
+Basis: main 0.8.47 nach PR #410
+Branch: claude/bold-galileo-myoyi0
+
+ANLASS
+Test des Betreibers nach 0.8.47: mariadb --version lief jetzt als Arbeitsschritt, endete aber mit
+Exitcode 127, obwohl MariaDB vorher in der Arbeitsumgebung installiert war. Die Antwort war der
+Standardtext "Der Projektauftrag ist noch nicht abgeschlossen (Grund:
+task_completion_unverified)". Ein manueller Preflight danach brach ab: "[ERROR] Lasting work
+environment worker self-test: Project env FAIL: root: a worker start pauses the running
+environment", "Preflight stopped early: 1 issue(s)."
+
+URSACHE
+- scripts/project-env-worker-selftest.py laeuft im Preflight auf dem Server mit dem echten Docker.
+- Die Pruefung "Worker-Start pausiert" rief ember_project_env.pause_all() auf. Das haelt jeden
+  laufenden ember-env-*-Container an, auch die echten Umgebungen des Betreibers. Lief eine echte
+  Umgebung, stimmte die Liste nicht (Test schlaegt fehl) und die Umgebung war angehalten.
+- Die Deinstallationspruefung rief remove_work_environments aus scripts/uninstall.sh auf. Diese
+  Funktion entfernt alle Container mit ember-env-<32 hex>, also auch die echten.
+- Ablauf am 02.12.: Die MariaDB-Umgebung war nach 30 Minuten ohne Nutzung pausiert; der Preflight
+  des Updates auf 0.8.47 bestand und loeschte sie dabei. Der naechste Befehl legte eine frische
+  Umgebung ohne MariaDB an (Exitcode 127). Beim manuellen Preflight lief die neue Umgebung, der Test
+  schlug fehl und hielt sie an.
+- Lokal nachgestellt mit einer fremden Umgebung ember-env-0123456789abcdef0123456789abcdef: der
+  alte Test schlaegt bei laufender Umgebung genau so fehl und loescht eine pausierte.
+- Zweiter Fehler: Nach dem fehlgeschlagenen Schritt schrieb der Core einen DONE-Block. Ohne
+  bestaetigten letzten Schritt ersetzte die Schleife den Text durch den Standardsatz; eine einfache
+  Antwort ohne Block wird dagegen seit 0.8.18 mit Hinweis gezeigt.
+
+UMSETZUNG
+- scripts/project-env-worker-selftest.py: die Pausenpruefung sieht ueber running_envs nur die
+  eigenen Testcontainer. Die Deinstallationspruefung fuehrt die echte Funktion mit einer
+  docker-Shell-Funktion aus: ps listet nur die Testcontainer, rm entfernt nur diese und verweigert
+  alles andere, jeder andere docker-Aufruf wird verweigert. Neue Pruefung: alle vorher vorhandenen
+  fremden Umgebungen sind danach noch da.
+- api/console_agent_loop.php: Bei kind 'done' ohne Nachweis wird der (bereits gefilterte) DONE-Text
+  gemerkt und mit demselben Hinweis wie task_prose_unverified ausgegeben. Der stopReason bleibt
+  task_completion_unverified, der Lauf bleibt interrupted (fortsetzbar). Leere DONE-Bloecke sind
+  weiterhin ungueltig.
+- MARA_SYSTEM_HANDBOOK protocol.done, README (aktueller Stand), CHANGELOG, txt-Changelog.
+- uninstall.sh selbst bleibt unveraendert: dort sollen alle Umgebungen entfernt werden.
+- Keine Migration. Installer, Modelfile, Ollama unveraendert.
+
+TESTS (IN DIESER SITZUNG AUSGEFUEHRT)
+- scripts/project-env-worker-selftest.py mit echtem Docker, einmal mit laufender und einmal mit
+  pausierter fremder Umgebung: OK, die fremde Umgebung ist danach unveraendert vorhanden.
+- Mutationen am Test: ohne Begrenzung der Pausenpruefung, ohne docker-Ersatz, Ersatz ohne
+  ps-Filter: alle drei erkannt, die fremde Umgebung blieb erhalten.
+- scripts/agent-loop-selftest.php und scripts/stabilize-loop-selftest.php: OK.
+- Mutationen an der Schleife: kein DONE-Zweig, immer Prosa-Text, Text ohne Hinweis, DONE ohne
+  Nachweis als abgeschlossen, kein Filter im Entscheidungsparser: alle fuenf erkannt.
+- scripts/mara-handbook-selftest.php: OK.
+- Bestehende Tests, php -l, Preflight-Sync, Terminalsprache, Branding, Cache-Bust und
+  Versionspruefung: siehe PR.
+
+HINWEIS FUER DEN BETRIEB
+- Die beim Update auf 0.8.47 geloeschte Umgebung kommt nicht zurueck: MariaDB muss in der
+  Arbeitsumgebung neu installiert werden (apt-get install -y mariadb-server). Projektdateien,
+  /work und der Home-Ordner sind nicht betroffen.
+- Bis 0.8.48 gemergt ist, keinen Preflight von 0.8.47 oder aelter laufen lassen, waehrend eine
+  Umgebung pausiert ist.
+
+NAECHSTER SCHRITT
+Nach dem Update MariaDB von Mara neu installieren lassen und mariadb --version erneut pruefen.
+Nach Merge naechste Version 0.8.49.

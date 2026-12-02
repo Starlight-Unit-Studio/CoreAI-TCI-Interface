@@ -249,6 +249,10 @@ $stillOpen = sl_run("[DATEI_AENDERN: app.js]\n<<<<<<< SUCHEN\nlet a = 1;\n======
     default => 'Die Datei app.js wurde NICHT geaendert: Block 1: der SUCHEN-Text kommt nicht in der Datei vor.'});
 sl_test(($stillOpen['loop']['outcome'] ?? '') === 'interrupted' && ($stillOpen['loop']['reason'] ?? '') === 'task_completion_unverified',
   'F7: a run of another file does not clear the rejected change of app.js');
+// 0.8.48: the unconfirmed DONE text is shown with the note, not replaced by the generic sentence.
+sl_test(($stillOpen['loop']['out'] ?? '') === "Fertig.\n\nNicht jeder Werkzeugschritt dieses Auftrags ist bestätigt, deshalb gilt "
+    . 'er noch nicht als abgeschlossen. Bereits bestätigte Projektdateien bleiben gespeichert; die Details stehen im Arbeitsweg.',
+  'F7: the unconfirmed DONE text is shown with the note: ' . json_encode($stillOpen['loop']['out'] ?? null));
 
 // --- F8: file changed meanwhile, missing file ----------------------------------------------------
 $changed = sl_run("[DATEI_AENDERN: app.js]\n<<<<<<< SUCHEN\nlet a = 1;\n=======\nlet a = 2;\n>>>>>>> ERSETZEN\n[/DATEI_AENDERN]",

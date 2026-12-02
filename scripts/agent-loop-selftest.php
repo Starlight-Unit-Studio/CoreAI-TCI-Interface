@@ -787,9 +787,34 @@ $unverified=coreui_agent_loop_run('[DATEI: style.css]',
   static fn(array $tool):string=>'Das ging nicht: Datei nicht verfügbar.',
   static function(string $kind,string $state,string $title,array $meta):void {},
   static fn():bool=>false);
+// 0.8.48: the run is still not finished, but Mara's DONE text is shown with the note instead of being
+// replaced by the generic sentence (her answer to "mariadb --version" with exit code 127 was lost).
+$unverifiedNote = 'Nicht jeder Werkzeugschritt dieses Auftrags ist bestätigt, deshalb gilt er noch nicht als abgeschlossen.';
 loop_test(($unverified['outcome']??'')==='interrupted'
-  && str_contains((string)$unverified['out'],'noch nicht abgeschlossen'),
-  'a model cannot finish after an actual failed tool');
+  && str_starts_with((string)$unverified['out'],"Die Datei existiert sicher.\n\n" . $unverifiedNote)
+  && !str_contains((string)$unverified['out'],'COREUI_TASK_DONE')
+  && !str_contains((string)$unverified['out'],'task_completion_unverified'),
+  'a model cannot finish after an actual failed tool; its DONE text is shown with the note: '
+    . json_encode($unverified['out'] ?? null));
+
+// 0.8.48: a failed command (exit code 127) followed by DONE. Mara's explanation reaches the person, the run
+// stays interrupted, and tool markers in the DONE text are not shown as text.
+$exit127Prompts = [];
+$exit127 = coreui_agent_loop_run('[AUSFUEHREN: mariadb --version]',
+  ['tool'=>'prun','input'=>'mariadb --version'],'BASIS',$projectFileTools,0,
+  static function(string $prompt) use (&$exit127Prompts,$taskDone):?string {
+    $exit127Prompts[] = $prompt;
+    return $taskDone("MariaDB ist in der Arbeitsumgebung nicht installiert: `mariadb --version` endete mit Exitcode 127.[INTERN]");
+  },
+  static fn(array $tool):string=>"Exitcode 127\nbash: mariadb: command not found",
+  static function(string $kind,string $state,string $title,array $meta):void {},
+  static fn():bool=>false, null, null, null, null,
+  // The shown text passes the public-reply filter (the decision parser applies it to DONE text).
+  static fn(string $text):string=>str_replace('[INTERN]','',$text));
+loop_test(($exit127['outcome']??'')==='interrupted' && count($exit127Prompts)===1
+  && ($exit127['out']??'')==="MariaDB ist in der Arbeitsumgebung nicht installiert: `mariadb --version` endete mit Exitcode 127.\n\n"
+    . $unverifiedNote . ' Bereits bestätigte Projektdateien bleiben gespeichert; die Details stehen im Arbeitsweg.',
+  'a failed command and DONE: Mara\'s explanation with the note, the run is not finished: ' . json_encode($exit127));
 
 // Escalation to the browser worker mid-way.
 [$r, $tools] = $run(['[BROWSE: Ollama Bibliothek gemma4 Tags lesen]'], '[WEB: gemma4 tags]');
