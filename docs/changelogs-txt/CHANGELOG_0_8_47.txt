@@ -46,6 +46,8 @@ TESTS
 - project-env-store-selftest.php: der [PY]-Hinweis in beiden Modi und im
   kurzen Text.
 - work-events-ui-selftest.js: Titel und Erklaerungen der neuen Schritte.
-- Alle 17 eingebauten Fehler werden erkannt.
+- project-env-selftest.php und stabilize-backend-selftest.php folgen dem
+  umgebauten Quelltext.
+- Alle 18 eingebauten Fehler werden erkannt.
 
 Version: 0.8.47

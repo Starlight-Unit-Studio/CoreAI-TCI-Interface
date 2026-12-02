@@ -46,7 +46,10 @@ TESTS (IN DIESER SITZUNG AUSGEFUEHRT)
 - scripts/agent-loop-selftest.php: OK.
 - scripts/project-env-store-selftest.php (SQLite): OK.
 - scripts/work-events-ui-selftest.js: OK.
-- Mutationspruefungen: 17 von 17 eingebauten Fehlern erkannt.
+- scripts/project-env-selftest.php und scripts/stabilize-backend-selftest.php: wortwoertliche
+  Quelltextpruefungen an den Umbau angepasst (Werkzeugliste als Variable, erlaubte Werkzeuge im
+  Stream einmal berechnet); OK.
+- Mutationspruefungen: 18 von 18 eingebauten Fehlern erkannt.
 - Bestehende Tests, php -l, Preflight-Sync, Terminalsprache, Branding, Cache-Bust und
   Versionspruefung: siehe PR.
 - Nicht testbar hier: das Verhalten des externen Cores (gpt-6-luna) auf die Korrektur; die

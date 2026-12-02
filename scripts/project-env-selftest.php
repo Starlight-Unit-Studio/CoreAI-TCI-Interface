@@ -129,7 +129,7 @@ env_test(ember_strip_stray_tool_markers("Ich starte ihn.\n[SERVER_STARTEN: 8000 
 // --- Wiring (static) -----------------------------------------------------------------------------------
 env_test(str_contains($chatSource, "|| in_array(\$tool['tool'], COREUI_PFTOOLS_PROC_KINDS, true)) {")
   && str_contains($chatSource, "if (ember_py_enabled() && coreui_pruns_ready(stu_pdo()) && coreui_pprocs_ready(stu_pdo())) array_push(\$tools, ...COREUI_PFTOOLS_PROC_KINDS);")
-  && str_contains($chatSource, "'pvcs_commit', 'pvcs_branch', 'pvcs_merge'],\n        COREUI_PFTOOLS_PROC_KINDS))));")
+  && str_contains($chatSource, "'pvcs_commit', 'pvcs_branch', 'pvcs_merge'],\n        COREUI_PFTOOLS_PROC_KINDS)));\n    \$loopTool ??= coreui_agent_next_tool(\$out, \$loopTools);")
   && substr_count($chatSource, "coreui_pftools_project(\$pdo,\$uid,(string)\$consoleSessionId) !== ''") >= 2
   && substr_count($chatSource, "coreui_pftools_outside_hint(\$pdo,\$channel,\$uid,") >= 2,
   'chat.php: dispatch, offered with Python and migration 048, first step, one shared file-tool hint in both normal and project chat prompts');

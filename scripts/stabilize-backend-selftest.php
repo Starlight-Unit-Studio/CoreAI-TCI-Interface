@@ -559,7 +559,8 @@ stab_test(str_contains($generate, "?array \$projectDecision = null,\n  ?string \
   && str_contains($generate, "if (\$projectDecision !== null && is_string(\$firstReply) && trim(\$firstReply) !== '') \$out = \$firstReply;")
   && strpos($generate, "if (\$projectDecision !== null) {\n    // The stream already checked this complete decision.")
     < strpos($generate, "\$out = ember_call_ollama(\$primaryModel, \$sys, \$u, ember_timeout_for_model(\$primaryModel),")
-  && str_contains($streamSource, "\$firstTool = ember_agent_loop_first_tool(\$reply, ember_agent_allowed_tools((int)\$uid, \$sessionId,")
+  && str_contains($streamSource, "\$firstTool = ember_agent_loop_first_tool(\$reply, \$firstAllowedTools());")
+  && str_contains($streamSource, "return \$firstAllowed ??= ember_agent_allowed_tools((int)\$uid, \$sessionId,\n      coreui_agent_browse_available(null, ember_browse_enabled()));")
   && str_contains($streamSource, "        \$projectDecision,\n        \$firstReply\n      );"),
   'the reply path starts the loop from the stream\'s decision and skips its own first call and plan check');
 
