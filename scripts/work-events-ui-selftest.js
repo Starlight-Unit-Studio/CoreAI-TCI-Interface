@@ -278,6 +278,12 @@ assert(coreWording.textContent.includes('Ich bereite meine Antwort vor. Sie ist 
   && coreWording.textContent.includes('Ich konnte meine Antwort nicht vollständig abschließen. Ich prüfe die Ursache.'),
   'the #115 sentences are phrased naturally');
 assert.equal(work.displayTitle('Modellstream gestartet'),'Ich bearbeite deine Anfrage');
+// 0.8.43 (#115): a loaded skill reads as a work instruction with its real name, not as a tool.
+assert.equal(work.displayTitle('Skill geladen: werkzeuge'),'Arbeitsanleitung geladen (werkzeuge)');
+assert.equal(work.displayTitle('Skill geladen: ger-language'),'Arbeitsanleitung geladen (ger-language)');
+assert.equal(work.displayTitle('Schritt 1 von 6: Skill geladen'),'Schritt 1 von 6: Arbeitsanleitung geladen');
+assert.equal(work.displayTitle('Skill geladen'),'Arbeitsanleitung geladen');
+assert.equal(work.displayTitle('Skill geladen: <b>x</b>'),'Skill geladen: <b>x</b>','only a real skill id is named');
 assert.equal(work.normalize({id:1,kind:'model',state:'info',title:'Modellstream gestartet'}).title,
   'Modellstream gestartet','the stored event name itself is not renamed');
 

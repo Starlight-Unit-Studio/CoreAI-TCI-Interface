@@ -1,0 +1,39 @@
+COREAI: TCI INTERFACE // CHANGELOG 0.8.43
+Datum: 02.12.2026
+
+SKILL DEUTSCHE SPRACHE (ISSUE #119)
+- Neuer Skill ger-language (Deutsche Sprache, Kategorie Schreiben): Artikel
+  und Fall (der Core, den Core, dem Core, des Cores), Satzbau, Gross- und
+  Kleinschreibung, Kommas, haeufige Verwechslungen (dass/das, seit/seid,
+  wieder/wider), Maras Ich-Form und der Begriff Stimmsequenzen.
+- Beim Korrekturlesen bleiben Code, Werkzeugmarker, Dateinamen, Pfade,
+  Zitate, Zahlen und die Stimme des Autors unveraendert.
+- Kein Pflicht-Skill: Mara waehlt ihn bei Grammatik-, Rechtschreib- und
+  Korrekturanfragen (grammatik, rechtschreibung, korrekturlesen, dass oder
+  das ...), er kostet also nicht in jedem Prompt Kontext. Die ausfuehrliche
+  Nachschlagequelle references/ger_language.md laedt sie bei Bedarf.
+- Die Bibliothek hat jetzt 107 Eintraege; der Vollindex bleibt unter 3600
+  Byte (3573).
+
+GELADENE SKILLS IM ARBEITSWEG (ISSUE #115)
+- "Skill geladen: werkzeuge" heisst jetzt "Arbeitsanleitung geladen
+  (werkzeuge)", ein Schritt "Schritt 1 von 6: Skill geladen" endet auf
+  "Arbeitsanleitung geladen": ein Skill ist eine gelesene Anleitung, kein
+  ausgefuehrtes Werkzeug. Genannt wird nur eine echte Skill-Kennung.
+- Die gespeicherten Ereignistitel (Nutzungsstatistik) bleiben gleich.
+  "Core-Aufruf" erscheint seit der Ich-Form nirgends mehr.
+
+ISSUES UND PULL REQUESTS
+- Offene Liste mit dem Quelltext abgeglichen: #29, #43, #51, #52, #112,
+  #349 und #356 als erledigt geschlossen, die Entwurfs-PRs #69, #133 und
+  #396 geschlossen (in 0.8.42 uebernommen oder ueberholt), #374 mit
+  Statuskommentar; die Planungs-Issues bleiben offen.
+
+TESTS
+- skills-selftest.php (ger-language optional, bei Grammatik/Rechtschreibung/
+  Korrektur gewaehlt, nicht bei anderen Auftraegen, Regeln und Referenz) und
+  work-events-ui-selftest.js (neue Bezeichnungen, nur echte Kennung); beide
+  erkennen die absichtlichen Fehler (Skill als Pflicht, Bezeichnung
+  entfernt).
+
+Version: 0.8.43

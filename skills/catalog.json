@@ -842,6 +842,29 @@
     "version": "1.0.2"
   },
   {
+    "id": "ger-language",
+    "title": "Deutsche Sprache",
+    "category": "Schreiben",
+    "description": "Deutsche Grammatik.",
+    "triggers": [
+      "grammatik",
+      "rechtschreibung",
+      "zeichensetzung",
+      "kommasetzung",
+      "korrekturlesen",
+      "korrektur lesen",
+      "deutsch verbessern",
+      "dass oder das",
+      "duden"
+    ],
+    "sources": [
+      "https://www.duden.de/sprachwissen/rechtschreibregeln",
+      "https://grammis.ids-mannheim.de/"
+    ],
+    "reviewed": "2026-12-02",
+    "version": "1.0.0"
+  },
+  {
     "id": "backup-restore",
     "title": "Backup/Restore",
     "category": "Betrieb",

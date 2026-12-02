@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.42: six skills deepened with reference plans, the user handbook and an updated Mara handbook.
+# CoreAI: TCI Interface 0.8.43: a German language skill on request and loaded skills named as work instructions.
 set -Eeuo pipefail
 IFS=$'\n\t'
 

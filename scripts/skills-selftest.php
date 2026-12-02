@@ -185,4 +185,18 @@ $skillsPage = (string)file_get_contents($root . '/js/coreui-skills-settings.js')
 skill_assert(str_contains($settings, 'id="view-skills"') && str_contains($settings, './js/coreui-skills-settings.js')
   && !str_contains($settings, './js/skills-settings.js') && !str_contains($skillsPage, 'user_skills')
   && !str_contains($skillsPage, "builtin.appendChild(el('input'"), 'Skills only for the own skills, no switches for the built-in ones');
+// 0.8.43 (#119): German language as an ordinary skill, chosen for grammar, spelling and proofreading only.
+$ger = coreui_skills_entry('ger-language');
+skill_assert(is_array($ger) && empty($ger['required']) && !in_array('ger-language', coreui_skills_required_ids(), true),
+  'ger-language is an optional skill, not loaded on every turn');
+foreach (['Kannst du meinen Text auf Grammatik und Rechtschreibung prüfen?', 'Bitte Korrektur lesen: Ich bereite Core vor', 'Heißt es dass oder das?'] as $q) {
+  skill_assert(in_array('ger-language', coreui_skills_select($q), true), 'ger-language for: ' . $q);
+}
+foreach (['Schreib mir eine Webseite', 'Übersetze das ins Englische', 'Wie wird das Wetter morgen?'] as $q) {
+  skill_assert(!in_array('ger-language', coreui_skills_select($q), true), 'no ger-language for: ' . $q);
+}
+$gerBody = coreui_skills_body('ger-language');
+skill_assert(str_contains($gerBody, 'der Core, den Core, dem Core, des Cores') && str_contains($gerBody, 'Stimmsequenzen')
+  && str_contains($gerBody, 'Nicht verändern: Code, Werkzeugmarker') && coreui_skills_resource_paths('ger-language') === ['references/ger_language.md']
+  && coreui_skills_resource_text('ger-language', 'references/ger_language.md') !== '', 'ger-language: the Core rules, terms, untouched code and its reference');
 echo "CoreAI skills: whole library for Mara, preselection, [SKILL:] in the work loop, trusted block, reference plans on request, no switches OK\n";

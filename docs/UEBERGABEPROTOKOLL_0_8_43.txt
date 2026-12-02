@@ -1,0 +1,50 @@
+COREAI: TCI INTERFACE // UEBERGABEPROTOKOLL 0.8.43
+Datum: 02.12.2026
+Repository: Starlight-Unit-Studio/CoreAI-TCI-Interface
+Basis: main 0.8.42 nach PR #405
+Branch: claude/bold-galileo-myoyi0
+
+AUFTRAG
+Betreiber: "danach sollten wir mal die issues liste abklappern die wird auch immer voller". Entscheidungen
+im Dialog: erledigte Issues und die drei Entwurfs-PRs mit Kommentar schliessen; #119 als normaler
+Skill bei Bedarf; #356 laut Betreiber "schon längst erledigt"; Planungs-Issues offen lassen.
+
+ISSUE-ABGLEICH (16 offene Issues, Stand main 0.8.41)
+- Geschlossen als erledigt, jeweils mit Kommentar: #29 (Downloads: Migrationen 011/051, Dateikarten
+  mit SHA-256), #43 (Agentenlaeufe 013, Aufgabenjournal 057, serielle Modellwarteschlange), #52 (nur
+  ein lokaler Core im RAM seit 0.8.16), #51 (ueberholt durch 0.8.16/0.8.34), #349 (0.7.92 bis 0.8.39),
+  #112 (WebUI seit 0.5.70; Android-Teil gehoert ins Wrapper-Repository), #356 (Phase A und B).
+- PRs #69, #133, #396 geschlossen (0.8.42 hat uebernommen, was fehlte).
+- #374: Statuskommentar mit Checkliste, bleibt offen.
+- Offen als Planung: #23, #24, #25, #96, #274, #374, #389.
+- Umgesetzt in diesem Stand: #119 (Skill ger-language), #115 (Rest: geladene Skills als
+  Arbeitsanleitung benennen; "Core-Aufruf" war schon durch die Ich-Form verschwunden). Der PR schliesst
+  beide beim Merge.
+
+UMSETZUNG
+- skills/ger-language/SKILL.md (1895 Byte Anleitung), skills/ger-language/references/ger_language.md,
+  Katalogeintrag nach translation (Kategorie Schreiben, nicht required, Ausloeser grammatik,
+  rechtschreibung, zeichensetzung, kommasetzung, korrekturlesen, korrektur lesen, deutsch verbessern,
+  dass oder das, duden). Vollindex 3573 Byte (Grenze 3600).
+- js/coreui-work-events.js displayTitle: "Skill geladen: <kennung>" -> "Arbeitsanleitung geladen
+  (<kennung>)", "...: Skill geladen" -> "...: Arbeitsanleitung geladen"; nur Kennungen aus
+  [a-z0-9-]. Gespeicherte Titel unveraendert (usage_store/usage_page_store zaehlen weiter).
+- docs/COREUI_SKILLS.md (107 Eintraege, Abschnitt Deutsche Sprache), README (Skill-Auswahl).
+
+UNVERAENDERT
+- Skill-Loader, Pflicht-Skill werkzeuge, Modelfile, Installer, Datenbank (keine Migration).
+
+TESTS (in dieser Sitzung ausgefuehrt)
+- php -l, node --check, skills-selftest.php (erweitert), work-events-ui-selftest.js (erweitert): OK;
+  absichtliche Fehler (ger-language als Pflicht-Skill, Bezeichnung entfernt) werden erkannt.
+- preflight-sync, terminal-language, TCI-Sprache, Terran-Terminologie, Branding, cache-bust --verify,
+  version-merge-check (0.8.42 -> 0.8.43): OK.
+- Gesamte Testreihe (alle scripts/*selftest*, tests/*): 233 bestanden, 2 fehlgeschlagen, beide in
+  dieser Umgebung schon vorher genauso: browse-image-selftest.py (Playwright fuer Python fehlt),
+  image-service-selftest.py (posix_spawn setsid der Umgebung; in der CI gruen).
+
+NAECHSTER SCHRITT
+- Im Chat zum Beispiel "Kannst du meinen Text auf Rechtschreibung pruefen?" schicken; der Arbeitsweg
+  zeigt "Arbeitsanleitung geladen (ger-language)".
+
+Version: 0.8.43

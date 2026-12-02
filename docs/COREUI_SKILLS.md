@@ -1,6 +1,6 @@
 # CoreAI Skills (Bibliothek seit 0.5.80, erweitert in 0.5.81)
 
-CoreAI enthaelt 106 vertrauenswuerdige, direkt im Repository gepflegte Anleitungen: einen fest eingebundenen Kern-Skill und 105 Fach-Skills, aus denen Mara seit 0.5.80 selbst waehlt (keine Schalter pro Konto mehr). Die urspruenglichen 32 Pakete stammen aus 0.5.33 und wurden am 25.10.2026 geprueft; zehn fuer den aktuellen Agenten-/Dateibau relevante Pakete wurden am 26.10.2026 an den neuen CoreAI-Stand angepasst.
+CoreAI enthaelt 107 vertrauenswuerdige, direkt im Repository gepflegte Anleitungen: einen fest eingebundenen Kern-Skill und 106 Fach-Skills, aus denen Mara seit 0.5.80 selbst waehlt (keine Schalter pro Konto mehr). Die urspruenglichen 32 Pakete stammen aus 0.5.33 und wurden am 25.10.2026 geprueft; zehn fuer den aktuellen Agenten-/Dateibau relevante Pakete wurden am 26.10.2026 an den neuen CoreAI-Stand angepasst.
 
 Seit 0.5.81 sind 73 zusätzliche, thematisch spezialisierte Fach-Skills registriert: Webrecherche, Faktencheck, RAG-Lite, Dokument- und PDF-Auswertung, Tabellen, Diagramme, JSON/YAML, Linux-Shell, Websicherheit, UI/UX, technische Dokumentation, kreatives Schreiben und Lore, Übersetzung, Backup/Restore, Privatsphäre/Memory, Medienanalyse sowie Browseraktionen. Fünf vorhandene Skills enthalten zusätzliche konkrete Prüfregeln. Die Beschreibungen einiger alter Skills wurden für das bestehende Kontextbudget komprimiert.
 
@@ -27,6 +27,10 @@ Die neuen Anleitungen `agent-task-design` und `workflow-checkpoints` greifen zus
 ## Vertiefte Fach-Skills (0.8.42)
 
 Sechs vorhandene Skills sind fachlich vertieft, ohne neue Katalogeintraege: `react` (State, Effekte, Messung von Wasserfaellen, Bundles und Renderzyklen), `nextjs` (Router- und Versionsunterschiede, Server-/Client-Grenzen, Caching, Hydration), `debugging` (eine pruefbare Ursache, minimaler Fix, Regression), `unit-testing` (Red-Green-Refactor, Isolation, negative Faelle, nur tatsaechlich gelaufene Tests), `academic-research` (DOI-, Korrektur- und Retraktionspruefung, reproduzierbare Jupyter-Notebooks) und `threat-modeling` (Trust Boundaries, Semgrep/CodeQL/SARIF als Hypothesen, Befundvalidierung). Neue Referenzplaene: `react`, `nextjs`, `debugging` und `unit-testing` je `references/IMPLEMENTATION.md`, `academic-research/references/NOTEBOOK_WORKFLOW.md`, `threat-modeling/references/STATIC_ANALYSIS.md`. Mara laedt sie wie alle Referenzplaene bei Bedarf mit `[SKILL: kennung/references/DATEI.md]`; genannte Werkzeuge gelten erst, wenn sie im Werkzeugprotokoll stehen. Uebernommen aus dem Entwurf von PR #133 (0.5.82), der wegen getrennter Historie nicht mehr mergebar war; dessen Aussagen, Referenzen wuerden nicht geladen, sind ueberholt und wurden nicht uebernommen.
+
+## Deutsche Sprache (0.8.43)
+
+`ger-language` (Deutsche Sprache, Kategorie Schreiben) hilft bei korrektem, natuerlichem Deutsch: Artikel und Fall (der Core, den Core, dem Core, des Cores), Satzbau, Gross- und Kleinschreibung, Kommas und haeufige Verwechslungen; beim Korrekturlesen bleiben Code, Marker, Dateinamen, Zitate und die Stimme des Autors unveraendert. Er ist kein Pflicht-Skill: Mara waehlt ihn bei Grammatik-, Rechtschreib- und Korrekturanfragen (Ausloeser wie grammatik, rechtschreibung, korrekturlesen, dass oder das) und kann ihn jederzeit mit `[SKILL: ger-language]` laden; so kostet er nicht in jedem Prompt Kontext. Die ausfuehrliche Nachschlagequelle `references/ger_language.md` laedt sie bei Bedarf (Issue #119).
 
 ## Ausbau auf 100 Allround-Skills und Rechtsstandpflicht
 
