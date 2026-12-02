@@ -15,6 +15,8 @@ declare(strict_types=1);
  * GET  ?project_id=P&run=N                   0.7.77 (P10 B): one run with its output
  * POST {action: run|run_cancel, ...}         0.7.77 (P10 B): a command in the sandbox, or its end
  * GET  ?project_id=P&procs=1                 0.7.78 (P10 C): processes, a suggested command and port
+ * GET  ?project_id=P&env=1                   0.8.45: the workspace's lasting environment (state, mode, size, times)
+ * POST action=env_reset                     0.8.45: remove the environment; the next command starts a fresh one
  * GET  ?project_id=P&proc=N&since=E          0.7.78 (P10 C): one process with its output after E
  * GET  ?project_id=P&proc_preview=N&path=/X  0.7.78 (P10 C): a page of its development server, sandboxed
  * POST {action: proc_start|proc_input|proc_stop|proc_fetch, ...}  0.7.78 (P10 C)
@@ -36,6 +38,7 @@ require_once __DIR__ . '/guest_access.php';
 require_once __DIR__ . '/project_preview_store.php';
 require_once __DIR__ . '/project_runs_store.php';
 require_once __DIR__ . '/project_procs_store.php';
+require_once __DIR__ . '/project_env_store.php';
 require_once __DIR__ . '/project_vcs_store.php';
 
 $pdo = stu_pdo();
@@ -162,6 +165,10 @@ try {
         'procs'=>$ready ? coreui_pprocs_list($pdo, $uid, $projectId) : [], 'suggestion'=>coreui_pprocs_suggest($paths, $packageJson),
         'csrf_token'=>stu_csrf_token()]);
     }
+    // 0.8.45 (#274): the workspace's lasting environment.
+    if (isset($_GET['env'])) {
+      stu_json(['ok'=>true, 'env'=>coreui_penv_status($pdo, $uid, $projectId), 'csrf_token'=>stu_csrf_token()]);
+    }
     if (isset($_GET['proc'])) {
       stu_json(['ok'=>true, 'proc'=>coreui_pprocs_get($pdo, $uid, $projectId, (int)$_GET['proc'], max(0, (int)($_GET['since'] ?? 0)))]);
     }
@@ -246,6 +253,8 @@ try {
     case 'proc_start':
       if (!coreui_pruns_allowed($pdo, $uid)) stu_json(['ok'=>false, 'error'=>'python_disabled'], 403);
       stu_json(['ok'=>true, 'proc'=>coreui_pprocs_start($pdo, $uid, $projectId, $body['command'] ?? '', $body['port'] ?? null)], 202);
+    case 'env_reset':
+      stu_json(['ok'=>true, 'env'=>coreui_penv_reset($pdo, $uid, $projectId)]);
     case 'proc_input':
       stu_json(['ok'=>true, 'proc'=>coreui_pprocs_input($pdo, $uid, $projectId, (int)($body['proc_id'] ?? 0), $body['text'] ?? null,
         ($body['newline'] ?? true) !== false)]);

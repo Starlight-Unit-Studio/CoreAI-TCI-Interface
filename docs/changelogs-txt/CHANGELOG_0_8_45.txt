@@ -1,0 +1,93 @@
+COREAI: TCI INTERFACE // CHANGELOG 0.8.45
+Datum: 02.12.2026
+
+DAUERHAFTE ARBEITSUMGEBUNG JE ARBEITSBEREICH (ISSUE #274)
+- Jeder Arbeitsbereich (gespeicherter Chat oder Projekt) behaelt seine
+  eigene Umgebung zwischen Befehlen und Prozessen, wie ein
+  Entwicklungsrechner, statt fuer jeden Befehl einen frischen Container.
+- Der erste Befehl legt den Container ember-env-<Arbeitsbereich> an
+  (docker run -d --init); Befehle und Prozesse laufen mit docker exec.
+  Die Ordner work (/work) und home liegen unter
+  var/ember_py/envs/<Arbeitsbereich>.
+- npm- und pip-Pakete, .venv, Build-Ausgaben, SQLite-Dateien sowie Caches
+  und globale Installationen im Home-Ordner bleiben fuer spaetere Befehle.
+- Gespeicherte Projektdateien werden vor jedem Befehl hineinkopiert und
+  haben Vorrang (linksicher wie in 0.8.44); Dateien, die Befehle anlegen,
+  bleiben; aus dem Projekt entfernte Dateien werden entfernt. Steht ein
+  Link oder Ordner, den ein Befehl angelegt hat, einer gespeicherten Datei
+  im Weg, nennt der Lauf diese Dateien vor seiner Fehlerausgabe.
+- Befehle und Prozesse teilen localhost: ein Test erreicht einen
+  laufenden Entwicklungsserver.
+- Jeder Befehl laeuft in einer eigenen Prozessgruppe: Zeitlimit, Abbruch
+  und Beenden beenden die ganze Gruppe mit echtem Exitcode (143 nach
+  TERM). Befehle starten mit umask 022 wie in einem frischen Container.
+
+ROOT FUER INHABER UND ADMIN
+- Ihre Umgebung laeuft als root mit beschreibbarem System: Mara
+  installiert Systempakete selbst mit apt-get install (z. B. MariaDB,
+  PostgreSQL, Redis) und startet Dienste mit service.
+- Nie privilegiert: alle Faehigkeiten entzogen ausser CHOWN,
+  DAC_OVERRIDE, FOWNER, FSETID, KILL, SETGID, SETUID, NET_BIND_SERVICE;
+  no-new-privileges; Grenzen fuer Speicher, CPU und Prozesse; nur /work
+  und der Home-Ordner eingehaengt.
+- Andere Konten und Gaeste arbeiten als Nutzer 65534 auf einem
+  schreibgeschuetzten System (npm, pip, venv; kein apt).
+- Eine geaenderte Rolle setzt die Umgebung vor dem naechsten Befehl
+  zurueck.
+
+PAUSE, LOESCHEN, ZURUECKSETZEN
+- Der Python-Worker pflegt die Umgebungen alle 30 Sekunden: nach 30
+  Minuten ohne Nutzung Pause (alles bleibt, Dienste enden), nach 7 Tagen
+  ohne Nutzung Loeschen, auf Wunsch Zuruecksetzen; nie waehrend ein
+  Befehl oder Prozess des Arbeitsbereichs laeuft.
+- Ein gewuenschtes Zuruecksetzen geschieht vor dem naechsten Befehl, wenn
+  sonst nichts im Arbeitsbereich laeuft.
+- Beim Start pausiert der Worker alle laufenden Umgebungen, damit nichts
+  weiterlaeuft, was ein frueherer Worker hinterlassen hat.
+- Einstellungen in api/config.local.php: STU_EMBER_ENV_ENABLED,
+  STU_EMBER_ENV_PAUSE_MINUTES (30), STU_EMBER_ENV_DELETE_DAYS (7, 0 =
+  behalten), STU_EMBER_ENV_MAX_MB (8192; eine volle Umgebung lehnt
+  Befehle ab, bis sie zurueckgesetzt ist), STU_EMBER_ENV_MEMORY,
+  STU_EMBER_ENV_CPUS, STU_EMBER_ENV_PIDS, STU_EMBER_ENV_TMPFS_SIZE,
+  STU_EMBER_PROJECT_IMAGE.
+
+TAB DATEIEN, AUSFUEHREN
+- Eine Zeile zeigt Zustand (wird beim ersten Befehl angelegt, aktiv,
+  pausiert, wird zurueckgesetzt), Systempakete (root), Groesse und die
+  Zeiten; "Umgebung zurücksetzen" loescht sie nach Rueckfrage, die
+  gespeicherten Dateien bleiben. Die Zeile wird nach einem dort
+  gestarteten Befehl aktualisiert.
+- Neue Meldungen: volle Umgebung, Umgebung startet nicht, Link oder
+  Ordner im Weg einer gespeicherten Datei.
+- API: GET api/project_files.php?env=1, POST action=env_reset (CSRF).
+
+MARA
+- Ihr Prompt im Arbeitsbereich nennt: Installiertes bleibt (nicht vor
+  jedem Test neu installieren), localhost geteilt, Pause- und
+  Loeschzeiten; als root apt und service, als Nutzer kein apt und SQLite.
+  Hinweis nach einem Lauf und die Ausfuehren-Zeile folgen.
+- Ohne Migration 059 oder abgeschaltet bleibt alles wie bisher.
+- Handbuch: coreai.run, coreai.process, protocol.run.
+
+MIGRATION 059
+- Tabelle stu_console_project_envs (Arbeitsbereich, Konto, Modus,
+  Zustand, letzte Nutzung, Pausenzeit, Groesse, Wunsch zum
+  Zuruecksetzen; geloescht mit Projekt oder Konto).
+
+DEINSTALLATION
+- Entfernt auch die Container der Arbeitsumgebungen (nur
+  ember-env-<32 Hex>), nachdem der Worker angehalten ist.
+- README und Operations nennen jetzt den Satz, den das interaktive
+  Skript wirklich verlangt (COREAI UNINSTALL).
+
+TESTS
+- project-env-worker-selftest.py (rein, Stellvertreter und mit Docker in
+  ember-py:2 fuer Nutzer und root, inklusive eines lokal gebauten
+  apt-Pakets mit Dienst, Pause beim Worker-Start und Deinstallation),
+  project-env-store-selftest.php und project-env-ui-selftest.cjs
+  (Playwright). Alle drei erkennen die eingebauten Fehler. In beiden
+  Preflights registriert.
+- Nicht testbar hier: apt-Downloads von den Debian-Spiegeln (die
+  Testcontainer haben kein Netz); einmal auf dem Server pruefen.
+
+Version: 0.8.45

@@ -24,6 +24,7 @@
     file: null, draft: '', history: false, compare: null, query: '', results: null, folders: {},
     form: null, status: '', statusKind: '', conflict: false, busy: false, preview: null,
     run: { open: false, list: [], current: null, command: '', suggestion: '', allowed: true, ready: true, error: '', sending: false },
+    env: null,
     proc: freshProc(), vcs: freshVcs() };
   function freshVcs() {
     return { open: false, ready: true, data: null, error: '', busy: false, message: '', view: null, form: null, merge: null };
@@ -429,8 +430,36 @@
     worker_lost: 'Der Sandbox-Dienst hat sich während des Laufs nicht mehr gemeldet.',
     docker_missing: 'Docker ist auf dem Server nicht erreichbar.',
     sandbox_stop_unconfirmed: 'Der Sandbox-Container ließ sich nicht sicher beenden.',
-    cancelled: 'Abgebrochen.'
+    cancelled: 'Abgebrochen.',
+    env_full: 'Die Arbeitsumgebung ist voll. Setze sie zurück, dann startet der nächste Befehl eine neue.',
+    env_start_failed: 'Die Arbeitsumgebung ließ sich nicht starten.',
+    unsafe_target: 'Ein Link oder Ordner im Arbeitsordner steht einer gespeicherten Datei im Weg.'
   };
+  // 0.8.45 (#274): the workspace's lasting environment.
+  var ENV_STATE = { none: 'wird beim ersten Befehl angelegt', active: 'aktiv', paused: 'pausiert, startet beim nächsten Befehl',
+    resetting: 'wird zurückgesetzt …' };
+  function envSize(bytes) {
+    var mb = (Number(bytes) || 0) / 1048576;
+    return mb >= 1024 ? (Math.round(mb / 102.4) / 10).toFixed(1).replace('.', ',') + ' GB' : Math.round(mb) + ' MB';
+  }
+  function envLine(env) {
+    if (!env || !env.enabled) return '';
+    var parts = ['Arbeitsumgebung: ' + (ENV_STATE[env.state] || env.state)];
+    if (env.mode === 'root') parts.push('mit Systempaketen (root)');
+    if (env.state !== 'none' && env.size_bytes) parts.push(envSize(env.size_bytes));
+    parts.push('Pause nach ' + env.pause_minutes + ' Min ohne Nutzung' + (env.delete_days > 0 ? ', gelöscht nach ' + env.delete_days + ' Tagen' : ''));
+    return parts.join(' · ');
+  }
+  function loadEnv() {
+    return getJson({ project_id: state.project, env: 1 }).then(function (d) { state.env = d.env || null; state.csrf = d.csrf_token || state.csrf; })
+      .catch(function () { state.env = null; });
+  }
+  function resetEnv() {
+    if (typeof window.confirm === 'function' && !window.confirm('Arbeitsumgebung zurücksetzen? Alles, was Befehle installiert oder angelegt haben, '
+      + 'wird gelöscht. Die gespeicherten Projektdateien bleiben.')) return;
+    post({ action: 'env_reset' }).then(function (d) { state.env = d.env || state.env; renderRun(); })
+      .catch(function (e) { state.run.error = message(e); renderRun(); });
+  }
   function seconds(ms) { return (Math.round((Number(ms) || 0) / 100) / 10).toFixed(1).replace('.', ',') + ' s'; }
   function runLine(r) {
     if (!r) return '';
@@ -481,13 +510,15 @@
       } else {
         var known = state.run.list.some(function (r) { return r.id === d.run.id && r.status === d.run.status; });
         if (!known) getJson({ project_id: state.project, runs: 1 }).then(function (x) { state.run.list = x.runs || []; renderRun(); }).catch(function () {});
+        // 0.8.45: a command started here changed the environment (created, size); show it as it is now.
+        if (state.run.fresh === d.run.id) { state.run.fresh = 0; if (state.env && state.env.enabled) loadEnv().then(renderRun); }
       }
     }).catch(function (e) { state.run.error = message(e); renderRun(); });
   }
   function openRuns() {
     state.run.open = true; state.run.error = '';
     renderRun();
-    loadRuns().then(renderRun);
+    Promise.all([loadRuns(), loadEnv()]).then(renderRun);
   }
   function closeRuns() { state.run.open = false; stopRunPoll(); renderRun(); }
   function startRun(command) {
@@ -496,7 +527,7 @@
     renderRun();
     post({ action: 'run', command: command }).then(function (d) {
       state.run.list = [d.run].concat(state.run.list.filter(function (r) { return r.id !== d.run.id; }));
-      state.run.current = d.run;
+      state.run.current = d.run; state.run.fresh = d.run.id;
       return showRun(d.run.id);
     }).catch(function (e) { state.run.error = message(e); })
       .then(function () { state.run.sending = false; renderRun(); });
@@ -521,10 +552,21 @@
     var head = el('div', 'project-run-head');
     var title = el('div', 'project-preview-title');
     title.appendChild(el('strong', '', 'Ausführen'));
-    title.appendChild(el('small', '', 'Im Sandbox-Container mit den gespeicherten Dateien. Was der Befehl an Dateien ändert, bleibt dort.'));
+    var lasting = state.env && state.env.enabled;
+    title.appendChild(el('small', '', lasting
+      ? 'In deiner dauerhaften Arbeitsumgebung: Installiertes bleibt für die nächsten Befehle, die gespeicherten Dateien kommen vorher hinein.'
+      : 'Im Sandbox-Container mit den gespeicherten Dateien. Was der Befehl an Dateien ändert, bleibt dort.'));
     head.appendChild(title);
     head.appendChild(button('Schließen', 'project-files-secondary', closeRuns, { id: 'projectRunClose' }));
     runBox.appendChild(head);
+    if (lasting) {
+      var envRow = el('div', 'project-env');
+      envRow.appendChild(el('p', 'project-env-line', envLine(state.env)));
+      if (state.env.state === 'active' || state.env.state === 'paused') {
+        envRow.appendChild(button('Umgebung zurücksetzen', 'project-files-secondary', resetEnv, { id: 'projectEnvReset' }));
+      }
+      runBox.appendChild(envRow);
+    }
     var form = el('form', 'project-run-form');
     runInput = el('input', 'project-run-command');
     runInput.type = 'text'; runInput.value = keep ? keep.value : state.run.command; runInput.maxLength = 400;
@@ -586,7 +628,10 @@
     docker_runtime_error: 'Der Sandbox-Container ließ sich nicht starten.',
     no_files: 'Das Projekt hat keine Dateien.',
     unsafe_path: 'Ein Dateipfad im Projekt wurde abgelehnt.',
-    sandbox_stop_unconfirmed: 'Der Sandbox-Container ließ sich nicht sicher beenden.'
+    sandbox_stop_unconfirmed: 'Der Sandbox-Container ließ sich nicht sicher beenden.',
+    env_full: 'Die Arbeitsumgebung ist voll. Setze sie unter „Ausführen“ zurück.',
+    env_start_failed: 'Die Arbeitsumgebung ließ sich nicht starten.',
+    unsafe_target: 'Ein Link oder Ordner im Arbeitsordner steht einer gespeicherten Datei im Weg.'
   };
   var PROC_STOPPED = { idle: ' · niemand hat mehr hingesehen', time_limit: ' · längste Laufzeit erreicht', worker_stopped: ' · Sandbox-Dienst neu gestartet' };
   function procActive(p) { return !!p && (p.status === 'queued' || p.status === 'running'); }
@@ -1485,6 +1530,7 @@
     if (state.preview) closePreview();
     stopRunPoll();
     state.run = { open: false, list: [], current: null, command: '', suggestion: '', allowed: true, ready: true, error: '', sending: false };
+    state.env = null;
     renderRun();
     stopProcPoll();
     state.proc = freshProc(); procShown = '';

@@ -303,6 +303,72 @@ def finish_run(conn, run_id, pid, result):
         return cur.rowcount == 1
 
 
+def run_in_env(cfg, run_id, info, command, cancelled=lambda: False):
+    """0.8.45: one command in the workspace's lasting environment (docker exec). What it installs or
+    creates stays for the next command. Same timeout, cancel and output rules as run_command."""
+    import ember_project_env
+    timeout = int(float(cfg.get("STU_EMBER_PROJECT_RUN_TIMEOUT", "120")))
+    limit = int(cfg.get("STU_EMBER_PY_STORE_CHARS", "16000"))
+    tag = "r%d" % int(run_id)
+    result = {"status": "error", "stdout": "", "stderr": "", "exit_code": None, "duration_ms": 0, "error": None}
+    started = time.monotonic()
+    try:
+        proc = subprocess.Popen(ember_project_env.exec_command(info["project_id"], info["mode"], command, tag),
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except FileNotFoundError:
+        result["error"] = "docker_missing"
+        return result
+    reason = None
+    while True:
+        try:
+            out, err = proc.communicate(timeout=1.0)
+            break
+        except subprocess.TimeoutExpired:
+            if time.monotonic() - started > timeout:
+                reason = "timeout"
+            elif cancelled():
+                reason = "cancelled"
+            if reason:
+                ember_project_env.end_group(info["project_id"], info["mode"], tag, grace=2)
+                try:
+                    out, err = proc.communicate(timeout=20)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    out, err = proc.communicate()
+                break
+    result["duration_ms"] = int((time.monotonic() - started) * 1000)
+    result["stdout"] = clip((out or b"").decode("utf-8", "replace"), limit)
+    err_text = (err or b"").decode("utf-8", "replace")
+    result["stderr"] = clip(err_text, limit)
+    if reason == "cancelled":
+        result["status"] = "cancelled"
+        result["error"] = "cancelled"
+    elif reason == "timeout":
+        result["error"] = "timeout"
+    elif proc.returncode is not None and 0 <= proc.returncode <= 255 and not err_text.startswith("Error response from daemon"):
+        result["exit_code"] = proc.returncode
+        result["status"] = "done"
+    else:
+        result["error"] = "docker_runtime_error"
+    return result
+
+
+def blocked_note(blocked):
+    """0.8.45 (pure): what a run says in front of its stderr when saved files could not be copied into
+    the environment because a link or folder a command made is in the way; '' when none."""
+    if not blocked:
+        return ""
+    names = ", ".join(sorted(blocked)[:10]) + (" und %d weitere" % (len(blocked) - 10) if len(blocked) > 10 else "")
+    return ("CoreAI: Diese gespeicherten Dateien sind nicht aktuell in der Arbeitsumgebung, weil ein Link oder Ordner "
+            "im Weg ist: %s. Entferne ihn mit einem Befehl (z. B. rm -rf PFAD) oder setze die Umgebung zurueck.\n" % names)
+
+
+def env_ready(conn, cfg):
+    """0.8.45: commands run in the lasting environment when it is switched on and migration 059 exists."""
+    import ember_project_env
+    return ember_project_env.settings(cfg)["enabled"] and ember_project_env.table_ready(conn)
+
+
 def process_run(conn, cfg, run, base, stop):
     run_id = int(run["id"])
     pid = os.getpid()
@@ -310,6 +376,27 @@ def process_run(conn, cfg, run, base, stop):
     if not files:
         result = {"status": "error", "stdout": "", "stderr": "", "exit_code": None, "duration_ms": 0,
                   "error": "no_files", "files_count": 0, "files_sha256": files_digest({})}
+    elif env_ready(conn, cfg):
+        import ember_project_env
+        meta = dict((p, hashlib.sha256(c.encode("utf-8")).hexdigest()) for p, c in files.items())
+        try:
+            info = ember_project_env.prepare(conn, cfg, base, run["project_id"], run["user_id"], lambda: meta,
+                                             lambda paths: dict((p, files[p]) for p in paths if p in files),
+                                             caller=("run", run_id))
+            info["project_id"] = str(run["project_id"])
+            result = run_in_env(cfg, run_id, info, str(run["command"]), cancelled=lambda: cancel_requested(conn, run_id))
+            result["stderr"] = blocked_note(info.get("blocked")) + result["stderr"]
+            ember_project_env.touch(conn, info["project_id"])
+            try:
+                ember_project_env.measure(conn, base, info["project_id"], info["mode"])
+            except Exception:
+                pass
+        except FileNotFoundError:
+            result = {"status": "error", "stdout": "", "stderr": "", "exit_code": None, "duration_ms": 0, "error": "docker_missing"}
+        except (ValueError, RuntimeError) as exc:
+            result = {"status": "error", "stdout": "", "stderr": "", "exit_code": None, "duration_ms": 0, "error": str(exc)[:60]}
+        result["files_count"] = len(files)
+        result["files_sha256"] = files_digest(files)
     else:
         result = run_command(cfg, run_id, files, str(run["command"]), base,
                              cancelled=lambda: cancel_requested(conn, run_id), stop=stop)

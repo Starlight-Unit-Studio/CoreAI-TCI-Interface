@@ -55,6 +55,7 @@ from ember_artifacts import (
 )
 from ember_inputs import InputError, resolve_inputs, stage_inputs
 import ember_project_runs
+import ember_project_env
 import ember_project_procs
 
 try:
@@ -399,6 +400,18 @@ def main():
     if not runs_ready:
         print("[worker] Projektlaeufe aus (Migration 047 fehlt).", flush=True)
 
+    # 0.8.45 (#274): lasting work environments pause, end or reset on their own time. At the start,
+    # before any run or process, the running ones pause: what an earlier worker left running there ends.
+    envs_ready = (not args.once) and ember_project_env.settings(cfg)["enabled"] and ember_project_env.table_ready(conn)
+    if envs_ready:
+        try:
+            ember_project_env.pause_all(conn, log=lambda m: print("[worker] " + m, flush=True))
+        except Exception as exc:
+            print("[worker] Arbeitsumgebungen beim Start nicht pausiert: %s" % exc, flush=True)
+    elif not args.once:
+        print("[worker] Dauerhafte Arbeitsumgebungen aus (abgeschaltet oder Migration 059 fehlt).", flush=True)
+    envs_tended = 0.0
+
     # 0.7.78 (P10 C): processes run in a thread of their own with their own connection, so a
     # long Python job does not hold up their output, input or preview requests.
     procs = None
@@ -412,6 +425,12 @@ def main():
         print("[worker] Projektprozesse aus (Migration 048 fehlt).", flush=True)
 
     while not _STOP:
+        if envs_ready and time.monotonic() - envs_tended >= 30:
+            envs_tended = time.monotonic()
+            try:
+                ember_project_env.tend(conn, cfg, work_base(cfg), log=lambda m: print("[worker] " + m, flush=True))
+            except Exception as exc:
+                print("[worker] Arbeitsumgebungen nicht gepflegt: %s" % exc, flush=True)
         try:
             job = claim_next_job(conn)
         except Exception as exc:

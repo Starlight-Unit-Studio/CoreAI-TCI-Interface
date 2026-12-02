@@ -1,6 +1,6 @@
 # CoreAI: TCI Interface: User Handbook
 
-Starlight Unit Studios | Product behavior verified against source 0.8.33 (25 November 2026), updated for source 0.8.42 (2 December 2026)
+Starlight Unit Studios | Product behavior verified against source 0.8.33 (25 November 2026), updated for source 0.8.45 (2 December 2026)
 
 This handbook explains how to use CoreAI: TCI Interface on a phone or desktop, from your first chat to research, development, personalization and administration. It describes the source version, not the installed state of your server. Some functions depend on your account, selected Core, enabled services, hardware or licenses. English interface labels are used throughout; the English UI is still in beta.
 
@@ -163,7 +163,15 @@ If a live development server is running, use its Preview, not an arbitrary local
 
 Use the command/run area of the development Files view to test the saved project, or ask Mara to do so. The sandbox offers Python 3.12 and Node.js 24 with npm/npx in the documented environment. Suitable examples include syntax checks, unit tests and package scripts. When a Core writes a command over several lines, simple lines are joined into one command with `&&`; a here-document, an open quote or a shell block (`if`, `for`, functions) is refused and the Core is asked for one line. Review the actual exit code and output; a test that was not executed is not a passed test.
 
-Commands run in an isolated container with a read-only system, resource limits and a 120-second command limit. They require the Python/run permission. They do not provide root access to the CoreAI host. Files a command changes in its temporary environment are not automatically committed to saved workspace files. The command history retains the last 20 runs.
+Commands run in the workspace's lasting work environment, an isolated container with resource limits and a 120-second limit per command. They require the Python/run permission. They never provide access to the CoreAI host. What a command creates there is not automatically saved to the workspace files; Mara saves files with her file tools. The command history retains the last 20 runs.
+
+### Lasting work environment
+
+Every workspace (a saved chat or a project) keeps its own environment between commands and processes, like a development machine. Packages installed with npm or pip, a `.venv`, build output or an SQLite file stay for the next test, so Mara does not reinstall everything each time. Saved files are copied in before every command and always win over changes a command made to them. Commands and processes share localhost: a test can reach the development server Mara started.
+
+If you are the owner or an admin, the environment runs as root: Mara can install system packages herself, for example a MariaDB, PostgreSQL or Redis server with `apt-get install`, and start them with `service <name> start`. Other accounts and guests work as an unprivileged user; system packages are not available there, and SQLite is the database of choice. In both cases the container is isolated from the host and never privileged.
+
+After 30 minutes without use the environment pauses: running services and processes stop, everything installed stays, and the next command starts it again (Mara then starts a database service again). After 7 days without use it is deleted. The server operator can change these times. Under **Run** in the **Files** tab you see the state, the mode, the size and the times; **Reset environment** deletes it after a confirmation (your saved files stay) and the next command starts a fresh one. A full environment refuses commands until you reset it.
 
 ### Processes and development servers
 

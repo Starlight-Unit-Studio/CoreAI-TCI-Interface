@@ -131,6 +131,18 @@ stop_containers() {
   fi
 }
 
+remove_work_environments() {
+  # 0.8.45: the lasting work environments are containers of their own (the Python worker starts them
+  # through the Docker socket), not part of the Compose project. Only CoreAI's exact names are removed.
+  command -v docker >/dev/null 2>&1 || return 0
+  local ids
+  ids="$(docker ps -aq --filter 'name=^ember-env-[0-9a-f]{32}$')" \
+    || die 'Work environment containers could not be listed. No files will be deleted.'
+  [[ -n "$ids" ]] || return 0
+  # shellcheck disable=SC2086
+  docker rm -f $ids >/dev/null || die 'Work environment containers could not be removed. No files will be deleted.'
+}
+
 check_data_mounts() {
   command -v findmnt >/dev/null 2>&1 || die 'findmnt is missing. Mount points cannot be verified safely.'
   local point
@@ -141,7 +153,7 @@ check_data_mounts() {
 }
 
 validate_root
-log 'Planned changes: only the ember-coreui Compose project and explicitly managed CoreAI systemd units.'
+log 'Planned changes: only the ember-coreui Compose project, CoreAI work environment containers (ember-env-*) and explicitly managed CoreAI systemd units.'
 log 'Other Docker projects, Ollama, third-party models, global Nginx/Apache, and host swap remain untouched.'
 case "$ACTION" in
   archive|request) log 'Data, uploads, database, accounts, and files are preserved in a private archive under /opt/.' ;;
@@ -185,6 +197,8 @@ log 'Stopping only CoreAI Compose services.'
 stop_containers
 log 'Disabling and removing only CoreAI systemd units.'
 stop_units
+log 'Removing only CoreAI work environment containers.'
+remove_work_environments
 if [[ "$ACTION" == 'purge' ]]; then
   check_data_mounts
   rm -rf --one-file-system -- "$PROJECT_ROOT"

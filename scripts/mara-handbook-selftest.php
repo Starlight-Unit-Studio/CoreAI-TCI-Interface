@@ -148,6 +148,8 @@ $found = [
   'Welche Hardware brauche ich für CoreAI?' => 'coreai.install',
   'Wie lösche ich meine Daten aus CoreAI?' => 'coreai.retention',
   'Kann ich einen anderen Core auswählen?' => 'coreai.cores',
+  'Kann Mara in CoreAI eine MySQL Datenbank installieren?' => 'coreai.run',
+  'Bleibt in CoreAI installiertes in der Arbeitsumgebung?' => 'coreai.run',
 ];
 foreach ($found as $question => $id) {
   $ids = coreui_handbook_search($question);
@@ -156,7 +158,7 @@ foreach ($found as $question => $id) {
 foreach (['Erstelle eine Webseite mit HTML und CSS', 'Schreib mir ein Python-Skript das Dateien sortiert', 'Wie funktioniert Python?',
     'Kannst du eine Webseite mit Suchfunktion bauen?', 'Kannst du mir eine App mit Push-Benachrichtigungen programmieren?',
     'Wie schreibe ich ein Python-Skript das Bilder verkleinert?', 'Kannst du mir ein Bild von einem Fuchs generieren?',
-    'Wie funktioniert ein Update in SQL?', 'Wie installiere ich Node.js auf Ubuntu?', 'Mara, bau mir eine Webseite mit Suche',
+    'Wie funktioniert ein Update in SQL?', 'Wie installiere ich Node.js auf Ubuntu?', 'Wie installiere ich MySQL auf Debian?', 'Mara, bau mir eine Webseite mit Suche',
     'Kannst du das Update in meinem SQL-Skript prüfen?', 'Was ist der Unterschied zwischen let und const?', 'Wie geht es dir heute?',
     'Update', 'Danke dir!', 'Ich habe gestern Push-Benachrichtigungen auf meinem Handy ausgeschaltet.', ''] as $message) {
   hb_test(coreui_handbook_search($message) === [], 'a task or general question finds nothing: ' . $message . ' => '
