@@ -1,4 +1,13 @@
 COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 02.12.2026
+Version main: 0.8.46, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.47).
+ZIEL 0.8.47: ein nur angekuendigter Befehl ("Ich pruefe es jetzt mit
+mariadb --version.") fuehrt zu einer einmaligen Nachfrage nach dem Marker;
+[PY] gilt im Prompt nicht als Pruefung der Arbeitsumgebung. Keine Migration.
+Dokument: docs/UEBERGABEPROTOKOLL_0_8_47.txt.
+Naechster Schritt: die MariaDB-Frage an Mara wiederholen.
+Nach Merge naechste Version 0.8.48.
+--- VORHERIGER STAND ---
+COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 02.12.2026
 Version main: 0.8.45, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.46).
 ZIEL 0.8.46: Befehle und Prozesse laufen in der dauerhaften Arbeitsumgebung
 auch ohne gespeicherte Dateien (apt-get update in einem neuen Chat). Keine

@@ -841,17 +841,59 @@ try {
   // 0.8.34 (P4): a complete first reply that asks for a work-loop tool starts the loop with it.
   // Before, the reply path built the whole prompt again and asked the Core the same question.
   $firstReply = null;
+  $firstAllowed = null;
+  $firstAllowedTools = static function () use (&$firstAllowed, $uid, $sessionId): array {
+    return $firstAllowed ??= ember_agent_allowed_tools((int)$uid, $sessionId,
+      coreui_agent_browse_available(null, ember_browse_enabled()));
+  };
   if ($projectDecision === null && $streamPlan === 'complete' && $streamComplete && $hasMarker
       && !$isVisionTurn && !$fileTaskHandled && !$nativeToolHandled && $composerIntentStream === null
       && $attachmentIds === [] && !coreui_console_download_requested($promptMessage)
       && !ember_agent_cancel_requested()) {
-    $firstTool = ember_agent_loop_first_tool($reply, ember_agent_allowed_tools((int)$uid, $sessionId,
-      coreui_agent_browse_available(null, ember_browse_enabled())));
+    $firstTool = ember_agent_loop_first_tool($reply, $firstAllowedTools());
     if ($firstTool !== null) {
       $projectDecision = $firstTool;
       $firstReply = $reply;
       coreui_work_record($pdo, 'run', 'info', 'Erste Antwort startet den Arbeitsweg',
         ['reason'=>'stream_decision_reused', 'response_bytes'=>strlen($reply)]);
+    } elseif (!ember_browse_enabled() || ember_extract_browse_marker($reply) === null) {
+      // 0.8.47: why the reply path asks the Core again (the work view only said "Werkzeuganforderung erkannt").
+      // A browser goal keeps its own route below and asks nothing again.
+      coreui_work_record($pdo, 'run', 'info', 'Erste Antwort nicht als Arbeitsschritt uebernommen',
+        ['reason'=>'first_reply_not_reused', 'source'=>ember_reply_marker_kinds($reply, $firstAllowedTools())]);
+    }
+  }
+  // 0.8.47: a complete first reply that only announces a command ("Ich pruefe es jetzt mit
+  // `mariadb --version`.") ended the turn and nothing ran. The Core is asked once for the marker;
+  // the command is never taken from the prose.
+  if ($projectDecision === null && !$hasMarker && $streamPlan === 'complete' && $streamComplete
+      && !$isVisionTurn && !$fileTaskHandled && !$nativeToolHandled && $composerIntentStream === null
+      && $attachmentIds === [] && $generationMode !== 'continue' && !$projectContinuation
+      && empty($GLOBALS['COREUI_TASK_RESUME_ACTIVE']) && isset($model, $sys, $u) && !ember_agent_cancel_requested()) {
+    $announcedAllowed = $firstAllowedTools();
+    if (coreui_agent_announced_command($reply, $announcedAllowed)) {
+      coreui_work_record($pdo, 'model', 'info', 'Angekuendigter Befehl ohne Marker',
+        ['reason'=>'announced_without_marker', 'content_chars'=>strlen($reply)]);
+      $fix = console_stream_ollama($model, $sys, $u . coreui_agent_announced_repair($reply), false, null, false, false);
+      $candidate = !empty($fix['ok']) && !empty($fix['done']) && empty($fix['truncated'])
+        ? trim(ember_sanitize_public_reply((string)($fix['content'] ?? ''), (string)($fix['thinking'] ?? ''))) : '';
+      $announcedTool = $candidate !== '' ? ember_agent_loop_first_tool($candidate, $announcedAllowed) : null;
+      if ($announcedTool !== null) {
+        coreui_work_record($pdo, 'model', 'success', 'Befehl nach Rueckfrage angefordert',
+          ['reason'=>'announced_marker_repaired']);
+        $projectDecision = $announcedTool;
+        $firstReply = $candidate;
+        $reply = $candidate;
+        $hasMarker = true;
+      } elseif ($candidate !== '' && !coreui_agent_announced_command($candidate, $announcedAllowed)
+          && preg_match('~\[/?[A-Z][A-Z_]{1,40}\b~u', $candidate) !== 1) {
+        // No command needed after all: her direct answer replaces the announcement.
+        $reply = $candidate;
+      } else {
+        coreui_work_record($pdo, 'model', 'info', 'Angekuendigter Befehl blieb ohne Marker',
+          ['reason'=>'announced_marker_missing']);
+        $reply = coreui_agent_announced_note(trim(ember_strip_stray_tool_markers($reply)));
+      }
     }
   }
   if (!$fileTaskHandled && !$nativeToolHandled

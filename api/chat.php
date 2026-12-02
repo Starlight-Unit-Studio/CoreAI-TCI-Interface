@@ -4271,6 +4271,21 @@ function ember_agent_loop_first_tool(string $reply, array $allowed): ?array {
 }
 
 /**
+ * 0.8.47: which markers a reply carries, for the work view when the stream's first reply is not taken
+ * over as a work step (pure; marker kinds only, never model text). "none" when no marker is found.
+ */
+function ember_reply_marker_kinds(string $reply, array $allowed): string {
+  $kinds = [];
+  if (ember_py_extract_marker($reply) !== null) $kinds[] = 'python';
+  if (ember_extract_browse_marker($reply) !== null) $kinds[] = 'browse';
+  if (function_exists('coreui_native_tool_attempt') && coreui_native_tool_attempt($reply)) $kinds[] = 'native';
+  $tool = coreui_agent_next_tool($reply, $allowed);
+  if ($tool !== null && !in_array((string)$tool['tool'], $kinds, true)) $kinds[] = (string)$tool['tool'];
+  if (ember_extract_web_marker($reply) !== null && !in_array('web', $allowed, true)) $kinds[] = 'web-off';
+  return $kinds === [] ? 'none' : implode('/', array_slice($kinds, 0, 4));
+}
+
+/**
  * 0.8.34: Ollama reports load_duration, prompt_eval_duration and eval_duration in nanoseconds on its
  * final line. As milliseconds (0 when absent, as for an external API) for STU_EMBER_LAST_CALL and the
  * work view: a prompt that Ollama had to read again shows up as a long prompt_eval_ms.
@@ -7375,13 +7390,39 @@ AKTUELLER ABSENDER (WICHTIG): {$senderChar['name']} [{$senderChar['id']}]
       $GLOBALS['COREUI_AGENT_TASK_OUTCOME'] = 'interrupted';
       return 'Das gewaehlte Projektwerkzeug ist fuer diesen Auftrag nicht mehr freigegeben.';
     }
-    $loopTool ??= coreui_agent_next_tool($out, array_values(array_intersect($loopAllowed,
+    $loopTools = array_values(array_intersect($loopAllowed,
       array_merge(['web', 'archive', 'skill', 'image', 'pfile_read', 'pfile_edit', 'pfile_write', 'prun', 'pvcs_commit', 'pvcs_branch', 'pvcs_merge'],
-        COREUI_PFTOOLS_PROC_KINDS))));
+        COREUI_PFTOOLS_PROC_KINDS)));
+    $loopTool ??= coreui_agent_next_tool($out, $loopTools);
     // A smaller Core sometimes says "Ich lese mir jetzt style.css durch"
     // but emits no DATEI marker. Recover ONLY a read-only intent inside an
     // authorized project; the normal project file guard still validates it.
     if ($loopTool === null) $loopTool = coreui_agent_recover_promised_read($out, $loopAllowed);
+    // 0.8.47: "Ich pruefe es jetzt mit `mariadb --version`." without a marker ended the turn and nothing
+    // ran. The Core is asked once for the marker; the command is never taken from the prose.
+    if ($loopTool === null && !$pyHandled && coreui_agent_announced_command($out, $loopAllowed)
+        && empty($GLOBALS['COREUI_TASK_RESUME_ACTIVE']) && !ember_agent_cancel_requested()) {
+      coreui_work_record($pdo, 'model', 'info', 'Angekuendigter Befehl ohne Marker',
+        ['reason'=>'announced_without_marker', 'content_chars'=>strlen($out)]);
+      $announcedFix = ember_call_ollama($primaryModel, $sys, $u . coreui_agent_announced_repair($out),
+        ember_timeout_for_model($primaryModel), []);
+      $announcedFix = is_string($announcedFix) ? trim($announcedFix) : '';
+      $announcedTool = $announcedFix !== '' ? coreui_agent_next_tool($announcedFix, $loopTools) : null;
+      if ($announcedTool !== null) {
+        coreui_work_record($pdo, 'model', 'success', 'Befehl nach Rueckfrage angefordert',
+          ['reason'=>'announced_marker_repaired']);
+        $loopTool = $announcedTool;
+        $out = $announcedFix;
+      } elseif ($announcedFix !== '' && !coreui_agent_announced_command($announcedFix, $loopAllowed)
+          && preg_match('~\[/?[A-Z][A-Z_]{1,40}\b~u', $announcedFix) !== 1) {
+        // No command needed after all: her direct answer replaces the announcement.
+        $out = $announcedFix;
+      } else {
+        coreui_work_record($pdo, 'model', 'info', 'Angekuendigter Befehl blieb ohne Marker',
+          ['reason'=>'announced_marker_missing']);
+        $out = coreui_agent_announced_note(trim(ember_strip_stray_tool_markers($out)));
+      }
+    }
     // A natural self-portrait question must use the account's visual reference,
     // even when the local Core emits the legacy generic [BILD: ...] marker.
     if ($loopTool !== null) {

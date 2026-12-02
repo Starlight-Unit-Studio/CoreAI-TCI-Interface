@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.46: commands and processes run in the lasting work environment also before the first saved file (apt-get update in a new chat).
+# CoreAI: TCI Interface 0.8.47: an announced command without its marker is asked once for the marker; [PY] is no check of the lasting environment.
 set -Eeuo pipefail
 IFS=$'\n\t'
 

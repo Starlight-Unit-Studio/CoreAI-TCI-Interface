@@ -328,6 +328,16 @@
         return 'Meine Änderung an dieser Datei passte zweimal nicht zum gespeicherten Stand. Ich höre hier auf, statt weiter zu raten; der gespeicherte Stand bleibt erhalten.';
       case 'Auftrag auf Wunsch abgebrochen':
         return 'Der Auftrag wurde auf Wunsch abgebrochen. Ich starte keine weitere Ausführung.';
+      // 0.8.47: "Ich prüfe es jetzt mit mariadb --version." without the marker that runs it.
+      case 'Angekuendigter Befehl ohne Marker':
+        return 'Ich habe einen Befehl angekündigt, ohne ihn auszuführen. Ich setze jetzt den passenden Werkzeugaufruf, '
+          + 'statt den Befehl aus meinem Text zu erraten.';
+      case 'Befehl nach Rueckfrage angefordert':
+        return 'Ich habe den Werkzeugaufruf nachgereicht. Der Befehl läuft jetzt in der Arbeitsumgebung.';
+      case 'Angekuendigter Befehl blieb ohne Marker':
+        return 'Auch im zweiten Anlauf kam kein gültiger Werkzeugaufruf. Ich habe nichts ausgeführt und sage das in meiner Antwort.';
+      case 'Erste Antwort nicht als Arbeitsschritt uebernommen':
+        return 'Meine erste Antwort war kein Schritt, den ich direkt ausführen kann. Ich bereite sie mit dem vollen Kontext neu vor.';
       // 0.6.39 (P20.5): Mara's images.
       case 'Bild erzeugt':
         return 'Das Bild ist fertig und hängt an meiner Antwort.';
@@ -623,7 +633,12 @@
     'Modellstream fehlgeschlagen':'Meine Antwort ist unvollständig',
     'Modellaufruf ohne Antwort':'Ich konnte noch nicht antworten',
     'Modellstream unvollstaendig':'Meine Antwortübertragung ist unvollständig',
-    'Modellwarteschlange nicht verfuegbar':'Meine Warteschlange ist nicht verfügbar'
+    'Modellwarteschlange nicht verfuegbar':'Meine Warteschlange ist nicht verfügbar',
+    // 0.8.47: a command that was only announced, and what became of it.
+    'Angekuendigter Befehl ohne Marker':'Ich habe einen Befehl nur angekündigt',
+    'Befehl nach Rueckfrage angefordert':'Ich führe den Befehl jetzt aus',
+    'Angekuendigter Befehl blieb ohne Marker':'Befehl nicht ausgeführt',
+    'Erste Antwort nicht als Arbeitsschritt uebernommen':'Ich plane den Arbeitsschritt neu'
   };
   function displayTitle(title) {
     var text = String(title || '');

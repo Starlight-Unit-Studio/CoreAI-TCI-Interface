@@ -92,6 +92,57 @@ function coreui_agent_recover_promised_read(string $reply, array $allowed): ?arr
   return ['tool'=>'pfile_read','input'=>$path,'recovered_read_intent'=>true];
 }
 
+/**
+ * 0.8.47: a short reply that only announces running a command while no marker asks for it (pure).
+ * "Ich pruefe es jetzt mit `mariadb --version`." ended the turn and nothing ran. As for edits,
+ * servers and browsing, the command is never taken from the prose: CoreAI asks the Core once for
+ * the marker (coreui_agent_announced_repair). Questions, reported results ("Ich habe ... geprueft"),
+ * code blocks, replies with another marker and longer answers are no announcement; a run marker no
+ * parser accepted ("[AUSFUEHREN mariadb --version]") is one.
+ */
+function coreui_agent_announced_command(string $reply, array $allowed): bool {
+  if (!in_array('prun', $allowed, true)) return false;
+  $text = trim($reply);
+  if ($text === '' || strlen($text) > 400 || str_contains($text, str_repeat(chr(96), 3))
+      || str_ends_with($text, '?') || preg_match('~\[/?(?!AUSF(?:UE|Ü|U)HREN)[A-Z][A-Z_]{1,40}\b~u', $text) === 1
+      || coreui_agent_next_tool($text, $allowed) !== null) return false;
+  $gap = '(?:\S+\s+){0,6}?';
+  $u = '(?:ü|ue|u)';
+  $simple = 'pr' . $u . 'fe|teste|checke|kontrolliere|starte|installiere|verifiziere|ermittle|schaue';
+  $particle = 'f' . $u . 'hre\s+' . $gap . 'aus|sehe\s+' . $gap . 'nach|frage\s+' . $gap . 'ab|rufe\s+' . $gap . 'auf'
+    . '|lasse\s+' . $gap . 'laufen';
+  $infinitive = 'pr' . $u . 'fen|testen|ausf' . $u . 'hren|starten|installieren|nachsehen|nachschauen|abfragen|aufrufen'
+    . '|laufen\s+lassen';
+  $german = '~\bich\s+(?:(?:' . $simple . ')\b|(?:' . $particle . ')\b|(?:werde|will|m(?:ö|oe|o)chte)\s+' . $gap
+    . '(?:' . $infinitive . ')\b)|\b(?:' . $simple . ')\s+ich\b|\bf' . $u . 'hre\s+ich\s+' . $gap . 'aus\b~iu';
+  $english = "~\\b(?:i'll|i\\s+will|let\\s+me|i'm\\s+going\\s+to|i\\s+am\\s+going\\s+to)\\s+(?:\\S+\\s+){0,3}?"
+    . "(?:run|check|test|execute|install|start|verify)\\b|\\bi(?:'m|\\s+am)\\s+(?:running|checking|testing|executing"
+    . "|installing|starting)\\b~iu";
+  if (preg_match($german, $text) !== 1 && preg_match($english, $text) !== 1) return false;
+  $reported = '~\bhabe\s+' . $gap . '(?:gepr' . $u . 'ft|getestet|ausgef' . $u . 'hrt|gestartet|installiert|nachgesehen'
+    . "|nachgeschaut|abgefragt)\\b|\\bi(?:'ve|\\s+have)\\s+(?:\\S+\\s+){0,3}?(?:run|checked|tested|executed|installed"
+    . "|started)\\b|\\bi\\s+(?:ran|checked|tested|executed)\\b~iu";
+  if (preg_match($reported, $text) === 1) return false;
+  return preg_match('~`[^`\r\n]{2,200}`|\b(?:befehl|kommando|terminal|konsole|shell|command|ausf' . $u
+    . 'hr\w*|jetzt|gleich|nun|sofort|direkt|now|right\s+away)\b~iu', $text) === 1;
+}
+
+/** 0.8.47: the one correction after an announcement without a marker (the reply quoted as data). */
+function coreui_agent_announced_repair(string $reply): string {
+  $quoted = str_replace(['<<<', '>>>'], ['< < <', '> > >'], mb_substr(trim($reply), 0, 400));
+  return "\n\n[INTERNE COREAI-KORREKTUR: Deine letzte Antwort hat einen Befehl nur angekuendigt, "
+    . "ausgefuehrt wurde nichts:\n<<<\n" . $quoted . "\n>>>\n"
+    . "Willst du den Befehl jetzt ausfuehren, antworte nur mit dem Marker in einer eigenen Zeile, zum Beispiel "
+    . "[AUSFUEHREN: befehl]. Erst danach liefert die Umgebung das Ergebnis; behaupte vorher keins. "
+    . "[PY] laeuft in einer eigenen Sandbox und sieht diese Umgebung nicht. "
+    . "Ist keine Ausfuehrung noetig, antworte direkt und ohne Ankuendigung.]";
+}
+
+/** 0.8.47: what the person reads when the announcement stays without a marker after the correction. */
+function coreui_agent_announced_note(string $reply): string {
+  return rtrim($reply) . "\n\nAusgeführt habe ich dabei noch nichts. Schick mir die Anfrage bitte noch einmal.";
+}
+
 /** A selected composer tool keeps precedence over model-selected browsing. */
 function coreui_agent_browse_available(?array $intent, bool $enabled): bool {
   return $enabled && ($intent === null || ($intent['tool'] ?? '') === 'browse');

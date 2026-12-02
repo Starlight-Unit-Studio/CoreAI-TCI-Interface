@@ -1,0 +1,51 @@
+COREAI: TCI INTERFACE // CHANGELOG 0.8.47
+Datum: 02.12.2026
+
+ANGEKUENDIGTE BEFEHLE LAUFEN JETZT
+- Auf "Ist MariaDB noch installiert? Pruef es mit mariadb --version und
+  zeig mir die Ausgabe" antwortete Mara nur "Ich pruefe es jetzt mit
+  mariadb --version." und es lief nichts.
+- Ursache: Ihre erste Antwort forderte ein Werkzeug an, das den
+  Arbeitsweg nicht startet (das Python-Werkzeug). Der Antwortweg fragte
+  den Core neu, und diese Antwort kuendigte den Befehl nur an, ohne den
+  Marker, der ihn ausfuehrt. Damit endete der Zug.
+- Jetzt: Eine kurze Antwort, die nur einen Befehl ankuendigt, bekommt in
+  einem Arbeitsbereich, in dem Befehle laufen duerfen, eine einmalige
+  Korrektur, die den Core nach dem Marker fragt. Der Befehl wird nie aus
+  dem Text genommen. Mit Marker laeuft er als normaler Arbeitsschritt;
+  braucht es keinen Befehl, ersetzt die direkte Antwort die Ankuendigung;
+  sonst sagt die Antwort, dass nichts ausgefuehrt wurde.
+- Gilt fuer die erste Antwort im Stream und fuer den Antwortweg, nicht
+  fuer fortgesetzte Antworten oder wieder aufgenommene Projektlaeufe.
+- Fragen ("Soll ich ... pruefen?"), berichtete Ergebnisse, Codebloecke,
+  andere Marker und laengere Antworten sind keine Ankuendigung.
+
+[PY] PRUEFT NICHT DIE ARBEITSUMGEBUNG
+- Maras Hinweis zur dauerhaften Arbeitsumgebung sagt jetzt: [PY] laeuft
+  in einer eigenen, frischen Sandbox ohne diese Umgebung; was installiert
+  ist oder laeuft, prueft sie mit [AUSFUEHREN: befehl], zum Beispiel
+  mariadb --version; einen Befehl kuendigt sie nicht nur an, sondern
+  setzt den Marker.
+
+ARBEITSWEG
+- Neue Schritte "Ich habe einen Befehl nur angekuendigt", "Ich fuehre den
+  Befehl jetzt aus" und "Befehl nicht ausgefuehrt" mit Erklaerung in
+  Maras Worten.
+- Wird die erste Antwort im Stream nicht als Arbeitsschritt uebernommen
+  und der Antwortweg fragt den Core neu (ein Browserziel behaelt seinen
+  eigenen Weg), steht das jetzt im Arbeitsweg ("Ich plane den Arbeitsschritt neu"),
+  mit den Markern der Antwort im Detail (first_reply_not_reused, Quelle
+  zum Beispiel python).
+- Handbuch-Eintraege coreai.run und protocol.run ergaenzt.
+
+TESTS
+- agent-loop-selftest.php: 11 Ankuendigungen erkannt, 14 Antworten ohne
+  Ankuendigung, nur wo Befehle laufen duerfen, die Korrektur zitiert die
+  Antwort als Daten, der Hinweis, Markerarten, Verdrahtung und
+  Reihenfolge im Antwortweg und im Stream.
+- project-env-store-selftest.php: der [PY]-Hinweis in beiden Modi und im
+  kurzen Text.
+- work-events-ui-selftest.js: Titel und Erklaerungen der neuen Schritte.
+- Alle 17 eingebauten Fehler werden erkannt.
+
+Version: 0.8.47
