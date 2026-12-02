@@ -45,8 +45,16 @@ pe_test(str_contains($userHint, 'Systempakete (apt) gehen hier nicht') && str_co
   && !str_contains($userHint, 'apt-get install'), 'user: no apt, SQLite');
 pe_test(coreui_penv_hint(['enabled' => false], false) === '' && coreui_penv_hint(['enabled' => true, 'mode' => 'root', 'pause_minutes' => 30,
   'delete_days' => 0], true) === ' Die Umgebung bleibt bestehen: Installiertes (npm, pip, .venv, apt als root) bleibt fuer spaetere Befehle; '
-  . 'Befehle und Prozesse teilen localhost. Nach 30 Minuten ohne Nutzung pausiert sie (alles bleibt erhalten, laufende Dienste enden).',
+  . 'Befehle und Prozesse teilen localhost. Nach 30 Minuten ohne Nutzung pausiert sie (alles bleibt erhalten, laufende Dienste enden).'
+  . ' [PY] laeuft getrennt in einer frischen Sandbox; was hier installiert ist oder laeuft, pruefst du mit [AUSFUEHREN: befehl].',
   'off: nothing; compact and never removed');
+// 0.8.47: "Pruef es mit mariadb --version" went to [PY] (a fresh sandbox) or stayed an announcement without a marker.
+foreach ([$rootHint, $userHint] as $hint) {
+  pe_test(str_contains($hint, '[PY] laeuft getrennt davon in einer frischen Sandbox ohne diese Umgebung: ob hier etwas installiert ist '
+    . 'oder laeuft, pruefst du nur mit [AUSFUEHREN: befehl], zum Beispiel [AUSFUEHREN: mariadb --version].')
+    && str_contains($hint, 'Kuendige einen Befehl nicht nur an: setze den Marker, das Ergebnis kommt von der Umgebung.')
+    && str_ends_with($hint, "\n"), 'both modes: [PY] is no check of this environment, a command is run with its marker');
+}
 
 if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
   echo "CoreAI Arbeitsumgebung (Seite und Mara): Einstellungen, Modus, Hinweis OK; SQLite not installed, store tests skipped\n";

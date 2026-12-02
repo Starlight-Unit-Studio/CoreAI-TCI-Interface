@@ -1,0 +1,60 @@
+COREAI: TCI INTERFACE // UEBERGABEPROTOKOLL 0.8.47
+Datum: 02.12.2026
+Repository: Starlight-Unit-Studio/CoreAI-TCI-Interface
+Basis: main 0.8.46 nach PR #409
+Branch: claude/bold-galileo-myoyi0
+
+ANLASS
+Test des Betreibers nach 0.8.46: "Ist MariaDB noch installiert? Pruef es mit mariadb --version und
+zeig mir die Ausgabe". Mara antwortete nach 4 Sekunden nur "Ich pruefe es jetzt mit
+`mariadb --version`." und fuehrte nichts aus. Der Arbeitsweg zeigte "Werkzeuganforderung erkannt",
+danach drei geladene Arbeitsanleitungen und eine zweite Core-Antwort, aber keinen Arbeitsschritt.
+
+URSACHE
+- Die erste Antwort im Stream trug einen Marker, der den Arbeitsweg nicht startet (sehr
+  wahrscheinlich [PY]: der Python-Hinweis nennt "pruefen" und "testen" als Anlass). Ohne
+  "Erste Antwort startet den Arbeitsweg" baute der Antwortweg den Prompt neu und fragte den Core
+  noch einmal.
+- Diese zweite Antwort kuendigte den Befehl nur an, ohne [AUSFUEHREN: ...]. Ohne Marker endete der
+  Zug; ein ungueltiger Rest wurde als Streumarker entfernt.
+- Im Prompt fehlte, dass [PY] in einer eigenen, frischen Sandbox laeuft und die dauerhafte
+  Umgebung nicht sieht.
+
+UMSETZUNG
+- api/console_agent_loop.php: coreui_agent_announced_command() (rein: kurze Antwort, die einen
+  Befehl ankuendigt, nur wenn prun erlaubt ist; keine Frage, kein berichtetes Ergebnis, kein
+  Codeblock, kein anderer Marker, hoechstens 400 Zeichen), coreui_agent_announced_repair() (eine
+  Korrektur, die Antwort als Daten zitiert) und coreui_agent_announced_note().
+- api/chat.php (ember_generate_reply): vor dem Arbeitsweg einmal nachfragen; mit Marker startet der
+  Arbeitsweg, ohne Befehl ersetzt die direkte Antwort die Ankuendigung, sonst der Hinweis, dass
+  nichts ausgefuehrt wurde. Nicht in wieder aufgenommenen Laeufen. ember_reply_marker_kinds() fuer
+  den Arbeitsweg.
+- api/console_stream.php: dasselbe fuer eine vollstaendige erste Antwort ohne Marker (nicht bei
+  Fortsetzung, Projektfortsetzung oder wieder aufgenommenem Lauf); mit Marker uebernimmt der Stream
+  die korrigierte Antwort als ersten Arbeitsschritt. Wird eine erste Antwort mit Marker nicht
+  uebernommen, steht "Erste Antwort nicht als Arbeitsschritt uebernommen" mit Grund und Markerart
+  im Arbeitsweg.
+- api/project_env_store.php (coreui_penv_hint): [PY] ist eine getrennte frische Sandbox; Installiertes
+  und Dienste prueft Mara mit [AUSFUEHREN: befehl]; Befehle nicht nur ankuendigen.
+- js/coreui-work-events.js: Titel und Erklaerungen der neuen Schritte in Maras Worten.
+- Doku: README, CAPABILITIES, USER_HANDBOOK, MARA_SYSTEM_HANDBOOK (coreai.run, protocol.run),
+  CHANGELOG, txt-Changelog.
+- Keine Migration. Installer, Modelfile, Ollama unveraendert. Der Befehl wird nie aus dem Text
+  abgeleitet.
+
+TESTS (IN DIESER SITZUNG AUSGEFUEHRT)
+- scripts/agent-loop-selftest.php: OK.
+- scripts/project-env-store-selftest.php (SQLite): OK.
+- scripts/work-events-ui-selftest.js: OK.
+- scripts/project-env-selftest.php und scripts/stabilize-backend-selftest.php: wortwoertliche
+  Quelltextpruefungen an den Umbau angepasst (Werkzeugliste als Variable, erlaubte Werkzeuge im
+  Stream einmal berechnet); OK.
+- Mutationspruefungen: 18 von 18 eingebauten Fehlern erkannt.
+- Bestehende Tests, php -l, Preflight-Sync, Terminalsprache, Branding, Cache-Bust und
+  Versionspruefung: siehe PR.
+- Nicht testbar hier: das Verhalten des externen Cores (gpt-6-luna) auf die Korrektur; die
+  Verdrahtung ist ueber Quelltextpruefungen abgesichert, die Erkennung ueber reine Funktionstests.
+
+NAECHSTER SCHRITT
+Nach dem Update dieselbe Frage an Mara noch einmal senden. Erwartet: ein Arbeitsschritt
+"Projekt ausfuehren" mit der echten Ausgabe von mariadb --version.

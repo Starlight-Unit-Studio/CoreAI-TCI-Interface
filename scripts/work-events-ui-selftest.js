@@ -707,3 +707,23 @@ assert(oldVoice.textContent.includes('Ich erstelle zuerst eine Mitschrift deiner
 assert(work.substantive([{id:1,kind:'tool',state:'running',title:'Aufnahme wird mitgeschrieben',meta:{}}]),
   'a voice turn keeps its work path under the answer');
 console.log('CoreAI work events: transcript step of a voice message told with its end OK');
+
+// 0.8.47: "Ich prüfe es jetzt mit mariadb --version." without the marker that runs it, and what became of it.
+assert.equal(work.displayTitle('Angekuendigter Befehl ohne Marker'), 'Ich habe einen Befehl nur angekündigt');
+assert.equal(work.displayTitle('Befehl nach Rueckfrage angefordert'), 'Ich führe den Befehl jetzt aus');
+assert.equal(work.displayTitle('Angekuendigter Befehl blieb ohne Marker'), 'Befehl nicht ausgeführt');
+assert.equal(work.displayTitle('Erste Antwort nicht als Arbeitsschritt uebernommen'), 'Ich plane den Arbeitsschritt neu');
+const announced = work.create({events:[
+  {id:1201,kind:'run',state:'info',title:'Erste Antwort nicht als Arbeitsschritt uebernommen',meta:{reason:'first_reply_not_reused',source:'python'}},
+  {id:1202,kind:'model',state:'info',title:'Angekuendigter Befehl ohne Marker',meta:{reason:'announced_without_marker',content_chars:44}},
+  {id:1203,kind:'model',state:'success',title:'Befehl nach Rueckfrage angefordert',meta:{reason:'announced_marker_repaired'}},
+  {id:1204,kind:'model',state:'info',title:'Angekuendigter Befehl blieb ohne Marker',meta:{reason:'announced_marker_missing'}},
+],expanded:true});
+for (const sentence of [
+  'Meine erste Antwort war kein Schritt, den ich direkt ausführen kann. Ich bereite sie mit dem vollen Kontext neu vor.',
+  'Ich habe einen Befehl angekündigt, ohne ihn auszuführen. Ich setze jetzt den passenden Werkzeugaufruf, statt den Befehl aus meinem Text zu erraten.',
+  'Ich habe den Werkzeugaufruf nachgereicht. Der Befehl läuft jetzt in der Arbeitsumgebung.',
+  'Auch im zweiten Anlauf kam kein gültiger Werkzeugaufruf. Ich habe nichts ausgeführt und sage das in meiner Antwort.',
+]) assert(announced.textContent.includes(sentence), 'announced command step told plainly: ' + sentence);
+assert(!/wurde dokumentiert|Modell/.test(announced.textContent), 'no generic note and no "Modell" for the new steps');
+console.log('CoreAI work events: an announced command and its correction told in Mara\'s words OK');

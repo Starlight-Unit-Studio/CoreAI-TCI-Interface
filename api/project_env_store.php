@@ -105,7 +105,8 @@ function coreui_penv_hint(array $status, bool $compact): string {
     . ((int)$status['delete_days'] > 0 ? ', nach ' . (int)$status['delete_days'] . ' Tagen ohne Nutzung wird sie geloescht.' : '.');
   if ($compact) {
     return ' Die Umgebung bleibt bestehen: Installiertes (npm, pip, .venv' . ($root ? ', apt als root' : '') . ') bleibt fuer spaetere Befehle;'
-      . ' Befehle und Prozesse teilen localhost. ' . $times;
+      . ' Befehle und Prozesse teilen localhost. ' . $times
+      . ' [PY] laeuft getrennt in einer frischen Sandbox; was hier installiert ist oder laeuft, pruefst du mit [AUSFUEHREN: befehl].';
   }
   $text = "DAUERHAFTE UMGEBUNG: Dieser Arbeitsbereich hat eine eigene Umgebung, die zwischen Befehlen bestehen bleibt, wie ein "
     . "Entwicklungsrechner. Was Befehle in /work anlegen (node_modules, .venv, Build-Ordner, eine SQLite-Datei) und was im "
@@ -119,5 +120,9 @@ function coreui_penv_hint(array $status, bool $compact): string {
       . "zum Beispiel [AUSFUEHREN: service mariadb start]; er laeuft, bis die Umgebung pausiert, danach startest du ihn neu. "
     : "Du arbeitest dort als einfacher Nutzer, das System ist schreibgeschuetzt: Systempakete (apt) gehen hier nicht; "
       . "npm, pip und Python-venv funktionieren, als Datenbank nimm SQLite. ";
-  return $text . $times . "\n";
+  // 0.8.47: "Pruef es mit mariadb --version" was answered with [PY] (a fresh sandbox that never saw this
+  // environment) or with an announcement and no marker at all.
+  return $text . $times . ' [PY] laeuft getrennt davon in einer frischen Sandbox ohne diese Umgebung: ob hier etwas '
+    . 'installiert ist oder laeuft, pruefst du nur mit [AUSFUEHREN: befehl], zum Beispiel [AUSFUEHREN: mariadb --version]. '
+    . "Kuendige einen Befehl nicht nur an: setze den Marker, das Ergebnis kommt von der Umgebung.\n";
 }
