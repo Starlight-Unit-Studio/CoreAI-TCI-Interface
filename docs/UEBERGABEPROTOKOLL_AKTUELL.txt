@@ -1,4 +1,13 @@
 COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 02.12.2026
+Version main: 0.8.42, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.43).
+ZIEL 0.8.43: Skill ger-language bei Bedarf (#119), geladene Skills als
+Arbeitsanleitung im Arbeitsweg (#115). Issue-Liste abgeglichen, erledigte
+Issues und alte Entwurfs-PRs geschlossen. Keine Migration.
+Dokument: docs/UEBERGABEPROTOKOLL_0_8_43.txt.
+Naechster Schritt: Rechtschreibpruefung im Chat ausprobieren.
+Nach Merge naechste Version 0.8.44.
+--- VORHERIGER STAND ---
+COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 02.12.2026
 Version main: 0.8.41, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.42).
 ZIEL 0.8.42: Reste der Entwurfs-PRs #133 (sechs vertiefte Skills) und #396
 (Benutzerhandbuch) uebernommen; #69 ueberholt. Keine Migration, kein

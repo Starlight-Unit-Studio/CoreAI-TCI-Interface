@@ -628,6 +628,9 @@
   function displayTitle(title) {
     var text = String(title || '');
     if (Object.prototype.hasOwnProperty.call(DISPLAY_TITLES, text)) return DISPLAY_TITLES[text];
+    // 0.8.43 (#115): a loaded skill is a work instruction Mara read, not a tool that ran.
+    text = text.replace(/^Skill geladen: ([a-z0-9][a-z0-9-]{0,60})$/, 'Arbeitsanleitung geladen ($1)')
+      .replace(/(^|: )Skill geladen$/, '$1Arbeitsanleitung geladen');
     // Future titles: never show the word "Modell" in the interface.
     return text.replace(/Modellantwort/g, 'Antwort')
       .replace(/Modellstream/g, 'Antwortübertragung')
