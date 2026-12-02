@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.40: a rating is answered by the Core the account chats with, not by the default Core.
+# CoreAI: TCI Interface 0.8.41: the sign-in page as a Terra-Net stage with Mara, a console and what CoreAI can do.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -139,6 +139,11 @@ UI_FILES=(
   js/coreui-login-security.js
   scripts/sign-in-security-selftest.php
   scripts/security-ui-selftest.cjs
+  css/coreui-login-stage.css
+  js/coreui-login-stage.js
+  images/login_mara_cockpit.webp
+  images/login_mara_avatar.webp
+  scripts/login-stage-selftest.cjs
   scripts/security-reset.php
   database/migrations/031_account_page.sql
   api/account_page_store.php
@@ -1898,6 +1903,16 @@ if command -v php >/dev/null 2>&1; then
       fi
     else
       ok 'Security: UI test skipped (Playwright for Node.js is not installed).'
+    fi
+    # 0.8.41: the sign-in page as a Terra-Net stage (Mara's greeting, console, tiles); needs Playwright for Node.
+    if node -e "require('playwright')" >/dev/null 2>&1; then
+      if node "$PROJECT_ROOT/scripts/login-stage-selftest.cjs" >/dev/null 2>&1; then
+        ok 'Sign-in page: Mara’s greeting, console and tiles, her face kept free, phone layout, English texts and dark theme verified in browser.'
+      else
+        fail 'Sign-in page: stage UI test failed.'
+      fi
+    else
+      ok 'Sign-in page: stage UI test skipped (Playwright for Node.js is not installed).'
     fi
     # 0.6.87: chat menu (⋮) and Settings > Archivierte Chats; needs Playwright for Node.
     if node -e "require('playwright')" >/dev/null 2>&1; then

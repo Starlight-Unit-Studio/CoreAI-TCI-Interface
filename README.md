@@ -10,7 +10,7 @@
 
 **TCI Cores are defaults, not an exclusive model requirement.** CoreAI supports other compatible Ollama models, including **language models from Hugging Face that have been installed through Ollama**. The owner can select installed models and grant access to individual models for other accounts. Model format, capabilities and permissions still matter. No separate application framework needs to be installed.
 
-**Current source version: `0.8.40`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
+**Current source version: `0.8.41`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
 
 **Animated chat companion:** Mara's OpenPet v2 Pet uses distinct work, waiting, review, completion, failure and interaction animations; tap to wave, double tap to jump, drag for directional movement, and (on desktop) move the pointer nearby for idle gaze. Other compatible Pet formats remain supported.
 
@@ -158,6 +158,7 @@ This is an inventory of **implemented, user-facing functions**, not a claim that
 - Display a movable, animated **Pet** with working/waiting/idle states. Mara Thorne and other original companions are included.
 - Upload supported personal Pet sprite atlases or select owner-published, individually reviewed licensed Pets; hide the Pet if preferred.
 - Choose native angular CoreAI or optional SoftGlass; configure **system/light/dark**, colors, typography, contrast, motion and chat width.
+- The sign-in page shows the Terra-Net panorama with Mara in her cockpit: she greets the visitor for the local time of day, a short console shows whether the page arrived over an encrypted connection (HTTPS), and four tiles name what CoreAI can do (projects, images, research, voice). On a phone Mara appears as an avatar above the sign-in card. The page follows the light/dark mode, the interface language and reduced motion, and reveals nothing about the server before sign-in.
 - Personalize the assistant using **seven base writing styles**, formatting, instructions, name/portrait and image references.
 - Configure voice, keyboard shortcuts, interface language (English is **beta**) and a separate German/English default answer language.
 - View account profile, activity history, token totals, tool usage, storage and plan/usage analytics.

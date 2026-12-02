@@ -78,6 +78,27 @@
     'PASSWORT WIEDERHOLEN (MIN. 8 ZEICHEN)':'CONFIRM PASSWORD (MIN. 8 CHARACTERS)',
     'ANZEIGENAME (OPTIONAL)':'DISPLAY NAME (OPTIONAL)',
     'NOCH KEIN KONTO? REGISTRIEREN':'NEW HERE? REGISTER',
+    // 0.8.41: the sign-in page (mode switch, passkey and the Terra-Net stage).
+    'SCHON EIN KONTO? EINLOGGEN':'HAVE AN ACCOUNT? SIGN IN',
+    'KONTO ERSTELLEN':'CREATE ACCOUNT',
+    'MIT PASSKEY ANMELDEN':'SIGN IN WITH PASSKEY',
+    'ZUGANG':'ACCESS',
+    'TERRA-NET // AUTHENTIFIZIERUNG':'TERRA-NET // AUTHENTICATION',
+    'TERRA-NET // VERBINDUNGSAUFBAU':'TERRA-NET // ESTABLISHING LINK',
+    'Terra-Net-Uplink':'Terra-Net uplink',
+    'STABIL':'STABLE',
+    'Verschlüsselte Verbindung':'Encrypted connection',
+    'AKTIV':'ACTIVE',
+    'BEREIT':'READY',
+    'Warte auf Anmeldung':'Waiting for sign-in',
+    'PROJEKTE':'PROJECTS',
+    'Dateien, Sandbox, Vorschau und Versionen. Mara baut und testet mit.':'Files, sandbox, preview and versions. Mara builds and tests with you.',
+    'BILDER':'IMAGES',
+    'Eigene Bilder mit pGen, Bilder verstehen und bearbeiten.':'Create images with pGen, understand and edit images.',
+    'RECHERCHE':'RESEARCH',
+    'Websuche und Deep Research mit Quellen.':'Web search and Deep Research with sources.',
+    'STIMME':'VOICE',
+    'Stimmsequenzen sprechen, Antworten vorlesen lassen.':'Speak voice sequences, have answers read aloud.',
     'NEUE VERBINDUNG':'NEW CONVERSATION',
     'SITZUNGSMATRIX':'CONVERSATIONS',
     'ARCHIV':'ARCHIVE',
@@ -102,6 +123,9 @@
     'Kategorien schließen':'Close categories'
   };
   var original = new WeakMap();
+  // 0.8.41: the text this file last wrote into a node. A page that sets a new German text later
+  // (the sign-in button after a mode switch) is taken as the new original on the next apply.
+  var written = new WeakMap();
   var selectors = [
     '#cfgNav .cfg-nav-label', '#cfgNav .cfg-tab span',
     '#cfgNav .cfg-nav-state', '.cfg-menu-head strong',
@@ -111,7 +135,7 @@
     '.cfg-kicker', '.cfg-section-title', '.cfg-planned-state',
     '.cfg-header-expert > span:first-child', '.cfg-admin-shortcut',
     '.cfg-planned-card h3', '.cfg-planned-card p',
-    '#loginBtn', '#guestBtn', '#loginModeToggle', '.login-card label',
+    '#loginBtn', '#guestBtn', '#loginModeToggle', '#passkeyBtn', '.login-card label', '[data-ui-text]',
     '#btnNewSession strong', '#btnNewSession span', '#sessionArchiveToggle',
     '#btnSettings', '#btnProtocols', '#btnLogout', '#welcomeQuestion',
     '#coreLegendTiers', '#coreLegendFormat', '#coreLegendKeys',
@@ -132,11 +156,13 @@
     root.document.documentElement.setAttribute('data-coreui-ui-lang',lang);
     Array.prototype.forEach.call(root.document.querySelectorAll(selectors), function(node){
       if (!node || node.children && node.children.length) return;
-      if (!original.has(node)) original.set(node, String(node.textContent || ''));
+      var now = String(node.textContent || '');
+      if (!original.has(node) || (written.has(node) && written.get(node) !== now)) original.set(node, now);
       var de = original.get(node), key = de.trim();
       if (!Object.prototype.hasOwnProperty.call(en,key)) return;
       var replacement = lang === 'en' ? en[key] : key;
       node.textContent = de.replace(key,replacement);
+      written.set(node, node.textContent);
     });
     var placeholders = [['settingsNavSearch','Einstellungen durchsuchen','Search settings'],
       ['inputMessage','Nachricht an CoreAI…','Message CoreAI…']];
