@@ -1,0 +1,69 @@
+COREAI: TCI INTERFACE // UEBERGABEPROTOKOLL 0.8.41
+Datum: 02.12.2026
+Repository: Starlight-Unit-Studio/CoreAI-TCI-Interface
+Basis: main 0.8.40 nach PR #403 (3c82bbc)
+Branch: claude/bold-galileo-myoyi0
+
+AUFTRAG
+Betreiber: "können wir eigentlich aus der startseite also login seite mehr draus machen insbesondere
+optisch/layout? das ist so öde nur purer login". Drei Entwuerfe (A Panorama, B Mara empfaengt dich,
+C Boot-Sequenz und Funktionen); Wahl: "C ist aufjedenfall mein Favorit ... c als grundlage und etwas
+von b mit hinein". Nachfrage zum Entwurf: "bekommen wir maras bild so darein ohne das ihre Augen
+verdeckt sind" (im Entwurf lag die Konsole auf ihrem Gesicht).
+
+BEFUND
+- login.html war eine Karte vor login_background.webp; .login-overlay legte eine fast deckende helle
+  Schicht (93 bis 82 Prozent) darueber.
+- Nebenbei: Mit englischem Browser war der Passkey-Knopf deutsch (fehlender Eintrag und Selektor in
+  js/coreui-ui-language.js), und setMode() setzte nach dem Moduswechsel deutsche Texte ohne erneute
+  Uebersetzung; der Uebersetzer haette einen spaeter gesetzten Text auch nicht mehr erkannt, weil er
+  den ersten Text dauerhaft als Original behielt.
+
+UMSETZUNG
+- login.html: Buehne mit Titel und Version, Mara-Bereich (HUD-Rahmen, Konsole, Namensschild,
+  Gruss mit Avatar fuer schmale Bildschirme), die bisherige Anmeldekarte unveraendert in Funktion
+  (alle IDs, Logo mit Cache-Schluessel, Copyright), darunter vier Kacheln. setMode() und showError()
+  rufen CoreUIUiLanguage.apply() auf.
+- css/coreui-login-stage.css (neu, nur von login.html geladen; die Protokollseite teilt .login-overlay
+  und bleibt unberuehrt): Desktop zweispaltig, Konsole/Namensschild/Gruss in der unteren Haelfte des
+  Bildes, unter 900 px Avatar und Gruss, Karte, Konsole, Kacheln (display: contents), Dunkelmodus,
+  SoftGlass, prefers-reduced-motion.
+- js/coreui-login-stage.js (neu): Gruss nach lokaler Tageszeit (5-11, 11-17, 17-22, sonst Nacht) auf
+  Deutsch oder Englisch, Zeitangabe, HTTPS-Zeile (AKTIV nur bei https:, sonst OHNE HTTPS). Keine
+  Serveranfrage, keine Serverdaten.
+- js/coreui-ui-language.js: Eintraege fuer die neuen Texte und die Knoepfe, Selektoren #passkeyBtn
+  und [data-ui-text]; ein spaeter von der Seite gesetzter Text gilt beim naechsten apply() als neues
+  Original.
+- images/login_mara_cockpit.webp (882x1100, 78 KB) und images/login_mara_avatar.webp (256x256, 8 KB)
+  aus images/mara_references (Originale unveraendert).
+- README (aktueller Stand), beide Preflights (Dateiliste; Test unter dem Playwright-Schutz wie der
+  Sicherheits-UI-Test).
+
+UNVERAENDERT
+- api/auth.php, Anmeldung, Registrierung, Gastzugang, Captcha, Passkey, zweiter Schritt, Installer,
+  Datenbank (keine Migration), Modelfile. index.html (Splash) und die Protokollseite.
+
+TESTS (in dieser Sitzung ausgefuehrt)
+- node --check der geaenderten JS-Dateien, bash -n beider Preflights: ohne Fehler.
+- login-stage-selftest.cjs (neu): Gruss nach Tageszeit (DE/EN), HTTPS-Zeile, Gesicht frei bei
+  1440x900, 1366x768 und 1920x1080, Reihenfolge auf dem Handy ohne seitliches Scrollen, englische
+  Texte auch nach dem Moduswechsel, reduzierte Bewegung, Dunkelmodus, Anmeldung bis app.html. 11 von
+  11 absichtlich eingebauten Fehlern erkannt (u. a. Konsole oben auf dem Gesicht, fehlender
+  Passkey-Selektor, Uebersetzer ohne Neuerkennung, fehlendes apply() in setMode, helle Sprechblase im
+  Dunkelmodus, falsche Reihenfolge auf dem Handy).
+- registration-ui, security-ui, ui-language, softglass-ui, theme-preferences, logo-alpha, branding,
+  api-allowlist, sign-in-security, Terran-Terminologie, TCI-Sprache, preflight-sync,
+  terminal-language, cache-bust --verify, version-merge-check (0.8.40 -> 0.8.41): OK.
+- Gesamte Testreihe (alle scripts/*selftest*, tests/*): 233 bestanden, 2 fehlgeschlagen, beide in
+  dieser Umgebung schon vorher genauso: browse-image-selftest.py (Playwright fuer Python fehlt),
+  image-service-selftest.py (posix_spawn setsid der Umgebung; in der CI gruen).
+- Screenshots: 1440x900, 1366x768, 1920x1080, 820x1180, 390x844, hell, dunkel und Englisch.
+
+NICHT GETESTET
+- Echte Geraete (Safari auf iOS) und der Server hinter HTTPS (dort zeigt die Konsole AKTIV).
+
+NAECHSTER SCHRITT
+- Nach dem Update die Anmeldeseite auf Handy und Desktop ansehen; Texte und Bild lassen sich in
+  login.html, css/coreui-login-stage.css und js/coreui-login-stage.js anpassen.
+
+Version: 0.8.41

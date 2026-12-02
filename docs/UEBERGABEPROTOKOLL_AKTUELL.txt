@@ -1,3 +1,12 @@
+COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 02.12.2026
+Version main: 0.8.40, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.41).
+ZIEL 0.8.41: Anmeldeseite als Terra-Net-Buehne (Mara mit Gruss, Konsole,
+Anmeldekarte, vier Kacheln); englische Knopftexte auf der Anmeldeseite.
+Keine Migration.
+Dokument: docs/UEBERGABEPROTOKOLL_0_8_41.txt.
+Naechster Schritt: Anmeldeseite auf Handy und Desktop ansehen.
+Nach Merge naechste Version 0.8.42.
+--- VORHERIGER STAND ---
 COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 30.11.2026
 Version main: 0.8.39, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.40).
 ZIEL 0.8.40: Die Reaktion auf eine Bewertung und "Jetzt komprimieren" nutzen

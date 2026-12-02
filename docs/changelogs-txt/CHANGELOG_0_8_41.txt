@@ -1,0 +1,44 @@
+COREAI: TCI INTERFACE // CHANGELOG 0.8.41
+Datum: 02.12.2026
+
+DIE ANMELDESEITE ALS TERRA-NET-BUEHNE
+- Bisher eine einzelne Karte vor einem Hintergrund, den eine weisse
+  Schicht fast ganz verdeckte.
+- Jetzt: das Terra-Net-Panorama, der Titel "COREAI: TCI INTERFACE" mit
+  Version, Mara im Cockpit mit Namensschild und einem Gruss passend zur
+  Uhrzeit des Besuchers ("Guten Morgen ...", "Guten Abend ...", "Noch
+  wach? ..."), eine kurze Terra-Net-Konsole, daneben die Anmeldekarte und
+  vier Kacheln mit dem, was CoreAI kann (Projekte, Bilder, Recherche,
+  Stimme).
+- Konsole, Namensschild und Gruss bleiben in der unteren Haelfte von
+  Maras Bild; Gesicht und Augen werden nie verdeckt.
+- Auf dem Handy erscheint Mara als Avatar mit Gruss ueber der Karte,
+  danach Konsole und Kacheln.
+- Die Konsolenzeile "Verschlüsselte Verbindung" zeigt AKTIV nur, wenn die
+  Seite ueber HTTPS kam, sonst einen Hinweis. Vor der Anmeldung zeigt die
+  Seite nichts ueber den Server.
+- Hell/Dunkel (dunkle Karte und Sprechblase), SoftGlass (runde Ecken),
+  Oberflaechensprache und "weniger Bewegung" (Konsole sofort, kein
+  Blinken) werden beachtet.
+- Neu: css/coreui-login-stage.css, js/coreui-login-stage.js,
+  images/login_mara_cockpit.webp und images/login_mara_avatar.webp (aus
+  den vorhandenen Mara-Referenzbildern, 78 KB und 8 KB).
+- Anmeldung, Registrierung, Gastzugang, Passkey und zweiter Schritt sind
+  unveraendert.
+
+ENGLISCHE ANMELDESEITE
+- Mit englischem Browser stand auf dem Passkey-Knopf "MIT PASSKEY
+  ANMELDEN", und nach dem Wechsel zur Registrierung waren die Knoepfe
+  deutsch ("KONTO ERSTELLEN", "SCHON EIN KONTO? EINLOGGEN").
+- Die Knopftexte sind uebersetzt, und ein Text, den die Seite spaeter
+  setzt, wird erneut uebersetzt (js/coreui-ui-language.js).
+
+TESTS
+- login-stage-selftest.cjs (neu, in beiden Preflights registriert): Gruss
+  nach Tageszeit auf Deutsch und Englisch, HTTPS-Zeile, Maras Gesicht frei
+  bei 1440x900, 1366x768 und 1920x1080, Reihenfolge auf dem Handy ohne
+  seitliches Scrollen, englische Texte auch nach dem Moduswechsel,
+  "weniger Bewegung", Dunkelmodus und eine Anmeldung. 11 von 11
+  absichtlichen Fehlern erkannt.
+
+Version: 0.8.41
