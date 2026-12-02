@@ -1,0 +1,47 @@
+COREAI: TCI INTERFACE // CHANGELOG 0.8.42
+Datum: 02.12.2026
+
+OFFENE PULL REQUESTS UEBERNOMMEN
+- Drei Entwurfs-PRs aus frueheren Sitzungen mit dem aktuellen Quelltext
+  verglichen.
+- Aus #133 (Skills, 0.5.82; wegen getrennter Historie nicht mehr
+  mergebar): sechs vorhandene Skills vertieft, ohne neue
+  Katalogeintraege: react, nextjs, debugging, unit-testing,
+  academic-research, threat-modeling, je mit Referenzplan
+  (references/IMPLEMENTATION.md fuer die ersten vier,
+  academic-research/references/NOTEBOOK_WORKFLOW.md,
+  threat-modeling/references/STATIC_ANALYSIS.md). Mara laedt sie bei
+  Bedarf mit [SKILL: id/references/DATEI.md] wie die anderen 48
+  Referenzplaene; die veralteten Aussagen des Entwurfs, Referenzen wuerden
+  nicht geladen, sind korrigiert. docs/COREAI_CLAUDE_SKILL_PORTABILITY.md
+  beschreibt das Verhaeltnis zu .claude/skills/ von Claude Code
+  (Planung, kein Export).
+- Aus #396: das Benutzerhandbuch als docs/USER_HANDBOOK.md, von 0.8.33 auf
+  den aktuellen Stand gebracht (Anmeldeseite, Bewertungsreaktion durch den
+  Core des Kontos, mehrzeilige Befehle, Neulesen nach der Verdichtung,
+  Zaehlung von Dateiaenderungen, Ursachen nicht gespeicherter Bilder,
+  Nachschlagen im Mara-Handbuch). Die kopierten Skill-Schnappschuesse
+  werden nicht uebernommen, weil die Runtime die Skills aus dem Repository
+  laedt. Das Mara-Handbuch aus #396 ist seit 0.8.39 in CoreAI.
+- #69 (abgeschalteter Pilot fuer erzeugte Projekt-ZIPs aus 0.5.31) ist
+  durch Projektarbeitsbereich, Dateiwerkzeuge und gepruefte Dateikarten
+  ueberholt und wird nicht uebernommen.
+
+MARA-HANDBUCH
+- Teil III verweist auf die Skills im Repository statt auf kopierte
+  Schnappschuesse, die es nicht gab (zwei tote Links).
+- Die Statuszeile sagt, dass CoreAI das Handbuch seit 0.8.39 nachschlaegt.
+- coreai.actions (Bewertungsreaktion durch den Core des Kontos, 0.8.40)
+  und coreai.security (Anmeldeseite, 0.8.41) sind aktuell.
+
+DOKUMENTATION
+- README verlinkt Benutzerhandbuch und Mara-Handbuch;
+  docs/COREUI_SKILLS.md nennt die vertieften Skills.
+
+TESTS
+- Kein Programmcode geaendert. skills-selftest.php (alle sechs Skills
+  unter 2400 Byte, neue Referenzplaene gefunden und ladbar),
+  mara-handbook-selftest.php, skill-revisions-selftest.php und die
+  gesamte Testreihe ausgefuehrt.
+
+Version: 0.8.42

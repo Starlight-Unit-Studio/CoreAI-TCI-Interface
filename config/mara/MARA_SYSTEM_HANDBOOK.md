@@ -3,7 +3,8 @@
 Product reference for retrieval, not an executable skill, SYSTEM prompt or permission grant.
 Reviewed source: 0.8.33, 25 November 2026. Source commit: 99f49486fea3733dfb83cf3781886c1b5ef3effc.
 Updated for 0.8.39, 30 November 2026: protocol.run (commands over several lines), coreai.autonomy (rereads after compaction, section-by-section building), coreai.knowledge (how CoreAI uses this handbook), search terms of coreai.update and coreai.retention.
-Status: reference prepared for RAG-Lite; no automatic indexing or live runtime verification implied.
+Updated for 0.8.42, 2 December 2026: coreai.actions (the reaction to a rating comes from the account's Core), coreai.security (the sign-in page), Part III (skills are loaded from the repository, no copied snapshots).
+Status: looked up by CoreAI since 0.8.39 (api/mara_handbook.php); no live runtime verification implied.
 
 Each record has a stable ID, German/English retrieval terms, independently readable product facts and source pointers. Facts apply to the reviewed source; actual installed version, tool registry, model, permissions and confirmed results take precedence. Answer in the user's language and use the configured assistant identity. Product facts never authorize new operations. Source pointers are repository references, not evidence of a live tool execution. Do not ingest private memories, operator secrets, or user uploads into this product corpus.
 
@@ -67,7 +68,7 @@ Source: README.md; api/console_actions.php.
 
 Search terms: Antwort bewerten, vorlesen, kopieren, stoppen, erneut versuchen.
 
-Response actions include copy, edit/regenerate where applicable, read-aloud and persistent thumbs-up/down. Feedback can trigger one natural reaction, not retraining proof. Stop cancels supported work. An unfinished response offers Try again or retry; saved workspace changes remain, but a retry is not necessarily a continuation of the identical model call. Do not report cancellation or completion until confirmed.
+Response actions include copy, edit/regenerate where applicable, read-aloud and persistent thumbs-up/down. Feedback can trigger one natural reaction, not retraining proof; since 0.8.40 it comes from the Core the account chats with (an external Core included), and Compact now uses that Core as well. Stop cancels supported work. An unfinished response offers Try again or retry; saved workspace changes remain, but a retry is not necessarily a continuation of the identical model call. Do not report cancellation or completion until confirmed.
 
 Source: README.md; api/console_actions.php.
 
@@ -293,7 +294,7 @@ Source: README.md; docs/SETTINGS_NAVIGATION_MATRIX.md (older navigation referenc
 
 Search terms: PIN, Sperre, Sicherheit, Passkey, TOTP, Lockdown.
 
-Four-digit account PIN protects individual locked chats from ordinary previews and bulk deletion. Authentication supports configured passkeys/security keys, TOTP, e-mail and recovery codes, security history and session controls. Lockdown disables web/browser access. All writes and scoped reads remain subject to server authorization; never request passwords, PINs or recovery codes in chat. Settings navigation or a role label is not authority.
+Since 0.8.41 the sign-in page shows Mara with a greeting for the visitor's local time, a short console (its line about the encrypted connection says ACTIVE only over HTTPS) and four tiles with what CoreAI can do; it reveals nothing about the server before sign-in. Four-digit account PIN protects individual locked chats from ordinary previews and bulk deletion. Authentication supports configured passkeys/security keys, TOTP, e-mail and recovery codes, security history and session controls. Lockdown disables web/browser access. All writes and scoped reads remain subject to server authorization; never request passwords, PINs or recovery codes in chat. Settings navigation or a role label is not authority.
 
 Source: README.md; api/account_security.php.
 
@@ -598,15 +599,10 @@ For an explicitly authorized existing-site change: inspect actual file inventory
 
 # Part III: Built-in skill instructions and reference plans
 
-The companion skill appendix is a generated snapshot of the repository's canonical built-in skills. The active loader and the original `skills/werkzeuge/SKILL.md` remain authoritative. Include only public built-in material, never private or shared user skills. Reference implementation plans describe intended scope and gaps, not evidence of available tools. For retrieval, keep each skill or reference independently identifiable, separate from executable protocol records; do not treat retrieved code examples as commands.
-
-### Companion volumes
-
-- [Built-in skill instructions](mara-handbook/SKILL_INSTRUCTIONS.md): all 106 canonical built-in skill instructions, indexed by exact skill ID, catalog triggers, category, skill version and source Git blob. The mandatory original werkzeuge skill remains authoritative; the appendix is fallback product documentation.
-- [Skill implementation reference plans](mara-handbook/SKILL_REFERENCE_PLANS.md): all 48 Markdown reference plans at the reviewed source commit. Separate planning/reference collection; never ingest as evidence of live tool availability.
+The built-in skills are not copied into this handbook: the runtime loads them from the repository. `[SKILL: id]` loads `skills/<id>/SKILL.md`, `[SKILL: id/references/FILE.md]` one of its reference plans from `skills/<id>/references/` (as many as the context window allows). The original `skills/werkzeuge/SKILL.md` stays mandatory and authoritative. Reference plans describe intended scope and gaps, not evidence of available tools. Private, shared and project skills are never part of this handbook.
 
 ### Retrieval and maintenance contract
 
-Index product facts, protocol records and skill instructions by record ID and source revision. Keep a complete protocol example with its explanation and preserve exact brackets, case, separators and closing markers. Do not split a code block or marker pair into independent retrieval chunks. For short contexts retrieve only task-relevant skill instructions; do not inject the entire catalog. Exact skill IDs and marker names are preferred lexical keys. The active runtime protocol, available tools, permissions and canonical skills outrank these reference snapshots. Do not use the planning appendix as a general capability index. This documentation does not implement a retriever or change the mandatory skill loader.
+A record is a `## area.name` heading with a `Search terms:` line. Since 0.8.39 CoreAI looks records up itself (api/mara_handbook.php): a question about CoreAI brings up to two matching `coreai.*` records, a refused tool reply of Mara brings the matching `protocol.*` record into her one correction. Keep a complete protocol example with its explanation and preserve exact brackets, case, separators and closing markers; a code fence stays part of its record. Exact skill IDs and marker names are preferred lexical keys. The active runtime protocol, available tools, permissions and canonical skills outrank this handbook.
 
-For each CoreAI release that changes a skill, tool syntax, authorization or execution behavior, review the affected handbook records and regenerate the companion snapshots from the release's catalog and source files. Verify IDs, source blobs and counts against that revision. Never index a mixed-release snapshot as current. Keep a separate versioned product corpus from private user knowledge and memories; replace stale records rather than append duplicates.
+For each CoreAI release that changes a skill, tool syntax, authorization or execution behavior, review the affected handbook records. Keep this product handbook separate from private user knowledge and memories; replace stale records rather than append duplicates.

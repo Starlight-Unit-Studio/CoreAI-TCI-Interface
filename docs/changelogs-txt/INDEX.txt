@@ -439,3 +439,4 @@ Jede Version liegt als eigenstaendige UTF-8-TXT-Datei vor.
 * CHANGELOG_0_8_39.txt
 * CHANGELOG_0_8_40.txt
 * CHANGELOG_0_8_41.txt
+* CHANGELOG_0_8_42.txt

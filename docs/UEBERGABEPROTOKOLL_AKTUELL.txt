@@ -1,4 +1,13 @@
 COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 02.12.2026
+Version main: 0.8.41, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.42).
+ZIEL 0.8.42: Reste der Entwurfs-PRs #133 (sechs vertiefte Skills) und #396
+(Benutzerhandbuch) uebernommen; #69 ueberholt. Keine Migration, kein
+Programmcode.
+Dokument: docs/UEBERGABEPROTOKOLL_0_8_42.txt.
+Naechster Schritt: Entwurfs-PRs schliessen, Issue-Liste durchgehen.
+Nach Merge naechste Version 0.8.43.
+--- VORHERIGER STAND ---
+COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 02.12.2026
 Version main: 0.8.40, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.41).
 ZIEL 0.8.41: Anmeldeseite als Terra-Net-Buehne (Mara mit Gruss, Konsole,
 Anmeldekarte, vier Kacheln); englische Knopftexte auf der Anmeldeseite.
