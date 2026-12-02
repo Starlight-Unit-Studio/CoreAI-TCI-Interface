@@ -19,6 +19,7 @@ import posixpath
 import re
 import secrets
 import shutil
+import stat
 import subprocess
 import tempfile
 import time
@@ -53,22 +54,96 @@ def files_digest(files):
     return h.hexdigest()
 
 
+# 0.8.44: the worker runs as root on the host and writes into folders a sandboxed command can change
+# (a running process, its work directory). A link the command puts there ("src" -> "/etc") points to the
+# HOST path once the worker follows it. Every write and removal therefore walks the path folder by folder
+# with O_NOFOLLOW and works relative to the opened folder: a link anywhere in the path is refused, a link
+# in place of the file itself is replaced, never followed.
+_DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+_FILE_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+
+
+def _open_parent(workdir, rel, create):
+    """The folder that holds rel, opened without following a link, and the last name. OSError for a
+    link or a file where a folder belongs."""
+    parts = rel.split("/")
+    fd = os.open(workdir, _DIR_FLAGS)
+    try:
+        for part in parts[:-1]:
+            if create:
+                try:
+                    os.mkdir(part, 0o777, dir_fd=fd)
+                except FileExistsError:
+                    pass
+            inner = os.open(part, _DIR_FLAGS, dir_fd=fd)
+            if create:
+                os.fchmod(inner, 0o777)
+            os.close(fd)
+            fd = inner
+        return fd, parts[-1]
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def safe_write(workdir, path, content):
+    """One file into workdir, replaced in one step, without following any link. ValueError
+    unsafe_path for a bad path, unsafe_target when a link, a file or a folder is in the way."""
+    rel = safe_relpath(path)
+    if rel is None:
+        raise ValueError("unsafe_path")
+    try:
+        fd, name = _open_parent(workdir, rel, True)
+    except OSError:
+        raise ValueError("unsafe_target")
+    try:
+        tmp = ".coreai-%s" % secrets.token_hex(8)
+        handle = os.open(tmp, _FILE_FLAGS, 0o666, dir_fd=fd)
+        try:
+            with os.fdopen(handle, "w", encoding="utf-8", newline="") as fh:
+                os.fchmod(fh.fileno(), 0o666)
+                fh.write(content)
+            os.replace(tmp, name, src_dir_fd=fd, dst_dir_fd=fd)
+        except BaseException as exc:
+            try:
+                os.unlink(tmp, dir_fd=fd)
+            except OSError:
+                pass
+            if isinstance(exc, OSError):
+                raise ValueError("unsafe_target")
+            raise
+    finally:
+        os.close(fd)
+
+
+def safe_remove(workdir, path):
+    """Remove one file (or a link in its place) from workdir without following a link. Returns
+    True when something was removed."""
+    rel = safe_relpath(path)
+    if rel is None:
+        return False
+    try:
+        fd, name = _open_parent(workdir, rel, False)
+    except OSError:
+        return False
+    try:
+        info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+        if stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
+            os.unlink(name, dir_fd=fd)
+            return True
+        return False
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
 def stage_files(files, workdir):
-    """Write the project into workdir (pure apart from the disk). Returns the count."""
+    """Write the project into workdir. Returns the count."""
     count = 0
     for path, content in files.items():
-        rel = safe_relpath(path)
-        if rel is None:
-            raise ValueError("unsafe_path")
-        target = os.path.join(workdir, *rel.split("/"))
-        os.makedirs(os.path.dirname(target), mode=0o777, exist_ok=True)
-        with open(target, "w", encoding="utf-8", newline="") as fh:
-            fh.write(content)
-        os.chmod(target, 0o666)
+        safe_write(workdir, path, content)
         count += 1
-    for root, dirs, _ in os.walk(workdir):
-        for name in dirs:
-            os.chmod(os.path.join(root, name), 0o777)
     return count
 
 

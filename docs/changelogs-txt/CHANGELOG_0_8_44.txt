@@ -1,0 +1,30 @@
+COREAI: TCI INTERFACE // CHANGELOG 0.8.44
+Datum: 02.12.2026
+
+SICHERHEIT: KEIN SCHREIBEN DURCH LINKS IM ORDNER EINES LAUFENDEN PROZESSES
+- Der Sandbox-Worker laeuft auf dem Host als root und kopiert Dateien, die
+  waehrend eines laufenden Projektprozesses gespeichert werden, in dessen
+  Arbeitsordner (seit 0.7.78).
+- Ein Programm in der Sandbox konnte dort einen Link anlegen (z. B. "src"
+  auf einen Host-Ordner); der Worker folgte ihm, eine spaeter gespeicherte
+  Datei unter diesem Pfad landete auf dem Host, und das Loeschen einer
+  gespeicherten Datei konnte eine Host-Datei entfernen.
+- Schreiben und Loeschen gehen den Pfad jetzt Ordner fuer Ordner mit
+  O_NOFOLLOW relativ zum geoeffneten Ordner durch (safe_write,
+  safe_remove in tools/ember_project_runs.py): ein Link irgendwo im Pfad
+  wird abgelehnt, ein Link an Stelle der Datei selbst ersetzt oder
+  entfernt, nie verfolgt. Eine blockierte Datei wird uebersprungen, die
+  anderen gespeicherten Dateien kommen weiter an. Das Bereitstellen vor
+  einem Lauf oder Prozess nutzt denselben Weg.
+- Maras Python-Ausgaben und Eingabedateien waren schon linksicher.
+
+TESTS
+- project-runs-worker-selftest.py (Link auf Host-Ordner abgelehnt, Link an
+  Stelle einer Datei ersetzt, Loeschen ohne Folgen, Ordner im Weg, Rechte
+  0777/0666, keine Zwischendatei) und project-procs-worker-selftest.py (ein
+  echtes Programm in ember-py:2 legt die Links an, der naechste Abgleich
+  schreibt und loescht nichts durch sie und gleicht die andere Datei ab).
+  Mit dem Code von 0.8.43 schreibt der echte Test die Datei in den
+  Host-Ordner.
+
+Version: 0.8.44

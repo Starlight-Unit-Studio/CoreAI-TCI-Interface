@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.43: a German language skill on request and loaded skills named as work instructions.
+# CoreAI: TCI Interface 0.8.44: the sandbox worker never writes or removes through a link a sandboxed program put into its work directory.
 set -Eeuo pipefail
 IFS=$'\n\t'
 

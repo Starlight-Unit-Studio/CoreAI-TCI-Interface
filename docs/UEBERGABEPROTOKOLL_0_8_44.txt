@@ -1,0 +1,43 @@
+COREAI: TCI INTERFACE // UEBERGABEPROTOKOLL 0.8.44
+Datum: 02.12.2026
+Repository: Starlight-Unit-Studio/CoreAI-TCI-Interface
+Basis: main 0.8.43 nach PR #406
+Branch: claude/bold-galileo-myoyi0
+
+ANLASS
+Beim Entwurf der dauerhaften Arbeitsumgebung (Issue #274, Betreiber: "arbeitsumgebung wollten wir
+doch mara eigentlich eh so machen wie wir es hier von claude code kennen") gefunden: der Abgleich
+laufender Projektprozesse schrieb als root durch Links, die ein Programm in der Sandbox anlegen kann.
+
+BEFUND
+- tools/ember_project_procs.py write_file/remove_file nutzten os.makedirs, mkstemp und os.replace auf
+  Pfaden im Arbeitsordner eines laufenden Containers. Der Ordner ist in den Container gemountet
+  (/work, 0777, Nutzer 65534). Ein Link /work/src -> /pfad wird auf dem Host aufgeloest.
+- Nachgestellt: echtes Programm in ember-py:2 legt "src" auf einen Host-Ordner und ersetzt eine
+  gespeicherte Datei durch einen Link; der naechste Abgleich schrieb "src/evil.txt" in den
+  Host-Ordner (Code 0.8.43).
+- Nicht betroffen: Maras Python-Ausgaben und Eingabedateien (tools/ember_artifacts.py,
+  tools/ember_inputs.py arbeiten seit frueher mit O_NOFOLLOW und dir_fd); temporaere Ordner werden mit
+  shutil.rmtree (fd-basiert, folgt keinen Links) entfernt.
+
+UMSETZUNG
+- tools/ember_project_runs.py: _open_parent (Ordner fuer Ordner mit O_DIRECTORY|O_NOFOLLOW, mkdir mit
+  dir_fd, fchmod 0777), safe_write (Zwischendatei O_EXCL|O_NOFOLLOW, fchmod 0666, os.replace mit
+  dir_fd; Link an Stelle der Datei wird ersetzt), safe_remove (lstat, entfernt Datei oder Link, nie
+  das Ziel). stage_files nutzt safe_write.
+- tools/ember_project_procs.py: write_file/remove_file nutzen safe_write/safe_remove; Proc.sync
+  ueberspringt eine blockierte Datei und gleicht die anderen weiter ab.
+
+TESTS (in dieser Sitzung ausgefuehrt, mit echtem Docker-Dienst und lokal gebautem ember-py:2)
+- project-runs-worker-selftest.py und project-procs-worker-selftest.py: OK, inklusive aller
+  echten Laeufe und Prozesse. Mit dem Code von 0.8.43 faellt der neue echte Test ("evil.txt" im
+  Host-Ordner), der reine Test findet safe_write nicht.
+- preflight-sync, terminal-language, Branding, cache-bust --verify, version-merge-check
+  (0.8.43 -> 0.8.44): OK.
+- Gesamte Testreihe: 233 bestanden, 2 fehlgeschlagen wie bisher (browse-image-selftest.py:
+  Playwright fuer Python fehlt; image-service-selftest.py: posix_spawn setsid der Umgebung).
+
+NAECHSTER SCHRITT
+- Dauerhafte Arbeitsumgebung je Arbeitsbereich (#274) auf dieser sicheren Grundlage.
+
+Version: 0.8.44

@@ -238,6 +238,30 @@ if docker_ready():
     check(confirmed and rc in (137, 143), "sleep ends on Beenden: %r" % rc)
     other.cleanup()
 
+    # 0.8.44: the program puts links into its running work directory, one to a HOST folder; the next sync
+    # must neither write nor remove through them, and the other saved files still arrive.
+    hostdir = tempfile.mkdtemp(prefix="coreai-host-")
+    with open(os.path.join(hostdir, "keep.txt"), "w") as fh:
+        fh.write("host file")
+    linker = procs.Proc(9105, "ln -s %s /work/src && ln -sf %s/keep.txt /work/old.txt && echo verlinkt && sleep 60" % (hostdir, hostdir))
+    started.append(linker)
+    linker.start(cfg, base, staged({"main.py": "print(1)\n", "old.txt": "alt"}))
+    check(wait_for(lambda: "verlinkt" in linker.snapshot()[0]), "the program made its links: %r" % (linker.snapshot(),))
+    check(os.path.islink(os.path.join(linker.workdir, "src")), "the link is in the work directory on the host")
+    current = dict(linker.staged)
+    current["src/evil.txt"] = "e1"
+    current["main.py"] = "m2"
+    del current["old.txt"]
+    linker.sync(current, lambda paths: {"src/evil.txt": "boese", "main.py": "print(2)\n"})
+    check(sorted(os.listdir(hostdir)) == ["keep.txt"] and open(os.path.join(hostdir, "keep.txt")).read() == "host file",
+          "nothing was written or removed through the program's links: %r" % os.listdir(hostdir))
+    check(open(os.path.join(linker.workdir, "main.py")).read() == "print(2)\n" and "src/evil.txt" not in linker.staged,
+          "the other saved file still synced, the blocked one is not counted as staged")
+    rc, confirmed = linker.stop(stop, grace=1)
+    check(confirmed, "the linking program ends")
+    linker.cleanup()
+    shutil.rmtree(hostdir, ignore_errors=True)
+
     # 0.7.79: a Node.js server (ember-py:2) answers the preview the same way, and ends with its own code.
     node_app = ("const http = require('node:http');\n"
                 "http.createServer((req, res) => { res.setHeader('Content-Type', 'application/json');"
