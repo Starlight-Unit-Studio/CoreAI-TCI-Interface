@@ -1,4 +1,12 @@
 COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 02.12.2026
+Version main: 0.8.43, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.44).
+ZIEL 0.8.44: Sicherheitskorrektur, der Sandbox-Worker schreibt und loescht
+nicht mehr durch Links im Arbeitsordner laufender Prozesse. Keine Migration.
+Dokument: docs/UEBERGABEPROTOKOLL_0_8_44.txt.
+Naechster Schritt: dauerhafte Arbeitsumgebung (#274).
+Nach Merge naechste Version 0.8.45.
+--- VORHERIGER STAND ---
+COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 02.12.2026
 Version main: 0.8.42, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.43).
 ZIEL 0.8.43: Skill ger-language bei Bedarf (#119), geladene Skills als
 Arbeitsanleitung im Arbeitsweg (#115). Issue-Liste abgeglichen, erledigte

@@ -35,7 +35,7 @@ import tempfile
 import threading
 import time
 
-from ember_project_runs import safe_relpath, stage_files
+from ember_project_runs import safe_relpath, safe_remove, safe_write, stage_files
 
 PROC_TABLE = "stu_console_project_procs"
 INPUT_TABLE = "stu_console_project_proc_input"
@@ -174,37 +174,13 @@ def sync_plan(staged, current):
 
 
 def write_file(workdir, path, content):
-    """One file into the running work directory, replaced in one step."""
-    rel = safe_relpath(path)
-    if rel is None:
-        raise ValueError("unsafe_path")
-    target = os.path.join(workdir, *rel.split("/"))
-    folder = os.path.dirname(target)
-    os.makedirs(folder, mode=0o777, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".coreai-", dir=folder)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
-            fh.write(content)
-        os.chmod(tmp, 0o666)
-        os.replace(tmp, target)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    """One file into the running work directory, replaced in one step, never through a link the
+    program put there (0.8.44, ember_project_runs.safe_write)."""
+    safe_write(workdir, path, content)
 
 
 def remove_file(workdir, path):
-    rel = safe_relpath(path)
-    if rel is None:
-        return
-    target = os.path.join(workdir, *rel.split("/"))
-    try:
-        if os.path.isfile(target) and not os.path.islink(target):
-            os.unlink(target)
-    except OSError:
-        pass
+    safe_remove(workdir, path)
 
 
 # ----------------------------------------------------------------------------- one process
@@ -333,7 +309,11 @@ class Proc(object):
             contents = load(changed)
             for path in changed:
                 if path in contents:
-                    write_file(self.workdir, path, contents[path])
+                    try:
+                        write_file(self.workdir, path, contents[path])
+                    except ValueError:
+                        # 0.8.44: a link or a folder the program put in the way; the other files still sync.
+                        continue
                     self.staged[path] = current[path]
         for path in removed:
             remove_file(self.workdir, path)

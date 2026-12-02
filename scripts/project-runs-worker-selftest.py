@@ -61,6 +61,46 @@ try:
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
+# --- 0.8.44: never write through a link a sandboxed command put into the work directory ---------
+# The worker is root on the host; "/work/src -> /etc" points to the HOST /etc once the worker follows it.
+tmp = tempfile.mkdtemp()
+try:
+    host = os.path.join(tmp, "host")
+    work = os.path.join(tmp, "work")
+    os.mkdir(host)
+    os.mkdir(work)
+    os.symlink(host, os.path.join(work, "link"))
+    try:
+        runs.safe_write(work, "link/evil.txt", "x")
+        check(False, "a write through a linked folder is refused")
+    except ValueError as exc:
+        check(str(exc) == "unsafe_target", "linked folder: unsafe_target")
+    check(os.listdir(host) == [], "nothing reached the host folder through the link")
+    with open(os.path.join(host, "secret.txt"), "w") as fh:
+        fh.write("host")
+    os.symlink(os.path.join(host, "secret.txt"), os.path.join(work, "main.py"))
+    runs.safe_write(work, "main.py", "print(1)\n")
+    check(open(os.path.join(host, "secret.txt")).read() == "host" and not os.path.islink(os.path.join(work, "main.py"))
+          and open(os.path.join(work, "main.py")).read() == "print(1)\n", "a link in place of the file is replaced, not followed")
+    os.symlink(os.path.join(host, "secret.txt"), os.path.join(work, "gone.py"))
+    check(runs.safe_remove(work, "gone.py") and os.path.exists(os.path.join(host, "secret.txt")),
+          "removing a linked file removes the link, not its target")
+    check(not runs.safe_remove(work, "link/secret.txt") and os.path.exists(os.path.join(host, "secret.txt")),
+          "no removal through a linked folder")
+    os.mkdir(os.path.join(work, "dir.py"))
+    try:
+        runs.safe_write(work, "dir.py", "x")
+        check(False, "a folder in place of the file is refused")
+    except ValueError as exc:
+        check(str(exc) == "unsafe_target", "folder in the way: unsafe_target")
+    runs.safe_write(work, "a/b/c.txt", "deep")
+    mode = os.stat(os.path.join(work, "a", "b")).st_mode & 0o777
+    check(open(os.path.join(work, "a", "b", "c.txt")).read() == "deep" and mode == 0o777
+          and (os.stat(os.path.join(work, "a", "b", "c.txt")).st_mode & 0o777) == 0o666, "nested folders 0777, files 0666")
+    check(not [n for n in os.listdir(work) if n.startswith(".coreai-")], "no temporary file is left behind")
+finally:
+    shutil.rmtree(tmp, ignore_errors=True)
+
 worker = open(os.path.join(ROOT, "tools", "ember_py_worker.py"), encoding="utf-8").read()
 check("import ember_project_runs" in worker and "ember_project_runs.claim_next_run(conn, os.getpid())" in worker
       and "ember_project_runs.process_run(conn, cfg, run, work_base(cfg), stop_container)" in worker
