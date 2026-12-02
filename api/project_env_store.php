@@ -22,6 +22,11 @@ function coreui_penv_ready(PDO $pdo): bool {
   return $memo[$key];
 }
 
+/** On and set up (migration 059): commands and processes use the lasting environment, also without saved files. */
+function coreui_penv_enabled(PDO $pdo): bool {
+  return coreui_penv_settings()['enabled'] && coreui_penv_ready($pdo);
+}
+
 /** The configured times and limits (same defaults as the worker). */
 function coreui_penv_settings(): array {
   $num = static function (string $name, float $default, float $low, float $high): float {

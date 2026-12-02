@@ -4,7 +4,8 @@
 // line before the first command (root, times), the line after a command (active, size) with the reset
 // button, a dismissed and a confirmed reset, a full environment refusing a command, a Nutzer's paused
 // environment in GB that is never removed, the old text without the environment, a phone without
-// sideways scrolling and the dark look.
+// sideways scrolling and the dark look. 0.8.46: a workspace without saved files offers Ausführen and
+// Prozesse when the environment is on (a command there runs), and not without it.
 'use strict';
 const {chromium} = require('playwright');
 const fs = require('node:fs');
@@ -20,7 +21,7 @@ const sha = s => crypto.createHash('sha256').update(s, 'utf8').digest('hex');
 const pub = p => ({path: p, size_bytes: Buffer.byteLength(files[p]), sha256: sha(files[p]), revision: 1, updated_at: '2026-12-02 09:00:00'});
 const env = over => Object.assign({enabled: true, state: 'none', mode: 'root', size_bytes: 0, last_used_at: null, delete_at: null,
   pause_minutes: 30, delete_days: 7, max_mb: 8192}, over);
-const st = {env: env({}), runs: [], nextId: 1, posts: [], fail: ''};
+const st = {env: env({}), runs: [], nextId: 1, posts: [], fail: '', empty: false, listEnv: true};
 
 function publicRun(r) {
   return {id: r.id, command: r.command, status: r.status, exit_code: r.exit_code, error: r.error, duration_ms: r.duration_ms,
@@ -71,9 +72,9 @@ async function route(r) {
       const run = st.runs.find(x => x.id === Number(u.searchParams.get('run')));
       return run ? json(r, 200, {ok: true, run: publicRun(run)}) : json(r, 404, {ok: false, error: 'run_not_found'});
     }
-    const list = Object.keys(files).sort().map(pub);
-    return json(r, 200, {ok: true, files: list, count: list.length, bytes: 10,
-      limits: {file_bytes: 524288, files: 200, project_bytes: 10485760, revisions: 20}, csrf_token: 'csrf'});
+    const list = st.empty ? [] : Object.keys(files).sort().map(pub);
+    return json(r, 200, {ok: true, files: list, count: list.length, bytes: st.empty ? 0 : 10,
+      limits: {file_bytes: 524288, files: 200, project_bytes: 10485760, revisions: 20}, env_enabled: st.listEnv, csrf_token: 'csrf'});
   }
   const file = path.join(root, u.pathname);
   if (/^\/(css|js)\/[a-z0-9-]+\.(css|js)$/.test(u.pathname) && fs.existsSync(file)) {
@@ -168,10 +169,34 @@ async function reopen(page) {
     await page.waitForFunction(() => !document.querySelector('.project-env')
       && document.querySelector('.project-run .project-preview-title small').textContent.startsWith('Im Sandbox-Container'));
     assert.equal(await title(page), 'Im Sandbox-Container mit den gespeicherten Dateien. Was der Befehl an Dateien ändert, bleibt dort.');
+
+    // 0.8.46: a fresh chat without saved files. With the environment: Ausführen and Prozesse, no Versionen, no ZIP.
+    st.empty = true; st.listEnv = true; st.env = env({}); st.runs = [];
+    await page.goto(ORIGIN + '/harness.html');
+    await page.waitForSelector('#projectFilesRun');
+    assert.ok(await page.$('#projectFilesProcs'), 'Prozesse without files');
+    assert.equal(await page.$('#projectFilesVcs'), null, 'no Versionen without files');
+    assert.equal(await page.$('.project-files-zip'), null, 'no ZIP without files');
+    assert.equal(await page.$eval('.project-files-empty', el => el.textContent),
+      'Noch keine Dateien. Was Mara in den Chats dieses Projekts baut, landet hier. Du kannst auch selbst eine Datei anlegen.');
+    await page.click('#projectFilesRun');
+    await waitLine(page, 'Arbeitsumgebung: wird beim ersten Befehl angelegt · mit Systempaketen (root) · Pause nach 30 Min ohne Nutzung, gelöscht nach 7 Tagen');
+    await page.fill('.project-run-command', 'apt-get update');
+    await page.click('#projectRunStart');
+    await waitLine(page, 'Arbeitsumgebung: aktiv · mit Systempaketen (root) · 300 MB · Pause nach 30 Min ohne Nutzung, gelöscht nach 7 Tagen');
+    assert.deepEqual(st.posts.filter(p => p.action === 'run').pop(), {action: 'run', project_id: PROJECT, command: 'apt-get update'});
+    // Without the environment: nothing to run before the first file, as before.
+    st.listEnv = false;
+    await page.goto(ORIGIN + '/harness.html');
+    await page.waitForSelector('#projectFilesNew');
+    await page.waitForFunction(() => document.querySelector('.project-files-empty')
+      && document.querySelector('.project-files-empty').textContent.startsWith('Noch keine Dateien.'));
+    assert.equal(await page.$('#projectFilesRun'), null, 'no Ausführen without files and environment');
+    assert.equal(await page.$('#projectFilesProcs'), null, 'no Prozesse without files and environment');
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
   }
   console.log('CoreAI Arbeitsumgebung UI: vor dem ersten Befehl, nach einem Befehl mit Groesse, Zuruecksetzen abgelehnt und bestaetigt, '
-    + 'volle Umgebung, Nutzer pausiert, ohne Umgebung, Telefon, dunkel OK');
+    + 'volle Umgebung, Nutzer pausiert, ohne Umgebung, Telefon, dunkel, Arbeitsbereich ohne Dateien OK');
 })().catch(error => { console.error('CoreAI project env UI FAIL: ' + (error && error.stack || error)); process.exit(1); });

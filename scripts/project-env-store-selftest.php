@@ -7,6 +7,8 @@ declare(strict_types=1);
 // installs system packages with apt and starts services, in user mode she knows apt does not work; both
 // know installs stay, commands and processes share localhost, and when the environment pauses. Without
 // migration 059 everything stays as before. Wiring of endpoint, page, migration and preflights.
+// 0.8.46: in the lasting environment a command or process also starts in a workspace without saved files
+// (apt-get update in a fresh chat); without it a workspace without files still says no_files.
 // SQLite in memory, no worker, no Docker.
 if (PHP_SAPI !== 'cli') exit(1);
 $root = dirname(__DIR__);
@@ -79,11 +81,15 @@ function pe_schema(PDO $pdo, bool $envs): void {
   }
   $pdo->exec('INSERT INTO stu_users (id, permission_level, is_guest) VALUES (7, 0, 0), (8, 4, 0), (9, 4, 1)');
   $ins = $pdo->prepare('INSERT INTO stu_console_projects (id,user_id,name,context_mode,instructions_md,pinned_at,created_at) VALUES (?,?,?,?,?,?,?)');
-  foreach ([[str_repeat('a', 32), 7], [str_repeat('b', 32), 8], [str_repeat('c', 32), 9]] as [$id, $uid]) $ins->execute([$id, $uid, 'P', 'open', '', null, '2026-12-02']);
+  foreach ([[str_repeat('a', 32), 7], [str_repeat('b', 32), 8], [str_repeat('c', 32), 9], [str_repeat('d', 32), 7]] as [$id, $uid]) {
+    $ins->execute([$id, $uid, 'P', 'open', '', null, '2026-12-02']);
+  }
   $st = $pdo->prepare('INSERT INTO stu_console_sessions VALUES (?,?,?,?,?,?,?)');
-  foreach ([['cs_a', 7, str_repeat('a', 32)], ['cs_b', 8, str_repeat('b', 32)]] as $row) $st->execute([$row[0], $row[1], $row[2], 'Chat', null, '2026-12-02', '2026-12-02']);
+  foreach ([['cs_a', 7, str_repeat('a', 32)], ['cs_b', 8, str_repeat('b', 32)], ['cs_d', 7, str_repeat('d', 32)]] as $row) {
+    $st->execute([$row[0], $row[1], $row[2], 'Chat', null, '2026-12-02', '2026-12-02']);
+  }
 }
-$a = str_repeat('a', 32); $b = str_repeat('b', 32); $c = str_repeat('c', 32);
+$a = str_repeat('a', 32); $b = str_repeat('b', 32); $c = str_repeat('c', 32); $d = str_repeat('d', 32);
 $pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 pe_schema($pdo, true);
 coreui_pfiles_write($pdo, 7, $a, 'app.py', "print(1)\n", 'build');
@@ -140,6 +146,16 @@ $pdo->exec("CREATE TRIGGER pe_done AFTER INSERT ON stu_console_project_runs BEGI
   UPDATE stu_console_project_runs SET status='done', exit_code=0, stdout='ok', stderr='', duration_ms=50 WHERE id=NEW.id; END");
 $told = coreui_pftools_run($pdo, 7, 'cs_a', ['tool' => 'prun', 'input' => 'npm test']);
 pe_test(str_contains($told, 'Beendet mit Exitcode 0') && str_contains($told, '(Lauf in der dauerhaften Umgebung des Arbeitsbereichs'), 'the run tool tells Mara the environment stays: ' . $told);
+// 0.8.46: a chat without saved files (the workspace d): commands and processes start anyway.
+pe_test(coreui_penv_enabled($pdo) === true, 'on with migration 059');
+$first = coreui_pftools_run($pdo, 7, 'cs_d', ['tool' => 'prun', 'input' => 'apt-get update']);
+pe_test(str_starts_with($first, 'Befehl: apt-get update') && str_contains($first, 'Beendet mit Exitcode 0') && !str_contains($first, 'keine Dateien'),
+  'Mara runs apt-get update in a chat without files: ' . $first);
+$queued = $pdo->query("SELECT project_id, command FROM stu_console_project_runs WHERE project_id='" . $d . "'")->fetchAll(PDO::FETCH_ASSOC);
+pe_test(count($queued) === 1 && $queued[0]['command'] === 'apt-get update', 'the run is queued for the empty workspace');
+$proc = coreui_pprocs_start($pdo, 7, $d, 'service mariadb start && sleep infinity', null);
+pe_test($proc['status'] === 'queued' && $proc['command'] === 'service mariadb start && sleep infinity', 'a process in the empty workspace');
+pe_test(coreui_pfiles_list($pdo, 7, $d)['count'] === 0, 'nothing was saved on the way');
 pe_test(str_ends_with(coreui_pftools_run_result($run, true), "(Lauf in der dauerhaften Umgebung des Arbeitsbereichs mit den gespeicherten Projektdateien; "
   . "was der Befehl anlegt oder installiert, bleibt dort fuer spaetere Befehle, ist aber nicht im Projekt gespeichert.)")
   && str_ends_with(coreui_pftools_run_result($run), '; was der Befehl an Dateien aendert, bleibt nicht erhalten.)'), 'the note after a run, lasting or not');
@@ -161,12 +177,31 @@ $old->exec("CREATE TRIGGER pe_done AFTER INSERT ON stu_console_project_runs BEGI
   UPDATE stu_console_project_runs SET status='done', exit_code=0, stdout='ok', stderr='', duration_ms=50 WHERE id=NEW.id; END");
 $told = coreui_pftools_run($old, 7, 'cs_a', ['tool' => 'prun', 'input' => 'npm test']);
 pe_test(str_contains($told, 'Beendet mit Exitcode 0') && str_contains($told, 'was der Befehl an Dateien aendert, bleibt nicht erhalten.)'), 'the old run note: ' . $told);
+// Without migration 059 a workspace without files still has nothing to run.
+pe_test(coreui_penv_enabled($old) === false, 'off without migration 059');
+$empty = coreui_pftools_run($old, 7, 'cs_d', ['tool' => 'prun', 'input' => 'apt-get update']);
+pe_test(str_contains($empty, 'das Projekt hat noch keine Dateien'), 'without migration 059: no files, no run: ' . $empty);
+foreach ([static fn() => coreui_pruns_enqueue($old, 7, $d, 'apt-get update'), static fn() => coreui_pprocs_start($old, 7, $d, 'sleep 60', null)] as $i => $fn) {
+  try {
+    $fn();
+    pe_test(false, 'without migration 059 an empty workspace is refused (' . $i . ')');
+  } catch (RuntimeException $e) {
+    pe_test($e->getMessage() === 'no_files', 'no_files without migration 059 (' . $i . '): ' . $e->getMessage());
+  }
+}
+pe_test((int)$old->query('SELECT COUNT(*) FROM stu_console_project_procs')->fetchColumn() === 0, 'and nothing was queued');
 
 // Configured constants (a separate PHP process, constants cannot change here).
 $code = 'define("STU_EMBER_ENV_ENABLED", "off"); define("STU_EMBER_ENV_PAUSE_MINUTES", 45); define("STU_EMBER_ENV_DELETE_DAYS", 0); '
   . 'define("STU_EMBER_ENV_MAX_MB", 10); require ' . var_export($root . '/api/project_env_store.php', true) . '; echo json_encode(coreui_penv_settings());';
 $out = shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($code));
 pe_test($out === '{"enabled":false,"pause_minutes":45,"delete_days":0,"max_mb":256}', 'configured: off, 45 minutes, never removed, size at least 256 MB: ' . $out);
+// Switched off, even with migration 059: an empty workspace is refused as before.
+$code = 'define("STU_EMBER_ENV_ENABLED", "off"); require ' . var_export($root . '/api/project_runs_store.php', true) . '; '
+  . '$pdo = new PDO("sqlite::memory:"); $pdo->exec("CREATE TABLE stu_console_project_envs (project_id TEXT, mode TEXT, state TEXT, reset_requested_at TEXT)"); '
+  . 'echo json_encode([coreui_penv_ready($pdo), coreui_penv_enabled($pdo)]);';
+$out = shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($code));
+pe_test($out === '[true,false]', 'switched off: the table is there, the environment is not used: ' . $out);
 pe_test(coreui_penv_delete_at('2026-12-30 23:30:00', 7) === '2027-01-06 23:30:00' && coreui_penv_delete_at('2026-12-30 23:30:00', 0) === null
   && coreui_penv_delete_at(null, 7) === null && coreui_penv_delete_at('kaputt', 7) === null, 'the removal day');
 
@@ -175,16 +210,18 @@ $read = static fn(string $f): string => (string)file_get_contents($root . '/' . 
 $endpoint = $read('api/project_files.php');
 pe_test(str_contains($endpoint, "require_once __DIR__ . '/project_env_store.php';") && str_contains($endpoint, "if (isset(\$_GET['env'])) {")
   && str_contains($endpoint, "stu_json(['ok'=>true, 'env'=>coreui_penv_status(\$pdo, \$uid, \$projectId), 'csrf_token'=>stu_csrf_token()]);")
-  && str_contains($endpoint, "case 'env_reset':") && strpos($endpoint, 'stu_require_csrf();') < strpos($endpoint, "case 'env_reset':"),
-  'endpoint: status by GET, reset by POST behind CSRF');
+  && str_contains($endpoint, "case 'env_reset':") && strpos($endpoint, 'stu_require_csrf();') < strpos($endpoint, "case 'env_reset':")
+  && str_contains($endpoint, "coreui_pfiles_list(\$pdo, \$uid, \$projectId) + ['env_enabled'=>coreui_penv_enabled(\$pdo),"),
+  'endpoint: status by GET, reset by POST behind CSRF, the list says whether the environment is on');
 $page = $read('js/coreui-project-files.js');
 pe_test(str_contains($page, "getJson({ project_id: state.project, env: 1 })") && str_contains($page, "post({ action: 'env_reset' })")
   && str_contains($page, "'Umgebung zurücksetzen'") && str_contains($page, "if (env.mode === 'root') parts.push('mit Systempaketen (root)');")
-  && str_contains($page, "env_full: 'Die Arbeitsumgebung ist voll."), 'the tab Dateien shows the environment and resets it');
+  && str_contains($page, "env_full: 'Die Arbeitsumgebung ist voll.") && str_contains($page, "state.envOn = d.env_enabled === true;")
+  && str_contains($page, "if (state.files.length || state.envOn) {"), 'the tab Dateien shows the environment and resets it, also without files');
 $sql = $read('database/migrations/059_project_envs.sql');
 pe_test(str_contains($sql, 'CREATE TABLE IF NOT EXISTS stu_console_project_envs') && str_contains($sql, "mode ENUM('user','root')")
   && str_contains($sql, 'REFERENCES stu_console_projects(id) ON DELETE CASCADE')
   && str_contains($sql, "INSERT INTO stu_schema_migrations (version) VALUES ('059_project_envs')"), 'migration 059');
 
 echo "CoreAI Arbeitsumgebung (Seite und Mara): Einstellungen, Modus, Status, Groesse, Loeschdatum, Zuruecksetzen, fremde Konten, "
-  . "Hinweis als root und als Nutzer, Verdrahtung OK (SQLite)\n";
+  . "Hinweis als root und als Nutzer, Befehl und Prozess ohne Dateien, Verdrahtung OK (SQLite)\n";

@@ -560,10 +560,12 @@ class ProcManager(object):
         proc = Proc(row["id"], str(row["command"]), row.get("port"))
         proc.owner = (row["project_id"], row["user_id"])
         meta = self.files_meta(conn, row)
-        if not meta:
+        # 0.8.46: in the lasting environment a process needs no saved files.
+        lasting = self.use_env(conn)
+        if not meta and not lasting:
             self.finish(conn, proc, "error", None, "no_files")
             return
-        if self.use_env(conn):
+        if lasting:
             try:
                 info = ember_project_env.prepare(conn, self.cfg, self.base, row["project_id"], row["user_id"],
                                                  lambda: self.files_meta(conn, row),

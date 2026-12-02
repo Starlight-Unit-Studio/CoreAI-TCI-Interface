@@ -167,7 +167,7 @@ Commands run in the workspace's lasting work environment, an isolated container 
 
 ### Lasting work environment
 
-Every workspace (a saved chat or a project) keeps its own environment between commands and processes, like a development machine. Packages installed with npm or pip, a `.venv`, build output or an SQLite file stay for the next test, so Mara does not reinstall everything each time. Saved files are copied in before every command and always win over changes a command made to them. Commands and processes share localhost: a test can reach the development server Mara started.
+Every workspace (a saved chat or a project) keeps its own environment between commands and processes, like a development machine. Packages installed with npm or pip, a `.venv`, build output or an SQLite file stay for the next test, so Mara does not reinstall everything each time. Saved files are copied in before every command and always win over changes a command made to them. Commands and processes share localhost: a test can reach the development server Mara started. The environment does not need saved files: in a new chat Mara can begin with `apt-get update` or set up a database before writing the first file, and **Run** and **Processes** are offered in the **Files** tab before the first file.
 
 If you are the owner or an admin, the environment runs as root: Mara can install system packages herself, for example a MariaDB, PostgreSQL or Redis server with `apt-get install`, and start them with `service <name> start`. Other accounts and guests work as an unprivileged user; system packages are not available there, and SQLite is the database of choice. In both cases the container is isolated from the host and never privileged.
 
