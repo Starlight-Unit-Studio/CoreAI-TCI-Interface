@@ -51,7 +51,9 @@ TESTS (in dieser Sitzung ausgefuehrt, mit echtem Docker-Dienst und lokal gebaute
   selftest.php, UI-Tests fuer Dateien, Laeufe, Prozesse, Vorschau, Projekt: OK.
 - mara-handbook-selftest.php (neue Fragen zur Umgebung), preflight-sync, terminal-language,
   Branding, cache-bust --verify, version-merge-check (0.8.44 -> 0.8.45): OK.
-- Gesamte Testreihe: @@SUITE@@
+- Gesamte Testreihe: 236 bestanden, 2 fehlgeschlagen wie bisher (browse-image-selftest.py:
+  Playwright fuer Python fehlt; image-service-selftest.py: posix_spawn setsid der Umgebung).
+  Nach spaeten Aenderungen die betroffenen Tests erneut ausgefuehrt: OK.
 - NICHT getestet: apt-Downloads (Testcontainer ohne Netz). Offline geprueft: apt-get installiert
   ein lokal gebautes Paket mit postinst (Systemnutzer) und init-Skript; der mit service
   gestartete Dienst laeuft unter eigenem Nutzer und antwortet ueber localhost; Paket bleibt nach
