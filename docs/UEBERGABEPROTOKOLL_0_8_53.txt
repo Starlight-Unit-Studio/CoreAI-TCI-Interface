@@ -79,11 +79,20 @@ TESTS (IN DIESER SITZUNG AUSGEFUEHRT)
   selftest.php, project-merge-selftest.php, project-runs-selftest.php,
   native-tools-selftest.php, image-gen-selftest.php, thinking-sanitize-selftest.php,
   thinking-switch-selftest.php, tool-mention-selftest.php, mara-handbook-selftest.php: OK.
+- stabilize-backend-selftest.php (SQLite-Ersatz uebersetzt jetzt UNIX_TIMESTAMP) und
+  voice-input-selftest.php (prueft die neue Abfrage des privaten Chats wortwoertlich):
+  nach der Anpassung OK; vorher scheiterten beide an der neuen Abfrage.
 - php -l der geaenderten PHP-Dateien, bash -n beider Preflights, preflight-sync-selftest.py,
   terminal-language-selftest.py, branding-license-selftest.py, cache-bust.py --verify,
   version-merge-check.py --base-version 0.8.52, tci-language-selftest.cjs,
   terran-terminology-selftest.cjs: OK.
-- Gesamte lokale Suite: laeuft beim ersten Commit noch; das Ergebnis folgt in einem eigenen Commit.
+- Gesamte lokale Suite (mit der lokalen MariaDB): 236 OK, 6 nicht OK. Alle 6 scheitern
+  genauso auf unveraendertem main 0.8.52 in diesem Container und liegen an der
+  Umgebung: account-language (verlangt eine isolierte Testdatenbank), attachment-
+  pipeline (kein Benutzer in der Testdatenbank), task-journal-crash (verlangt eine
+  eigene *_selftest-Datenbank), voice-live (Core-Zuordnung der lokalen Testdatenbank),
+  browse-image-selftest.py (kein Playwright-Modul fuer Python), image-service-
+  selftest.py (posix_spawn ohne setsid).
 - Nicht hier testbar: ein echter Chat mit Mara und der vollstaendige Compose- und
   Native-Preflight auf dem Server.
 

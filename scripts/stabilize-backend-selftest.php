@@ -567,6 +567,9 @@ stab_test(str_contains($generate, "?array \$projectDecision = null,\n  ?string \
 // The real reply path with a counting stand-in Core: the turn asks for a web search first.
 $turnDb = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
 $turnDb->sqliteCreateFunction('NOW', static fn(...$a): string => gmdate('Y-m-d H:i:s'), -1);
+// 0.8.53: the conversation reads each line's instant like MariaDB (the stored text is UTC here, like NOW()).
+$turnDb->sqliteCreateFunction('UNIX_TIMESTAMP', static fn(...$a): ?int => $a === [] ? time()
+  : ($a[0] === null ? null : ((($t = strtotime($a[0] . ' UTC')) === false) ? null : $t)), -1);
 $turnDb->exec("CREATE TABLE stu_console_sessions (id TEXT PRIMARY KEY, user_id INTEGER, title TEXT, since_id INTEGER, last_message_id INTEGER,
   last_read_message_id INTEGER, created_at TEXT, updated_at TEXT, archived_at TEXT)");
 $turnDb->exec("CREATE TABLE stu_chat_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT, alliance_id INTEGER, session_id TEXT,

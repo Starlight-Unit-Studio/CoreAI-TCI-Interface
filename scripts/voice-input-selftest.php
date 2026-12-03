@@ -297,7 +297,7 @@ vi_test(str_contains($attach, "'terms' => ember_attach_voice_terms(\$pdo, \$uid)
   'both transcripts get the terms');
 vi_test(str_contains($chat, "ember_attach_audio_cleanup(\$meta['dir'] ?? null);") && str_contains($chat, '$visionPrompt = coreui_voice_listen_task($senderName,'),
   'the WAVs are removed after the call; Mara gets the listening task');
-vi_test(str_contains($chat, '"SELECT id, user_id, character_id, character_name, message FROM stu_chat_messages')
+vi_test(str_contains($chat, "\"SELECT id, user_id, character_id, character_name, message, UNIX_TIMESTAMP(created_at) AS created_ts\n         FROM stu_chat_messages")
   && str_contains($chat, 'ember_attach_audio_history_notes($pdo, $consoleUid,'), 'later turns read what was said');
 $stream = $read('api/console_stream.php');
 // 0.8.18: since 0.8.14 the final done event starts with 'agent_task' (task status), then 'work_events'.

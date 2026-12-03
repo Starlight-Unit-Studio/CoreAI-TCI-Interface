@@ -75,9 +75,11 @@ TESTS
 - In beiden Preflights registriert; php -l und Offline-Lauf im CI-Gate,
   dazu compaction-selftest.php.
 - compaction-selftest.php prueft den gespeicherten Zeitraum, die datierten
-  Zeilen der Zusammenfassung und das Archivformat; es und
-  composer-intent-selftest.php uebersetzen UNIX_TIMESTAMP fuer ihre
-  SQLite-Datenbank.
+  Zeilen der Zusammenfassung und das Archivformat; es,
+  composer-intent-selftest.php und stabilize-backend-selftest.php
+  uebersetzen UNIX_TIMESTAMP fuer ihre SQLite-Datenbank.
+- voice-input-selftest.php prueft die neue Abfrage des privaten Chats
+  wortwoertlich.
 - Alle 22 absichtlich eingebauten Fehler werden erkannt.
 
 Keine Migration. Installer, Modelfile, SYSTEM-Prompt und Ollama
