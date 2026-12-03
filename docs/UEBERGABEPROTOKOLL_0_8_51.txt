@@ -79,7 +79,10 @@ TESTS (IN DIESER SITZUNG AUSGEFUEHRT)
   version-merge-check.py --base-version 0.8.50, tci-language-selftest.cjs,
   terran-terminology-selftest.cjs und die betroffenen Selbsttests (vision-persona,
   voice-input, memory-length, local-file-tool, personalization, profile-knowledge,
-  project-isolation): siehe unten.
+  project-isolation), mara-handbook-selftest.php: OK.
+- Gesamte lokale Suite: 238 bestanden, 2 fehlgeschlagen, nur umgebungsbedingt und wie vor
+  dieser Aenderung (browse-image-selftest.py: Python-Modul playwright fehlt hier;
+  image-service-selftest.py: posix_spawn mit setsid hier nicht verfuegbar).
 - Nicht hier testbar: ein echter Chat mit Mara und der vollstaendige Compose- und
   Native-Preflight auf dem Server.
 
