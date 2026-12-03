@@ -4083,15 +4083,75 @@
     var cursor      = panel.querySelector('.browse-ghost-cursor');
     var think       = panel.querySelector('.browse-live-think');
     var sizeButton  = panel.querySelector('.browse-live-size');
-    // 0.5.79: kompakt im Chat, auf Wunsch gross.
-    if (sizeButton) sizeButton.addEventListener('click', function () {
-      var big = !panel.classList.contains('expanded');
+    var stage       = panel.querySelector('.browse-live-stage');
+    var assistant   = state.assistantName || 'Mara';
+    // 0.5.79: kompakt im Chat, auf Wunsch gross. 0.8.55: gross heisst ueber dem Chat (wie in der
+    // Vorlage). Die Karte selbst wandert in die Ebene und danach an ihren Platz zurueck, so bleiben
+    // Stream, Bilder und Cursor dieselben.
+    var overlay = null;
+    var home = null;
+    var focusBefore = null;
+    function onOverlayKey(event) {
+      if (event.key === 'Escape') { event.preventDefault(); setExpanded(false); }
+    }
+    function setExpanded(big) {
+      if (big === panel.classList.contains('expanded')) return;
+      // Before the preview loses its tab stop below (that would move the focus to the page).
+      if (big) focusBefore = document.activeElement;
       panel.classList.toggle('expanded', big);
-      sizeButton.textContent = big ? '\u2921' : '\u2922';
-      sizeButton.title = big ? 'Kleiner anzeigen' : 'Größer anzeigen';
-      sizeButton.setAttribute('aria-label', sizeButton.title);
-      sizeButton.setAttribute('aria-pressed', big ? 'true' : 'false');
+      if (sizeButton) {
+        sizeButton.textContent = big ? '⤡' : '⤢';
+        sizeButton.title = big ? 'Kleiner anzeigen' : 'Größer anzeigen';
+        sizeButton.setAttribute('aria-label', sizeButton.title);
+        sizeButton.setAttribute('aria-pressed', big ? 'true' : 'false');
+      }
+      if (stage) {
+        if (big) { stage.removeAttribute('role'); stage.removeAttribute('tabindex'); stage.removeAttribute('aria-label'); }
+        else { stage.setAttribute('role', 'button'); stage.setAttribute('tabindex', '0'); stage.setAttribute('aria-label', 'Browser groß anzeigen'); }
+      }
+      if (big) {
+        home = document.createComment('browse-live');
+        if (panel.parentNode) panel.parentNode.insertBefore(home, panel);
+        overlay = document.createElement('div');
+        overlay.className = 'browse-live-overlay';
+        overlay.setAttribute('role', 'dialog');
+        overlay.setAttribute('aria-modal', 'true');
+        overlay.setAttribute('aria-label', 'Browser von ' + assistant);
+        overlay.addEventListener('click', function (event) {
+          if (event.target === overlay) setExpanded(false);
+        });
+        overlay.appendChild(panel);
+        document.body.appendChild(overlay);
+        document.addEventListener('keydown', onOverlayKey);
+        if (sizeButton) sizeButton.focus();
+        return;
+      }
+      document.removeEventListener('keydown', onOverlayKey);
+      // Zurueck an den Platz im Chat; ist die Zeile inzwischen ersetzt, endet die Karte hier.
+      if (home && home.parentNode) home.parentNode.replaceChild(panel, home);
+      else if (panel.parentNode) panel.parentNode.removeChild(panel);
+      if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
+      overlay = null;
+      home = null;
+      if (focusBefore && focusBefore.isConnected && typeof focusBefore.focus === 'function') focusBefore.focus();
+      focusBefore = null;
+    }
+    if (sizeButton) sizeButton.addEventListener('click', function (event) {
+      if (event && event.stopPropagation) event.stopPropagation();
+      setExpanded(!panel.classList.contains('expanded'));
     });
+    // Ein Tipp auf die Vorschau oeffnet sie gross (Enter und Leertaste ebenso).
+    if (stage) {
+      stage.addEventListener('click', function () {
+        if (!panel.classList.contains('expanded')) setExpanded(true);
+      });
+      stage.addEventListener('keydown', function (event) {
+        if ((event.key === 'Enter' || event.key === ' ') && !panel.classList.contains('expanded')) {
+          event.preventDefault();
+          setExpanded(true);
+        }
+      });
+    }
     var thinkText   = panel.querySelector('.browse-think-text');
     var thinkTime   = panel.querySelector('.browse-think-time');
 
@@ -4165,7 +4225,12 @@
         gotFrame = true;
         shot.classList.add('ready');
         if (placeholder) placeholder.classList.add('hidden');
-        if (urlLabel && d.url) urlLabel.textContent = d.url;
+        if (urlLabel && d.url) { urlLabel.textContent = d.url; urlLabel.title = d.url; }
+        // 0.8.55: the preview keeps the shape of the browser window it shows (16:10 since 0.8.55,
+        // 1280x900 from an older worker), so the picture and the cursor are never stretched.
+        if (Number(d.vw) > 0 && Number(d.vh) > 0) {
+          panel.style.setProperty('--browse-ratio', (Number(d.vw) / Number(d.vh)).toFixed(4));
+        }
         // Waehrend Mara ueberlegt bleibt ihr Status stehen; neue Bilder zeigen nur die Seite.
         if (d.label && !thinkingSince) setStatusText(d.label, false);
         if (hasCursor && cursor) {
@@ -4234,6 +4299,7 @@
     }
 
     function showQueued() {
+      panel.classList.add('waiting');
       if (head) head.textContent = 'WARTET';
       if (placeholderText && !gotFrame) placeholderText.textContent = 'WARTET AUF ' + (state.assistantName || 'Mara').toUpperCase();
       setStatusText((state.assistantName || 'Mara') + ' ist noch beschäftigt, die Recherche startet gleich.', false);
@@ -4308,7 +4374,10 @@
         try {
           var d = JSON.parse(ev.data) || {};
           if (d.status === 'queued') showQueued();
-          else if (d.status === 'running' && head) head.textContent = 'LIVE';
+          else if (d.status === 'running') {
+            panel.classList.remove('waiting');
+            if (head) head.textContent = 'LIVE';
+          }
         } catch (e) {}
       });
       es.addEventListener('done', function () { finishB('FERTIG ✓'); });
@@ -4365,36 +4434,48 @@
 
     state.liveBrowse = {jobId:jobId,sessionId:sessionId,panel:panel,
       showLive:showLive,turnId:turnId,runKey:runKey,close:function () {
+      setExpanded(false);
       finishB('GETRENNT');
     }};
     connect();
   }
 
+  // 0.8.55: the card after the reference screenshots, with CoreAI's own marks. Head: the mark with
+  // its live dot, what happens right now as the title (cut with an ellipsis), "Browser von Mara",
+  // the LIVE badge and the size button. Below: the preview in the shape of the browser window, a tap
+  // opens it large over the chat. Foot: the address and the N-73 code.
   function buildBrowsePanel(content) {
+    var name = state.assistantName || 'Mara';
     var panel = document.createElement('div');
     panel.className = 'browse-live running';
     panel.innerHTML = ''
       + '<div class="browse-live-chrome">'
-      +   '<span class="browse-live-mark">◇</span>'
-      +   '<span class="browse-live-title">IM NETZ</span>'
-      +   '<span class="browse-live-url">coreui://browser/verbinden</span>'
+      +   '<span class="browse-live-icon" aria-hidden="true"><span class="browse-live-mark">◇</span><span class="browse-live-dot"></span></span>'
+      +   '<span class="browse-live-heading">'
+      +     '<strong class="browse-live-status">Browser wird vorbereitet …</strong>'
+      +     '<span class="browse-live-owner"></span>'
+      +   '</span>'
       +   '<span class="browse-live-state">LIVE</span>'
-      +   '<button type="button" class="browse-live-size" title="Größer anzeigen" aria-label="Größer anzeigen" aria-pressed="false">\u2922</button>'
+      +   '<button type="button" class="browse-live-size" title="Größer anzeigen" aria-label="Größer anzeigen" aria-pressed="false">⤢</button>'
       + '</div>'
-      + '<div class="browse-live-stage">'
+      + '<div class="browse-live-stage" role="button" tabindex="0" aria-label="Browser groß anzeigen">'
       +   '<div class="browse-live-placeholder"><span class="browse-live-orbit"></span>'
       +     '<strong>BROWSERKANAL WIRD SYNCHRONISIERT</strong><small>PLAYWRIGHT // SECURE VIEW</small></div>'
-      +   '<img class="browse-live-shot" alt="Aktuelle Browseransicht von Maras Recherche" draggable="false">'
+      +   '<img class="browse-live-shot" alt="" draggable="false">'
       +   '<span class="browse-scanline" aria-hidden="true"></span>'
       +   '<span class="browse-ghost-cursor active" aria-hidden="true"></span>'
       +   '<div class="browse-live-think" role="status" aria-live="polite" hidden>'
       +     '<span class="browse-think-dots" aria-hidden="true"><i></i><i></i><i></i></span>'
-      +     '<span class="browse-think-text">' + (state.assistantName || 'Mara') + ' überlegt</span>'
+      +     '<span class="browse-think-text"></span>'
       +     '<span class="browse-think-time">0 s</span></div>'
       + '</div>'
       + '<div class="browse-live-footer"><span class="browse-live-pulse"></span>'
-      +   '<span class="browse-live-status">Recherche wird vorbereitet...</span>'
+      +   '<span class="browse-live-url">coreui://browser/verbinden</span>'
       +   '<span class="browse-live-code">N-73 // GHOST</span></div>';
+    // The name comes from the account's settings: text, never markup.
+    panel.querySelector('.browse-live-owner').textContent = 'Browser von ' + name;
+    panel.querySelector('.browse-think-text').textContent = name + ' überlegt';
+    panel.querySelector('.browse-live-shot').alt = 'Aktuelle Ansicht im Browser von ' + name;
 
     content.appendChild(panel);
     scrollToBottom();

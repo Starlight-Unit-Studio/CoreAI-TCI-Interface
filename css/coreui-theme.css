@@ -186,12 +186,15 @@ html[data-coreui-theme="dark"] .thinking-panel {
 html[data-coreui-theme="dark"] .work-state { background: #243c64; color: #c6daff; }
 html[data-coreui-theme="dark"] .work-entry.work-error .work-state { background: #563039; color: #ffd6dc; }
 html[data-coreui-theme="dark"] .browse-live,
-html[data-coreui-theme="dark"] .browse-live-chrome,
-html[data-coreui-theme="dark"] .browse-live-url,
-html[data-coreui-theme="dark"] .browse-live-think,
-html[data-coreui-theme="dark"] .browse-live-footer {
+html[data-coreui-theme="dark"] .browse-live-think {
   background: rgba(24, 37, 59, .96); color: var(--txt); border-color: var(--line);
 }
+/* 0.8.55: the card's head and foot sit on the card itself; only their marks need night colours. */
+html[data-coreui-theme="dark"] .browse-live-state { color: var(--green); border-color: rgba(114, 225, 176, .4); background: rgba(114, 225, 176, .08); }
+html[data-coreui-theme="dark"] .browse-live.waiting .browse-live-state,
+html[data-coreui-theme="dark"] .browse-live-code,
+html[data-coreui-theme="dark"] .browse-live.warned .browse-live-status { color: var(--amb); }
+html[data-coreui-theme="dark"] .browse-live.complete .browse-live-state { color: var(--cx); }
 /* Do not alter webpage screenshots, uploaded images, or embedded content. */
 
 /* Settings / admin, including panels that hardcoded white gradients. */

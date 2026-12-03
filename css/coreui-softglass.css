@@ -311,3 +311,10 @@ html[data-coreui-skin="softglass"] .project-empty-state {
   border-radius:var(--sg-radius)!important;
   background:var(--sg-pane)!important;
 }
+
+/* 0.8.55: the browser card (after the reference) rounded in SoftGlass. */
+html[data-coreui-skin="softglass"] .browse-live{clip-path:none;border-radius:var(--sg-radius-large);border-color:rgba(255,255,255,.7);backdrop-filter:blur(14px)}
+html[data-coreui-skin="softglass"] .browse-live::before,html[data-coreui-skin="softglass"] .browse-live::after{display:none}
+html[data-coreui-skin="softglass"] .browse-live-stage{clip-path:none;border-radius:var(--sg-radius)}
+html[data-coreui-skin="softglass"] .browse-live-icon{clip-path:none;border-radius:50%}
+html[data-coreui-skin="softglass"] .browse-live-size,html[data-coreui-skin="softglass"] .browse-live-state{border-radius:999px}

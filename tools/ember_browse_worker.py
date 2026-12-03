@@ -1476,6 +1476,10 @@ TEXT_JS = r"""
 
 SIGNATURE_JS = "() => document.title + '|' + (document.body ? document.body.innerText.length : 0)"
 
+# 0.8.55: the browser window in the shape of the card's preview (16:10, after the reference
+# screenshots). Each frame carries its size, so the chat keeps the picture unstretched.
+BROWSER_VIEW_W = 1280
+BROWSER_VIEW_H = 800
 ELEMENT_LIMIT = 45
 TEXT_WINDOW = 2000
 TEXT_STEP = 1700  # Ueberlappung, damit beim Weiterlesen kein Satz verloren geht
@@ -2398,7 +2402,7 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message=""):
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"])
         ctx = browser.new_context(
-            viewport={"width": 1280, "height": 900},
+            viewport={"width": BROWSER_VIEW_W, "height": BROWSER_VIEW_H},
             user_agent="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36",
             locale="de-DE",
         )
@@ -2409,8 +2413,8 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message=""):
         cursor_state = {
             "cx": 832.0,
             "cy": 288.0,
-            "vw": 1280,
-            "vh": 900,
+            "vw": BROWSER_VIEW_W,
+            "vh": BROWSER_VIEW_H,
         }
         live = {"digest": None, "label": "Browser aktiv"}
 
@@ -2424,7 +2428,7 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message=""):
             return "searxng://local/search" if current in ("", "about:blank") else current
 
         def grab_frame(step, label, url_override=None, cursor=None, cursor_click=False, only_if_changed=False):
-            """Nimmt den sichtbaren 1280x900-Viewport auf und reicht ihn privat weiter."""
+            """Nimmt den sichtbaren Viewport (1280x800) auf und reicht ihn privat weiter."""
             if not callable(push_frame):
                 return False
             try:
@@ -2460,9 +2464,9 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message=""):
             """Nur den Cursor bewegen (kein neues Bild): so liest er sichtbar die Zeilen entlang."""
             if not callable(push_frame):
                 return
-            viewport = page.viewport_size or {"width": 1280, "height": 900}
+            viewport = page.viewport_size or {"width": BROWSER_VIEW_W, "height": BROWSER_VIEW_H}
             cursor_state.update({"cx": float(x), "cy": float(y),
-                                 "vw": int(viewport.get("width") or 1280), "vh": int(viewport.get("height") or 900)})
+                                 "vw": int(viewport.get("width") or BROWSER_VIEW_W), "vh": int(viewport.get("height") or BROWSER_VIEW_H)})
             try:
                 push_frame(int(step), "", cursor_state["cx"], cursor_state["cy"], cursor_state["vw"],
                            cursor_state["vh"], display_url(), str(label), False)
@@ -2548,14 +2552,14 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message=""):
                 steps.append(f"start-goto fehler: {short_error(exc)}")
 
         def point(box, label, click):
-            viewport = page.viewport_size or {"width": 1280, "height": 900}
+            viewport = page.viewport_size or {"width": BROWSER_VIEW_W, "height": BROWSER_VIEW_H}
             grab_frame(
                 live.get("step", 0), label,
                 cursor={
                     "cx": float(box.get("x", 0)) + float(box.get("width", 0)) / 2,
                     "cy": float(box.get("y", 0)) + float(box.get("height", 0)) / 2,
-                    "vw": int(viewport.get("width") or 1280),
-                    "vh": int(viewport.get("height") or 900),
+                    "vw": int(viewport.get("width") or BROWSER_VIEW_W),
+                    "vh": int(viewport.get("height") or BROWSER_VIEW_H),
                 },
                 cursor_click=bool(click),
             )

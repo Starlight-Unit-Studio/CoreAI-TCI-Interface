@@ -1,0 +1,65 @@
+COREAI: TCI INTERFACE // CHANGELOG 0.8.55
+Datum: 03.12.2026
+
+DIE BROWSER-KARTE NACH DER REFERENZ
+- Maras Live-Browser im Chat ist jetzt eine Karte, aufgebaut nach den
+  Referenz-Screenshots, mit den Zeichen von CoreAI.
+- Kopf: Maras Zeichen (◇) mit Live-Punkt, was sie gerade tut als Titel
+  (ein langer Schritt endet mit "…", der ganze Text steht im Tooltip),
+  darunter "Browser von Mara", rechts LIVE und der Knopf zum Vergroessern.
+  Auch auf dem Handy in einer Zeile.
+- Der Live-Punkt ist gruen, solange Mara arbeitet, bernsteinfarben, wenn
+  sie auf ihren Core wartet oder auf eine Sperre trifft, und blau, wenn sie
+  fertig ist. Das Schild zeigt LIVE, WARTET oder FERTIG ✓.
+- Darunter die Vorschau in eigenem Rahmen mit ihrem Cursor; im Fuss die
+  Adresse und der Code N-73.
+- Farben aus den Tokens (Tag- und Nachtdesign); SoftGlass rundet die Karte.
+
+DAS FENSTER IM FORMAT DER REFERENZ
+- Der Browser-Worker oeffnet jetzt ein Fenster mit 1280x800 (16:10) statt
+  1280x900.
+- Jedes Bild traegt seine Groesse, die Vorschau nimmt dieses Format an:
+  Bild und Cursor werden nie verzerrt. Bilder eines aelteren Workers
+  behalten ihr Format 1280x900.
+
+GROSS UEBER DEM CHAT
+- Ein Tipp auf die Vorschau, Enter darauf oder der Knopf oeffnet den
+  Browser gross in einer Ebene ueber dem Chat, so breit, wie das Fenster es
+  im Format des Browsers erlaubt (auf einem niedrigen Laptop-Bildschirm
+  richtet es sich nach der Hoehe).
+- Escape, der Knopf oder ein Klick daneben bringen die Karte an ihren Platz
+  zurueck, der Fokus kehrt dorthin zurueck, wo er war.
+- Hat die Antwort die Zeile inzwischen ersetzt, endet die Karte mit der
+  grossen Ansicht; ein Chatwechsel schliesst sie.
+
+BEHOBEN
+- Auf dem Handy rutschte der Knopf zum Vergroessern im alten Kopf in eine
+  eigene zweite Zeile.
+
+HANDBUECHER
+- Benutzerhandbuch (Research) und Maras Handbuch (coreai.browser)
+  beschreiben die Karte.
+
+TESTS
+- browse-card-ui-selftest.cjs: neu.
+  - Chromium mit den echten Stylesheets aus app.html und dem echten Code
+    der Karte aus console-app.js, angetrieben von einem nachgebildeten
+    Stream.
+  - Kopf in einer Zeile ohne Ueberlappung, Titel, "Browser von Mara",
+    Schild und Adresse, ein langer Schritt mit Auslassungszeichen.
+  - Vorschau in 16:10 und im Format 1280x900 eines aelteren Workers.
+  - Gross per Tipp, Enter und Knopf, zurueck per Escape, Knopf und Klick
+    daneben, der Fokus kehrt zurueck; eine ersetzte Zeile und ein
+    Chatwechsel.
+  - Live-Punkt und Schild beim Warten, bei einer Warnung und am Ende.
+  - Lesbarer Kontrast im Tag- und Nachtdesign auf Desktop, einem niedrigen
+    Laptop-Fenster und dem Handy; 36 px grosse Knoepfe auf dem Handy.
+  - Fenstergroesse des Workers und Verdrahtung.
+- In beiden Preflights und im neuen Workflow browser-card.yml registriert.
+- browse-live-ui-selftest.cjs folgt der grossen Ansicht und dem Format.
+- browse-worker-selftest.py lief mit echtem Chromium und der neuen
+  Fenstergroesse.
+- Alle 15 absichtlich eingebauten Fehler werden erkannt.
+
+Keine Migration und keine Aenderung am Server. Installer, Modelfile,
+SYSTEM-Prompt und Ollama unveraendert.

@@ -1,4 +1,4 @@
-/* CoreAI 0.5.77: the live browser view never looks frozen. Offline with a
+/* CoreAI 0.5.77: the live browser view never looks frozen. 0.8.55: large view over the chat. Offline with a
    fake DOM, fake EventSource and fake clock around the real code from
    console-app.js: "Mara ueberlegt" with running seconds while the Core
    works, the cursor glides to the target and clicks after arriving, the
@@ -54,7 +54,8 @@ class Element {
   constructor(tag) {
     this.tagName = String(tag).toUpperCase();
     this.classList = new ClassList();
-    this.style = {};
+    // 0.8.55: the card keeps the shape of the browser window in a custom property.
+    this.style = {setProperty(name, value) { this[name] = String(value); }};
     this.children = [];
     this.parentNode = null;
     this.hidden = false;
@@ -98,11 +99,34 @@ class Element {
     child.parentNode = this;
     old.parentNode = null;
   }
-  appendChild(child) { child.parentNode = this; this.children.push(child); return child; }
+  appendChild(child) {
+    if (child.parentNode) child.parentNode.removeChild(child);
+    child.parentNode = this; this.children.push(child); return child;
+  }
+  removeChild(child) {
+    const i = this.children.indexOf(child);
+    if (i >= 0) this.children.splice(i, 1);
+    child.parentNode = null;
+    return child;
+  }
+  get isConnected() { let n = this; while (n.parentNode) n = n.parentNode; return n === fakeDocument.body || n === fakeRoot; }
+  focus() { fakeDocument.activeElement = this; }
   addEventListener(type, fn) { this.handlers[type] = fn; }
   setAttribute(name, value) { (this.attrs = this.attrs || {})[name] = String(value); }
   getAttribute(name) { return (this.attrs || {})[name]; }
+  removeAttribute(name) { if (this.attrs) delete this.attrs[name]; }
 }
+// 0.8.55: a document for the large view (a layer on the body, Escape, focus back).
+const fakeRoot = new Element('html');
+const fakeDocument = {
+  body: new Element('body'),
+  activeElement: null,
+  keyHandlers: [],
+  createElement: tag => new Element(tag),
+  createComment: data => Object.assign(new Element('#comment'), {data, nodeType: 8}),
+  addEventListener(type, fn) { if (type === 'keydown') this.keyHandlers.push(fn); },
+  removeEventListener(type, fn) { if (type === 'keydown') this.keyHandlers = this.keyHandlers.filter(h => h !== fn); },
+};
 
 // --- fake EventSource --------------------------------------------------------
 const sources = [];
@@ -120,6 +144,7 @@ function harness(showLive = true, showLiveBrowser = true) {
   timers = [];
   sources.length = 0;
   const messagesInner = new Element('div');
+  messagesInner.parentNode = fakeRoot;
   const row = new Element('div');
   const content = new Element('div');
   const timeline = new Element('div');
@@ -134,7 +159,7 @@ function harness(showLive = true, showLiveBrowser = true) {
   const work = [];
   const sandbox = {
     API_BASE: '/api', BROWSE_IDLE_MS: 720000, uiPreferences: {liveFrameMotion: true, showLiveBrowser}, state, messagesInner,
-    document: {createElement: tag => new Element(tag)},
+    document: fakeDocument,
     EventSource: FakeEventSource,
     window: {CoreUIWorkEvents:{
       create:()=>new Element('div'),
@@ -236,13 +261,31 @@ assert(h.panel.classList.contains('warned'));
 es.emit('step', {id: 9, text: 'Öffne shop.example'});
 assert(!h.panel.classList.contains('warned'), 'old lines without kind count as steps');
 
-// 0.5.79: compact in the chat, full width with the button in the title bar.
+// 0.5.79: compact in the chat. 0.8.55: large over the chat with the button in the head, a tap on the
+// preview or Enter on it; Escape and the button bring it back to its place.
 const size = h.part('browse-live-size');
+const stage = h.part('browse-live-stage');
+const home = h.panel.parentNode;
 assert(size && !h.panel.classList.contains('expanded'), 'compact by default');
-size.handlers.click();
+assert.equal(h.panel.style['--browse-ratio'], '1.4222', 'the preview takes the shape of the 1280x900 frames');
+size.handlers.click({stopPropagation() {}});
 assert(h.panel.classList.contains('expanded') && size.title === 'Kleiner anzeigen' && size.getAttribute('aria-pressed') === 'true', 'enlarged');
-size.handlers.click();
+assert(h.panel.parentNode.className === 'browse-live-overlay' && h.panel.parentNode.parentNode === fakeDocument.body, 'large means a layer over the chat');
+assert(home.children.some(n => n.data === 'browse-live'), 'its place in the chat is kept');
+assert.equal(fakeDocument.activeElement, size, 'the size button takes the focus');
+size.handlers.click({stopPropagation() {}});
 assert(!h.panel.classList.contains('expanded') && size.title === 'Größer anzeigen', 'back to compact');
+assert(h.panel.parentNode === home && !home.children.some(n => n.data === 'browse-live'), 'back at its place, no placeholder left');
+assert.equal(fakeDocument.body.children.length, 0, 'the layer is gone');
+stage.handlers.click();
+assert(h.panel.classList.contains('expanded'), 'a tap on the preview opens it large');
+stage.handlers.click();
+assert(h.panel.classList.contains('expanded'), 'a tap on the large preview keeps it large');
+fakeDocument.keyHandlers.slice().forEach(fn => fn({key: 'Escape', preventDefault() {}}));
+assert(!h.panel.classList.contains('expanded') && h.panel.parentNode === home && fakeDocument.keyHandlers.length === 0, 'Escape closes it');
+stage.handlers.keydown({key: 'Enter', preventDefault() {}});
+assert(h.panel.classList.contains('expanded'), 'Enter on the preview opens it large');
+fakeDocument.keyHandlers.slice().forEach(fn => fn({key: 'Escape', preventDefault() {}}));
 
 // The 15-minute cap: resume after the last picture and step, nothing twice.
 es.emit('timeout', {note: 'stream_cap', after_frame: 5, after_step: 9});
@@ -297,7 +340,8 @@ assert.equal(h.calls.researchFinished, 0, 'and nothing to finish there');
 // --- styles -----------------------------------------------------------------
 assert.match(css, /\.browse-live\.thinking:not\(\.reading\) \.browse-ghost-cursor \{\s*animation: browse-cursor-read/, 'soft motion only without real reading steps');
 assert.match(css, /\.browse-live \{\s*position: relative;\s*width: min\(100%, 600px\);/, 'compact window in the chat');
-assert.match(css, /\.browse-live\.expanded \{\s*width: 100%;/, 'full width on request');
+assert.match(css, /\.browse-live\.expanded \{\s*width: min\(1180px, calc\(100vw - 32px\), calc\(\(100dvh - 150px\) \* var\(--browse-ratio, 1\.6\)\)\);/, 'large over the chat in the window shape');
+assert.match(css, /\.browse-live-stage \{[^}]*aspect-ratio: var\(--browse-ratio, 1\.6\);/, 'the preview in the shape of the browser window');
 assert.match(css, /transition: left 520ms/, 'cursor glides');
 assert.match(css, /\.browse-live-think\[hidden\] \{\s*display: none;/, 'badge hides');
 assert.match(css, /\.pref-live-static \.browse-live\.thinking \.browse-ghost-cursor,/, 'still view without motion');

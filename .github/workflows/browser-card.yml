@@ -1,0 +1,48 @@
+name: Browser Card
+
+on:
+  pull_request:
+    paths:
+      - 'js/console-app.js'
+      - 'css/console.css'
+      - 'css/coreui-theme.css'
+      - 'css/coreui-softglass.css'
+      - 'app.html'
+      - 'tools/ember_browse_worker.py'
+      - 'scripts/browse-card-ui-selftest.cjs'
+      - 'scripts/browse-live-ui-selftest.cjs'
+      - 'scripts/preflight.sh'
+      - 'scripts/preflight-native.sh'
+      - '.github/workflows/browser-card.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'js/console-app.js'
+      - 'css/console.css'
+      - 'scripts/browse-card-ui-selftest.cjs'
+
+permissions:
+  contents: read
+
+jobs:
+  browser-card:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate JavaScript
+        run: |
+          node --check js/console-app.js
+          node --check scripts/browse-card-ui-selftest.cjs
+          node --check scripts/browse-live-ui-selftest.cjs
+      - name: Live browser view (offline)
+        run: node scripts/browse-live-ui-selftest.cjs
+      - name: Install browser test
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Browser card after the reference
+        run: node scripts/browse-card-ui-selftest.cjs
