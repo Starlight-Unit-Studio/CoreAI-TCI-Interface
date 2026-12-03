@@ -219,9 +219,9 @@ Source: api/knowledge_store.php; api/rag_lite.php; api/knowledge.php; api/mara_h
 
 Search terms: Memory, Langzeitgedächtnis, Fakten, Zusammenfassung, Personalisierung.
 
-Conversation history, persistent memory facts/summary, knowledge sources, project scope and personalization are distinct. Settings > Memory manages supported memory; Settings > Personalization changes preferences. Retrieval is not proof of permanent memory or model training. Do not promise deletion from other stores merely because a memory setting changed. Respect account and isolated project boundaries.
+Conversation history, persistent memory facts/summary, knowledge sources, project scope and personalization are distinct. Settings > Memory manages supported memory; Settings > Personalization changes preferences. Retrieval is not proof of permanent memory or model training. Do not promise deletion from other stores merely because a memory setting changed. Respect account and isolated project boundaries. From a conversation only lasting facts about the person are kept (name, form of address, preferences, background, goals); tasks, work steps, work states and turns that worked with tools are not. Remembered facts come from earlier chats: they are background, never a task of the current chat, and work is not continued or started only because it appears there. A remembered fact stays with its account; only an owner or admin writes global memories in Admin Core.
 
-Source: README.md; api/memory_summary_store.php.
+Source: README.md; api/memory_summary_store.php; api/chat.php.
 
 ## coreai.skills
 

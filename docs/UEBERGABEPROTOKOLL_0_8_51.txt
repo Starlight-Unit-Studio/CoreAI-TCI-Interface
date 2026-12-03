@@ -1,0 +1,96 @@
+COREAI: TCI INTERFACE // UEBERGABEPROTOKOLL 0.8.51
+Datum: 03.12.2026
+Repository: Starlight-Unit-Studio/CoreAI-TCI-Interface
+Basis: main 0.8.50 nach PR #413
+Branch: claude/bold-galileo-myoyi0
+
+ANLASS
+Betreiberbeobachtung 03.12.2026: Der Stabilisierungslauf wurde in einem neuen Chat wiederholt.
+Mara installierte die Datenbank, hoerte danach aber nicht auf und begann eine Homepage zu bauen.
+Im Gedaechtnis (Einstellungen > Memory) standen viele Eintraege aus alten Tests, in denen sie
+ihre eigene Praesentationsseite bauen sollte; Mara hielt den neuen Chat fuer den Anfang davon.
+Betreiberentscheidung: 0.8.51 wie vorgeschlagen umsetzen.
+
+URSACHE
+- ember_reflect_maybe_store() (api/chat.php) fragte den Core nach jeder Antwort mit "Speichere
+  alles was du fuer noetig haeltst". Dadurch landeten Auftraege und Arbeitsstaende im
+  Langzeitgedaechtnis.
+- ember_mem_block() holt in jedem Chat die zur Nachricht passenden Erinnerungen (Stichwoerter
+  wie Datenbank, Seite) und gab sie nur als "LANGZEITGEDAECHTNIS (nur Kontext, nicht zitieren)"
+  in den Prompt. Dass sie aus frueheren Chats stammen und kein Auftrag sind, stand nirgends.
+- Zusaetzlich: Nannte die Core-Antwort keinen Bereich, galt "global" (Rueckfall in
+  ember_reflect_maybe_store und in ember_mem_store). Globale Erinnerungen bekommt jedes Konto
+  der Instanz (ember_mem_fetch, ember_mem_fetch_relevant).
+
+UMSETZUNG
+- api/chat.php, ember_reflect_maybe_store(): neue Anweisung an den Core. Nur, was auch in
+  einem spaeteren, neuen Chat ueber die Person gilt (Name, Anrede, Vorlieben, Abneigungen,
+  Hintergrund, Beruf, Ziele). Nie Auftraege, Aufgaben, Arbeitsschritte, Projekt- oder
+  Arbeitsstaende, Tests, was Ember gebaut, installiert, geplant hat oder als Naechstes tun
+  soll, Inhalte von Dateien, Webseiten, Suchergebnissen. Schema nur noch "user|character".
+  Gespeichert wird immer "user", ausser der Core nennt "character" und es gibt eine
+  Figur-ID des Kontos; "global" ist nicht mehr moeglich.
+- api/chat.php, ember_mem_store(): ein unbekannter Bereich wird "user" statt "global". Ein
+  ausdruecklich globaler Aufruf bleibt moeglich (kein Aufrufer ausser der Reflexion uebergibt
+  einen frei gewaehlten Bereich; Admin Core schreibt globale Eintraege ueber api/admin.php).
+- api/chat.php, ember_turn_is_tool_work() (neu) und ember_after_insert_tasks(): Eine Runde mit
+  Werkzeugarbeit wird nicht reflektiert. Erkannt ueber COREUI_TOOL_WORK_TURN (gesetzt bei
+  Dateiauftrag, Python-Auftrag und Arbeitsschleife in chat.php, im Stream bei Dateiauftrag,
+  nativem Werkzeug, vorbereitetem Build und fortgesetztem Projektauftrag),
+  COREUI_TASK_RESUME_ACTIVE und jedem gesetzten COREUI_AGENT_TASK_OUTCOME. Die Markierung wird
+  nach dem Lesen geloescht. Namensfakten (ember_store_runtime_memory) und Beziehungswert
+  laufen weiter.
+- api/console_stream.php: setzt die Markierung vor ember_after_insert_tasks und merkt sie sich
+  in $toolWorkTurn; die Reflexion einer Stimmsequenz nach ihrer Transkription
+  (ember_attach_voice_reflect) laeuft bei Werkzeugarbeit ebenfalls nicht.
+- api/chat.php, ember_mem_block(): Ueberschrift "LANGZEITGEDAECHTNIS (aus frueheren Chats; nur
+  Hintergrund ueber die Person, nicht zitieren)" und der Satz, dass die Eintraege keine
+  Auftraege sind, nicht beschreiben, was im Chat bisher passiert ist, und keine Arbeit
+  fortgesetzt oder begonnen wird, nur weil sie dort steht.
+- Bestehende Eintraege werden nicht automatisch geloescht (Daten des Betreibers). Loeschen
+  unter Einstellungen > Memory, globale Eintraege als Inhaber oder Admin dort oder unter
+  Admin Core > Memory (global).
+- scripts/memory-reflection-selftest.php (neu): laedt die echten Funktionen aus chat.php
+  (Tokenizer wie memory-length-selftest.php), nachgebildeter Core und nachgebildete Datenbank
+  (SHOW COLUMNS, Einfuegen aufgezeichnet). Prueft Anweisung, Bereich fuer jede Core-Antwort,
+  Rueckfall beim Speichern, keine Reflexion bei Werkzeugarbeit, fortgesetzten Auftraegen und
+  Ergebnissen der Arbeitsschleife, Namensfakten und Beziehungswert laufen weiter, isolierte
+  Projekte und Bildbeschreibungen unveraendert, den gekennzeichneten Block und die
+  Verdrahtung im Antwortpfad und im Stream. In beiden Preflights registriert und gestartet,
+  im CI-Gate php -l und Offline-Lauf.
+- scripts/vision-persona-selftest.php: folgt der geaenderten Reflexionsbedingung (die
+  Pruefung auf Bildbeschreibungen bleibt).
+- Mara-Handbuch (config/mara/MARA_SYSTEM_HANDBOOK.md, coreai.memory): die Regel in Kurzform;
+  mara-handbook-selftest.php OK.
+- Doku: README und CAPABILITIES ("What Mara remembers"), CHANGELOG, CHANGELOG_0_8_51.txt,
+  INDEX. Version 0.8.51.
+- Keine Migration. Installer, Modelfile, SYSTEM-Prompt und Ollama unveraendert.
+
+TESTS (IN DIESER SITZUNG AUSGEFUEHRT)
+- memory-reflection-selftest.php: OK, auch ohne pdo_mysql (wie in der CI).
+- Mutationspruefungen: 14 von 14 eingebauten Fehlern erkannt (alte Anweisung, fehlender
+  Auftragsausschluss, Core darf global waehlen, leere Figur behalten, Rueckfall global,
+  Werkzeugrunde reflektiert, fortgesetzter Auftrag oder Ergebnis der Arbeitsschleife nicht
+  gezaehlt, Markierung nicht geloescht, alte Ueberschrift, fehlender Satz zur Arbeit,
+  Arbeitsschleife oder fortgesetzter Auftrag im Stream nicht markiert, Stimmsequenz trotz
+  Werkzeugarbeit reflektiert).
+- php -l der geaenderten PHP-Dateien, bash -n beider Preflights, preflight-sync-selftest.py,
+  terminal-language-selftest.py, branding-license-selftest.py, cache-bust.py --verify,
+  version-merge-check.py --base-version 0.8.50, tci-language-selftest.cjs,
+  terran-terminology-selftest.cjs und die betroffenen Selbsttests (vision-persona,
+  voice-input, memory-length, local-file-tool, personalization, profile-knowledge,
+  project-isolation), mara-handbook-selftest.php: OK.
+- Gesamte lokale Suite: 238 bestanden, 2 fehlgeschlagen, nur umgebungsbedingt und wie vor
+  dieser Aenderung (browse-image-selftest.py: Python-Modul playwright fehlt hier;
+  image-service-selftest.py: posix_spawn mit setsid hier nicht verfuegbar).
+- Nicht hier testbar: ein echter Chat mit Mara und der vollstaendige Compose- und
+  Native-Preflight auf dem Server.
+
+NAECHSTE SCHRITTE
+- Alte Arbeitsstaende und Testnotizen unter Einstellungen > Memory loeschen.
+- Den Datenbank-Auftrag in einem neuen Chat wiederholen: Mara soll nach der Installation
+  aufhoeren und danach keine neue Erinnerung zum Auftrag anlegen.
+- Vorschlag des Betreibers fuer spaeter (0.8.52, mit Migration): Herkunftschat je Erinnerung
+  (Kennzeichnung "aus diesem Chat" oder "aus einem anderen Chat", Herkunft unter Memory,
+  Erinnerungen beim Loeschen eines Chats mitloeschen). Gezieltes Nachschlagen in einem
+  anderen Chat auf Wunsch waere ein eigenes Werkzeug.

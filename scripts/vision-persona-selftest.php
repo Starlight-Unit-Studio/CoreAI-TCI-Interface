@@ -53,7 +53,7 @@ vision_test(str_contains($chat, "\$sysBase = ember_turn_persona_system();\n  \$s
 vision_test(str_contains($vision, "if (\$channel === 'console') \$GLOBALS['COREUI_VISION_TURN'] = true;"),
   'a console vision turn is marked');
 vision_test(str_contains($chat, '$visionTurn = !empty($GLOBALS[\'COREUI_VISION_TURN\']);')
-  && str_contains($chat, 'if (!$visionTurn && ember_should_reflect_exchange($userMsg, $emberReply)) {'),
+  && str_contains($chat, 'if (!$visionTurn && !$toolWorkTurn && ember_should_reflect_exchange($userMsg, $emberReply)) {'),
   'reflection skips vision turns, runtime facts and reputation stay');
 
 // The SSE endpoint names the vision path instead of a false error.

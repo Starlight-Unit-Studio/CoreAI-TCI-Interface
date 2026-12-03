@@ -1,0 +1,67 @@
+COREAI: TCI INTERFACE // CHANGELOG 0.8.51
+Datum: 03.12.2026
+
+MARA HAELT ALTE ARBEIT AUS IHREM GEDAECHTNIS NICHT MEHR FUER EINEN
+AUFTRAG DES AKTUELLEN CHATS
+- Nach jeder Antwort entscheidet Mara, was sie sich langfristig merkt.
+  Ihre Anweisung dafuer lautete "Speichere alles was du fuer noetig
+  haeltst". Deshalb landeten auch Auftraege und Arbeitsstaende im
+  Gedaechtnis ("Mara baut ihre eigene Praesentationsseite" aus frueheren
+  Tests).
+- In jedem neuen Chat kommen die Erinnerungen, deren Woerter zur
+  Nachricht passen, in ihren Prompt, nur als "Kontext" bezeichnet. Ein
+  neuer Chat, der eine Datenbank installierte, hielt die alte
+  Praesentationsseite deshalb fuer seinen eigenen offenen Auftrag und
+  baute ungefragt eine Homepage weiter.
+- Nur dauerhafte Fakten ueber die Person: Die Reflexion behaelt nur, was
+  auch in einem spaeteren, neuen Chat ueber die Person gilt (Name, wie
+  sie angesprochen werden moechte, Vorlieben, Hintergrund, Ziele). Nie
+  Auftraege, Arbeitsschritte, Projekt- oder Arbeitsstaende, Tests, was
+  Mara gebaut, installiert oder geplant hat, oder Inhalte von Dateien,
+  Webseiten und Suchergebnissen.
+- Kein Gedaechtnis aus Werkzeugarbeit: Eine Runde, die mit Werkzeugen
+  gearbeitet hat (Arbeitsschleife mit Websuche, Bildern oder
+  Projektdateien, Befehle, Datei- oder Python-Auftrag, fortgesetzter
+  Auftrag, natives Werkzeug, vorbereiteter Build), wird gar nicht
+  reflektiert, auch eine gesprochene nicht nach ihrer Transkription.
+  Namensfakten aus "ich heisse ..." und der Beziehungswert bleiben
+  unveraendert.
+- Als fruehere Chats gekennzeichnet: Ihre Erinnerungen stehen im Prompt
+  jetzt als Hintergrund ueber die Person aus frueheren Chats, nicht als
+  Auftrag des aktuellen Chats. Sie setzt keine Arbeit fort und beginnt
+  keine neue, nur weil sie dort steht.
+
+BEHOBEN: EINE REFLEKTIERTE ERINNERUNG KONNTE JEDES KONTO ERREICHEN
+- Nannte die Antwort des Cores keinen Bereich oder "global", wurde die
+  Erinnerung als globale Erinnerung gespeichert. Die bekommt jedes Konto
+  der Instanz. Ein Fakt aus dem Chat einer Person konnte so in den
+  Antworten einer anderen auftauchen.
+- Jetzt bleibt eine reflektierte Erinnerung immer beim Konto (oder
+  seiner eigenen Figur). Ein unbekannter Bereich bleibt auch beim
+  Speichern beim Konto. Globale Erinnerungen schreibt nur der Inhaber
+  oder ein Admin unter Admin Core > Memory (global).
+
+MARA-HANDBUCH
+- coreai.memory nennt, was sie sich aus einem Gespraech merkt, dass
+  Erinnerungen aus frueheren Chats stammen und kein Auftrag sind und dass
+  nur Inhaber oder Admins globale Erinnerungen schreiben.
+
+BESTEHENDE EINTRAEGE
+- Es wird nichts automatisch geloescht. Alte Arbeitsstaende und
+  Testnotizen bleiben, bis sie unter Einstellungen > Memory geloescht
+  werden (globale als Inhaber oder Admin dort oder unter Admin Core >
+  Memory (global)). Die neue Kennzeichnung im Prompt gilt auch fuer sie.
+
+TESTS
+- memory-reflection-selftest.php: neu; die echten Funktionen aus
+  chat.php mit nachgebildetem Core und nachgebildeter Datenbank: die
+  Reflexionsanweisung, der Bereich fuer jede Core-Antwort, der Rueckfall
+  beim Speichern, keine Reflexion bei Werkzeugarbeit, fortgesetzten
+  Auftraegen und Ergebnissen der Arbeitsschleife, der gekennzeichnete
+  Erinnerungsblock und die Verdrahtung im Antwortpfad und im Stream. In
+  beiden Preflights registriert.
+- vision-persona-selftest.php: folgt der Reflexionsbedingung.
+- Alle 14 absichtlich eingebauten Fehler werden erkannt.
+
+Keine Migration. Installer, Modelfile, SYSTEM-Prompt und Ollama
+unveraendert.

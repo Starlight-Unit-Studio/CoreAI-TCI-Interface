@@ -1,6 +1,6 @@
 # CoreAI: detailed capability catalog
 
-**Scope:** CoreAI source 0.8.50. [Product README](../README.md) | [Changelog](../CHANGELOG.md) | [Roadmap](../ROADMAP.md) | [Implementation matrix](COREUI_FEATURE_MATRIX.md)
+**Scope:** CoreAI source 0.8.51. [Product README](../README.md) | [Changelog](../CHANGELOG.md) | [Roadmap](../ROADMAP.md) | [Implementation matrix](COREUI_FEATURE_MATRIX.md)
 
 Mara's OpenPet v2 chat Pet uses separate animation states for working, tool-waiting, reviewing, completing, errors, waving and dragging, plus idle gaze poses. Touch controls support tapping, double-tapping and dragging; legacy Pets remain compatible.
 
@@ -83,6 +83,7 @@ This is an inventory of **implemented, user-facing functions**, not a claim that
 - Protect concurrent editor changes and unsaved drafts; files stay account/project scoped and count toward storage limits.
 - Keep project chat history after deleting a project; project files and sources are deleted with that project.
 - Retrieve account-scoped **RAG-Lite knowledge**, maintain long-term memory where supported and generate an account memory summary.
+- **What Mara remembers:** long-term memory keeps only what stays true about the person in a later chat (name, how they want to be addressed, preferences, background, goals). Tasks, work steps, project and work states and turns that worked with tools (web search, images, project files, commands, file and Python tasks, a resumed task) are not remembered. What Mara keeps from a conversation belongs to that account (or its own character); global memories for every account are written only by an owner or admin in **Admin Core > Memory (global)**. In a chat, her memories are marked as coming from earlier chats: they are background, never a task of the current chat, and she does not continue work only because it appears there. Older entries stay until you delete them under **Settings > Memory**.
 - Apply custom instructions, preferred answer style, personal context and reference images without treating private memories as public web citations.
 
 ### 5. Images, vision and image editing
