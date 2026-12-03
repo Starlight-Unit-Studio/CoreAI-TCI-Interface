@@ -94,7 +94,9 @@ TESTS (IN DIESER SITZUNG AUSGEFUEHRT)
   terminal-language-selftest.py, branding-license-selftest.py, cache-bust.py --verify,
   version-merge-check.py --base-version 0.8.51, tci-language-selftest.cjs,
   terran-terminology-selftest.cjs: OK.
-- Gesamte lokale Suite: laeuft, Ergebnis wird nachgetragen.
+- Gesamte lokale Suite: 239 bestanden, 2 fehlgeschlagen, nur umgebungsbedingt und wie vor
+  dieser Aenderung (browse-image-selftest.py: Python-Modul playwright fehlt hier;
+  image-service-selftest.py: posix_spawn mit setsid hier nicht verfuegbar).
 - Nicht hier testbar: ein echter Chat mit Mara und der vollstaendige Compose- und
   Native-Preflight auf dem Server.
 
