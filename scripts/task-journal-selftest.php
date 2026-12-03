@@ -129,9 +129,22 @@ final class JournalFakeStatement extends PDOStatement {
       else {[$run,$uid,$sid]=$p;$turn=23;}
       if ($run===$this->db->runId && $uid===7 && $sid==='session_demo'
           && $turn===23 && isset($this->db->journal[$run]))
-        $this->rows=[$this->db->journal[$run]];
+        $this->rows=[$this->selected($this->db->journal[$run])];
     }
     return true;
+  }
+  /**
+   * #374 (0.8.50): only the columns the SELECT names, like MariaDB. The whole fake row hid that
+   * coreui_task_journal_get() did not read resume_checkpoint_version (found by the real crash test).
+   */
+  private function selected(array $row):array {
+    if (preg_match('/^\s*SELECT\s+(.+?)\s+FROM\s/is',$this->sql,$m)!==1) return $row;
+    $out=[];
+    foreach (array_map('trim',explode(',',$m[1])) as $column) {
+      if (!array_key_exists($column,$row)) journal_test(false,"fake journal has no column {$column}");
+      $out[$column]=$row[$column];
+    }
+    return $out;
   }
   public function fetch(int $mode=PDO::FETCH_DEFAULT,int $cursorOrientation=PDO::FETCH_ORI_NEXT,int $cursorOffset=0):mixed {
     return array_shift($this->rows)??false;

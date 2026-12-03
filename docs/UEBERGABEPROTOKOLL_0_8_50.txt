@@ -1,0 +1,99 @@
+COREAI: TCI INTERFACE // UEBERGABEPROTOKOLL 0.8.50
+Datum: 03.12.2026
+Repository: Starlight-Unit-Studio/CoreAI-TCI-Interface
+Basis: main 0.8.49 nach PR #412
+Branch: claude/bold-galileo-myoyi0
+Issue: #374 (bleibt offen)
+
+ANLASS
+Betreiberentscheidung 03.12.2026: Punkt 1 der offenen #374-Liste, ein Absturztest gegen eine
+echte Datenbank im Preflight. #374 nennt "native/Docker Preflight with real MariaDB and an
+on-host crash/reconnect test" als offenen Punkt.
+
+LUECKE VORHER
+- Claims, Checkpoints, Aufraeumer und Fortsetzung wurden nur mit nachgebildeten PDO-Objekten
+  getestet (task-journal-selftest.php, stabilize-loop-journal-selftest.php). Die Fakes lieferten
+  fuer jede Abfrage die ganze Zeile, unabhaengig von der Spaltenliste.
+- Die Pruefung gegen MariaDB in 0.8.49 war ein einmaliges Pruefskript dieser Sitzung, kein Test.
+
+UMSETZUNG
+- scripts/task-journal-crash-selftest.php (neu): offline nur Verdrahtung (Anspruch braucht
+  laufendes Journal, laufenden Lauf und keinen Abbruchwunsch; Beleg und Checkpoint in einer
+  Transaktion; Uebernahme sperrt Lauf und Journal; Aufraeumer fuehrt das Journal nach; Stream
+  prueft, uebernimmt und fragt erst dann den Core). Mit isolierter Datenbank
+  (COREUI_SELFTEST_DB=1, Name endet auf _selftest und ist nicht STU_DB_NAME, Passwort ueber
+  stdin): echte Worker-Prozesse (dieselbe Datei mit --crash-worker, Verbindungsdaten auf stdin)
+  arbeiten wie die Schleife (claim, finish, heartbeat) und werden mit SIGKILL beendet; der Test
+  wartet, bis MariaDB ihre Sitzung beendet hat (information_schema.PROCESSLIST).
+  Szenarien: Absturz waehrend eines Werkzeugs, innerhalb der Checkpoint-Transaktion, zwischen
+  Schritten mit Wettlauf zweier Wiederverbindungen, direkt nach einer Uebernahme, nach einem
+  Abbruchwunsch; dazu numerische Sortierung und kein Befehls-, Ausgabe- oder Dateitext im
+  Journal. Aufraeumen der Testkonten und Worker per register_shutdown_function, auch nach exit.
+- scripts/task-journal-crash-preflight.sh (neu): compose|native. Legt als MariaDB-Root
+  (Compose: im Datenbank-Container mit dessen MARIADB_ROOT_PASSWORD; nativ: lokaler Socket)
+  coreai_crash_<12 hex>_selftest und einen gleichnamigen Benutzer nur fuer diese Datenbank an
+  (127.0.0.1 und localhost), spielt alle database/migrations/*.sql mit dem mariadb-Client ein,
+  startet den Test (Compose im php-Container, nativ als www-data), entfernt Datenbank und
+  Benutzer immer (EXIT-Trap) und prueft, dass beides weg ist. Reste eines abgebrochenen Laufs
+  werden beim naechsten Lauf nur anhand des exakten Namensmusters entfernt. Englische Ausgabe.
+- Beide Preflights: Registrierung beider Dateien, Aufruf nach dem Journal-Selbsttest mit
+  stabiler englischer OK-Meldung; bei Fehler die letzten 12 Zeilen der Diagnose.
+- Fehlerbehebung api/console_task_journal.php: coreui_task_journal_get() liest jetzt auch
+  resume_checkpoint_version. Vorher griff die Einmalregel in coreui_task_journal_resume_check()
+  nie: nach einem zweiten Absturz direkt nach einer Uebernahme bot active_snapshot erneut eine
+  Fortsetzung an, resume_claim lehnte ab (checkpoint_not_resumable), der Chat zeigte einen
+  Fehler, bei jedem Neuladen. Kein Core-Aufruf (die Sperre in resume_claim war korrekt).
+- scripts/task-journal-selftest.php: der Fake liefert nur die abgefragten Spalten (wie MariaDB)
+  und erkennt den Fehler damit auch offline.
+- scripts/preflight-sync-selftest.py: beide Preflights muessen den Absturztest registrieren und
+  im richtigen Modus starten; Vertrag des Hilfsskripts (Namen, Trap, DROP, stdin-Passwort,
+  Migrationen, Nachweis des Laufs gegen die isolierte Datenbank, keine CoreAI-Datenbank) und
+  des Tests (Verweigerung der Produktionsdatenbank, SIGKILL, PROCESSLIST, Aufraeumen).
+- scripts/terminal-language-selftest.py: Hilfsskript in der Liste.
+- .github/workflows/preflight-sync-gate.yml: bash -n des Hilfsskripts, php -l und Offline-Lauf
+  des Tests.
+- Doku: README (Fortsetzen nach verlorenem Worker, Absturztest im Betrieb), CAPABILITIES,
+  AGENT_TASK_CONTROL.md, CHANGELOG, txt-Changelog. Keine Migration. Installer, Modelfile und
+  Ollama unveraendert. Das Mara-Handbuch ist nicht betroffen.
+
+TESTS (IN DIESER SITZUNG AUSGEFUEHRT)
+- MariaDB 10.11.14 (lokal, nativer Modus des Hilfsskripts als root, Test als www-data):
+  15 von 15 Laeufen gruen, je etwa 1 s. Danach keine coreai_crash-Datenbank, kein Benutzer.
+- MariaDB 11.4.14 (Image mariadb:11.4 aus compose.yaml, Dienste database und php aus der
+  echten compose.yaml, php-Image aus docker/php/Dockerfile gebaut): Compose-Modus 10 von 10
+  gruen, je etwa 2,5 s. Danach keine Reste.
+- Fehlerpfade: mit wieder eingebautem Fehler schlaegt der Test in beiden Modi fehl und raeumt
+  trotzdem auf (keine Datenbank, kein Benutzer, keine Testkonten, kein Worker); ohne Root:
+  klare Meldung; Produktionsname, Name ohne _selftest und falsches Passwort werden verweigert;
+  Restebereinigung entfernt nur coreai_crash_<12 hex>_selftest und coreai_crash_<12 hex>, keine
+  aehnlich benannten Datenbanken oder Benutzer.
+- Preflight-Bloecke beider Varianten ausgeschnitten mit echter Datenbank ausgefuehrt: OK-Meldung.
+- Mutationspruefungen: 14 von 14 eingebauten Fehlern erkannt (Spalte im Getter, Beleg vor
+  Checkpoint festgeschrieben, Aufraeumer ohne Journal, offene Claims in resume_check und
+  resume_claim ignoriert, Einmalregel entfernt, bestehender Claim als neu, Claims auf
+  unterbrochene Laeufe (zweimal: Verhalten und Verdrahtung), Abbruchwunsch im Aufraeumer,
+  fehlgeschlagener Schritt als bestaetigter Checkpoint, Fortsetzungskontext mit
+  Fehlschritten, offene Pruefungen ohne Befehle, langes Abbruchlimit). Uebernahme ohne
+  Sperren und Statusbedingungen: die Verdrahtungspruefung erkennt es immer, der Wettlauf in
+  3 von 6 Laeufen (zwei Gewinner). "Uebernahme ohne Statuspruefung des Laufs" ist gleichwertig
+  (das UPDATE mit status='interrupted' schuetzt), kein Fehler.
+- php -l der geaenderten PHP-Dateien, bash -n des Hilfsskripts und beider Preflights,
+  preflight-sync-selftest.py, terminal-language-selftest.py, branding-license-selftest.py,
+  cache-bust.py --verify, version-merge-check.py --base-version 0.8.49 (PASS) und die
+  betroffenen Selbsttests (task-journal, task-journal-crash offline, stabilize-loop-journal,
+  stabilize-loop, agent-loop, agent-runs, agent-run-liveness): OK.
+- Gesamte lokale Suite: 237 bestanden, 2 fehlgeschlagen, nur umgebungsbedingt und wie vor
+  dieser Aenderung (browse-image-selftest.py: Python-Modul playwright fehlt hier;
+  image-service-selftest.py: posix_spawn mit setsid hier nicht verfuegbar).
+- Nicht hier testbar: der vollstaendige Compose- und Native-Preflight auf dem echten Server.
+
+OFFEN IN #374
+- Abstuerze an weiteren Stellen: waehrend der Core-Inferenz, vor der SSE-Bestaetigung,
+  innerhalb des eigenen Schreibvorgangs des Dateispeichers.
+- Weitere Pflichten ueber Dateien und Pruefungen hinaus (semantischer Abgleich).
+- Einheitliche Adapter fuer Plan/Build, Browser, Deep Research und Medienjobs.
+- Abbruch- und Providerfehlertests lokal und extern.
+
+NAECHSTER SCHRITT
+Nach dem Update den Preflight auf dem Server laufen lassen und die Zeile
+"Task journal crash test: ..." pruefen. Nach Merge naechste Version 0.8.51.

@@ -10,7 +10,7 @@
 
 **TCI Cores are defaults, not an exclusive model requirement.** CoreAI supports other compatible Ollama models, including **language models from Hugging Face that have been installed through Ollama**. The owner can select installed models and grant access to individual models for other accounts. Model format, capabilities and permissions still matter. No separate application framework needs to be installed.
 
-**Current source version: `0.8.49`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
+**Current source version: `0.8.50`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
 
 **Animated chat companion:** Mara's OpenPet v2 Pet uses distinct work, waiting, review, completion, failure and interaction animations; tap to wave, double tap to jump, drag for directional movement, and (on desktop) move the pointer nearby for idle gaze. Other compatible Pet formats remain supported.
 
@@ -60,7 +60,7 @@ This is an inventory of **implemented, user-facing functions**, not a claim that
 - Run a **bounded tool-and-result loop**: pick an allowed action, examine its real result, refine the task and decide whether another step is needed.
 - Automatically checkpoint and continue project plans, then complete authorized website creation without needing a separate user `Continue`: CoreAI retrieves the original verified user instruction from versioned plans, including after a resumed or already completed plan, and hands it to the guarded project writer. An unrelated new plan, a revoked task or a plan-only request must not inherit old creation authority. Actual file/ZIP generation remains independently verified.
 - Present real work events, technical steps and status; do not expose raw private model thinking or invent tool activity.
-- Store the owner-scoped queued chat job before acknowledging a message, then reattach on return from Settings. An unstarted queued job resumes when the chat is reopened; a running server job survives browser navigation.
+- Store the owner-scoped queued chat job before acknowledging a message, then reattach on return from Settings. An unstarted queued job resumes when the chat is reopened; a running server job survives browser navigation. If the server loses the worker of a running task (for example a restart during an update), reopening the chat continues it once from its last confirmed tool steps. A tool step whose outcome is unknown is never repeated (the task then stays interrupted), only one open tab can take the task over, and a checkpoint that was already resumed once is not offered again.
 - Replace a finished reply without rebuilding already loaded images and work cards, reducing mobile flicker.
 - Stop supported in-progress responses and work. Model inferences are serialized across the system; one Ollama model call runs at a time. A streamed answer ends when the Core stops sending (no first text within the Core time limit, or a pause longer than 180 seconds, at most one hour in total), not after a fixed time; text that already arrived stays with a note, and a Core error is shown once instead of being sent again.
 - Copy, edit, regenerate and read aloud messages; rate answers with persistent 👍/👎 feedback.
@@ -390,6 +390,8 @@ sudo ./scripts/stack.sh ps
 sudo ./scripts/stack.sh logs --tail=100
 curl -fsS http://127.0.0.1:9080/api/health.php
 ```
+
+Both preflights also test interrupted tasks against the host's own MariaDB. They create a throwaway database named `coreai_crash_<random>_selftest` with its own temporary user, apply every migration of the release to it, kill real worker processes in the middle of a task and check that the lost run is marked interrupted, that a tool step with an unknown outcome is never repeated, that exactly one reconnect can resume a confirmed checkpoint and only once, that a cancelled run stays cancelled, and that a failed check has to pass before the task can finish. The database and the user are dropped afterwards, also after a failure, and the CoreAI database is never touched. This needs MariaDB root access: inside the database container with Docker Compose, over the local socket for native installs (run the preflight as root).
 
 Local TCI tiers appear as **TCI Core Schnell, Normal, Plus, Pro and Premium**; newly built Ollama models use `ember-core:e2b`, `:e4b`, `:12b`, `:26b` and `:31b`. After a verified install or update only newly pulled temporary Gemma source tags are deleted; existing tags and older defaults stay (Ollama shares identical weight blobs). Cloud tags are unchanged.
 

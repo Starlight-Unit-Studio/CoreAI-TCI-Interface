@@ -1,0 +1,62 @@
+COREAI: TCI INTERFACE // CHANGELOG 0.8.50
+Datum: 03.12.2026
+
+ABSTURZTEST GEGEN DIE MARIADB DES SERVERS (#374)
+- Bisher wurde das Aufgabenjournal (Ansprueche, Checkpoints, Fortsetzen
+  nach verlorenem Worker) nur mit einer nachgebildeten Datenbank in der
+  CI getestet.
+- Jetzt fuehren beide Preflights scripts/task-journal-crash-preflight.sh
+  aus. Es legt auf der MariaDB des Servers eine Wegwerf-Datenbank
+  coreai_crash_<zufall>_selftest mit eigenem befristeten Benutzer an,
+  spielt alle Migrationen des Stands ein und startet
+  scripts/task-journal-crash-selftest.php.
+- Der Test startet echte Worker-Prozesse und beendet sie mit SIGKILL
+  mitten im Auftrag: waehrend ein Werkzeug laeuft, innerhalb der
+  Checkpoint-Transaktion und zwischen zwei Schritten.
+- Danach prueft er die Zeilen, die der tote Worker hinterlassen hat:
+  Der Aufraeumer markiert den Lauf erst nach veraltetem Lebenszeichen als
+  unterbrochen. Ein Schritt mit unbekanntem Ergebnis laeuft nie erneut,
+  der Lauf wird dann nicht fortgesetzt. Beleg und Checkpoint werden
+  gemeinsam zurueckgerollt. Von zwei gleichzeitigen Wiederverbindungen
+  uebernimmt genau eine den Lauf. Ein anderes Konto sieht und uebernimmt
+  ihn nicht. Ein Checkpoint wird hoechstens einmal fortgesetzt. Ein
+  abgebrochener Lauf bleibt abgebrochen. Ein fehlgeschlagener Test muss
+  erneut bestehen, bevor der Auftrag abschliessen kann.
+- Datenbank und Benutzer werden immer wieder entfernt, auch nach einem
+  Fehlschlag. Reste eines abgebrochenen Preflights entfernt der naechste
+  Lauf anhand ihres exakten Namens.
+- Die CoreAI-Datenbank wird nie beruehrt: Der Test verweigert jede
+  Datenbank, deren Name nicht auf _selftest endet oder die die
+  konfigurierte ist. Das Testpasswort wird nur ueber stdin uebergeben.
+- Compose nutzt das Root-Konto im Datenbank-Container (wie das
+  Migrationsskript), eine native Installation MariaDB-Root ueber den
+  lokalen Socket (Preflight als root ausfuehren).
+
+BEHOBEN: EIN BENUTZTER CHECKPOINT WURDE ERNEUT ANGEBOTEN
+- Der erste echte Lauf dieses Tests fand, dass
+  coreui_task_journal_get() die Spalte resume_checkpoint_version nicht
+  las. Die Regel "derselbe Checkpoint wird nicht zweimal fortgesetzt"
+  griff deshalb in der Fortsetzungspruefung nie.
+- Verlor ein fortgesetzter Auftrag seinen Worker erneut vor einem neuen
+  bestaetigten Schritt, bot das Oeffnen des Chats wieder "Mara arbeitet
+  weiter" an; die Uebernahme lehnte ab und der Chat zeigte einen Fehler,
+  bei jedem Neuladen. Ein Core-Aufruf entstand nicht (die Uebernahme
+  selbst war korrekt).
+- Jetzt erkennt die Fortsetzungspruefung den benutzten Checkpoint, und
+  es wird keine Fortsetzung mehr angeboten.
+
+TESTS
+- task-journal-crash-selftest.php: neu; offline die Verdrahtung von
+  Anspruch, Checkpoint, Uebernahme, Aufraeumer und Wiederverbindung.
+- task-journal-selftest.php: die nachgebildete Datenbank liefert nur
+  noch die abgefragten Spalten und erkennt den behobenen Fehler damit
+  auch offline.
+- preflight-sync-selftest.py: beide Preflights registrieren und starten
+  den Absturztest; Vertrag der Wegwerf-Datenbank im Hilfsskript.
+- terminal-language-selftest.py: deckt das Hilfsskript ab.
+- CI-Gate: Offline-Lauf des neuen Tests.
+- Geprueft gegen MariaDB 10.11 (nativ) und 11.4 (Compose-Image): 15 und
+  10 wiederholte Laeufe gruen. Alle 14 absichtlich eingebauten Fehler im
+  Journal- und Laufcode werden erkannt.
+
+Keine Migration. Installer, Modelfile und Ollama unveraendert.
