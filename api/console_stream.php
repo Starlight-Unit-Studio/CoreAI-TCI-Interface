@@ -1114,6 +1114,13 @@ try {
     // 0.8.34 (B4): memory, reflection and relationship run AFTER the answer is out (see below);
     // their Core calls (up to minutes in the model queue) held back the saved answer before.
     $afterInsertDue = $generationRequest === null && !ember_last_call_is_guardrail() && !$skipAfterInsert;
+    // 0.8.51: a turn that worked with tools is work, nothing Mara keeps about the person
+    // (ember_after_insert_tasks; the voice reflection after the transcript below as well).
+    if (!empty($fileTaskHandled) || !empty($nativeToolHandled) || !empty($preselectedBuildHandled)
+        || !empty($projectContinuation)) {
+      $GLOBALS['COREUI_TOOL_WORK_TURN'] = true;
+    }
+    $toolWorkTurn = ember_turn_is_tool_work();
   }
 
   if ($emberMsgId > 0) {
@@ -1252,7 +1259,7 @@ try {
       ember_attach_audio_transcribe_after($pdo, (int)$uid, $attachmentIds);
       // 0.6.19: Mara decides herself what of the spoken words goes into her long-term
       // memory, with the same reflection as for text (and the relationship value).
-      if (!empty($voiceTurn) && empty($GLOBALS['COREUI_PROJECT_ISOLATED']) && is_string($replyFinal ?? null)) {
+      if (!empty($voiceTurn) && empty($toolWorkTurn) && empty($GLOBALS['COREUI_PROJECT_ISOLATED']) && is_string($replyFinal ?? null)) {
         ember_attach_voice_reflect($pdo, $char, (int)$uid, $attachmentIds, ember_attach_strip_marker($message), $replyFinal);
       }
     } catch (Throwable $eTranscript) {

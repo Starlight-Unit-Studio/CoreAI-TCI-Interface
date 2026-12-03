@@ -1,4 +1,15 @@
 COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 03.12.2026
+Version main: 0.8.50, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.51).
+ZIEL 0.8.51: Mara merkt sich aus einem Gespraech nur dauerhafte Fakten ueber die
+Person, keine Auftraege oder Arbeitsstaende und nichts aus Runden mit Werkzeugen;
+reflektierte Erinnerungen werden nie global; im Prompt stehen Erinnerungen als
+fruehere Chats und nicht als Auftrag. Keine Migration.
+Dokument: docs/UEBERGABEPROTOKOLL_0_8_51.txt.
+Naechster Schritt: alte Testeintraege unter Memory loeschen, Datenbank-Auftrag
+in einem neuen Chat wiederholen.
+Nach Merge naechste Version 0.8.52.
+--- VORHERIGER STAND ---
+COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 03.12.2026
 Version main: 0.8.49, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.50).
 ZIEL 0.8.50 (#374): beide Preflights toeten echte Worker mitten im Auftrag gegen
 die MariaDB des Servers, in einer Wegwerf-Datenbank coreai_crash_<hex>_selftest,

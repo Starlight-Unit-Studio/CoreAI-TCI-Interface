@@ -30,6 +30,7 @@ jobs:
           for file in api/console_native_tools.php api/console_build_intent.php api/console_data_link_bridge.php \
             api/console_task_journal.php api/console_agent_runs.php api/console_agent_loop.php api/console_stream.php \
             scripts/task-journal-selftest.php scripts/task-journal-crash-selftest.php \
+            api/chat.php scripts/memory-reflection-selftest.php \
             scripts/model-project-intent-selftest.php scripts/contextual-project-selftest.php \
             scripts/native-tools-selftest.php scripts/plan-autocontinue-selftest.php \
             scripts/agent-loop-selftest.php scripts/project-files-selftest.php \
@@ -46,6 +47,7 @@ jobs:
           php scripts/agent-loop-selftest.php
           php scripts/task-journal-selftest.php
           php scripts/task-journal-crash-selftest.php
+          php scripts/memory-reflection-selftest.php
           php scripts/project-files-selftest.php
           php scripts/chat-workspace-selftest.php
           php scripts/project-env-selftest.php

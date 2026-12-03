@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.50: both preflights kill real workers in the middle of a task against this host's MariaDB, in a throwaway database (#374).
+# CoreAI: TCI Interface 0.8.51: Mara keeps only lasting facts about the person from a conversation; tool work and global memories from a chat are excluded.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -423,6 +423,7 @@ UI_FILES=(
   database/migrations/021_user_policies.sql
   scripts/user-policy-selftest.php
   scripts/memory-length-selftest.php
+  scripts/memory-reflection-selftest.php
   api/tts_spike_store.php
   api/image_spike_store.php
   js/coreui-image-samples.js
@@ -1451,6 +1452,15 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     ok 'Memory: memories stored and provided in full, budgeted by context-window size verified.'
   else
     fail "Memory length-self-test: ${memory_length_test:-Unknown error}"
+  fi
+
+  # 0.8.51: Mara keeps only lasting facts about the person; no tool work, no global memory from a
+  # conversation, and memories from earlier chats are no task of the current chat.
+  memory_reflection_test=''
+  if memory_reflection_test="$(compose exec -T php php scripts/memory-reflection-selftest.php 2>&1)"; then
+    ok 'Memory reflection: lasting facts about the person only, no tool work, account scope and earlier chats marked as no task verified.'
+  else
+    fail "Memory reflection self-test: ${memory_reflection_test:-Unknown error}"
   fi
 
   # 0.6.1: read aloud on the PHP side: cache per account, 7 days, guests never, only own answers.
