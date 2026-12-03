@@ -629,6 +629,36 @@
     if (pinnedEmptyEl) pinnedEmptyEl.hidden = count > 0;
   }
 
+  // 0.8.54: chats under Heute, Gestern, Letzte 7 Tage, Letzte 30 Tage and then one heading per
+  // month, by their last activity (updated_at moves only with a new message or a restore). The
+  // order inside a group stays as it was; labels maps the first chat of each group to its heading.
+  function groupSessionsByTime(list) {
+    var time = window.CoreAITime;
+    if (!time) return {sessions: list, labels: {}};
+    var now = new Date();
+    var ranked = list.map(function (s, index) {
+      return {session: s, index: index, group: time.chatGroup(s.updated_at || s.created_at, now)};
+    });
+    ranked.sort(function (a, b) { return a.group.rank - b.group.rank || a.index - b.index; });
+    var labels = {};
+    var last = null;
+    ranked.forEach(function (item) {
+      if (item.group.key === last) return;
+      last = item.group.key;
+      labels[String(item.session.id)] = item.group.label;
+    });
+    state.timeLabelDay = time.dayKey(now);
+    return {sessions: ranked.map(function (item) { return item.session; }), labels: labels};
+  }
+
+  function sessionGroupLabel(text) {
+    var label = document.createElement('li');
+    label.className = 'session-group-label';
+    label.setAttribute('role', 'presentation');
+    label.textContent = text;
+    return label;
+  }
+
   // ── Session-Liste rendern ────────────────────────────────
   function renderSessionList() {
     sessionListEl.innerHTML = '';
@@ -648,7 +678,9 @@
       sessionArchiveToggle.setAttribute('aria-label', state.showArchived ? 'Letzte Chats anzeigen' : 'Archivierte Chats anzeigen');
       sessionArchiveToggle.title = state.showArchived ? 'Letzte Chats anzeigen' : 'Archivierte Chats anzeigen';
     }
-    var shownSessions = pinnedChats.concat(state.showArchived ? archiveChats : recentChats);
+    // 0.8.54: the recent list (and the archive view) in groups by last activity.
+    var grouped = groupSessionsByTime(state.showArchived ? archiveChats : recentChats);
+    var shownSessions = pinnedChats.concat(grouped.sessions);
     shownSessions.forEach(function(s) {
       var li = document.createElement('li');
       li.className = 'session-item' + (isActiveSession(s.id) ? ' active' : '') + (s.archived ? ' archived' : '');
@@ -845,6 +877,7 @@
         closeDrawer();
       });
       var target = !!s.pinned && !s.archived && pinnedSessionListEl ? pinnedSessionListEl : sessionListEl;
+      if (target === sessionListEl && grouped.labels[String(s.id)]) target.appendChild(sessionGroupLabel(grouped.labels[String(s.id)]));
       target.appendChild(li);
     });
     if (window.CoreAIProjects && window.CoreAIProjects.updateSessions) window.CoreAIProjects.updateSessions(state.sessions);
@@ -922,6 +955,89 @@
   function netRecord(entry) {
     if (window.CoreUINet) window.CoreUINet.record(entry);
   }
+
+  // 0.8.54: a line where a new day begins in the chat ("Heute", "Gestern", "Dienstag,
+  // 1. Dezember 2026"). Each message row carries its instant (data-time). One observer on
+  // the visible list keeps the lines in step with every way rows arrive (the whole history,
+  // an older page, a live answer) without changing those paths; it watches only the list's
+  // own children, so a streaming answer does not wake it.
+  var messagesHost = messagesInner;
+  var dayDividerObserver = null;
+
+  // The first row in view stays where it was. Native scroll anchoring does not cover this:
+  // an older page sets scrollTop itself, and the lines arrive after that, before the browser
+  // picked a new anchor. Measured after the change, so a shift the browser already undid is 0.
+  function firstRowInView() {
+    if (!messagesArea || !messagesHost) return null;
+    var top = messagesArea.getBoundingClientRect().top;
+    var rows = messagesHost.querySelectorAll(':scope > .msg-row');
+    for (var i = 0; i < rows.length; i++) {
+      var box = rows[i].getBoundingClientRect();
+      if (box.bottom > top) return {row: rows[i], top: box.top};
+    }
+    return null;
+  }
+
+  function syncDayDividers() {
+    var time = window.CoreAITime;
+    if (!time || !messagesHost) return;
+    var anchor = firstRowInView();
+    var now = new Date();
+    var wanted = [];
+    var lastDay = '';
+    Array.prototype.forEach.call(messagesHost.querySelectorAll(':scope > .msg-row[data-time]'), function (row) {
+      var at = row.getAttribute('data-time');
+      var day = time.dayKey(at);
+      if (!day || day === lastDay) return;
+      lastDay = day;
+      wanted.push({row: row, label: time.dayLabel(at, now)});
+    });
+    var old = Array.prototype.slice.call(messagesHost.querySelectorAll(':scope > .msg-day-divider'));
+    // A line that is already right (same label, directly before its row) stays untouched.
+    var keep = [];
+    wanted.forEach(function (item) {
+      var before = item.row.previousElementSibling;
+      if (before && before.classList.contains('msg-day-divider') && before.getAttribute('data-day-label') === item.label) {
+        keep.push(before);
+        return;
+      }
+      var line = document.createElement('div');
+      line.className = 'msg-day-divider';
+      line.setAttribute('role', 'separator');
+      line.setAttribute('aria-label', item.label);
+      line.setAttribute('data-day-label', item.label);
+      var text = document.createElement('span');
+      text.textContent = item.label;
+      line.appendChild(text);
+      messagesHost.insertBefore(line, item.row);
+    });
+    old.forEach(function (line) {
+      if (keep.indexOf(line) < 0 && line.parentNode) line.parentNode.removeChild(line);
+    });
+    if (dayDividerObserver) dayDividerObserver.takeRecords();
+    if (anchor && anchor.row.isConnected && messagesArea) {
+      var shift = anchor.row.getBoundingClientRect().top - anchor.top;
+      if (shift) messagesArea.scrollTop += shift;
+    }
+    state.timeLabelDay = time.dayKey(now);
+  }
+
+  if (messagesHost && typeof MutationObserver === 'function') {
+    dayDividerObserver = new MutationObserver(function () { syncDayDividers(); });
+    dayDividerObserver.observe(messagesHost, {childList: true});
+  }
+
+  // After midnight "Heute" becomes "Gestern": the list and the lines are drawn again once.
+  function refreshDayLabels() {
+    var time = window.CoreAITime;
+    if (!time || state.timeLabelDay === time.dayKey(new Date())) return;
+    renderSessionList();
+    syncDayDividers();
+  }
+  setInterval(refreshDayLabels, 60000);
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') refreshDayLabels();
+  });
 
   // #112: inactive sessions keep only their newest page in memory; the
   // server stays the source of truth and returns the rest on demand.
@@ -1794,6 +1910,8 @@
     timeEl.textContent = now.toLocaleTimeString('de-DE', {hour:'2-digit', minute:'2-digit'})
       + ', ' + now.toLocaleDateString('de-DE', {day:'2-digit', month:'2-digit', year:'2-digit'});
     content.appendChild(timeEl);
+    // 0.8.54: the instant of the row, for the line where a new day begins (syncDayDividers).
+    row.setAttribute('data-time', now.toISOString());
 
     row.appendChild(content);
     messagesInner.appendChild(row);
@@ -3886,6 +4004,7 @@
         timeEl.textContent = now.toLocaleTimeString('de-DE', {hour:'2-digit', minute:'2-digit'})
           + ', ' + now.toLocaleDateString('de-DE', {day:'2-digit', month:'2-digit', year:'2-digit'});
         content.appendChild(timeEl);
+        state.typingEl.setAttribute('data-time', now.toISOString());
         showResponseTime(state.typingEl, sessionId); // Antwortzeit voranstellen
       }
       state.typingEl = null;

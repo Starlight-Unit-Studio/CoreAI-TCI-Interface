@@ -267,6 +267,9 @@
       var row=el('article','project-chat-result');
       var btn=action('',function(){var a=chatApp();if(a&&a.select)a.select(chat.id);},'project-chat-result-main');
       btn.appendChild(el('strong','',chat.title||'Chat'));
+      // 0.8.54: when the chat was last active ("Zuletzt: heute 14:05").
+      var lastActive=window.CoreAITime?window.CoreAITime.when(chat.updated_at||chat.created_at):'';
+      if(lastActive)btn.appendChild(el('small','project-chat-result-when','Zuletzt: '+lastActive));
       btn.appendChild(el('small','',(chat.last_message_preview||(''+(chat.message_count||0)+' Nachrichten')).replace(/\s+/g,' ').slice(0,200)));
       row.appendChild(btn);
       var options=el('div','project-chat-result-options');

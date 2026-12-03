@@ -124,6 +124,11 @@
 
   // "Chat wechseln …": the chats of the side bar (pinned first), filtered by title; Enter opens.
   var switchIndex = 0;
+  // 0.8.54: the last activity of a chat ("heute 14:05", "gestern 21:40", "01.12.2026").
+  function lastActivity(s) {
+    var time = window.CoreAITime;
+    return time ? time.when(s.updated_at || s.created_at) : '';
+  }
   function chats() {
     var a = app();
     var list = a && a.getSessions ? a.getSessions() : [];
@@ -131,7 +136,7 @@
     list = list.filter(function (s) { return s && !s.archived; });
     return list.filter(function (s) { return !!s.pinned; }).concat(list.filter(function (s) { return !s.pinned; }))
       .map(function (s) { return {id: String(s.id), title: String(s.title || '').trim() || 'Neuer Chat', pinned: !!s.pinned,
-        active: !!(current && current.id === String(s.id))}; });
+        active: !!(current && current.id === String(s.id)), when: lastActivity(s)}; });
   }
   function drawSwitch() {
     var root = $('chatSwitch');
@@ -151,9 +156,10 @@
       var name = document.createElement('span');
       name.textContent = c.title;
       b.appendChild(name);
-      if (c.pinned || c.active) {
+      var status = c.active ? 'Geöffnet' : (c.pinned ? 'Angepinnt' : '');
+      if (status || c.when) {
         var tag = document.createElement('small');
-        tag.textContent = c.active ? 'Geöffnet' : 'Angepinnt';
+        tag.textContent = [status, c.when].filter(Boolean).join(' · ');
         b.appendChild(tag);
       }
       b.addEventListener('click', function () { openChat(c.id); });

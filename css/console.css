@@ -10145,3 +10145,49 @@ a.insight-file-name:hover { text-decoration: underline; }
 :root[data-coreui-theme="dark"] .composer-ai-note { color: #9aa7bb; }
 :root[data-coreui-theme="dark"] .msg-retry-hint { background: rgba(80, 56, 20, 0.55); color: #f1d6a8; border-color: rgba(230, 170, 80, 0.5); }
 :root[data-coreui-theme="dark"] .msg-retry-btn { background: rgba(30, 24, 14, 0.9); color: #f3c278; }
+
+/* 0.8.54: the line where a new day begins in the chat ("Heute", "Gestern", "Dienstag, 1. Dezember 2026"). */
+.msg-day-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 0 -6px;
+  color: var(--muted);
+  font-family: "Share Tech Mono", monospace;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  line-height: 1.3;
+  text-transform: uppercase;
+  pointer-events: none;
+  user-select: none;
+}
+.msg-day-divider::before,
+.msg-day-divider::after {
+  content: "";
+  flex: 1 1 0;
+  min-width: 18px;
+  height: 1px;
+  background: var(--line);
+}
+.msg-day-divider > span {
+  flex: 0 1 auto;
+  min-width: 0;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* 0.8.54: chats in the drawer grouped by their last activity. */
+.session-group-label {
+  flex: 0 0 auto;
+  margin: 8px 0 1px;
+  padding: 0 10px;
+  color: var(--muted);
+  font-family: "Share Tech Mono", monospace;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  line-height: 1.6;
+  text-transform: uppercase;
+  list-style: none;
+  user-select: none;
+}
+.session-group-label:first-child { margin-top: 0; }

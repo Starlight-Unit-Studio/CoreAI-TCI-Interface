@@ -1,0 +1,90 @@
+COREAI: TCI INTERFACE // UEBERGABEPROTOKOLL 0.8.54
+Datum: 03.12.2026
+Repository: Starlight-Unit-Studio/CoreAI-TCI-Interface
+Basis: main 0.8.53 nach PR #416
+Branch: claude/bold-galileo-myoyi0
+
+ANLASS
+Betreiberentscheidung 03.12.2026: Zeit- und Datumsstempel fehlen an vielen Stellen.
+Plan: 0.8.52 Erinnerungen, 0.8.53 Zeit in Maras Kontext (beide gemergt), 0.8.54 Zeit in
+der Oberflaeche (diese Version).
+Bestandsaufnahme vor dem Bau: Nachrichten im Chat zeigen schon Uhrzeit und Datum
+("14:05, 03.12.26"); die fruehere Aussage "nur die Uhrzeit" war falsch und wurde dem
+Betreiber gegenueber richtiggestellt. Ohne Zeit waren: die Chatliste der Seitenleiste
+(ihre Meta-Zeile ist im Seitenleisten-Design ausgeblendet), die Chatliste eines Projekts
+und "Chat wechseln" (Strg+K).
+Betreiberentscheidung (Rueckfrage 03.12.2026): Seitenleiste mit Gruppen nach Zeit (Heute,
+Gestern, Letzte 7 Tage, Letzte 30 Tage, danach Monate); im Chat zusaetzlich Tageslinien.
+
+UMSETZUNG
+- js/coreui-time.js (neu, in app.html vor console-app.js geladen): parse, dayKey,
+  dayLabel ("Heute", "Gestern", "Dienstag, 1. Dezember 2026"), chatGroup (Gruppe mit
+  Rang), when ("heute 14:05", "gestern 21:40", "01.12.2026"). Tage nach der Uhr des
+  Browsers, als Kalendertage gezaehlt (Zeitumstellung zaehlt nicht als Tag); feste
+  deutsche Woerter statt toLocale*, damit jeder Browser dasselbe zeigt. Eine Zeit in der
+  Zukunft oder ohne Zeit zaehlt als heute.
+- js/console-app.js:
+  - groupSessionsByTime() und sessionGroupLabel(): renderSessionList() ordnet die Liste
+    "Letzte" (bzw. das Archiv) stabil nach Gruppe und setzt vor den ersten Chat einer
+    Gruppe ein li.session-group-label (role=presentation). Angeheftete Chats bleiben in
+    ihrem Bereich ohne Ueberschrift. Ohne CoreAITime bleibt die Liste wie bisher.
+  - Grundlage ist updated_at; es aendert sich nur mit einer neuen Nachricht
+    (coreui_console_session_touch), beim Zurueckholen aus dem Archiv und beim Senden im
+    Browser; Umbenennen und Anpinnen aendern es nicht (Spalte ohne ON UPDATE).
+  - appendMessageEl() setzt data-time auf den Zeitpunkt, den die sichtbare Zeit zeigt;
+    eine fertige Live-Antwort (typingEl) ebenso.
+  - syncDayDividers(): eine Linie div.msg-day-divider (role=separator) vor der ersten
+    Zeile jedes Tages. Ein MutationObserver nur auf die direkten Kinder von
+    #messagesInner haelt die Linien in jedem Weg aktuell (renderHistory, ein aelterer
+    Abschnitt, Live-Antwort), ohne diese Wege zu aendern; eine Antwort im Stream weckt ihn
+    nicht. Richtige Linien bleiben dieselben Knoten; takeRecords() verhindert, dass er sich
+    selbst weckt.
+  - Leseposition: die erste sichtbare Zeile bleibt an ihrem Platz. Natives
+    Scroll-Anchoring reicht nicht, weil prependOlderRecords() scrollTop selbst setzt und die
+    Linien danach kommen (der Test fand ohne Ausgleich einen Sprung von etwa 95 px); nach
+    der Aenderung gemessen, also ohne doppelten Ausgleich.
+  - refreshDayLabels(): nach Mitternacht einmal Liste und Linien neu (Pruefung jede Minute
+    und beim Zurueckkehren in den Tab).
+- js/coreui-projects.js: renderChats() zeigt "Zuletzt: ..." unter dem Titel.
+- js/coreui-shortcuts-app.js: "Chat wechseln" zeigt die letzte Aktivitaet neben
+  Angepinnt oder Geoeffnet.
+- CSS: .msg-day-divider und .session-group-label (console.css), Gruppenueberschrift in
+  coreui-sidebar-refresh.css, .project-chat-result-when (coreui-projects.css); Farben ueber
+  die Tokens, also Tag- und Nachtdesign.
+- Cache-Schluessel mit scripts/cache-bust.py erneuert.
+- Mara-Handbuch coreai.chat, README und CAPABILITIES ("Time in the interface"),
+  CHANGELOG, CHANGELOG_0_8_54.txt, INDEX.
+- Preflights (Compose und nativ): Manifest (js/coreui-time.js, Selbsttest) und der
+  UI-Test; neuer CI-Workflow interface-time.yml (Playwright mit Chromium).
+- sidebar-sections-ui-selftest.cjs prueft die neue Zeile der Listenbildung wortwoertlich
+  (angeheftete Chats weiter getrennt von Letzte und Archiv).
+- Keine Migration, keine Aenderung am Server. Installer, Modelfile, SYSTEM-Prompt und
+  Ollama unveraendert.
+
+TESTS (IN DIESER SITZUNG AUSGEFUEHRT)
+- time-ui-selftest.cjs: OK (Bildschirmfotos hell und dunkel, Projektchats, Chat
+  wechseln angesehen).
+- Mutationspruefungen: 14 von 14 eingebauten Fehlern erkannt (keine Gruppen, Gruppen
+  unsortiert, Tag in UTC, Zeitumstellung in Stunden, Linien jedes Mal neu, alte Linien
+  bleiben, keine Leseposition, kein Mitternachtswechsel, Zeile ohne Zeitpunkt, Chat
+  wechseln ohne Zeit, Projektchats ohne Zeit, Ueberschrift bei angehefteten Chats,
+  Beobachter auf dem ganzen Baum, Woche mit acht Tagen).
+- Gates: bash -n beider Preflights, preflight-sync-selftest.py, terminal-language-selftest.py,
+  branding-license-selftest.py, cache-bust.py --verify, version-merge-check.py
+  --base-version 0.8.53 (PASS), tci-language-selftest.cjs, terran-terminology-selftest.cjs,
+  node --check der geaenderten Skripte: OK. Keine PHP-Datei geaendert.
+- mara-handbook-selftest.php fand, dass "Heute" als Suchwort eine allgemeine Frage auf
+  den Chat-Eintrag lenkte; die allgemeinen Woerter wurden wieder herausgenommen: OK.
+- Gesamte lokale Suite (ohne Datenbank): 231 OK, 3 nicht OK, alle 3 genauso auf
+  unveraendertem main 0.8.53: browse-image-selftest.py (kein Playwright fuer Python),
+  image-service-selftest.py (posix_spawn ohne setsid), python-worker-selftest.php
+  (braucht eine Datenbank).
+- Nicht hier testbar: die echte Seite mit echten Chats auf dem Server und der
+  vollstaendige Compose- und Native-Preflight.
+
+NAECHSTE SCHRITTE
+- Update einspielen, Preflight pruefen: Zeile "Interface time".
+- Seitenleiste ansehen (Heute, Gestern, ...), einen Chat ueber mehrere Tage oeffnen
+  (Tageslinien), aeltere Nachrichten laden (Leseposition bleibt).
+- Danach: Maras Browser mit Anmeldung und Uebergabe an die Person (Wunsch des Betreibers
+  vom 03.12.2026, eigenes Konzept mit Sicherheitsregeln, siehe Gespraech).

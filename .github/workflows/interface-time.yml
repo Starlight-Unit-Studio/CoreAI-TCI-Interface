@@ -1,0 +1,49 @@
+name: Interface Time
+
+on:
+  pull_request:
+    paths:
+      - 'js/coreui-time.js'
+      - 'js/console-app.js'
+      - 'js/coreui-projects.js'
+      - 'js/coreui-shortcuts-app.js'
+      - 'css/console.css'
+      - 'css/coreui-sidebar-refresh.css'
+      - 'css/coreui-projects.css'
+      - 'app.html'
+      - 'scripts/time-ui-selftest.cjs'
+      - 'scripts/preflight.sh'
+      - 'scripts/preflight-native.sh'
+      - '.github/workflows/interface-time.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'js/coreui-time.js'
+      - 'js/console-app.js'
+      - 'scripts/time-ui-selftest.cjs'
+
+permissions:
+  contents: read
+
+jobs:
+  interface-time:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate JavaScript
+        run: |
+          node --check js/coreui-time.js
+          node --check js/console-app.js
+          node --check js/coreui-projects.js
+          node --check js/coreui-shortcuts-app.js
+          node --check scripts/time-ui-selftest.cjs
+      - name: Install browser test
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Chat list groups, day lines and last activity
+        run: node scripts/time-ui-selftest.cjs

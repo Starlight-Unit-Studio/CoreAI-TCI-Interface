@@ -33,7 +33,9 @@ assert(!/<section class="pinned-zone"[^>]*hidden/.test(h) &&
 assert(h.indexOf('id="btnSettings"') < h.indexOf('class="core-ticker"') &&
   h.indexOf('id="btnLogout"') < h.indexOf('class="core-ticker"'),
   'header icons not a space-consuming footer');
-assert(chat.includes('pinnedChats.concat(state.showArchived ? archiveChats : recentChats)') &&
+// 0.8.54: the recent (or archived) chats come grouped by time, after the pinned ones.
+assert(chat.includes('var grouped = groupSessionsByTime(state.showArchived ? archiveChats : recentChats);') &&
+  chat.includes('var shownSessions = pinnedChats.concat(grouped.sessions);') &&
   chat.includes('pinnedSessionListEl : sessionListEl') &&
   chat.includes('var pinnedChats = state.sessions.filter(function(s) { return !!s.pinned && !s.archived; });'),
   'pinned chats from projects and standalone sessions are rendered separately from recent/archive');
