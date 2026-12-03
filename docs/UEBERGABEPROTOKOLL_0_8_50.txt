@@ -77,8 +77,14 @@ TESTS (IN DIESER SITZUNG AUSGEFUEHRT)
   Sperren und Statusbedingungen: die Verdrahtungspruefung erkennt es immer, der Wettlauf in
   3 von 6 Laeufen (zwei Gewinner). "Uebernahme ohne Statuspruefung des Laufs" ist gleichwertig
   (das UPDATE mit status='interrupted' schuetzt), kein Fehler.
-- Weitere Tests, php -l, Preflight-Sync, Terminalsprache, Branding, Cache-Bust,
-  Versionspruefung und die gesamte lokale Suite: siehe PR.
+- php -l der geaenderten PHP-Dateien, bash -n des Hilfsskripts und beider Preflights,
+  preflight-sync-selftest.py, terminal-language-selftest.py, branding-license-selftest.py,
+  cache-bust.py --verify, version-merge-check.py --base-version 0.8.49 (PASS) und die
+  betroffenen Selbsttests (task-journal, task-journal-crash offline, stabilize-loop-journal,
+  stabilize-loop, agent-loop, agent-runs, agent-run-liveness): OK.
+- Gesamte lokale Suite: 237 bestanden, 2 fehlgeschlagen, nur umgebungsbedingt und wie vor
+  dieser Aenderung (browse-image-selftest.py: Python-Modul playwright fehlt hier;
+  image-service-selftest.py: posix_spawn mit setsid hier nicht verfuegbar).
 - Nicht hier testbar: der vollstaendige Compose- und Native-Preflight auf dem echten Server.
 
 OFFEN IN #374
