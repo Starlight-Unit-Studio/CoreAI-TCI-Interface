@@ -50,7 +50,9 @@ function coreui_task_journal_begin(PDO $pdo, int $uid, string $session,
 
 function coreui_task_journal_get(PDO $pdo, int $uid, string $session, string $run): ?array {
   if (!coreui_task_journal_valid_ref($uid,$session,$run)) return null;
-  $s=$pdo->prepare('SELECT run_id,turn_id,status,phase,checkpoint_version,last_step,'
+  // #374 (0.8.50): resume_checkpoint_version too. Without it resume_check never saw a checkpoint that was
+  // already resumed once, and reopening the chat offered a resume that resume_claim then refused.
+  $s=$pdo->prepare('SELECT run_id,turn_id,status,phase,checkpoint_version,resume_checkpoint_version,last_step,'
     . 'last_verified_step,last_error_code,requirements_json,evidence_json,updated_at '
     . 'FROM stu_console_task_journal WHERE run_id=? AND user_id=? AND session_id=? LIMIT 1');
   $s->execute([$run,$uid,$session]);

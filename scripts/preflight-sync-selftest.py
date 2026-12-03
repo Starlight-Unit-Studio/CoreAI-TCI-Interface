@@ -312,6 +312,29 @@ def verify(root: Path) -> list[str]:
         if "EXEC_TMP = exec_tmp_base(ROOT)" not in text or re.search(r"tempfile\.(?:TemporaryDirectory|mkdtemp)\((?![^)]*dir=EXEC_TMP)", text):
             failures.append(f"{rel}: temporary folders for stand-in programs must use exec_tmp_base")
 
+    # 0.8.50 (#374): both preflights kill real workers in the middle of a task against the host's own
+    # MariaDB, always in a throwaway *_selftest database that is dropped again, never the CoreAI database.
+    crash_helper = "scripts/task-journal-crash-preflight.sh"
+    crash_test = "scripts/task-journal-crash-selftest.php"
+    for rel, mode in (("scripts/preflight.sh", "compose"), ("scripts/preflight-native.sh", "native")):
+        body = (root / rel).read_text(encoding="utf-8")
+        if crash_test not in body or body.count(crash_helper) < 2 or (
+                f'scripts/task-journal-crash-preflight.sh" {mode} 2>&1)"; then' not in body):
+            failures.append(f"{rel}: task journal crash test not registered AND executed in {mode} mode")
+    helper = (root / crash_helper).read_text(encoding="utf-8") if (root / crash_helper).is_file() else ""
+    for token in ('DB_NAME="coreai_crash_${SUFFIX}_selftest"', "trap cleanup EXIT", "DROP DATABASE IF EXISTS",
+                  "DROP USER IF EXISTS", "COREUI_SELFTEST_DB_PASS_STDIN=1", "database/migrations/*.sql",
+                  "*'isolated database)'*", "coreai_crash_[0-9a-f]{12}_selftest$"):
+        if token not in helper:
+            failures.append(f"{crash_helper}: throwaway database contract missing: {token}")
+    if "COREUI_DB_NAME" in helper or "STU_DB_NAME" in helper or "MARIADB_DATABASE" in helper:
+        failures.append(f"{crash_helper}: must never address the CoreAI database")
+    crash = (root / crash_test).read_text(encoding="utf-8") if (root / crash_test).is_file() else ""
+    for token in ("strcasecmp($dbName, (string)STU_DB_NAME) !== 0", "_selftest$/D", "proc_terminate($workers[$w]['proc'], 9);",
+                  "information_schema.PROCESSLIST", "register_shutdown_function("):
+        if token not in crash:
+            failures.append(f"{crash_test}: crash test contract missing: {token}")
+
     for rel in ("scripts/model-project-intent-selftest.php",
                 "scripts/contextual-project-selftest.php"):
         text = (root / rel).read_text(encoding="utf-8")

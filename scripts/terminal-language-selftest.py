@@ -22,6 +22,7 @@ SCRIPTS = (
     "scripts/update-from-main.sh",
     "scripts/stack.sh",
     "scripts/migrate.sh",
+    "scripts/task-journal-crash-preflight.sh",
     "scripts/uninstall.sh",
     "scripts/swap.sh",
     "scripts/lib/host-swap.sh",

@@ -1,6 +1,6 @@
 # CoreAI: detailed capability catalog
 
-**Scope:** CoreAI source 0.8.49. [Product README](../README.md) | [Changelog](../CHANGELOG.md) | [Roadmap](../ROADMAP.md) | [Implementation matrix](COREUI_FEATURE_MATRIX.md)
+**Scope:** CoreAI source 0.8.50. [Product README](../README.md) | [Changelog](../CHANGELOG.md) | [Roadmap](../ROADMAP.md) | [Implementation matrix](COREUI_FEATURE_MATRIX.md)
 
 Mara's OpenPet v2 chat Pet uses separate animation states for working, tool-waiting, reviewing, completing, errors, waving and dragging, plus idle gaze poses. Touch controls support tapping, double-tapping and dragging; legacy Pets remain compatible.
 
@@ -22,6 +22,7 @@ This is an inventory of **implemented, user-facing functions**, not a claim that
 - Optionally route eligible complex private text turns to a higher allowed local Core, subject to permissions and availability.
 - Offer **external Cores** of a hosted provider through the **external OpenAI-compatible adapter**: the owner sets it up in **Admin Core > Operations** (pastes the API key once, stored encrypted and never shown again; loads the provider's Cores and ticks the ones to offer) and releases them per account under **Admin Core > Users**; every allowed account chooses one in the chat's Core menu under **External Cores**, guests never. Only the inference endpoint changes: prompt (with Mara's SYSTEM text from the Modelfile), skills, project tools, work loop, model queue and cancelling stay as with a local Core, so a fault can be reproduced with another model; each call shows as `extern:<model>` in the work timeline. Ollama-only settings are not sent; voice, live voice, browser research and image generation stay local.
 - Run a **bounded tool-and-result loop**: pick an allowed action, examine its real result, refine the task and decide whether another step is needed.
+- Continue a task whose server worker was lost (for example a restart during an update) once, from its last confirmed tool steps, when the chat is reopened. A tool step with an unknown outcome is never repeated, only one reconnect can take the task over, and a checkpoint is resumed at most once. Both preflights test this with real, killed worker processes against the host's MariaDB, in a throwaway database that is dropped afterwards.
 - Save, extend and continue structured Markdown plans through validated native plan actions. This does not grant unrestricted terminal access.
 - Present real work events, technical steps and status; do not expose raw private model thinking or invent tool activity.
 - Stop supported in-progress responses and work. Model inferences are serialized across the system; one Ollama model call runs at a time.

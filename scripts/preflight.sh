@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.49: a check that failed in a task that changed files has to pass again before the task finishes (#374).
+# CoreAI: TCI Interface 0.8.50: both preflights kill real workers in the middle of a task against this host's MariaDB, in a throwaway database (#374).
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -382,6 +382,8 @@ UI_FILES=(
   database/migrations/059_project_envs.sql
   api/console_task_journal.php
   scripts/task-journal-selftest.php
+  scripts/task-journal-crash-selftest.php
+  scripts/task-journal-crash-preflight.sh
   api/console_work_events.php
   api/console_work_store.php
   api/console_agent_runs.php
@@ -1143,6 +1145,15 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     ok 'Task journal: idempotent tool claims, checkpoints and owner isolation verified.'
   else
     fail 'Task journal: checkpoint and safe-replay regression failed.'
+  fi
+
+  # 0.8.50 (#374): workers killed in the middle of a task, against this host's MariaDB, in a throwaway
+  # coreai_crash_<hex>_selftest database that is dropped afterwards. The CoreAI database is never touched.
+  task_journal_crash=''
+  if task_journal_crash="$(bash "$PROJECT_ROOT/scripts/task-journal-crash-preflight.sh" compose 2>&1)"; then
+    ok 'Task journal crash test: killed workers, reaper, single takeover and finish rule verified on this MariaDB (throwaway database removed).'
+  else
+    fail "Task journal crash test failed on this MariaDB. Details: $(printf '%s\n' "$task_journal_crash" | tail -n 12)"
   fi
 
   if compose exec -T php php scripts/agent-runs-selftest.php >/dev/null 2>&1; then

@@ -31,6 +31,20 @@ A check is a tool step with a clear pass or fail: a command (`prun`, exit code 0
 
 When the Core wants to finish (DONE or a plain answer) with open checks, the loop asks it once per run to run them again with their markers or to declare BLOCKED; a check is never run without the Core's marker. If the Core finishes again without passing them, the run stays interrupted and Mara's answer is shown with the note and the open checks (`coreui_task_unverified_answer()`, also for a resumed run's DONE). The work view records `task_open_checks` and `task_open_checks_rerun`. The protocol prompt states the rule and asks for a check that is expected to fail to be written so that it exits with 0 (`! grep -q TODO file`).
 
+### Crash test on the host (0.8.50)
+
+Both preflights run `scripts/task-journal-crash-preflight.sh` (`compose` or `native`). It creates a throwaway database `coreai_crash_<hex>_selftest` and a user that may only use it (as MariaDB root: inside the database container with Compose, over the local socket natively), applies every migration of the release with the `mariadb` client, runs `scripts/task-journal-crash-selftest.php` and always drops the database and the user again (an `EXIT` trap; leftovers of a run that was killed are removed by their exact name pattern on the next run). The test refuses any database whose name does not end in `_selftest` or that is the configured CoreAI database; its password reaches PHP on stdin, never in a command line.
+
+The test starts real worker processes that work like the agent loop (claim, finish, heartbeat) and kills them with SIGKILL, then waits until MariaDB has ended their session:
+
+- **during a tool** (claimed, no result): the claim stays, the reaper ends the run as `interrupted` (`worker_lost`) only after the heartbeat is stale, the journal follows, `resume_check` reports `unconfirmed_side_effect`, reopening the chat offers no resume, `resume_claim` refuses, the step is never claimed again (`existing`), an interrupted run starts no new step and cannot finish;
+- **inside the checkpoint transaction**: the receipt and the checkpoint roll back together (`claimed`, checkpoint 0), so nothing is resumed or replayed;
+- **between steps**: the confirmed checkpoint is offered once; two reconnect processes race for `resume_claim` and exactly one wins; another account can neither see nor take the run; the resumed worker does not repeat the confirmed write, the failed test is an open check from the stored receipts until the same test passes; new confirmed work makes the newer checkpoint resumable;
+- **right after a takeover**, before new confirmed work: the same checkpoint is not taken over a second time (`checkpoint_already_resumed`);
+- **after a cancel request**: the run ends as `cancelled` within the short cancel limit and is never resumed.
+
+It also checks numeric step order (step 11 after step 10) and that no command, output or file text is stored. Offline (CI) it checks only the wiring. Its first real run found that `coreui_task_journal_get()` did not read `resume_checkpoint_version`: `resume_check` then never reported a used checkpoint, and reopening the chat offered a resume that `resume_claim` refused. The offline fake now returns only the selected columns.
+
 ### User interface
 
 Both live response and chat history can include the server-owned task status, latest verified step and checkpoint revision. Existing chat messages and work-event logs stay intact; one stalled worker is never converted into a fake successful answer.
@@ -47,4 +61,4 @@ Both live response and chat history can include the server-owned task status, la
 
 ## Remaining scope of Issue #374
 
-Unify the native plan/build, browser/Playwright, Deep Research, web research, image/media and other asynchronous worker adapters with the same journal, leases, outcome verification and UI state. Build a first-class server-owned goal/dependency manifest with separate verified obligations (open checks since 0.8.49 are the first obligation derived from tool evidence). Test live worker crashes at the most dangerous points (during and immediately after writes, during API inference, before SSE acknowledgement). The issue remains open until the entire system meets these contracts.
+Unify the native plan/build, browser/Playwright, Deep Research, web research, image/media and other asynchronous worker adapters with the same journal, leases, outcome verification and UI state. Build a first-class server-owned goal/dependency manifest with separate verified obligations (open checks since 0.8.49 are the first obligation derived from tool evidence). Test live worker crashes at the remaining dangerous points (during API inference, before SSE acknowledgement, inside the project file store's own write; a tool claim, the checkpoint transaction and the gap between steps are covered since 0.8.50). The issue remains open until the entire system meets these contracts.
