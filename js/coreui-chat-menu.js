@@ -221,19 +221,43 @@
     }).then(function () { $('chatArchiveOk').disabled = false; });
   }
 
+  // 0.8.52: the memories I noted in this chat can go with it. The box shows only when there are
+  // some and is never ticked in advance; without it they stay under Einstellungen > Memory.
+  var memorySeq = 0;
+  function memoryChoice(chat) {
+    var row = $('chatDeleteMemories');
+    var box = $('chatDeleteMemoriesBox');
+    if (!row || !box) return;
+    box.checked = false;
+    row.hidden = true;
+    var seq = ++memorySeq;
+    get({action: 'memories', id: chat.id}).then(function (d) {
+      var n = Math.max(0, Math.floor(Number(d.count) || 0));
+      if (seq !== memorySeq || n <= 0) return;
+      $('chatDeleteMemoriesText').textContent = n === 1
+        ? 'Auch die Erinnerung löschen, die ich mir in diesem Chat gemerkt habe'
+        : 'Auch die ' + n + ' Erinnerungen löschen, die ich mir in diesem Chat gemerkt habe';
+      row.hidden = false;
+    }).catch(function () {});
+  }
   function remove(chat) {
     if (chat.busy) { toast('In diesem Chat arbeite ich noch. Bitte warte bis zum Abschluss.'); return; }
     $('chatDeleteText').textContent = '„' + (chat.title || 'Chat') + '“ wird mit allen Nachrichten und hochgeladenen Dateien endgültig gelöscht. Das lässt sich nicht rückgängig machen.';
     $('chatDeleteError').textContent = '';
+    memoryChoice(chat);
     showDialog('chatDeleteDialog', $('chatDeleteOk'));
   }
   function removeNow() {
     var chat = active();
     if (!chat) { hideDialog(); return; }
     $('chatDeleteOk').disabled = true;
-    post({action: 'delete_permanently', id: chat.id, confirmation: 'DELETE:' + chat.id, archive_first: true}).then(function () {
+    var row = $('chatDeleteMemories');
+    var withMemories = !!(row && !row.hidden && $('chatDeleteMemoriesBox').checked);
+    post({action: 'delete_permanently', id: chat.id, confirmation: 'DELETE:' + chat.id, archive_first: true,
+      delete_memories: withMemories}).then(function (d) {
       hideDialog();
-      toast('Chat gelöscht.');
+      var gone = Math.max(0, Math.floor(Number(d && d.counts && d.counts.memories_deleted) || 0));
+      toast(gone === 1 ? 'Chat und eine Erinnerung gelöscht.' : (gone > 1 ? 'Chat und ' + gone + ' Erinnerungen gelöscht.' : 'Chat gelöscht.'));
       var a = app();
       return a && a.removed ? a.removed(chat.id) : null;
     }).catch(function (err) {

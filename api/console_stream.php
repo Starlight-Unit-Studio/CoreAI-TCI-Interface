@@ -157,6 +157,8 @@ if ($afterId <= 0 || trim($character_id) === '' || $sessionId === '') {
 }
 try {
   coreui_console_session_require($pdo, (int)$uid, $sessionId, true);
+  // 0.8.52: memories noted in this turn record this chat; the memory block marks its own entries.
+  ember_mem_chat_session_set($sessionId);
   $projectScope = coreui_project_session_scope($pdo,(int)$uid,$sessionId);
   $GLOBALS['COREUI_PROJECT_ISOLATED'] = (($projectScope['mode'] ?? '') === 'isolated' && !empty($projectScope['id']));
   $stTurn = $pdo->prepare(

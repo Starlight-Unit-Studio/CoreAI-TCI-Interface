@@ -449,3 +449,4 @@ Jede Version liegt als eigenstaendige UTF-8-TXT-Datei vor.
 * CHANGELOG_0_8_49.txt
 * CHANGELOG_0_8_50.txt
 * CHANGELOG_0_8_51.txt
+* CHANGELOG_0_8_52.txt

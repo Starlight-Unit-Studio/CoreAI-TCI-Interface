@@ -12,6 +12,7 @@ require_once __DIR__ . '/account_delete.php';
 require_once __DIR__ . '/account_admin.php';
 require_once __DIR__ . '/account_page_store.php';
 require_once __DIR__ . '/tts_spike_store.php';
+require_once __DIR__ . '/memory_origin.php';
 require_once __DIR__ . '/image_spike_store.php';
 require_once __DIR__ . '/image_gen.php';
 require_once __DIR__ . '/image_ab_diagnostic.php';
@@ -681,8 +682,10 @@ if ($action === 'memory_upsert') {
       stu_json(['ok' => false, 'error' => 'memory_not_found'], 404);
     }
   } else {
-    $st = $pdo->prepare(
-      'INSERT INTO ember_memories (fact, relevance, scope, user_id, character_id, fact_hash, last_used_at) VALUES (?, ?, ?, ?, ?, ?, NOW())'
+    // 0.8.52: an entry from Admin Core is marked as such (migration 060).
+    $st = $pdo->prepare(coreui_memory_origin_ready($pdo)
+      ? "INSERT INTO ember_memories (fact, relevance, scope, user_id, character_id, fact_hash, last_used_at, source_kind) VALUES (?, ?, ?, ?, ?, ?, NOW(), 'admin')"
+      : 'INSERT INTO ember_memories (fact, relevance, scope, user_id, character_id, fact_hash, last_used_at) VALUES (?, ?, ?, ?, ?, ?, NOW())'
     );
     $st->execute([$fact, $relevance, $scope, $memoryUserId, $memoryCharacterId, $hash]);
     $id = (int)$pdo->lastInsertId();

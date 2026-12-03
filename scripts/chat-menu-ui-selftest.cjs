@@ -8,7 +8,8 @@
 // CoreAIProjects, no request of the menu itself, a toast without the module); Hochgeladene Dateien (list, empty);
 // Im Chat suchen (two letters, hits with marks, a hit jumps to its message); Zum Startbildschirm
 // hinzufügen (the address leads to the chat, link copied); Archivieren with the dialog of the
-// reference (cancel, then archive); Löschen (archive_first, an error, then deleted); a busy chat;
+// reference (cancel, then archive); Löschen (archive_first, an error, then deleted; 0.8.52: with the
+// chat's memories only when ticked); a busy chat;
 // a phone; no text under 11px. Also the app's revealMessage (js/console-app.js) loading older pages.
 const {chromium} = require('playwright');
 const fs = require('node:fs');
@@ -35,13 +36,15 @@ const MD = '# Wetter in Köln\n\nAus CoreAI: TCI Interface.\n\n### Lena · 10.11
 
 function server() {
   const st = {posts: [], gets: [], files: [{uuid: 'u-1', kind: 'document', name: 'plan.pdf', mime: 'application/pdf', size: 2048, created_at: '2026-11-10T08:00:00+01:00'}],
-    deleteError: 'session_busy'};
+    deleteError: 'session_busy', memoryCount: 2};
   function handle(method, url, body) {
     if (method === 'GET') {
       const action = url.searchParams.get('action');
       st.gets.push({action, id: url.searchParams.get('id'), q: url.searchParams.get('q')});
       if (action === 'export') return {ok: true, id: 'cs_test1234', title: 'Wetter in Köln', filename: 'wetter-in-koeln.md', markdown: MD, messages: 1};
       if (action === 'files') return {ok: true, files: st.files};
+      // 0.8.52: how many memories came from this chat (the delete dialog offers to delete them).
+      if (action === 'memories') return {ok: true, id: url.searchParams.get('id'), count: st.memoryCount};
       if (action === 'search') {
         return {ok: true, results: [{id: 11, mara: false, created_at: '2026-11-10T08:00:00+01:00', snippet: 'Wie wird das Wetter morgen in Köln?'},
           {id: 12, mara: true, created_at: '2026-11-10T08:01:00+01:00', snippet: 'Morgen wird es in Köln sonnig.'}]};
@@ -53,7 +56,7 @@ function server() {
     if (body.action === 'archive') return {ok: true, id: body.id, archived: true};
     if (body.action === 'delete_permanently') {
       if (st.deleteError) { const error = st.deleteError; st.deleteError = ''; return {status: 409, json: {ok: false, error}}; }
-      return {ok: true, id: body.id, deleted: true, counts: {}};
+      return {ok: true, id: body.id, deleted: true, counts: {memories_deleted: body.delete_memories ? st.memoryCount : 0}};
     }
     return {ok: false, error: 'unknown_action'};
   }
@@ -261,10 +264,18 @@ async function choose(page, action) {
     await choose(page, 'delete');
     await page.waitForSelector('#chatDeleteDialog:not([hidden])');
     assert.match(await page.textContent('#chatDeleteText'), /^„Wetter in Köln“ wird mit allen Nachrichten und hochgeladenen Dateien endgültig gelöscht\./);
+    // 0.8.52: the chat has memories, so the dialog offers to delete them too; never ticked in advance.
+    await page.waitForSelector('#chatDeleteMemories:not([hidden])');
+    assert.equal(await page.textContent('#chatDeleteMemoriesText'), 'Auch die 2 Erinnerungen löschen, die ich mir in diesem Chat gemerkt habe');
+    assert.equal(await page.textContent('#chatDeleteMemories small'), 'Ohne Häkchen behalte ich sie, du findest sie unter Einstellungen > Memory.');
+    assert.equal(await page.isChecked('#chatDeleteMemoriesBox'), false);
+    assert.deepEqual(srv.st.gets.filter(g => g.action === 'memories'), [{action: 'memories', id: 'cs_test1234', q: null}]);
+    if (shots) await page.screenshot({path: path.join(shots, 'chat-delete-memories.png')});
     await page.click('#chatDeleteOk');
     await page.waitForFunction(() => document.getElementById('chatDeleteError').textContent !== '');
     assert.equal(await page.textContent('#chatDeleteError'), 'Der Chat hat noch eine laufende Browser-Recherche und lässt sich erst danach löschen.');
-    assert.deepEqual(srv.st.posts.pop(), {action: 'delete_permanently', id: 'cs_test1234', confirmation: 'DELETE:cs_test1234', archive_first: true});
+    assert.deepEqual(srv.st.posts.pop(), {action: 'delete_permanently', id: 'cs_test1234', confirmation: 'DELETE:cs_test1234', archive_first: true,
+      delete_memories: false});
     await page.click('#chatDeleteDialog [data-chat-close]');
 
     // Archivieren: the dialog of the reference; cancel sends nothing.
@@ -288,6 +299,37 @@ async function choose(page, action) {
     assert.equal(new URL(page.url()).search, '', 'the home screen address goes with its chat');
     assert.deepEqual(errors, []);
     await context.close();
+
+    // 0.8.52: deleted in one step, with the chat's memories when ticked, without them otherwise.
+    for (const [count, tick, wantToast] of [[1, true, 'Chat und eine Erinnerung gelöscht.'], [3, true, 'Chat und 3 Erinnerungen gelöscht.'],
+      [3, false, 'Chat gelöscht.'], [0, false, 'Chat gelöscht.']]) {
+      ({context, page, srv, errors} = await open(browser, CHAT));
+      srv.st.deleteError = '';
+      srv.st.memoryCount = count;
+      await page.waitForSelector('#chatMenuBtn:not([hidden])');
+      await choose(page, 'delete');
+      await page.waitForSelector('#chatDeleteDialog:not([hidden])');
+      for (let i = 0; i < 100 && !srv.st.gets.some(g => g.action === 'memories'); i++) await new Promise(resolve => setTimeout(resolve, 20));
+      assert(srv.st.gets.some(g => g.action === 'memories' && g.id === 'cs_test1234'), 'the dialog asks how many memories came from this chat');
+      if (count > 0) {
+        await page.waitForSelector('#chatDeleteMemories:not([hidden])');
+        assert.equal(await page.textContent('#chatDeleteMemoriesText'), count === 1
+          ? 'Auch die Erinnerung löschen, die ich mir in diesem Chat gemerkt habe'
+          : 'Auch die ' + count + ' Erinnerungen löschen, die ich mir in diesem Chat gemerkt habe');
+        if (tick) await page.click('#chatDeleteMemoriesText');
+        assert.equal(await page.isChecked('#chatDeleteMemoriesBox'), tick, 'the label ticks its box');
+      } else {
+        await new Promise(resolve => setTimeout(resolve, 150));
+        assert.equal(await page.isVisible('#chatDeleteMemories'), false, 'no memories from this chat: no box');
+      }
+      await page.click('#chatDeleteOk');
+      assert.equal(await toast(page), wantToast);
+      assert.deepEqual(srv.st.posts.pop(), {action: 'delete_permanently', id: 'cs_test1234', confirmation: 'DELETE:cs_test1234', archive_first: true,
+        delete_memories: tick});
+      assert.deepEqual(await page.evaluate(() => window.__calls.removed), ['cs_test1234']);
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
 
     // A busy chat is not archived or deleted.
     ({context, page, srv, errors} = await open(browser, Object.assign({}, CHAT, {busy: true})));
@@ -321,5 +363,5 @@ async function choose(page, action) {
   }
   console.log('CoreAI chat menu: hidden without a chat, items like the reference, keyboard, Teilen as Markdown, Anpinnen, Chat sperren '
     + 'and Zum Projekt hinzufügen handed to their modules, Hochgeladene Dateien, Im Chat suchen with jump (older pages loaded), Startbildschirm link, Archivieren and Löschen with '
-    + 'dialogs, busy chat, phone OK');
+    + 'dialogs (the chat\'s memories only when ticked), busy chat, phone OK');
 })().catch(error => { console.error(error); process.exit(1); });

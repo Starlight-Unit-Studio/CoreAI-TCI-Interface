@@ -9766,6 +9766,12 @@ a.insight-file-name:hover { text-decoration: underline; }
 .chat-files a { color: var(--cx); font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
 .chat-files small { color: var(--muted); font-size: 13px; }
 .chat-dialog-note { color: var(--muted); font-size: 15px; }
+/* 0.8.52: delete a chat's memories with it (off by default, shown only when the chat has any). */
+.chat-dialog-check { display: flex; align-items: flex-start; gap: 12px; color: var(--txt); font-size: 15px; line-height: 1.45; cursor: pointer; }
+.chat-dialog-check[hidden] { display: none; }
+.chat-dialog-check input { flex: 0 0 auto; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--red); cursor: pointer; }
+.chat-dialog-check > span { display: grid; gap: 4px; }
+.chat-dialog-check small { color: var(--muted); font-size: 13px; }
 .chat-home-steps { display: grid; gap: 8px; margin: 0; padding-left: 20px; color: var(--txt); font-size: 15px; line-height: 1.45; }
 .chat-home-link { display: grid; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: 0.08em; }
 .chat-home-link input {

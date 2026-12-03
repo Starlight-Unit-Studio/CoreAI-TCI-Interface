@@ -28,8 +28,16 @@ function server(level) {
       external: {enabled: false, configured: false}}),
     'knowledge.php': () => ({ok: true, csrf_token: 'tok', sources: [{uuid: 'a', title: 'Serverhandbuch', chunk_count: 42, file_size: 182000}],
       totals: {sources: 1, chunks: 42, global_chunks: 310}}),
-    'memories.php': () => ({ok: true, items: [{id: 1, fact: 'Patrick mag kompakte Antworten.', relevance: 7, scope: 'user'},
-      {id: 2, fact: 'Mara ist die Stimme von CoreAI.', relevance: 9, scope: 'global'}]}),
+    // 0.8.52: each memory with the day it was last confirmed and its origin.
+    'memories.php': () => ({ok: true, origin_ready: true, items: [
+      {id: 1, fact: 'Patrick mag kompakte Antworten.', relevance: 7, scope: 'user', updated_at: '2026-11-28T12:00:00+00:00',
+        origin: {kind: 'chat', chat: {id: 'cs_tee12345', title: 'Teeküche', archived: false}, chat_deleted: false}},
+      {id: 2, fact: 'Mara ist die Stimme von CoreAI.', relevance: 9, scope: 'global', updated_at: '2026-11-20T12:00:00+00:00', origin: {kind: 'admin'}},
+      {id: 3, fact: 'Patrick plant ein Brettspiel.', relevance: 5, scope: 'user', updated_at: '2026-11-21T12:00:00+00:00',
+        origin: {kind: 'chat', chat: {id: 'cs_alt12345', title: 'Altes Projekt', archived: true}, chat_deleted: false}},
+      {id: 4, fact: 'Patrick trinkt Tee.', relevance: 5, scope: 'user', updated_at: '2026-11-22T12:00:00+00:00', origin: {kind: 'chat', chat: null, chat_deleted: true}},
+      {id: 5, fact: 'Patrick mag dunkle Seiten.', relevance: 5, scope: 'character', created_at: '2026-11-23T12:00:00+00:00', origin: {kind: 'manual'}},
+      {id: 6, fact: 'Patrick wohnt im Norden.', relevance: 4, scope: 'user'}]}),
     'health.php': () => ({ok: true, version: '0.5.79', model: 'ember-coreui:latest', checks: {database: true, schema: true, ollama: true, storage: true}}),
     'account_security.php': () => ({ok: true, sessions: []}),
     'admin.php': url => {
@@ -232,6 +240,19 @@ const smallText = page => page.evaluate(() => {
     assert.equal(await page.locator('#voiceTermsRow').count(), 1);
     await page.click('#tab-memory');
     assert.equal(await page.locator('#saveMemoryAiSettings').isVisible(), true);
+    // 0.8.52: date and origin under each memory; a chat that still exists and is not archived is a link.
+    await page.waitForSelector('#memoryList .memory-item');
+    assert.deepEqual(await page.$$eval('#memoryList .memory-item', rows => rows.map(row =>
+      Array.from(row.querySelectorAll('small')).map(small => small.textContent))), [
+      ['PERSÖNLICH // REL.7 // 28.11.2026', 'AUS DEM CHAT „Teeküche“'],
+      ['GLOBAL // REL.9 // 20.11.2026', 'VON EINEM ADMIN EINGETRAGEN'],
+      ['PERSÖNLICH // REL.5 // 21.11.2026', 'AUS DEM ARCHIVIERTEN CHAT „Altes Projekt“'],
+      ['PERSÖNLICH // REL.5 // 22.11.2026', 'AUS EINEM GELÖSCHTEN CHAT'],
+      ['CHARAKTER // REL.5 // 23.11.2026', 'VON DIR EINGETRAGEN'],
+      ['PERSÖNLICH // REL.4', 'HERKUNFT UNBEKANNT (ÄLTERER EINTRAG)']]);
+    assert.deepEqual(await page.$$eval('#memoryList .memory-origin a', links => links.map(a => [a.getAttribute('href'), a.textContent])),
+      [['./app.html?session=cs_tee12345', '„Teeküche“']], 'only the existing, active chat is a link');
+    assert.equal(await page.locator('#memoryList .memory-item').nth(1).locator('.memory-delete').count(), 0, 'global memories keep no delete button here');
     await page.check('#aiMemoryEnabled');
     await page.click('#saveMemoryAiSettings');
     await page.waitForFunction(() => !document.getElementById('saveMemoryAiSettings').disabled);

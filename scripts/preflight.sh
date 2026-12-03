@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.51: Mara keeps only lasting facts about the person from a conversation; tool work and global memories from a chat are excluded.
+# CoreAI: TCI Interface 0.8.52: each memory records its source chat and date; Mara sees both, and a chat's memories can be deleted with the chat.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -380,6 +380,7 @@ UI_FILES=(
   database/migrations/057_task_journal.sql
   database/migrations/058_project_file_history.sql
   database/migrations/059_project_envs.sql
+  database/migrations/060_memory_origin.sql
   api/console_task_journal.php
   scripts/task-journal-selftest.php
   scripts/task-journal-crash-selftest.php
@@ -424,6 +425,8 @@ UI_FILES=(
   scripts/user-policy-selftest.php
   scripts/memory-length-selftest.php
   scripts/memory-reflection-selftest.php
+  scripts/memory-origin-selftest.php
+  api/memory_origin.php
   api/tts_spike_store.php
   api/image_spike_store.php
   js/coreui-image-samples.js
@@ -1142,6 +1145,14 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     fail 'Migration 057 missing: durable task journal is required for autonomous project tools.'
   fi
 
+  if compose exec -T php php -r \
+      'require "/var/www/coreui/api/db.php"; require "/var/www/coreui/api/memory_origin.php"; exit(coreui_memory_origin_ready(stu_pdo()) ? 0 : 1);' \
+      >/dev/null 2>&1; then
+    ok 'Migration 060: memory origin (source chat and kind) ready.'
+  else
+    fail 'Migration 060 missing: memories cannot record their source chat. Run scripts/stack.sh migrate.'
+  fi
+
   if compose exec -T php php scripts/task-journal-selftest.php >/dev/null 2>&1; then
     ok 'Task journal: idempotent tool claims, checkpoints and owner isolation verified.'
   else
@@ -1461,6 +1472,16 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     ok 'Memory reflection: lasting facts about the person only, no tool work, account scope and earlier chats marked as no task verified.'
   else
     fail "Memory reflection self-test: ${memory_reflection_test:-Unknown error}"
+  fi
+
+  # 0.8.52: each memory records its source chat and date (migration 060). Checked offline and against
+  # this database in a transaction that is rolled back, like the message time test.
+  memory_origin_test=''
+  if memory_origin_test="$(compose exec -T php php scripts/memory-origin-selftest.php 2>&1)" \
+      && [[ "$memory_origin_test" == *'(database checked, rolled back)'* ]]; then
+    ok 'Memory origin: date and origin in the prompt, top memories first, source chat recorded and confirmed, a chat deletes its memories only on request (database rolled back) verified.'
+  else
+    fail "Memory origin self-test: ${memory_origin_test:-Unknown error}"
   fi
 
   # 0.6.1: read aloud on the PHP side: cache per account, 7 days, guests never, only own answers.

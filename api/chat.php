@@ -798,6 +798,61 @@ function ember_mem_caps(PDO $pdo): array {
   return $caps;
 }
 
+/**
+ * 0.8.52: the console chat this request answers in. A new memory records it as its origin
+ * (migration 060), and the memory block marks entries from it as "aus diesem Chat".
+ * Set once per request where the chat is checked (chat.php, console_stream.php, voice_live.php).
+ */
+function ember_mem_chat_session_set(?string $sessionId): void {
+  $sessionId = trim((string)$sessionId);
+  $GLOBALS['COREUI_MEMORY_CHAT_SESSION'] = preg_match('~^[A-Za-z0-9_-]{8,40}$~', $sessionId) ? $sessionId : '';
+}
+
+function ember_mem_chat_session(): string {
+  return (string)($GLOBALS['COREUI_MEMORY_CHAT_SESSION'] ?? '');
+}
+
+/** The columns a memory query reads: id, fact, relevance, plus what the schema has for date and origin. */
+function ember_mem_select_cols(array $caps): string {
+  $cols = 'id, fact, relevance';
+  if (!empty($caps['scope'])) $cols .= ', scope';
+  // UNIX_TIMESTAMP reads the value in the zone NOW() wrote it in, so the date is right in UTC and local installs.
+  if (!empty($caps['updated_at'])) $cols .= ', UNIX_TIMESTAMP(updated_at) AS updated_ts';
+  if (!empty($caps['created_at'])) $cols .= ', UNIX_TIMESTAMP(created_at) AS created_ts';
+  if (!empty($caps['source_kind']) && !empty($caps['source_session_id'])) $cols .= ', source_kind, source_session_id';
+  return $cols;
+}
+
+/**
+ * 0.8.52: date and origin of one memory for the prompt, e.g. "28.11.2026, aus einem anderen Chat".
+ * The date is when it was last confirmed (updated_at), in the person's time zone (pure).
+ */
+function ember_mem_origin_label(array $row, string $chatSession, string $tz): string {
+  $parts = [];
+  $ts = (float)($row['updated_ts'] ?? ($row['created_ts'] ?? 0));
+  if ($ts > 0) {
+    try {
+      $parts[] = (new DateTimeImmutable('@' . (int)floor($ts)))->setTimezone(new DateTimeZone($tz))->format('d.m.Y');
+    } catch (Throwable $e) {
+      $parts[] = gmdate('d.m.Y', (int)floor($ts));
+    }
+  }
+  $kind = strtolower(trim((string)($row['source_kind'] ?? '')));
+  $source = trim((string)($row['source_session_id'] ?? ''));
+  if (($row['scope'] ?? '') === 'global') {
+    $parts[] = 'fuer alle Konten hinterlegt';
+  } elseif ($kind === 'chat') {
+    $parts[] = ($chatSession !== '' && $source === $chatSession) ? 'aus diesem Chat' : 'aus einem anderen Chat';
+  } elseif ($kind === 'manual') {
+    $parts[] = 'von der Person selbst eingetragen';
+  } elseif ($kind === 'admin') {
+    $parts[] = 'von einem Admin eingetragen';
+  } else {
+    $parts[] = 'frueher gespeichert';
+  }
+  return implode(', ', $parts);
+}
+
 function ember_mem_is_text_type(string $type): bool {
   $t = strtolower($type);
   return (str_contains($t, 'char') || str_contains($t, 'text'));
@@ -847,7 +902,7 @@ function ember_mem_fetch(PDO $pdo, int $uid, string $characterId, int $limit = 1
 
   try {
     if ($hasScope && $hasUser && $hasChar) {
-      $st = $pdo->prepare("SELECT id, fact, relevance FROM ember_memories\n        WHERE (scope='global')\n           OR (scope='user' AND user_id=:uid)\n           OR (scope='character' AND character_id=:cid)\n        ORDER BY $order\n        LIMIT :lim");
+      $st = $pdo->prepare("SELECT " . ember_mem_select_cols($caps) . " FROM ember_memories\n        WHERE (scope='global')\n           OR (scope='user' AND user_id=:uid)\n           OR (scope='character' AND character_id=:cid)\n        ORDER BY $order\n        LIMIT :lim");
       $st->bindValue(':uid', $uid, PDO::PARAM_INT);
       $st->bindValue(':cid', $characterId, PDO::PARAM_STR);
       $st->bindValue(':lim', $limit, PDO::PARAM_INT);
@@ -856,7 +911,7 @@ function ember_mem_fetch(PDO $pdo, int $uid, string $characterId, int $limit = 1
     }
 
     // Fallback: global only
-    $st = $pdo->prepare("SELECT id, fact, relevance FROM ember_memories ORDER BY $order LIMIT :lim");
+    $st = $pdo->prepare("SELECT " . ember_mem_select_cols($caps) . " FROM ember_memories ORDER BY $order LIMIT :lim");
     $st->bindValue(':lim', $limit, PDO::PARAM_INT);
     $st->execute();
     return $st->fetchAll(PDO::FETCH_ASSOC) ?: [];
@@ -907,7 +962,7 @@ function ember_mem_fetch_relevant(PDO $pdo, int $uid, string $characterId, strin
   }
 
   try {
-    $sql = "SELECT id, fact, relevance FROM ember_memories WHERE fact REGEXP :alt" . $scopeSql . " LIMIT :poolLim";
+    $sql = "SELECT " . ember_mem_select_cols($caps) . " FROM ember_memories WHERE fact REGEXP :alt" . $scopeSql . " LIMIT :poolLim";
     $st = $pdo->prepare($sql);
     $st->bindValue(':alt', $alternation, PDO::PARAM_STR);
     if ($scopeSql !== '') {
@@ -947,28 +1002,60 @@ function ember_mem_fetch_relevant(PDO $pdo, int $uid, string $characterId, strin
   return array_slice($pool, 0, $limit);
 }
 
+/**
+ * 0.8.52: the most important memories always come along; matches for the current message are a
+ * supplement. Half of the places (rounded up) go to the top memories by relevance and date, then
+ * matches that are not in yet, then the remaining top memories. Before, matching words decided
+ * alone, and old work notes ("Datenbank", "Seite") pushed out what is known about the person (pure).
+ */
+function ember_mem_pick(array $top, array $hits, int $limit): array {
+  $limit = max(1, $limit);
+  $out = [];
+  $seen = [];
+  $add = static function (array $row) use (&$out, &$seen, $limit): void {
+    if (count($out) >= $limit) return;
+    $id = (int)($row['id'] ?? 0);
+    $key = $id > 0 ? 'id:' . $id : 'fact:' . trim((string)($row['fact'] ?? ''));
+    if (isset($seen[$key])) return;
+    $seen[$key] = true;
+    $out[] = $row;
+  };
+  $base = (int)ceil($limit / 2);
+  foreach (array_slice($top, 0, $base) as $row) $add($row);
+  // ember_mem_fetch_relevant falls back to the top memories when nothing matches; only real matches count.
+  foreach ($hits as $row) if ((int)($row['_hits'] ?? 0) > 0) $add($row);
+  foreach (array_slice($top, $base) as $row) $add($row);
+  return $out;
+}
+
 function ember_mem_block(PDO $pdo, int $uid, string $characterId, int $limit = 10, string $query = '', int $budget = 12000): string {
   if (!ember_memory_enabled()) return '';
   if ($limit <= 0) return '';
-  $rows = (trim($query) !== '')
-    ? ember_mem_fetch_relevant($pdo, $uid, $characterId, $query, $limit)
-    : ember_mem_fetch($pdo, $uid, $characterId, $limit);
+  $top = ember_mem_fetch($pdo, $uid, $characterId, $limit);
+  $hits = (trim($query) !== '') ? ember_mem_fetch_relevant($pdo, $uid, $characterId, $query, $limit) : [];
+  $rows = ember_mem_pick($top, $hits, $limit);
   if (!$rows) return '';
-  $facts = [];
+  $chat = ember_mem_chat_session();
+  $tz = ember_tz();
+  $entries = [];
   foreach ($rows as $r) {
     $fact = trim((string)($r['fact'] ?? ''));
     if ($fact === '' || ember_mem_fact_looks_ephemeral($fact)) continue;
-    $facts[] = $fact;
+    // 0.8.52: date and origin first, e.g. "(28.11.2026, aus einem anderen Chat) Patrick mag Tee."
+    $entries[] = '(' . ember_mem_origin_label($r, $chat, $tz) . ') ' . $fact;
   }
-  // 0.5.86: whole memories within the window's budget, never cut off.
-  $lines = array_map(static fn(string $fact): string => '- ' . $fact, ember_mem_fit_facts($facts, $budget));
+  // 0.5.86: whole memories within the window's budget, never cut off (date and origin count too).
+  $lines = array_map(static fn(string $entry): string => '- ' . $entry, ember_mem_fit_facts($entries, $budget));
   if (!$lines) return '';
-  // 0.8.51: the entries come from earlier chats. Without saying so, an old work state ("baut ihre
+  // 0.8.51: the entries are no task of this chat. Without saying so, an old work state ("baut ihre
   // Praesentationsseite") read like an open task of this chat, and Mara continued it unasked.
-  return "LANGZEITGEDAECHTNIS (aus frueheren Chats; nur Hintergrund ueber die Person, nicht zitieren):\n"
-    . "Diese Eintraege sind keine Auftraege und beschreiben nicht, was in diesem Chat bisher passiert ist. "
+  // 0.8.52: each entry says when it was last confirmed and where it comes from.
+  return "LANGZEITGEDAECHTNIS (Hintergrund ueber die Person, nicht zitieren; vor jedem Eintrag Datum und Herkunft):\n"
+    . "Diese Eintraege sind keine Auftraege. Was aus einem anderen Chat stammt oder frueher gespeichert wurde, "
+    . "beschreibt nicht, was in diesem Chat bisher passiert ist. "
     . "Setze keine Arbeit fort und beginne keine neue, nur weil sie hier steht; "
-    . "was in diesem Chat zu tun ist, sagt die Person in diesem Chat.\n"
+    . "was in diesem Chat zu tun ist, sagt die Person in diesem Chat. "
+    . "Das Datum ist der Tag, an dem ein Eintrag zuletzt bestaetigt wurde; ein alter Eintrag kann ueberholt sein.\n"
     . implode("\n", $lines) . "\n";
 }
 
@@ -986,6 +1073,8 @@ function ember_mem_store(PDO $pdo, int $uid, string $characterId, string $fact, 
   $hasHash  = !empty($caps['fact_hash']);
   $hasUpd   = !empty($caps['updated_at']);
   $hasLast  = !empty($caps['last_used_at']);
+  $hasSource = !empty($caps['source_kind']) && !empty($caps['source_session_id']);
+  $sourceSession = ember_mem_chat_session();
 
   // Normalize scope depending on schema
   $scope = strtolower(trim($scope));
@@ -1019,10 +1108,24 @@ function ember_mem_store(PDO $pdo, int $uid, string $characterId, string $fact, 
       if ($row && !empty($row['id'])) {
         $id = (int)$row['id'];
         $newRel = min(10, max($relevance, (int)($row['relevance'] ?? 0)) + 1);
-        $sql = "UPDATE ember_memories SET relevance=?, ".($hasUpd ? "updated_at=NOW()," : "").($hasLast ? " last_used_at=NOW()," : "")." fact=? WHERE id=?";
-        $sql = preg_replace('~,\s*fact~', ' fact', $sql);
-        $st2 = $pdo->prepare($sql);
-        $st2->execute([$newRel, $fact, $id]);
+        // 0.8.52: the old statement lost the comma before "fact" ("last_used_at=NOW() fact=?"), so a
+        // confirmed memory was never updated. The date shown with a memory is this confirmation.
+        $set = ['relevance=?'];
+        $params = [$newRel];
+        if ($hasUpd) $set[] = 'updated_at=NOW()';
+        if ($hasLast) $set[] = 'last_used_at=NOW()';
+        $set[] = 'fact=?';
+        $params[] = $fact;
+        // A memory from a chat moves to the chat that confirmed it last; one the person or an admin
+        // entered keeps its origin (deleting a chat never takes it along).
+        if ($hasSource && $sourceSession !== '') {
+          $set[] = "source_session_id=IF(source_kind IS NULL OR source_kind='chat', ?, source_session_id)";
+          $set[] = "source_kind=IF(source_kind IS NULL OR source_kind='chat', 'chat', source_kind)";
+          $params[] = $sourceSession;
+        }
+        $params[] = $id;
+        $st2 = $pdo->prepare('UPDATE ember_memories SET ' . implode(', ', $set) . ' WHERE id=?');
+        $st2->execute($params);
         return;
       }
     } else {
@@ -1044,16 +1147,26 @@ function ember_mem_store(PDO $pdo, int $uid, string $characterId, string $fact, 
     if ($hasScope && $hasUser && $hasChar && $hasHash) {
       $cols = ['scope','user_id','character_id','fact','fact_hash','relevance'];
       $vals = [':scope',':uid',':cid',':fact',':hash',':rel'];
-      $sql = 'INSERT INTO ember_memories (' . implode(',', $cols) . ') VALUES (' . implode(',', $vals) . ')';
-      $st = $pdo->prepare($sql);
-      $st->execute([
+      $params = [
         ':scope' => $scope,
         ':uid'   => ($scope === 'user') ? $uid : null,
         ':cid'   => ($scope === 'character') ? $characterId : null,
         ':fact'  => $fact,
         ':hash'  => $hash,
         ':rel'   => $relevance,
-      ]);
+      ];
+      // 0.8.52 (migration 060): noted in a conversation, in this chat (none outside the console).
+      if ($hasSource) {
+        $cols[] = 'source_kind';
+        $vals[] = ':skind';
+        $params[':skind'] = 'chat';
+        $cols[] = 'source_session_id';
+        $vals[] = ':ssid';
+        $params[':ssid'] = $sourceSession !== '' ? $sourceSession : null;
+      }
+      $sql = 'INSERT INTO ember_memories (' . implode(',', $cols) . ') VALUES (' . implode(',', $vals) . ')';
+      $st = $pdo->prepare($sql);
+      $st->execute($params);
       return;
     }
 
@@ -10444,6 +10557,8 @@ if ($action === 'send') {
     } catch (Throwable $e) {
       stu_json(['ok'=>false,'error'=>'session_not_found'], 404);
     }
+    // 0.8.52: memories noted in this turn record this chat; the memory block marks its own entries.
+    ember_mem_chat_session_set($consoleSessionId);
     if ($attachmentIds !== []) {
       try {
         $attachmentRows = coreui_console_attachment_validate($pdo, (int)$uid, $attachmentIds);

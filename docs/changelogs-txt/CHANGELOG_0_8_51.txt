@@ -48,9 +48,10 @@ MARA-HANDBUCH
 
 BESTEHENDE EINTRAEGE
 - Es wird nichts automatisch geloescht. Alte Arbeitsstaende und
-  Testnotizen bleiben, bis sie unter Einstellungen > Memory geloescht
-  werden (globale als Inhaber oder Admin dort oder unter Admin Core >
-  Memory (global)). Die neue Kennzeichnung im Prompt gilt auch fuer sie.
+  Testnotizen bleiben, bis sie geloescht werden: die eigenen unter
+  Einstellungen > Memory, globale als Inhaber oder Admin unter Admin
+  Core > Memory (global) (Einstellungen > Memory zeigt sie ohne
+  Loeschknopf). Die neue Kennzeichnung im Prompt gilt auch fuer sie.
 
 TESTS
 - memory-reflection-selftest.php: neu; die echten Funktionen aus

@@ -7,6 +7,7 @@ require_once __DIR__ . '/console_attachment_store.php';
 require_once __DIR__ . '/console_artifact_store.php';
 require_once __DIR__ . '/console_agent_runs.php';
 require_once __DIR__ . '/console_project_store.php';
+require_once __DIR__ . '/memory_origin.php';
 
 /**
  * Persistente CoreAI: TCI Interface-Sitzungslogik.
@@ -276,7 +277,7 @@ function coreui_console_session_restore(PDO $pdo, int $uid, string $sessionId): 
  * Selftest dieselbe produktive Loeschlogik mit Rollback pruefen, waehrend der
  * oeffentliche Wrapper Commit und anschliessende Dateibereinigung uebernimmt.
  */
-function coreui_console_session_delete_tx(PDO $pdo, int $uid, string $sessionId): array {
+function coreui_console_session_delete_tx(PDO $pdo, int $uid, string $sessionId, bool $deleteMemories = false): array {
   if (!$pdo->inTransaction()) throw new LogicException('delete_transaction_required');
 
   $sessionId = coreui_console_session_normalize_id($sessionId);
@@ -385,6 +386,7 @@ function coreui_console_session_delete_tx(PDO $pdo, int $uid, string $sessionId)
     'browse_jobs_deleted' => 0,
     'messages_deleted' => 0,
     'media_records_deleted' => 0,
+    'memories_deleted' => 0,
   ];
 
   $stReactions = $pdo->prepare(
@@ -450,6 +452,10 @@ function coreui_console_session_delete_tx(PDO $pdo, int $uid, string $sessionId)
     }
   }
 
+  // 0.8.52: the memories Mara noted in this chat, only when the person ticked it in the delete dialog
+  // (own memories only; rolled back with everything else when the delete fails).
+  if ($deleteMemories) $counts['memories_deleted'] = coreui_memory_origin_delete_chat($pdo, $uid, $sessionId);
+
   $stDeleteSession = $pdo->prepare(
     'DELETE FROM stu_console_sessions WHERE id=? AND user_id=? AND archived_at IS NOT NULL LIMIT 1'
   );
@@ -513,7 +519,7 @@ function coreui_console_session_delete_media_files(array $relativePaths): array 
   return ['files_deleted'=>$deleted, 'files_missing'=>$missing, 'files_failed'=>$failed];
 }
 
-function coreui_console_session_delete(PDO $pdo, int $uid, string $sessionId): array {
+function coreui_console_session_delete(PDO $pdo, int $uid, string $sessionId, bool $deleteMemories = false): array {
   if ($pdo->inTransaction()) throw new LogicException('delete_nested_transaction');
   // 0.6.9: a run whose worker is gone no longer keeps the chat "busy" for ever.
   if (function_exists('coreui_agent_run_reap_stale')) {
@@ -521,7 +527,7 @@ function coreui_console_session_delete(PDO $pdo, int $uid, string $sessionId): a
   }
   $pdo->beginTransaction();
   try {
-    $result = coreui_console_session_delete_tx($pdo, $uid, $sessionId);
+    $result = coreui_console_session_delete_tx($pdo, $uid, $sessionId, $deleteMemories);
     $pdo->commit();
   } catch (Throwable $e) {
     if ($pdo->inTransaction()) $pdo->rollBack();

@@ -1,4 +1,16 @@
 COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 03.12.2026
+Version main: 0.8.51, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.52).
+ZIEL 0.8.52 (Migration 060): jede Erinnerung speichert ihren Herkunftschat und ihr
+Datum; im Prompt stehen Datum und Herkunft vor jedem Eintrag; die wichtigsten Fakten
+kommen immer mit, Treffer nur als Ergaenzung; Einstellungen > Memory zeigt Datum und
+Herkunft mit Link; Loeschen eines Chats nimmt seine Erinnerungen nur mit Haekchen mit.
+Behoben: eine bestaetigte Erinnerung wurde nie aktualisiert (SQL-Syntaxfehler).
+Dokument: docs/UEBERGABEPROTOKOLL_0_8_52.txt.
+Naechster Schritt: Update mit Migration 060, Preflight-Zeilen "Migration 060" und
+"Memory origin" pruefen.
+Nach Merge naechste Version 0.8.53 (Zeit in Maras Kontext).
+--- VORHERIGER STAND ---
+COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 03.12.2026
 Version main: 0.8.50, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.51).
 ZIEL 0.8.51: Mara merkt sich aus einem Gespraech nur dauerhafte Fakten ueber die
 Person, keine Auftraege oder Arbeitsstaende und nichts aus Runden mit Werkzeugen;
