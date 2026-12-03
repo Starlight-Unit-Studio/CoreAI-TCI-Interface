@@ -974,6 +974,7 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
   $blockedReason = '';
   $blockedExplanation = '';
   $proseUnverified = '';
+  $doneUnverified = '';
   // This is NOT a total-work limit. Only unsuccessful writes to the SAME
   // file are counted. Verified writes reset their own failure counter.
   $fileEditFailures = [];
@@ -1490,6 +1491,10 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
           }
         }
       }
+      // 0.8.48: Mara's DONE text without confirming steps ("mariadb --version" ended with exit code 127, so MariaDB
+      // is not installed there) was replaced by a generic sentence; now it reaches the person with the same note as a
+      // plain answer (0.8.18).
+      if ($decision['kind'] === 'done') $doneUnverified = (string)$decision['text'];
       $stopReason = match ($decision['kind']) {
         'done' => 'task_completion_unverified',
         'blocked' => 'task_blocked',
@@ -1528,8 +1533,10 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
     } elseif ($stopReason === 'repeated_project_file_reads') {
       $out = 'Ich habe dieselben Projektdateien wiederholt im gleichen Stand gelesen. '
         . 'Der Auftrag ist deshalb unterbrochen. Bereits gespeicherte Änderungen sind im Projekt verfügbar.';
-    } elseif ($stopReason === 'task_prose_unverified') {
-      $out = $proseUnverified . "\n\n" . 'Nicht jeder Werkzeugschritt dieses Auftrags ist bestätigt, deshalb gilt er noch nicht '
+    } elseif ($stopReason === 'task_prose_unverified'
+        || ($stopReason === 'task_completion_unverified' && $doneUnverified !== '')) {
+      $out = ($stopReason === 'task_prose_unverified' ? $proseUnverified : $doneUnverified) . "\n\n"
+        . 'Nicht jeder Werkzeugschritt dieses Auftrags ist bestätigt, deshalb gilt er noch nicht '
         . 'als abgeschlossen. Bereits bestätigte Projektdateien bleiben gespeichert; die Details stehen im Arbeitsweg.';
     } elseif ($stopReason === 'task_blocked' && $blockedReason !== '') {
       $out = $blockedReason . "\n\n" . 'Der Projektauftrag ist deshalb unterbrochen. Bereits bestaetigte Projektdateien bleiben gespeichert.';

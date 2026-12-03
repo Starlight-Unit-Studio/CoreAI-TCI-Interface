@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.47: an announced command without its marker is asked once for the marker; [PY] is no check of the lasting environment.
+# CoreAI: TCI Interface 0.8.48: the worker self-test never touches the server's own work environments; an unconfirmed DONE text is shown with a note.
 set -Eeuo pipefail
 IFS=$'\n\t'
 

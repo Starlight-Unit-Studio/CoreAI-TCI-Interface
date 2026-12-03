@@ -1,4 +1,14 @@
 COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 02.12.2026
+Version main: 0.8.47, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.48).
+ZIEL 0.8.48: der Selbsttest der Arbeitsumgebung im Preflight pausiert und
+loescht keine echten Umgebungen des Servers mehr (er hatte die pausierte
+MariaDB-Umgebung geloescht: Exitcode 127); ein DONE-Text ohne bestaetigte
+Schritte erscheint mit Hinweis statt Standardtext. Keine Migration.
+Dokument: docs/UEBERGABEPROTOKOLL_0_8_48.txt.
+Naechster Schritt: MariaDB in der Arbeitsumgebung neu installieren lassen.
+Nach Merge naechste Version 0.8.49.
+--- VORHERIGER STAND ---
+COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 02.12.2026
 Version main: 0.8.46, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.47).
 ZIEL 0.8.47: ein nur angekuendigter Befehl ("Ich pruefe es jetzt mit
 mariadb --version.") fuehrt zu einer einmaligen Nachfrage nach dem Marker;
