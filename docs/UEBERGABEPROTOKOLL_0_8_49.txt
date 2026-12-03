@@ -50,13 +50,20 @@ TESTS (IN DIESER SITZUNG AUSGEFUEHRT)
   Journal, Sortierung).
 - Bestehende Tests, php -l, Preflight-Sync, Terminalsprache, Branding, Cache-Bust und
   Versionspruefung: siehe PR.
-- Nicht testbar hier: echte MariaDB-Abfrage (die neue SELECT-Abfrage ist einfach; die Fakes
-  pruefen Spalten, Filter und Sortierung) und das Verhalten des externen Cores auf die Nachfrage.
+- Echte MariaDB 10.11 in dieser Sitzung (lokal installiert, alle 58 Migrationen eingespielt,
+  Pruefskript nicht im Repository): Journal beginnt fuer den eigenen Zug, fehlgeschlagener Test
+  nach Dateiaenderung bleibt offen, ls schliesst ihn nicht, can_finish verweigert; derselbe Test
+  bestanden schliesst ihn; fremdes Konto sieht nichts; Schritt 11 nach Schritt 10 (numerische
+  Sortierung); Probe ohne Aenderung ist keine offene Pruefung; der Beleg enthaelt weder Befehl
+  noch Ausgabe. Alles OK.
+- Nicht testbar hier: das Verhalten des externen Cores auf die Nachfrage.
 
 OFFEN IN #374
 - Weitere Pflichten ueber Dateien und Pruefungen hinaus (semantischer Abgleich).
 - Einheitliche Adapter fuer Plan/Build, Browser, Deep Research und Medienjobs.
-- Abbruch- und Providerfehlertests lokal und extern; Absturztests mit echter MariaDB.
+- Abbruch- und Providerfehlertests lokal und extern; Absturztests mit echter MariaDB (das
+  Pruefskript dieser Sitzung kann als Grundlage fuer einen Preflight-Test mit echter Datenbank
+  dienen, der seine Testzeilen wieder entfernt).
 
 NAECHSTER SCHRITT
 Mit Mara einen kleinen Auftrag mit Test geben (Datei aendern, npm test), einen Fehler
