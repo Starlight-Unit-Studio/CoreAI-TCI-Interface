@@ -25,6 +25,12 @@ A response-less, interrupted, authenticated ordinary/project CORE CHANNEL run ma
 
 Explicitly named user files in the original turn are recorded as structural requirements. DONE requires saved, owner-scoped file hashes for those names as well as confirmed tool steps and no unresolved tool claims. This does not yet prove that a feature works merely because the file exists. A full goal/dependency validator is still required for code, tests, responsive UI, server HTTP checks, exports and other user requirements.
 
+### Open checks (0.8.49)
+
+A check is a tool step with a clear pass or fail: a command (`prun`, exit code 0) or a request to the development server (`pserver_fetch`, HTTP 2xx or 3xx). In a run that changed a project file (a confirmed `pfile_write` or `pfile_edit`), every check that failed has to pass again before the run can finish, with the same identity (tool and input, the SHA-256 the journal stores as `input_sha256`). Another passing command does not close it; a failure before the change counts too ("fixed it" without running the test again). A run that changed no file keeps a failed probe as its answer (for example `mariadb --version` with exit code 127). The rule is one pure function (`coreui_task_open_checks()`), used by the loop on its steps and by `coreui_task_journal_can_finish()` on the stored receipts, so a resumed run cannot finish over a check that failed before the restart. It reads no words.
+
+When the Core wants to finish (DONE or a plain answer) with open checks, the loop asks it once per run to run them again with their markers or to declare BLOCKED; a check is never run without the Core's marker. If the Core finishes again without passing them, the run stays interrupted and Mara's answer is shown with the note and the open checks (`coreui_task_unverified_answer()`, also for a resumed run's DONE). The work view records `task_open_checks` and `task_open_checks_rerun`. The protocol prompt states the rule and asks for a check that is expected to fail to be written so that it exits with 0 (`! grep -q TODO file`).
+
 ### User interface
 
 Both live response and chat history can include the server-owned task status, latest verified step and checkpoint revision. Existing chat messages and work-event logs stay intact; one stalled worker is never converted into a fake successful answer.
@@ -41,4 +47,4 @@ Both live response and chat history can include the server-owned task status, la
 
 ## Remaining scope of Issue #374
 
-Unify the native plan/build, browser/Playwright, Deep Research, web research, image/media and other asynchronous worker adapters with the same journal, leases, outcome verification and UI state. Build a first-class server-owned goal/dependency manifest with separate verified obligations. Test live worker crashes at the most dangerous points (during and immediately after writes, during API inference, before SSE acknowledgement). The issue remains open until the entire system meets these contracts.
+Unify the native plan/build, browser/Playwright, Deep Research, web research, image/media and other asynchronous worker adapters with the same journal, leases, outcome verification and UI state. Build a first-class server-owned goal/dependency manifest with separate verified obligations (open checks since 0.8.49 are the first obligation derived from tool evidence). Test live worker crashes at the most dangerous points (during and immediately after writes, during API inference, before SSE acknowledgement). The issue remains open until the entire system meets these contracts.

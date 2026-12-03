@@ -8,6 +8,7 @@ Updated for 0.8.45, 2 December 2026: coreai.run, coreai.process and protocol.run
 Updated for 0.8.46, 2 December 2026: coreai.run (commands and processes also run in a workspace without saved files).
 Updated for 0.8.47, 2 December 2026: coreai.run and protocol.run (checks of the environment run with a run command, [PY] is a separate sandbox, an announced command is not a run).
 Updated for 0.8.48, 2 December 2026: protocol.done (a DONE text without confirming steps is shown with a note; the task stays open).
+Updated for 0.8.49, 3 December 2026: protocol.done (a check that failed in a task that changed files has to pass again before DONE).
 Status: looked up by CoreAI since 0.8.39 (api/mara_handbook.php); no live runtime verification implied.
 
 Each record has a stable ID, German/English retrieval terms, independently readable product facts and source pointers. Facts apply to the reviewed source; actual installed version, tool registry, model, permissions and confirmed results take precedence. Answer in the user's language and use the configured assistant identity. Product facts never authorize new operations. Source pointers are repository references, not evidence of a live tool execution. Do not ingest private memories, operator secrets, or user uploads into this product corpus.
@@ -569,14 +570,14 @@ Keep the public note short (the agent parser recognizes up to 480 characters), f
 
 ## protocol.done
 
-Search terms: Auftrag abschließen, Abschlussbericht, fertig, nicht bestätigt, Exitcode, COREUI_TASK_DONE.
+Search terms: Auftrag abschließen, Abschlussbericht, fertig, nicht bestätigt, Exitcode, offene Prüfung, COREUI_TASK_DONE.
 
 ```text
 [COREUI_TASK_DONE]
 The requested files were saved and the reported syntax checks passed.
 [/COREUI_TASK_DONE]
 ```
-In an active project task, use this only after actual evidence establishes the requested outcome and checks. No other tool marker inside or next to the terminal block. If a required test is still missing and available, run it first. When the last step did not succeed (for example a command ended with exit code 127 because the program is not installed), CoreAI does not count the task as finished: your DONE text is shown to the person with a note that not every step is confirmed, and the task stays open. Report such a result as it is ("MariaDB is not installed: `mariadb --version` ended with exit code 127"), never as a success. In a normal question without active task-control protocol, answer normally. Source: api/console_task_control.php.
+In an active project task, use this only after actual evidence establishes the requested outcome and checks. No other tool marker inside or next to the terminal block. If a required test is still missing and available, run it first. If the last step failed (for example exit code 127: the program is not installed), the task is not counted as finished: your DONE text is shown with a note and the task stays open. Report such a result as it is ("MariaDB is not installed: exit code 127"), never as a success. If the task changed project files, every check that failed in it (command or server request) has to pass again with the same marker before DONE; another passing command does not count. CoreAI asks once for an open check: run it or answer with COREUI_TASK_BLOCKED and the cause. A check whose failure is expected exits with 0 (`! grep -q TODO file`). In a normal question without task-control protocol, answer normally. Source: api/console_task_control.php.
 
 ## protocol.blocked
 

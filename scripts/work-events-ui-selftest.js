@@ -726,4 +726,16 @@ for (const sentence of [
   'Auch im zweiten Anlauf kam kein gültiger Werkzeugaufruf. Ich habe nichts ausgeführt und sage das in meiner Antwort.',
 ]) assert(announced.textContent.includes(sentence), 'announced command step told plainly: ' + sentence);
 assert(!/wurde dokumentiert|Modell/.test(announced.textContent), 'no generic note and no "Modell" for the new steps');
+// #374 (0.8.49): open checks before the end of a run.
+assert.equal(work.displayTitle('Offene Pruefung vor dem Abschluss'), 'Offene Prüfung vor dem Abschluss');
+assert.equal(work.displayTitle('Offene Pruefung wird erneut ausgefuehrt'), 'Ich wiederhole die offene Prüfung');
+const openChecks = work.create({events:[
+  {id:1301,kind:'model',state:'info',title:'Offene Pruefung vor dem Abschluss',meta:{reason:'task_open_checks',step:3,count:1}},
+  {id:1302,kind:'model',state:'success',title:'Offene Pruefung wird erneut ausgefuehrt',meta:{reason:'task_open_checks_rerun',step:3}},
+],expanded:true});
+for (const sentence of [
+  'Eine Prüfung ist nach einer Änderung fehlgeschlagen und seitdem nicht bestanden. Bevor ich abschließe, führe ich sie erneut aus oder nenne, was mich blockiert.',
+  'Ich führe die offene Prüfung jetzt erneut aus. Erst wenn sie bestanden ist, gilt der Auftrag als abgeschlossen.',
+]) assert(openChecks.textContent.includes(sentence), 'open check step told plainly: ' + sentence);
+assert(!/wurde dokumentiert|Modell|Pruefung/.test(openChecks.textContent), 'no generic note, no "Modell" and no ASCII title');
 console.log('CoreAI work events: an announced command and its correction told in Mara\'s words OK');

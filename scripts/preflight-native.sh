@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.48: the worker self-test never touches the server's own work environments; an unconfirmed DONE text is shown with a note.
+# CoreAI: TCI Interface 0.8.49: a check that failed in a task that changed files has to pass again before the task finishes (#374).
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -1474,7 +1474,7 @@ if command -v php >/dev/null 2>&1; then
   # 0.8.34 stabilization.
   loop_hardening_test=''
   if loop_hardening_test="$(runuser -u www-data -- php -d display_errors=stderr -d log_errors=1 "$PROJECT_ROOT/scripts/stabilize-loop-selftest.php" 2>&1)"; then
-    ok 'Project runs: finish evidence, requirements, repairs, oscillation, edits and prompt cache verified.'
+    ok 'Project runs: finish evidence, open checks, requirements, repairs, oscillation, edits and prompt cache verified.'
   else
     loop_hardening_test_exit=$?
     fail "Loop hardening self-test (exit ${loop_hardening_test_exit}): ${loop_hardening_test:-No PHP output; inspect the PHP service logs}"
@@ -1483,7 +1483,7 @@ if command -v php >/dev/null 2>&1; then
   # 0.8.34 stabilization.
   loop_journal_test=''
   if loop_journal_test="$(runuser -u www-data -- php -d display_errors=stderr -d log_errors=1 "$PROJECT_ROOT/scripts/stabilize-loop-journal-selftest.php" 2>&1)"; then
-    ok 'Task journal: info steps, requirements and resume verified.'
+    ok 'Task journal: info steps, requirements, open checks and resume verified.'
   else
     loop_journal_test_exit=$?
     fail "Loop journal self-test (exit ${loop_journal_test_exit}): ${loop_journal_test:-No PHP output; inspect the PHP service logs}"

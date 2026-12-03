@@ -409,5 +409,75 @@ $smallMax = max(array_map(static fn(string $p): int => strlen($stepsPart($p)), $
 sl_test(count($small['tools']) === 9 && $smallMax <= 12288 + 4000 && ($small['loop']['outcome'] ?? '') === 'completed',
   'an 8k window keeps the shown results near 12 KB (was up to 96 KB): ' . $smallMax);
 
+// --- #374 (0.8.49): open checks --------------------------------------------------------------------
+$blocked = static fn(string $t): string => "[COREUI_TASK_BLOCKED]\n" . $t . "\n[/COREUI_TASK_BLOCKED]";
+// Each command fails until the given run number; $runs counts the runs per command.
+$checkResult = static function (array $failUntil) use ($saved): callable {
+  $runs = [];
+  return static function (array $t, int $n) use (&$runs, $failUntil, $saved): string {
+    if ($t['tool'] !== 'prun') return $saved($t, $n);
+    $cmd = (string)$t['input']; $runs[$cmd] = ($runs[$cmd] ?? 0) + 1;
+    $code = $runs[$cmd] <= ($failUntil[$cmd] ?? 0) ? ($cmd === 'mariadb --version' ? 127 : 1) : 0;
+    return "Befehl: {$cmd}\nBeendet mit Exitcode {$code} in 0,2 s.";
+  };
+};
+$writeApp = "[DATEI_NEU: app.js]\nlet a = 1;\n[/DATEI_NEU]";
+$openNote = 'Noch nicht bestanden ist diese Prüfung: `npm test` (Schritt 2, Exitcode 1).';
+$titles = static fn(array $r): array => array_map(static fn(array $e): string => (string)$e['title'], $r['events']);
+
+// A failed test after a change, then another command passes and the Core says DONE: asked once, it runs the test
+// again (it passes now) and finishes. Before, the passing "ls" was enough to complete the run.
+$rerun = sl_run($writeApp, ['[AUSFUEHREN: npm test]', '[AUSFUEHREN: ls]', $done('Alle Tests bestanden.'),
+    '[AUSFUEHREN: npm test]', $done('npm test ist jetzt bestanden.')],
+  $checkResult(['npm test' => 1]));
+$rerunAsk = (string)($rerun['prompts'][3] ?? '');
+sl_test(($rerun['loop']['outcome'] ?? '') === 'completed' && $rerun['loop']['out'] === 'npm test ist jetzt bestanden.'
+    && count($rerun['tools']) === 4 && $rerun['tools'][3] === ['tool'=>'prun', 'input'=>'npm test'] && $rerun['left'] === [],
+  '#374: a failed test after a change is run again before the run completes: ' . json_encode($rerun['loop']));
+sl_test(str_contains($rerunAsk, '- `npm test` (Schritt 2, Exitcode 1): [AUSFUEHREN: npm test]')
+    && str_contains($rerunAsk, 'Fuehre sie jetzt mit genau diesem Marker erneut aus')
+    && str_contains($rerunAsk, '[COREUI_TASK_BLOCKED]') && !str_contains($rerunAsk, 'Alle Tests bestanden.')
+    && in_array('task_open_checks', $reasons($rerun), true) && in_array('task_open_checks_rerun', $reasons($rerun), true),
+  '#374: the follow-up names the open check with its marker; the work view records it: ' . json_encode($reasons($rerun)));
+// Asked once, the Core writes DONE again: the run stays open and the answer names the open check.
+$again = sl_run($writeApp, ['[AUSFUEHREN: npm test]', '[AUSFUEHREN: ls]', $done('Alle Tests bestanden.'), $done('Fertig.')],
+  $checkResult(['npm test' => 1]));
+sl_test(($again['loop']['outcome'] ?? '') === 'interrupted' && ($again['loop']['reason'] ?? '') === 'task_completion_unverified'
+    && $again['loop']['out'] === "Alle Tests bestanden.\n\nNicht jeder Werkzeugschritt dieses Auftrags ist bestätigt, deshalb gilt er "
+      . 'noch nicht als abgeschlossen. ' . $openNote . ' Bereits bestätigte Projektdateien bleiben gespeichert; die Details stehen im Arbeitsweg.'
+    && count($again['tools']) === 3 && $again['left'] === [],
+  '#374: DONE again after the follow-up keeps the run open and names the check: ' . json_encode($again['loop']));
+// The rerun fails again: there is no second follow-up; the note names the newest failure.
+$twice = sl_run($writeApp, ['[AUSFUEHREN: npm test]', $done('Fertig.'), '[AUSFUEHREN: npm test]', $done('Fertig.')],
+  $checkResult(['npm test' => 2]));
+sl_test(($twice['loop']['outcome'] ?? '') === 'interrupted' && count($twice['tools']) === 3 && $twice['left'] === []
+    && count(array_keys($reasons($twice), 'task_open_checks', true)) === 1
+    && str_contains((string)$twice['loop']['out'], 'Noch nicht bestanden ist diese Prüfung: `npm test` (Schritt 3, Exitcode 1).'),
+  '#374: one follow-up per run; a test that fails again stays open: ' . json_encode($twice['loop']));
+// "Fixed it": the test failed, the file was changed and DONE came without running the test again.
+$fixed = sl_run('[AUSFUEHREN: npm test]', [$writeApp, $done('Ich habe den Fehler behoben.'), $blocked('npm test braucht eine Datenbank, die hier fehlt.')],
+  $checkResult(['npm test' => 9]));
+sl_test(($fixed['loop']['outcome'] ?? '') === 'interrupted' && ($fixed['loop']['reason'] ?? '') === 'task_blocked'
+    && str_starts_with((string)$fixed['loop']['out'], 'npm test braucht eine Datenbank, die hier fehlt.')
+    && count($fixed['tools']) === 2,
+  '#374: a fix without a new test run is asked for the test; a blocker is shown in Mara\'s words: ' . json_encode($fixed['loop']));
+// A run that changed no file: a failed probe is an answer, as before (no follow-up, last step decides).
+$probe = sl_run('[AUSFUEHREN: mariadb --version]', ['[AUSFUEHREN: apt-get install -y mariadb-server]', $done('MariaDB ist installiert.')],
+  $checkResult(['mariadb --version' => 9]));
+sl_test(($probe['loop']['outcome'] ?? '') === 'completed' && $probe['loop']['out'] === 'MariaDB ist installiert.'
+    && !in_array('task_open_checks', $reasons($probe), true),
+  '#374: a failed probe in a run without file changes needs no rerun: ' . json_encode($probe['loop']));
+// The same test passing in the end: no follow-up at all.
+$green = sl_run($writeApp, ['[AUSFUEHREN: npm test]', $writeApp, '[AUSFUEHREN: npm test]', $done('Tests bestanden.')],
+  $checkResult(['npm test' => 1]));
+sl_test(($green['loop']['outcome'] ?? '') === 'completed' && !in_array('task_open_checks', $reasons($green), true),
+  '#374: a test that passes again after the fix completes without a follow-up');
+// A plain answer (no control block) with an open check gets the same one follow-up.
+$prose = sl_run($writeApp, ['[AUSFUEHREN: npm test]', '[AUSFUEHREN: ls]', 'Alles erledigt.', 'Alles erledigt.', '[AUSFUEHREN: npm test]',
+    $done('Bestanden.')], $checkResult(['npm test' => 1]));
+sl_test(($prose['loop']['outcome'] ?? '') === 'completed' && count($prose['tools']) === 4
+    && in_array('task_open_checks', $reasons($prose), true),
+  '#374: a plain answer with an open check is followed up the same way: ' . json_encode($prose['loop']));
+
 echo "CoreAI stabilize loop: status not content, DONE after the tool, no oscillation, research bound, section building, "
-  . "edit recovery, separators, large replies, failures shortened, stable prompt start OK\n";
+  . "edit recovery, separators, large replies, failures shortened, stable prompt start, open checks OK\n";

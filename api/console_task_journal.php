@@ -1,5 +1,7 @@
 <?php
 declare(strict_types=1);
+// #374 (0.8.49): the open checks are judged by the same pure rule as in the agent loop.
+require_once __DIR__ . '/console_task_control.php';
 
 /**
  * Owner-scoped, durable task journal for all console agent runs.
@@ -470,6 +472,30 @@ function coreui_task_journal_sync(PDO $pdo, int $uid, string $session, string $r
   $s->execute([$status,$status,$reason,$status,$run,$uid,$session]);
 }
 
+/**
+ * #374 (0.8.49): the open checks of a run from its durable receipts (coreui_task_open_checks() on the
+ * stored steps: tool, state and input SHA-256 only), so a resumed run cannot finish over a check that
+ * failed before the restart. Null when the receipts cannot be read.
+ */
+function coreui_task_journal_open_checks(PDO $pdo, int $uid, string $session, string $run): ?array {
+  if (!coreui_task_journal_valid_ref($uid,$session,$run)) return null;
+  try {
+    $s=$pdo->prepare('SELECT step_no,tool_name,input_sha256,state FROM stu_console_task_actions '
+      . "WHERE run_id=? AND user_id=? AND session_id=? AND tool_name IN ('prun','pserver_fetch','pfile_write','pfile_edit') "
+      . 'ORDER BY step_no');
+    $s->execute([$run,$uid,$session]);
+    $steps=[];
+    while (is_array($row=$s->fetch(PDO::FETCH_ASSOC))) {
+      $steps[]=['tool'=>(string)($row['tool_name']??''),'state'=>(string)($row['state']??''),
+        'key'=>(string)($row['input_sha256']??''),'step'=>(int)($row['step_no']??0)];
+    }
+    return coreui_task_open_checks($steps);
+  } catch (Throwable $e) {
+    error_log('[CoreAI] task open checks: '.get_class($e));
+    return null;
+  }
+}
+
 /** A model statement cannot override incomplete or uncertain tool evidence. */
 function coreui_task_journal_can_finish(PDO $pdo, int $uid, string $session, string $run): bool {
   if (!coreui_task_journal_valid_ref($uid,$session,$run)) return false;
@@ -482,6 +508,8 @@ function coreui_task_journal_can_finish(PDO $pdo, int $uid, string $session, str
   $row=$s->fetch(PDO::FETCH_ASSOC) ?: [];
   if (!((int)($row['total']??0)>0 && (int)($row['verified']??0)>0
       && (int)($row['pending']??0)===0)) return false;
+  // #374 (0.8.49): every check that failed in a run that changed files has passed again since.
+  if (coreui_task_journal_open_checks($pdo,$uid,$session,$run)!==[]) return false;
   // Stabilize 0.8.33: a run that only searched, looked up or loaded a guide made no project files;
   // file names in its question ("Was ist neu in Node.js 24?") are no deliverables of it.
   if ((int)($row['research']??0)===(int)$row['total']) return true;

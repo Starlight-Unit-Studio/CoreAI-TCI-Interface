@@ -1,0 +1,57 @@
+COREAI: TCI INTERFACE // CHANGELOG 0.8.49
+Datum: 03.12.2026
+
+OFFENE PRUEFUNGEN (#374)
+- Bisher galt ein Projektauftrag als abgeschlossen, wenn sein letzter
+  Schritt gelungen war. "Test fehlgeschlagen, ls gelungen, DONE: alle
+  Tests bestanden" schloss den Lauf ab, ebenso "Test fehlgeschlagen,
+  Datei geaendert, DONE" ohne neuen Testlauf.
+- Jetzt: In einem Auftrag, der Projektdateien geaendert hat, muss jede
+  darin fehlgeschlagene Pruefung (Befehl mit Exitcode, Abruf beim
+  Entwicklungsserver mit HTTP-Status) mit demselben Befehl erneut
+  bestanden sein, bevor der Auftrag als abgeschlossen gilt. Ein anderer
+  erfolgreicher Befehl schliesst sie nicht.
+- Ein Auftrag ohne Dateiaenderung behaelt eine fehlgeschlagene
+  Pruefung als Antwort (etwa mariadb --version mit Exitcode 127).
+- Die Regel liest keine Woerter: Sie vergleicht Werkzeug und Eingabe,
+  dieselbe Kennung, die das Aufgabenjournal speichert. Auch ein wieder
+  aufgenommener Lauf kann nicht ueber eine Pruefung hinweg abschliessen,
+  die vor dem Neustart fehlgeschlagen ist.
+
+EINE NACHFRAGE STATT SACKGASSE
+- Will Mara mit einer offenen Pruefung abschliessen, fragt CoreAI sie
+  einmal je Auftrag, die Pruefung mit ihrem Marker erneut auszufuehren
+  oder die Blockade zu nennen. Eine Pruefung laeuft nie ohne ihren
+  Marker.
+- Besteht die Pruefung, endet der Auftrag wie gewohnt. Schliesst sie
+  erneut ohne bestandene Pruefung ab, bleibt der Auftrag offen; ihre
+  Antwort erscheint mit Hinweis und der offenen Pruefung ("Noch nicht
+  bestanden ist diese Pruefung: `npm test` (Schritt 2, Exitcode 1).").
+- Ein wieder aufgenommener Auftrag, dessen DONE das Journal nicht
+  bestaetigt, zeigt jetzt ebenfalls ihren Text mit Hinweis statt eines
+  Standardsatzes.
+
+ARBEITSWEG UND PROMPT
+- Neue Schritte "Offene Pruefung vor dem Abschluss" und "Ich wiederhole
+  die offene Pruefung" in Maras Worten.
+- Auftragsprotokoll und Mara-Handbuch (protocol.done) nennen die Regel:
+  eine Pruefung, deren Fehlschlag erwartet ist, so schreiben, dass sie
+  Exitcode 0 liefert (! grep -q TODO datei).
+- Architektur: docs/architecture/AGENT_TASK_CONTROL.md.
+
+TESTS
+- agent-loop-selftest.php: Regel an 13 Schrittfolgen, gespeicherte
+  Belege, Abschlussnachweis, Marker, Ergebnis, Hinweis, Nachfrage,
+  Protokoll, Antwort im wieder aufgenommenen Stream.
+- stabilize-loop-selftest.php: erneuter Lauf nach der Nachfrage, DONE
+  erneut, eine Nachfrage je Auftrag, Korrektur ohne neuen Testlauf,
+  Probe ohne Aenderung, Test besteht nach der Korrektur, einfache Antwort.
+- stabilize-loop-journal-selftest.php: mit den echten Journalfunktionen
+  die Nachfrage und ein wieder aufgenommener Lauf mit einer Pruefung,
+  die vor dem Neustart fehlgeschlagen ist.
+- task-journal-selftest.php: gespeicherte offene Pruefungen, Zugriff nur
+  fuer den Besitzer.
+- work-events-ui-selftest.js: Titel und Erklaerungen.
+- Alle 15 absichtlich eingebauten Fehler werden erkannt.
+
+Keine Migration. Installer, Modelfile und Ollama unveraendert.

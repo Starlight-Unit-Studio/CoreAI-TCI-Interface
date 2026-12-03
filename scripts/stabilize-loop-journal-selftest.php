@@ -82,6 +82,14 @@ final class SljStatement extends PDOStatement {
         'pending'=>count(array_filter($rows, static fn(array $r): bool => in_array($r['state'], ['claimed', 'uncertain'], true))),
         'research'=>count(array_filter($rows, static fn(array $r): bool
           => in_array($r['tool_name'], ['web', 'archive', 'skill', 'browse', 'python', 'image'], true)))]];
+    } elseif (str_contains($this->sql, 'SELECT step_no,tool_name,input_sha256,state FROM stu_console_task_actions')
+        && str_ends_with(rtrim($this->sql), 'ORDER BY step_no')) {
+      // #374 (0.8.49): the stored checks and changes of a run, in step order.
+      $rows = $db->actions[$p[0]] ?? []; ksort($rows);
+      foreach ($rows as $n => $row) {
+        if (in_array($row['tool_name'], ['prun', 'pserver_fetch', 'pfile_write', 'pfile_edit'], true))
+          $this->rows[] = ['step_no'=>$n, 'tool_name'=>$row['tool_name'], 'input_sha256'=>$row['input_sha256'], 'state'=>$row['state']];
+      }
     } elseif (str_contains($this->sql, "state IN ('claimed','uncertain')")) {
       foreach ($db->actions[$p[0]] ?? [] as $n => $row) {
         if (in_array($row['state'], ['claimed', 'uncertain'], true)) { $this->rows = [['step_no'=>$n, 'state'=>$row['state'], 'tool_name'=>$row['tool_name']]]; break; }
@@ -195,4 +203,44 @@ slj_test(!coreui_task_journal_can_finish($db, 7, 'session_demo', $run),
 $db->journal[$run]['requirements_json'] = json_encode([['kind'=>'file', 'path'=>'Index.html', 'origin'=>'user_turn']]);
 slj_test(coreui_task_journal_can_finish($db, 7, 'session_demo', $run), 'F2: "Index.html" in the request matches the saved index.html');
 
-echo "CoreAI stabilize journal: info steps and impossible deliverables no longer block a finished run OK\n";
+// --- #374 (0.8.49): open checks with the real journal --------------------------------------------------
+$runs = [];
+$checks = static function (array $t) use (&$runs): string {
+  if ($t['tool'] !== 'prun') return 'Datei app.js angelegt (Stand 1, 40 Bytes).';
+  $runs[$t['input']] = ($runs[$t['input']] ?? 0) + 1;
+  $code = $t['input'] === 'npm test' && $runs[$t['input']] === 1 ? 1 : 0;
+  return "Befehl: {$t['input']}\nBeendet mit Exitcode {$code} in 0,2 s.";
+};
+$r = slj_run('Bitte die Tests reparieren', ['tool'=>'pfile_write', 'input'=>"app.js\nlet a = 1;"],
+  ['[AUSFUEHREN: npm test]', '[AUSFUEHREN: ls]', $done('Alles bestanden.'), '[AUSFUEHREN: npm test]', $done('npm test bestanden.')],
+  $checks, $project);
+slj_test(($r['loop']['outcome'] ?? '') === 'completed' && $r['loop']['out'] === 'npm test bestanden.'
+    && ($r['db']->actions[$r['run']][2]['state'] ?? '') === 'error' && ($r['db']->actions[$r['run']][4]['state'] ?? '') === 'verified'
+    && coreui_task_journal_open_checks($r['db'], 7, 'session_demo', $r['run']) === []
+    && coreui_task_journal_can_finish($r['db'], 7, 'session_demo', $r['run']),
+  '#374: the follow-up reruns the failed test and the journal confirms the finished run: ' . json_encode($r['loop']));
+// A resumed run: the failed test is only in the stored receipts (steps 1 and 2 before the restart). The resumed
+// loop sees only its own passing step; the journal still refuses to finish.
+$db = new SljPDO(); $run = str_repeat('f', 32);
+coreui_task_journal_begin($db, 7, 'session_demo', $run, 23, 'chat');
+$before = [[1, ['tool'=>'pfile_write', 'input'=>"app.js\nlet a = 1;"], 'success', 'Datei app.js angelegt (Stand 1, 40 Bytes).'],
+  [2, ['tool'=>'prun', 'input'=>'npm test'], 'error', "Befehl: npm test\nBeendet mit Exitcode 1 in 0,2 s."]];
+foreach ($before as [$n, $t, $st, $res]) {
+  coreui_task_journal_claim($db, 7, 'session_demo', $run, $n, $t);
+  coreui_task_journal_finish($db, 7, 'session_demo', $run, $n, $t, $st, $res);
+}
+$resumed = coreui_agent_loop_run('x', ['tool'=>'prun', 'input'=>'ls'], 'BASIS', $project, 2,
+  static fn(string $p): ?string => $done('Alles bestanden.'),
+  static fn(array $t): string => "Befehl: ls\nBeendet mit Exitcode 0 in 0,1 s.",
+  static function (string $k, string $s, string $t, array $m): void {}, static fn(): bool => false, null, null, static fn(): array => [],
+  static function (string $e, array $tool, int $step, ?string $res, ?string $state) use ($db, $run): mixed {
+    if ($e === 'claim') return coreui_task_journal_claim($db, 7, 'session_demo', $run, $step, $tool);
+    if ($e === 'can_finish') return coreui_task_journal_can_finish($db, 7, 'session_demo', $run);
+    return coreui_task_journal_finish($db, 7, 'session_demo', $run, $step, $tool, (string)$state, (string)$res);
+  }, static fn(string $t): string => $t);
+$stored = coreui_task_journal_open_checks($db, 7, 'session_demo', $run);
+slj_test(($resumed['outcome'] ?? '') === 'interrupted' && ($resumed['reason'] ?? '') === 'task_completion_unverified'
+    && is_array($stored) && count($stored) === 1 && $stored[0]['step'] === 2,
+  '#374: a check that failed before a restart keeps the resumed run open: ' . json_encode($resumed));
+
+echo "CoreAI stabilize journal: info steps and impossible deliverables no longer block a finished run, open checks OK\n";

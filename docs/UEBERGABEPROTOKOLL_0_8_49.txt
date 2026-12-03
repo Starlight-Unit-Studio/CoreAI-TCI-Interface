@@ -1,0 +1,71 @@
+COREAI: TCI INTERFACE // UEBERGABEPROTOKOLL 0.8.49
+Datum: 03.12.2026
+Repository: Starlight-Unit-Studio/CoreAI-TCI-Interface
+Basis: main 0.8.48 nach PR #411
+Branch: claude/bold-galileo-myoyi0
+Issue: #374 (bleibt offen)
+
+ANLASS
+Betreiberentscheidung 03.12.2026: mit #374 (einheitliche, serverseitige Auftragssteuerung)
+weitermachen. Erster Baustein: Pruefpflichten aus echten Werkzeugbelegen statt "der letzte
+Schritt war erfolgreich".
+
+LUECKE VORHER
+- coreui_task_completion_evidence() verlangte nur einen erfolgreichen letzten Schritt.
+  "npm test fehlgeschlagen, ls gelungen, DONE" schloss den Lauf ab; ebenso "npm test
+  fehlgeschlagen, Datei geaendert, DONE" ohne neuen Testlauf.
+- coreui_task_journal_can_finish() kannte nur offene Claims, Dateianforderungen und
+  Rechercheschritte.
+
+UMSETZUNG
+- api/console_task_control.php: COREUI_TASK_CHECK_TOOLS (prun, pserver_fetch),
+  COREUI_TASK_CHANGE_TOOLS (pfile_write, pfile_edit), coreui_task_step_key() (gleiche SHA-256
+  wie input_sha256 im Journal), coreui_task_open_checks() (rein: eine Pruefung ist offen, wenn
+  ihr letzter Lauf mit derselben Kennung fehlschlug; nur in Laeufen mit bestaetigter
+  Dateiaenderung), coreui_task_check_marker(), coreui_task_check_outcome(),
+  coreui_task_open_check_line(), coreui_task_open_checks_repair(), coreui_task_open_checks_note(),
+  coreui_task_unverified_answer(). coreui_task_completion_evidence() verlangt keine offenen
+  Pruefungen. Protokoll-Prompt nennt die Regel.
+- api/console_agent_loop.php: Schritte merken bei Pruefungen Eingabe und Ergebnis
+  (Exitcode/HTTP). Bei DONE oder einfacher Antwort mit offenen Pruefungen einmal je Lauf eine
+  Nachfrage; mit Marker laeuft die Pruefung als normaler Schritt, BLOCKED wird uebernommen,
+  sonst bleibt der Lauf unterbrochen und die Antwort nennt die offenen Pruefungen.
+- api/console_task_journal.php: coreui_task_journal_open_checks() aus den gespeicherten Belegen
+  (nur Werkzeug, Zustand, Kennung, Schrittnummer), can_finish verlangt keine offenen Pruefungen.
+  Bindet console_task_control.php ein.
+- api/console_stream.php: DONE eines wieder aufgenommenen Laufs ohne Journal-Bestaetigung zeigt
+  Maras Text mit Hinweis und offenen Pruefungen statt Standardsatz.
+- js/coreui-work-events.js: Titel und Erklaerungen der zwei neuen Schritte.
+- Doku: README, CAPABILITIES, AGENT_TASK_CONTROL.md, Mara-Handbuch protocol.done (unter der
+  Grenze von 1400 Zeichen je Eintrag), CHANGELOG, txt-Changelog.
+- Keine Migration (die Tabelle stu_console_task_actions hat alle noetigen Spalten).
+  Installer, Modelfile, Ollama unveraendert. Keine Wortauswertung.
+
+TESTS (IN DIESER SITZUNG AUSGEFUEHRT)
+- scripts/agent-loop-selftest.php, scripts/stabilize-loop-selftest.php,
+  scripts/stabilize-loop-journal-selftest.php, scripts/task-journal-selftest.php,
+  scripts/work-events-ui-selftest.js, scripts/mara-handbook-selftest.php: OK.
+- Mutationspruefungen: 15 von 15 eingebauten Fehlern erkannt (Regel, Kennung, Aenderung,
+  Nachfrage, Einmaligkeit, Marker, Blockade, einfache Antwort, Hinweis in Schleife und Stream,
+  Journal, Sortierung).
+- Bestehende Tests, php -l, Preflight-Sync, Terminalsprache, Branding, Cache-Bust und
+  Versionspruefung: siehe PR.
+- Echte MariaDB 10.11 in dieser Sitzung (lokal installiert, alle 58 Migrationen eingespielt,
+  Pruefskript nicht im Repository): Journal beginnt fuer den eigenen Zug, fehlgeschlagener Test
+  nach Dateiaenderung bleibt offen, ls schliesst ihn nicht, can_finish verweigert; derselbe Test
+  bestanden schliesst ihn; fremdes Konto sieht nichts; Schritt 11 nach Schritt 10 (numerische
+  Sortierung); Probe ohne Aenderung ist keine offene Pruefung; der Beleg enthaelt weder Befehl
+  noch Ausgabe. Alles OK.
+- Nicht testbar hier: das Verhalten des externen Cores auf die Nachfrage.
+
+OFFEN IN #374
+- Weitere Pflichten ueber Dateien und Pruefungen hinaus (semantischer Abgleich).
+- Einheitliche Adapter fuer Plan/Build, Browser, Deep Research und Medienjobs.
+- Abbruch- und Providerfehlertests lokal und extern; Absturztests mit echter MariaDB (das
+  Pruefskript dieser Sitzung kann als Grundlage fuer einen Preflight-Test mit echter Datenbank
+  dienen, der seine Testzeilen wieder entfernt).
+
+NAECHSTER SCHRITT
+Mit Mara einen kleinen Auftrag mit Test geben (Datei aendern, npm test), einen Fehler
+einbauen lassen und pruefen, dass sie den Test vor dem Abschluss erneut ausfuehrt.
+Nach Merge naechste Version 0.8.50.

@@ -975,6 +975,8 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
   $blockedExplanation = '';
   $proseUnverified = '';
   $doneUnverified = '';
+  // #374 (0.8.49): the one follow-up for checks that failed in a run that changed files.
+  $checksRepaired = false;
   // This is NOT a total-work limit. Only unsuccessful writes to the SAME
   // file are counted. Verified writes reset their own failure counter.
   $fileEditFailures = [];
@@ -1087,7 +1089,11 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
       unset($step);
     }
     $steps[] = ['label'=>coreui_agent_step_label($tool, $used, $maxSteps, $state),
-      'result'=>$result,'state'=>$state,'tool'=>$tool['tool']];
+      'result'=>$result,'state'=>$state,'tool'=>$tool['tool'],'step'=>$used]
+      // #374 (0.8.49): a check keeps its marker input (its identity, as in the task journal) and how it
+      // ended, so the open checks can be found and the follow-up and the answer can name them.
+      + (in_array((string)$tool['tool'], COREUI_TASK_CHECK_TOOLS, true)
+        ? ['input'=>(string)$tool['input'],'outcome'=>coreui_task_check_outcome((string)$tool['tool'], $result)] : []);
     $lastStep = count($steps) - 1;
     $repairingRepeatedReads = false;
     // Repeating the same unsuccessful command with the same response cannot
@@ -1450,6 +1456,29 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
           ['reason'=>'task_verified_completion','step'=>$used]);
         break;
       }
+      // #374 (0.8.49): a run that changed project files and wants to finish while a check that failed in it
+      // has not passed since. The Core is asked once to run it again with its marker (or to name the
+      // blocker); the check is never run without the Core's marker.
+      $openChecks = coreui_task_open_checks($steps);
+      if (!$checksRepaired && $openChecks !== [] && !$cancelled()
+          && ($decision['kind'] === 'done' || ($decision['kind'] === 'invalid' && $proseAnswer !== ''))) {
+        $checksRepaired = true;
+        $record('model','info','Offene Pruefung vor dem Abschluss',
+          ['reason'=>'task_open_checks','step'=>$used,'count'=>count($openChecks)]);
+        $repair = $callModel($prompt . coreui_task_open_checks_repair($openChecks));
+        if (is_string($repair) && !coreui_task_output_cut($callReport())) {
+          $candidate = $parseDecision($repair);
+          if ($candidate['kind'] === 'action' && $candidate['tool'] !== null) {
+            $record('model','success','Offene Pruefung wird erneut ausgefuehrt',
+              ['reason'=>'task_open_checks_rerun','step'=>$used]);
+            $tool = $candidate['tool'];
+            if ($route !== null) $tool = $route($tool);
+            continue;
+          }
+          // A blocker in the Core's words; a DONE or text again keeps the first answer, shown with the note.
+          if ($candidate['kind'] === 'blocked') $decision = $candidate;
+        }
+      }
       // 0.8.18: until 0.8.13 a plain answer after a tool step was Mara's answer. Since then it was thrown
       // away whenever the Core wrote no control block, also after the one repair (gpt-6-luna and local Cores
       // did not write one), and the person only saw "task_decision_invalid", even for a plain research
@@ -1535,9 +1564,8 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
         . 'Der Auftrag ist deshalb unterbrochen. Bereits gespeicherte Änderungen sind im Projekt verfügbar.';
     } elseif ($stopReason === 'task_prose_unverified'
         || ($stopReason === 'task_completion_unverified' && $doneUnverified !== '')) {
-      $out = ($stopReason === 'task_prose_unverified' ? $proseUnverified : $doneUnverified) . "\n\n"
-        . 'Nicht jeder Werkzeugschritt dieses Auftrags ist bestätigt, deshalb gilt er noch nicht '
-        . 'als abgeschlossen. Bereits bestätigte Projektdateien bleiben gespeichert; die Details stehen im Arbeitsweg.';
+      $out = coreui_task_unverified_answer($stopReason === 'task_prose_unverified' ? $proseUnverified : $doneUnverified,
+        coreui_task_open_checks($steps));
     } elseif ($stopReason === 'task_blocked' && $blockedReason !== '') {
       $out = $blockedReason . "\n\n" . 'Der Projektauftrag ist deshalb unterbrochen. Bereits bestaetigte Projektdateien bleiben gespeichert.';
     } elseif ($stopReason === 'model_empty_after_tool') {

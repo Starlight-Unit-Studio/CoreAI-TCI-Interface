@@ -87,6 +87,19 @@ final class JournalFakeStatement extends PDOStatement {
       $this->rows=[['total'=>count($rows),
         'verified'=>count(array_filter($rows,fn($x)=>$x['state']==='verified')),
         'pending'=>count(array_filter($rows,fn($x)=>in_array($x['state'],['claimed','uncertain'],true)))]];
+    } elseif (str_contains($this->sql,'SELECT step_no,tool_name,input_sha256,state FROM stu_console_task_actions')) {
+      // #374 (0.8.49): the stored checks and changes of a run, in step order.
+      [$run,$uid,$sid]=$p;
+      if ($run===$this->db->runId && $uid===7 && $sid==='session_demo'
+          && str_contains($this->sql,"tool_name IN ('prun','pserver_fetch','pfile_write','pfile_edit')")
+          && str_ends_with(rtrim($this->sql),'ORDER BY step_no')) {
+        $rows=$this->db->actions[$run]??[];ksort($rows);
+        foreach ($rows as $n=>$row) {
+          if (in_array($row['tool_name'],['prun','pserver_fetch','pfile_write','pfile_edit'],true))
+            $this->rows[]=['step_no'=>$n,'tool_name'=>$row['tool_name'],
+              'input_sha256'=>$row['input_sha256'],'state'=>$row['state']];
+        }
+      }
     } elseif (str_contains($this->sql,'FROM stu_console_task_actions ')
         && str_contains($this->sql,"state IN ('claimed','uncertain')")) {
       [$run,$uid,$sid]=$p;
@@ -208,6 +221,49 @@ journal_test(coreui_task_journal_resume_check($db,7,'session_demo',$run)['reason
 coreui_task_journal_sync($db,7,'session_demo',$run,'interrupted','worker_lost');
 journal_test(($db->journal[$run]['status']??'')==='interrupted',
   'worker loss projects to the durable task status');
+// #374 (0.8.49): a check that failed in a run that changed files keeps the run open until the same
+// check passes again; the receipts give it back after a restart (only tool, state and input hash).
+$checkRun=str_repeat('c',32);
+$cdb=new JournalFakePDO($checkRun);
+journal_test(coreui_task_journal_begin($cdb,7,'session_demo',$checkRun,23,'chat'),'check run starts');
+$checkWrite=['tool'=>'pfile_write','input'=>"app.js\nlet a = 1;"];
+$checkTest=['tool'=>'prun','input'=>'npm test'];
+$checkList=['tool'=>'prun','input'=>'ls'];
+foreach ([[1,$checkWrite,'success','Datei app.js gespeichert.'],
+    [2,$checkTest,'error',"Befehl: npm test\nBeendet mit Exitcode 1 in 0,2 s."],
+    [3,$checkList,'success',"Befehl: ls\nBeendet mit Exitcode 0 in 0,1 s."]] as [$n,$t,$st,$res]) {
+  journal_test(coreui_task_journal_claim($cdb,7,'session_demo',$checkRun,$n,$t)['status']==='claimed'
+    && coreui_task_journal_finish($cdb,7,'session_demo',$checkRun,$n,$t,$st,$res,
+      $n===1 ? ['file_revision'=>1,'file_sha256'=>str_repeat('d',64)] : []),'check run step '.$n);
+}
+$openStored=coreui_task_journal_open_checks($cdb,7,'session_demo',$checkRun);
+journal_test(is_array($openStored) && count($openStored)===1 && $openStored[0]['step']===2
+  && $openStored[0]['tool']==='prun' && $openStored[0]['key']===coreui_task_journal_tool_sha($checkTest)
+  && $openStored[0]['input']==='' && !coreui_task_journal_can_finish($cdb,7,'session_demo',$checkRun),
+  'a failed test after a change keeps the stored run open, another passing command does not close it: '
+    . json_encode($openStored));
+journal_test(coreui_task_journal_claim($cdb,7,'session_demo',$checkRun,4,$checkTest)['status']==='claimed'
+  && coreui_task_journal_finish($cdb,7,'session_demo',$checkRun,4,$checkTest,'success',
+    "Befehl: npm test\nBeendet mit Exitcode 0 in 0,3 s.")
+  && coreui_task_journal_open_checks($cdb,7,'session_demo',$checkRun)===[]
+  && coreui_task_journal_can_finish($cdb,7,'session_demo',$checkRun),
+  'the same test passing again closes the check and the run can finish');
+journal_test(coreui_task_journal_open_checks($cdb,8,'session_demo',$checkRun)===[]
+  && coreui_task_journal_open_checks($cdb,7,'session_demo','bad')===null,
+  'open checks stay scoped to the owner and a valid run');
+$probeRun=str_repeat('e',32);
+$pdb=new JournalFakePDO($probeRun);
+journal_test(coreui_task_journal_begin($pdb,7,'session_demo',$probeRun,23,'chat'),'probe run starts');
+$probe=['tool'=>'prun','input'=>'mariadb --version'];
+journal_test(coreui_task_journal_claim($pdb,7,'session_demo',$probeRun,1,$probe)['status']==='claimed'
+  && coreui_task_journal_finish($pdb,7,'session_demo',$probeRun,1,$probe,'error',
+    "Befehl: mariadb --version\nBeendet mit Exitcode 127 in 0,1 s.")
+  && coreui_task_journal_claim($pdb,7,'session_demo',$probeRun,2,$checkList)['status']==='claimed'
+  && coreui_task_journal_finish($pdb,7,'session_demo',$probeRun,2,$checkList,'success',
+    "Befehl: ls\nBeendet mit Exitcode 0 in 0,1 s.")
+  && coreui_task_journal_open_checks($pdb,7,'session_demo',$probeRun)===[]
+  && coreui_task_journal_can_finish($pdb,7,'session_demo',$probeRun),
+  'a failed probe in a run that changed no files is no open check');
 journal_test(!coreui_task_journal_valid_ref(7,'../secret',$run),'scope rejects path injection');
 journal_test(!coreui_task_journal_valid_ref(7,'session_demo','bad'),'scope rejects foreign IDs');
 $source=file_get_contents(dirname(__DIR__).'/database/migrations/057_task_journal.sql');
