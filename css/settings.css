@@ -450,6 +450,18 @@
   font-size: 12px;
 }
 
+/* 0.8.52: origin of a memory under its scope and date; the chat it comes from is a link. */
+.settings-body .memory-item small.memory-origin {
+  margin-top: 3px;
+}
+
+.settings-body .memory-origin a {
+  color: var(--cx);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+
 .settings-body .memory-item p {
   font-family: var(--coreui-font, "Rajdhani"), "Segoe UI", sans-serif;
   font-size: 16px;

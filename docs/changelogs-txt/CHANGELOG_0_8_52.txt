@@ -1,0 +1,104 @@
+COREAI: TCI INTERFACE // CHANGELOG 0.8.52
+Datum: 03.12.2026
+
+JEDE ERINNERUNG KENNT IHRE HERKUNFT UND IHR DATUM (MIGRATION 060)
+- Eine neue Erinnerung speichert den Chat, in dem Mara sie sich gemerkt
+  hat. Ein Eintrag unter Einstellungen > Memory gilt als eigener Eintrag
+  der Person, einer aus Admin Core als Eintrag eines Admins. Fruehere
+  Eintraege behalten eine unbekannte Herkunft.
+- Merkt sich Mara etwas, das sie schon weiss, wird der Eintrag
+  bestaetigt: Relevanz steigt, das Datum wird erneuert und er wandert zum
+  Chat, der ihn bestaetigt hat. Ein Eintrag der Person oder eines Admins
+  behaelt seine Herkunft.
+
+DATUM UND HERKUNFT IN MARAS PROMPT
+- Jede Erinnerung beginnt mit dem Tag, an dem sie zuletzt bestaetigt
+  wurde (in der Zeitzone der Person), und ihrer Herkunft, zum Beispiel
+  "(28.11.2026, aus einem anderen Chat) Patrick mag Tee."
+- Weitere Angaben: "aus diesem Chat", "von der Person selbst
+  eingetragen", "von einem Admin eingetragen", "fuer alle Konten
+  hinterlegt" (global) und "frueher gespeichert" (Herkunft unbekannt).
+- Der Block sagt, dass das Datum die letzte Bestaetigung ist und ein
+  alter Eintrag ueberholt sein kann. Dass die Eintraege keine Auftraege
+  sind und was aus einem anderen Chat stammt oder frueher gespeichert
+  wurde, nicht beschreibt, was in diesem Chat passiert ist, bleibt.
+- Datum und Herkunft zaehlen zum Gedaechtnisbudget; eine Erinnerung wird
+  weiterhin nie abgeschnitten.
+
+DIE WICHTIGSTEN ERINNERUNGEN KOMMEN IMMER MIT
+- Bisher entschieden allein die Woerter der Nachricht, welche
+  Erinnerungen Mara sah. Alte Arbeitsnotizen mit Woertern wie
+  "Datenbank" verdraengten so, was ueber die Person bekannt ist.
+- Jetzt geht die Haelfte der Plaetze (aufgerundet) an die wichtigsten
+  Erinnerungen nach Relevanz und Datum, dann folgen Treffer zur
+  Nachricht, dann der Rest der wichtigen.
+
+EINSTELLUNGEN > MEMORY
+- Jeder Eintrag zeigt den Tag der letzten Bestaetigung und seine
+  Herkunft: "AUS DEM CHAT „Titel“" als Link zum Chat, "AUS DEM
+  ARCHIVIERTEN CHAT", "AUS EINEM GELÖSCHTEN CHAT", "VON DIR
+  EINGETRAGEN", "VON EINEM ADMIN EINGETRAGEN" oder "HERKUNFT UNBEKANNT
+  (ÄLTERER EINTRAG)".
+- Zeiten gehen als ISO 8601 in UTC raus und erscheinen in der Zeitzone
+  des Betrachters. Nachgeschlagen werden nur eigene Chats; ein Chat
+  eines anderen Kontos wird nie genannt.
+
+CHAT MIT SEINEN ERINNERUNGEN LOESCHEN
+- Loeschen im Chatmenue fragt, wie viele Erinnerungen Mara sich in
+  diesem Chat gemerkt hat, und bietet bei mindestens einer an: "Auch die
+  N Erinnerungen löschen, die ich mir in diesem Chat gemerkt habe".
+- Das Haekchen ist nie vorab gesetzt. Ohne Haekchen bleiben die
+  Erinnerungen; der Hinweis darunter sagt, wo sie zu finden sind.
+- Geloescht werden nur die eigenen Erinnerungen aus diesem Chat, in
+  derselben Transaktion wie der Chat (scheitert das Loeschen, bleiben
+  sie). Globale Erinnerungen, die anderer Konten und eigene Eintraege der
+  Person nie.
+- Alle Chats loeschen unter Datenkontrollen, ein archivierter Chat oder
+  ein Projekt behalten die Erinnerungen wie bisher.
+
+BEHOBEN: EINE BESTAETIGTE ERINNERUNG WURDE NIE AKTUALISIERT
+- Dem Befehl, der eine vorhandene Erinnerung bestaetigt, fehlte das
+  Komma vor "fact" ("last_used_at=NOW() fact=?"). MariaDB lehnte ihn mit
+  einem Syntaxfehler ab, den das Speichern verschluckte. Ein erneut
+  gemerkter Fakt bekam deshalb nie mehr Relevanz oder ein neues Datum.
+- Der Befehl wird jetzt aus seinen Teilen gebaut; der Selbsttest prueft
+  ihn gegen eine echte MariaDB.
+
+KONTOEXPORT
+- Die Erinnerungen im JSON-Export tragen source_kind und
+  source_session_id.
+
+MARA-HANDBUCH
+- coreai.memory beschreibt Datum und Herkunft, den Link unter
+  Einstellungen > Memory und das optionale Loeschen mit einem Chat.
+
+DOKU-KORREKTUR AUS 0.8.51
+- README und CAPABILITIES nennen jetzt den richtigen Ort zum Loeschen
+  globaler Erinnerungen (Admin Core > Memory (global); Einstellungen >
+  Memory zeigt sie ohne Loeschknopf).
+
+TESTS
+- memory-origin-selftest.php: neu; die echten Funktionen aus chat.php
+  mit nachgebildeter Datenbank: Chat einer Anfrage, jede Angabe und die
+  Zeitzone, die Auswahl der Erinnerungen, der genaue Block und sein
+  Budget, Speichern, der Bestaetigungsbefehl, Zaehlen und Loeschen der
+  Erinnerungen eines Chats, die Herkunft fuer die Einstellungen, die
+  Verdrahtung von Chat, Stream, Live-Gespraech, Loeschen, API, Admin,
+  Export und Oberflaeche.
+- Ein zweiter Lauf gegen eine Datenbank ohne Migration 060.
+- Mit konfigurierter Datenbank: Speichern, Bestaetigen, eigener Eintrag
+  bleibt, Loeschen mit und ohne Haekchen ueber das echte Loeschen eines
+  Chats, Prompt und Einstellungen gegen MariaDB in einer Transaktion,
+  die zurueckgerollt wird.
+- In beiden Preflights registriert, dazu eine Pruefung "Migration 060";
+  php -l und Offline-Lauf im CI-Gate.
+- memory-reflection-selftest.php folgt dem neuen Block,
+  chat-menu-selftest.php der neuen Leseaktion, chat-menu-ui-selftest.cjs
+  prueft das Haekchen (Anzahl, nie vorab gesetzt, gesendete Wahl,
+  Meldung) und settings-tabs-ui-selftest.cjs Datum und Herkunft unter
+  jeder Erinnerung.
+- Alle 20 absichtlich eingebauten Fehler werden erkannt.
+
+Migration 060 (nur hinzufuegend: zwei Spalten und ein Index in
+ember_memories). Installer, Modelfile, SYSTEM-Prompt und Ollama
+unveraendert.

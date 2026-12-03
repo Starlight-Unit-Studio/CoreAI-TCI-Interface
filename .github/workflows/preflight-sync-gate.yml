@@ -31,6 +31,8 @@ jobs:
             api/console_task_journal.php api/console_agent_runs.php api/console_agent_loop.php api/console_stream.php \
             scripts/task-journal-selftest.php scripts/task-journal-crash-selftest.php \
             api/chat.php scripts/memory-reflection-selftest.php \
+            api/memory_origin.php scripts/memory-origin-selftest.php api/memories.php \
+            api/console_session_store.php api/console_sessions.php \
             scripts/model-project-intent-selftest.php scripts/contextual-project-selftest.php \
             scripts/native-tools-selftest.php scripts/plan-autocontinue-selftest.php \
             scripts/agent-loop-selftest.php scripts/project-files-selftest.php \
@@ -48,6 +50,7 @@ jobs:
           php scripts/task-journal-selftest.php
           php scripts/task-journal-crash-selftest.php
           php scripts/memory-reflection-selftest.php
+          COREUI_SELFTEST_DB=0 php scripts/memory-origin-selftest.php
           php scripts/project-files-selftest.php
           php scripts/chat-workspace-selftest.php
           php scripts/project-env-selftest.php

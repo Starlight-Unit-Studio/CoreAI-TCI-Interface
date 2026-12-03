@@ -127,9 +127,11 @@ try {
   }
 
   // 0.6.87: the chat menu: uploaded files, search inside the chat, the chat as Markdown.
-  if (in_array($action, ['files', 'search', 'export'], true) && $method === 'GET') {
+  if (in_array($action, ['files', 'search', 'export', 'memories'], true) && $method === 'GET') {
     $readId = coreui_console_session_normalize_id($_GET['id'] ?? '');
     if ($readId === '') stu_json(['ok'=>false, 'error'=>'invalid_session'], 400);
+    // 0.8.52: how many of the account's own memories came from this chat (for the delete dialog).
+    if ($action === 'memories') stu_json(['ok'=>true, 'id'=>$readId, 'count'=>coreui_memory_origin_chat_count($pdo, (int)$uid, $readId)]);
     if ($action === 'files') stu_json(['ok'=>true, 'id'=>$readId, 'files'=>coreui_chat_files($pdo, (int)$uid, $readId)]);
     if ($action === 'search') {
       $hits = coreui_chat_search($pdo, (int)$uid, $readId, mb_substr((string)($_GET['q'] ?? ''), 0, 200, 'UTF-8'));
@@ -216,7 +218,8 @@ try {
       }
     }
     try {
-      $deleted = coreui_console_session_delete($pdo, (int)$uid, $sessionId);
+      // 0.8.52: "Auch die Erinnerungen aus diesem Chat löschen" in the delete dialog (off by default).
+      $deleted = coreui_console_session_delete($pdo, (int)$uid, $sessionId, !empty($body['delete_memories']));
     } catch (Throwable $e) {
       if ($archivedNow) coreui_console_session_restore($pdo, (int)$uid, $sessionId);
       throw $e;

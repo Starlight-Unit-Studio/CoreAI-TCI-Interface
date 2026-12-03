@@ -5,6 +5,7 @@ require_once __DIR__ . '/helpers.php';
 require_once __DIR__ . '/ai_settings.php';
 require_once __DIR__ . '/console_personalization_store.php';
 require_once __DIR__ . '/memory_summary_store.php';
+require_once __DIR__ . '/memory_origin.php';
 require_once __DIR__ . '/pets_store.php';
 require_once __DIR__ . '/voice_store.php';
 require_once __DIR__ . '/profile_store.php';
@@ -100,7 +101,8 @@ try {
     ),
     'memories' => coreui_export_rows(
       $pdo,
-      "SELECT id,fact,relevance,scope,character_id,created_at,updated_at,last_used_at FROM ember_memories "
+      "SELECT id,fact,relevance,scope,character_id,created_at,updated_at,last_used_at"
+        . (coreui_memory_origin_ready($pdo) ? ',source_kind,source_session_id' : '') . ' FROM ember_memories '
         . "WHERE (scope='user' AND user_id=?) OR (scope='character' AND character_id IN "
         . '(SELECT id FROM stu_characters WHERE user_id=?)) ORDER BY id',
       [$uid, $uid]

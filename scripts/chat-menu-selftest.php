@@ -132,7 +132,8 @@ $mig = $read('database/migrations/032_chat_menu.sql');
 c_test(str_contains($mig, 'ADD COLUMN IF NOT EXISTS pinned_at DATETIME NULL') && str_contains($mig, "('032_chat_menu')"), 'migration 032');
 $api = $read('api/console_sessions.php');
 c_test(str_contains($api, "require_once __DIR__ . '/console_chat_tools.php';") && str_contains($api, "if (\$action === 'archived') {")
-  && str_contains($api, "if (in_array(\$action, ['files', 'search', 'export'], true) && \$method === 'GET') {")
+  // 0.8.52: 'memories' (how many came from the chat, for the delete dialog) joins the read actions.
+  && str_contains($api, "if (in_array(\$action, ['files', 'search', 'export', 'memories'], true) && \$method === 'GET') {")
   && str_contains($api, "if (\$action === 'pin') {") && str_contains($api, "coreui_chat_unpin_archived(\$pdo, (int)\$uid, \$sessionId);"), 'API actions');
 c_test(str_contains($api, "if (!empty(\$body['archive_first'])) {") && str_contains($api, "if (\$archivedNow) coreui_console_session_restore(\$pdo, (int)\$uid, \$sessionId);")
   && str_contains($api, "hash_equals('DELETE:' . \$sessionId"), 'delete in one step, restored when it fails, confirmation kept');

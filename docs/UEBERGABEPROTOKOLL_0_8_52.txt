@@ -1,0 +1,108 @@
+COREAI: TCI INTERFACE // UEBERGABEPROTOKOLL 0.8.52
+Datum: 03.12.2026
+Repository: Starlight-Unit-Studio/CoreAI-TCI-Interface
+Basis: main 0.8.51 nach PR #414
+Branch: claude/bold-galileo-myoyi0
+
+ANLASS
+Betreiberentscheidung 03.12.2026 nach 0.8.51: Jede Erinnerung bekommt ihren Herkunftschat,
+im Prompt steht sie mit Datum und Herkunft, die wichtigsten Fakten ueber die Person kommen
+immer mit (Stichworttreffer nur als Ergaenzung), unter Memory stehen Datum und Herkunft mit
+Link zum Chat, und beim Loeschen eines Chats koennen seine Erinnerungen mitgeloescht werden.
+Zusatz des Betreibers: Zeit- und Datumsstempel fehlen an vielen Stellen. Geplant: 0.8.52
+Erinnerungen (diese Version), 0.8.53 Zeit in Maras Kontext, 0.8.54 Zeit in der Oberflaeche.
+
+UMSETZUNG
+- database/migrations/060_memory_origin.sql (neu): ember_memories bekommt source_kind
+  VARCHAR(16) NULL ('chat', 'manual', 'admin'; NULL = vor 0.8.52, Herkunft unbekannt),
+  source_session_id VARCHAR(40) NULL und den Index idx_memory_source_session. Nur
+  hinzufuegend, kein Fremdschluessel (wie branch_source_id): ein ohne Erinnerungen
+  geloeschter Chat laesst sie stehen. Mehrfach ausfuehrbar (IF NOT EXISTS).
+- api/memory_origin.php (neu): coreui_memory_origin_ready(), _kind(), _chat_count(),
+  _delete_chat() (nur eigene Erinnerungen: scope user des Kontos oder character seiner
+  Figuren, source_kind 'chat', nie global) und _annotate() fuer Einstellungen > Memory
+  (Titel und Archivstatus nur aus eigenen Chats; ein fremder Chat wirkt wie geloescht,
+  rohe Spalten werden nicht gesendet).
+- api/chat.php:
+  - ember_mem_chat_session_set()/ember_mem_chat_session(): der Chat der Anfrage, gesetzt
+    nach der Sitzungspruefung im Chat-POST, in console_stream.php und voice_live.php
+    (gleiche Form wie coreui_console_session_normalize_id).
+  - ember_mem_select_cols(): Abfragen lesen zusaetzlich scope, UNIX_TIMESTAMP(updated_at)
+    und created_at sowie die Herkunft, wenn die Spalten da sind.
+  - ember_mem_origin_label(): "28.11.2026, aus diesem Chat" / "aus einem anderen Chat" /
+    "von der Person selbst eingetragen" / "von einem Admin eingetragen" / "fuer alle Konten
+    hinterlegt" (global) / "frueher gespeichert". Datum = letzte Bestaetigung (updated_at)
+    in ember_tz(); unbekannte Zeitzone faellt auf UTC.
+  - ember_mem_pick(): Haelfte der Plaetze (aufgerundet) fuer die wichtigsten Erinnerungen
+    (ember_mem_fetch), dann echte Treffer (ember_mem_fetch_relevant mit _hits > 0), dann
+    der Rest; doppelte nach id, ohne id nach Text.
+  - ember_mem_block(): jede Zeile "- (Datum, Herkunft) Fakt"; neue Kopfzeile "LANGZEIT-
+    GEDAECHTNIS (Hintergrund ueber die Person, nicht zitieren; vor jedem Eintrag Datum und
+    Herkunft)"; die Saetze aus 0.8.51 (keine Auftraege, keine Arbeit fortsetzen) bleiben,
+    dazu: Datum ist die letzte Bestaetigung, ein alter Eintrag kann ueberholt sein. Datum
+    und Herkunft zaehlen zum Budget.
+  - ember_mem_store(): neue Erinnerung mit source_kind 'chat' und dem Chat (ohne Chat NULL).
+    Bestaetigung: Befehl aus Teilen gebaut (behoben: fehlendes Komma, Syntaxfehler seit der
+    ersten Fassung, von catch verschluckt); verschiebt eine Chat-Erinnerung zum
+    bestaetigenden Chat, ein Eintrag 'manual' oder 'admin' behaelt seine Herkunft.
+- api/memories.php: GET liefert Zeiten als ISO 8601 (UTC) und origin je Eintrag; ein Eintrag
+  unter Einstellungen > Memory wird 'manual', auch wenn Mara denselben schon hatte.
+- api/admin.php: neuer Eintrag aus Admin Core wird 'admin'. api/account_export.php: Herkunft
+  im Export.
+- api/console_session_store.php / api/console_sessions.php: coreui_console_session_delete
+  (und _tx) mit $deleteMemories (Standard false); Loeschen der Chat-Erinnerungen in derselben
+  Transaktion vor dem Loeschen der Sitzung, counts.memories_deleted. GET action=memories
+  liefert die Anzahl. Datenkontrollen (alle Chats), archivierte Chats und Projekte behalten
+  die Erinnerungen.
+- app.html, js/coreui-chat-menu.js, css/console.css: Haekchen im Loeschdialog, nur sichtbar
+  bei mindestens einer Erinnerung, nie vorab gesetzt; Meldung "Chat und N Erinnerungen
+  gelöscht." bzw. "Chat gelöscht.".
+- js/settings.js, css/settings.css: Datum und Herkunft je Erinnerung, Link nur zu einem
+  vorhandenen, nicht archivierten Chat (app.html?session=...).
+- Mara-Handbuch coreai.memory; README und CAPABILITIES ("What Mara remembers", Preflight-
+  Hinweis zum zurueckgerollten Datenbanktest); CHANGELOG, CHANGELOG_0_8_52.txt, INDEX.
+- Mitgenommen aus 0.8.51 (nach dem Merge von #414 nachgereicht, Commit 2839b7b): README und
+  CAPABILITIES nennen den richtigen Ort zum Loeschen globaler Erinnerungen.
+- Preflights (Compose und nativ): Manifest (Selbsttest, api/memory_origin.php, Migration 060),
+  Pruefung "Migration 060" und der Selbsttest; er muss "(database checked, rolled back)"
+  melden, laeuft also auf dem Server gegen die CoreAI-Datenbank in einer Transaktion, die
+  immer zurueckgerollt wird (wie der Zeitzonen-Test message-time-selftest.php).
+- CI-Gate: php -l (memory_origin, Selbsttest, memories, Sitzungsdateien) und Offline-Lauf.
+- Installer, Modelfile, SYSTEM-Prompt und Ollama unveraendert.
+
+TESTS (IN DIESER SITZUNG AUSGEFUEHRT)
+- memory-origin-selftest.php offline: OK; zweiter Lauf ohne Migration 060: OK.
+- Lokale MariaDB 10.11 mit allen Migrationen 001 bis 060 auf einer frischen Datenbank;
+  060 ein zweites Mal ausgefuehrt: ohne Fehler. memory-origin-selftest.php mit Datenbank:
+  OK, danach 0 Erinnerungen, 0 Konten, 0 Chats (zurueckgerollt). Der alte
+  Bestaetigungsbefehl scheitert dort nachweislich mit ERROR 1064.
+- Mit derselben Datenbank: chat-menu-selftest.php, message-actions-selftest.php,
+  chat-branch-selftest.php, session-selftest.php, data-controls-selftest.php,
+  message-time-selftest.php, agent-run-liveness-selftest.php: OK.
+- Mutationspruefungen: 20 von 20 eingebauten Fehlern erkannt (wichtigste nicht zuerst,
+  Rueckfall als Treffer, "aus diesem Chat" falsch, Zeitzone ignoriert, Budget ignoriert,
+  Chat nicht gespeichert, Bestaetigungsbefehl wieder kaputt, eigener Eintrag
+  ueberschrieben, beliebige Chat-ID, Chat-POST oder Stream ohne Chat, Loeschen nicht auf
+  eigene begrenzt, fremde Chattitel, Erinnerungen immer oder per API immer geloescht,
+  Eintrag unter Memory nicht markiert, Haekchen vorab gesetzt, Wahl immer gesendet,
+  archivierter Chat verlinkt, Migration ohne Chat-Spalte).
+- chat-menu-ui-selftest.cjs und settings-tabs-ui-selftest.cjs (Playwright): OK.
+- memory-reflection-selftest.php, memory-length-selftest.php, vision-persona-selftest.php,
+  voice-live-selftest.php, voice-input-selftest.php, personalization-selftest.php,
+  mara-handbook-selftest.php: OK.
+- php -l der geaenderten PHP-Dateien, bash -n beider Preflights, preflight-sync-selftest.py,
+  terminal-language-selftest.py, branding-license-selftest.py, cache-bust.py --verify,
+  version-merge-check.py --base-version 0.8.51, tci-language-selftest.cjs,
+  terran-terminology-selftest.cjs: OK.
+- Gesamte lokale Suite: laeuft, Ergebnis wird nachgetragen.
+- Nicht hier testbar: ein echter Chat mit Mara und der vollstaendige Compose- und
+  Native-Preflight auf dem Server.
+
+NAECHSTE SCHRITTE
+- Update einspielen (Migration 060 laeuft mit), Preflight pruefen: Zeilen "Migration 060"
+  und "Memory origin".
+- Unter Einstellungen > Memory: Eintraege vor 0.8.52 zeigen "HERKUNFT UNBEKANNT"; neue
+  Erinnerungen zeigen ihren Chat.
+- 0.8.53: Zeit in Maras Kontext (Verlaufszeilen mit Datum und Uhrzeit, Zusammenfassung mit
+  Zeitraum, wo sinnvoll Aenderungsdatum von Projektdateien und Wissensquellen).
+- 0.8.54: Zeit in der Oberflaeche (Nachrichten zeigen das Datum, wenn nicht von heute).

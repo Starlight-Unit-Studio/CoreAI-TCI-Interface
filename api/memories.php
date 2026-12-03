@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/helpers.php';
+require_once __DIR__ . '/memory_origin.php';
 
 $pdo = stu_pdo();
 $uid = stu_require_user_id();
@@ -23,12 +24,26 @@ if ($method === 'GET') {
     $where .= ' AND fact LIKE ?';
     $params[] = '%' . $q . '%';
   }
+  // 0.8.52: date and origin for each entry (migration 060); times go out as ISO 8601 in UTC and the
+  // browser shows them in the viewer's zone, like the chat (UNIX_TIMESTAMP reads the zone NOW() wrote).
+  $originReady = coreui_memory_origin_ready($pdo);
   $st = $pdo->prepare(
-    'SELECT id, fact, relevance, scope, user_id, character_id, created_at, updated_at, last_used_at '
+    'SELECT id, fact, relevance, scope, user_id, character_id, created_at, updated_at, last_used_at, '
+    . 'UNIX_TIMESTAMP(created_at) AS created_ts, UNIX_TIMESTAMP(updated_at) AS updated_ts'
+    . ($originReady ? ', source_kind, source_session_id ' : ' ')
     . 'FROM ember_memories WHERE ' . $where . ' ORDER BY relevance DESC, updated_at DESC LIMIT ' . $limit
   );
   $st->execute($params);
-  stu_json(['ok' => true, 'items' => $st->fetchAll(PDO::FETCH_ASSOC) ?: []]);
+  $items = $st->fetchAll(PDO::FETCH_ASSOC) ?: [];
+  foreach ($items as &$item) {
+    foreach (['created', 'updated'] as $field) {
+      $ts = $item[$field . '_ts'] ?? null;
+      if (is_numeric($ts) && (float)$ts > 0) $item[$field . '_at'] = gmdate('c', (int)floor((float)$ts));
+      unset($item[$field . '_ts']);
+    }
+  }
+  unset($item);
+  stu_json(['ok' => true, 'items' => coreui_memory_origin_annotate($pdo, $uid, $items), 'origin_ready' => $originReady]);
 }
 
 if ($method !== 'POST') stu_json(['ok' => false, 'error' => 'method_not_allowed'], 405);
@@ -96,14 +111,19 @@ $stExisting = $pdo->prepare(
 );
 $stExisting->execute([$scope, $memoryUserId, $memoryCharacterId, $hash]);
 $existingId = (int)($stExisting->fetchColumn() ?: 0);
+// 0.8.52: an entry the person makes is theirs ('manual'); deleting a chat never takes it along,
+// also when Mara had noted the same in a chat before.
+$originReady = coreui_memory_origin_ready($pdo);
 if ($existingId > 0) {
-  $st = $pdo->prepare('UPDATE ember_memories SET fact = ?, relevance = GREATEST(relevance, ?), updated_at = NOW(), last_used_at = NOW() WHERE id = ?');
+  $st = $pdo->prepare('UPDATE ember_memories SET fact = ?, relevance = GREATEST(relevance, ?), updated_at = NOW(), last_used_at = NOW()'
+    . ($originReady ? ", source_kind = 'manual', source_session_id = NULL" : '') . ' WHERE id = ?');
   $st->execute([$fact, $relevance, $existingId]);
   stu_json(['ok' => true, 'id' => $existingId, 'mode' => 'merge']);
 }
 
-$st = $pdo->prepare(
-  'INSERT INTO ember_memories (fact, relevance, scope, user_id, character_id, fact_hash, last_used_at) VALUES (?, ?, ?, ?, ?, ?, NOW())'
+$st = $pdo->prepare($originReady
+  ? "INSERT INTO ember_memories (fact, relevance, scope, user_id, character_id, fact_hash, last_used_at, source_kind) VALUES (?, ?, ?, ?, ?, ?, NOW(), 'manual')"
+  : 'INSERT INTO ember_memories (fact, relevance, scope, user_id, character_id, fact_hash, last_used_at) VALUES (?, ?, ?, ?, ?, ?, NOW())'
 );
 $st->execute([$fact, $relevance, $scope, $memoryUserId, $memoryCharacterId, $hash]);
 stu_json(['ok' => true, 'id' => (int)$pdo->lastInsertId(), 'mode' => 'insert']);

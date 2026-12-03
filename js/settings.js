@@ -879,6 +879,43 @@
     return 'PERSÖNLICH';
   }
 
+  // 0.8.52: the day a memory was last confirmed, in the viewer's zone (the API sends ISO 8601 in UTC).
+  function memoryDate(item) {
+    var raw = item.updated_at || item.created_at || '';
+    var when = raw ? new Date(raw) : null;
+    if (!when || isNaN(when.getTime())) return '';
+    return when.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  }
+
+  // 0.8.52: where a memory comes from; a chat that still exists and is not archived is a link.
+  function memoryOrigin(item) {
+    var origin = item.origin || {};
+    var el = document.createElement('small');
+    el.className = 'memory-origin';
+    if (origin.kind === 'chat') {
+      var chat = origin.chat;
+      if (chat && chat.id) {
+        var title = '„' + (chat.title || 'Chat') + '“';
+        if (chat.archived) {
+          el.textContent = 'AUS DEM ARCHIVIERTEN CHAT ' + title;
+          return el;
+        }
+        el.appendChild(document.createTextNode('AUS DEM CHAT '));
+        var link = document.createElement('a');
+        link.href = './app.html?session=' + encodeURIComponent(chat.id);
+        link.textContent = title;
+        el.appendChild(link);
+        return el;
+      }
+      el.textContent = origin.chat_deleted ? 'AUS EINEM GELÖSCHTEN CHAT' : 'AUS EINEM CHAT';
+      return el;
+    }
+    if (origin.kind === 'manual') el.textContent = 'VON DIR EINGETRAGEN';
+    else if (origin.kind === 'admin') el.textContent = 'VON EINEM ADMIN EINGETRAGEN';
+    else el.textContent = 'HERKUNFT UNBEKANNT (ÄLTERER EINTRAG)';
+    return el;
+  }
+
   function renderMemories(items) {
     if (!memoryList) return;
     memoryList.innerHTML = '';
@@ -896,9 +933,11 @@
       var fact = document.createElement('p');
       fact.textContent = item.fact || '';
       var meta = document.createElement('small');
-      meta.textContent = memoryScopeLabel(item) + ' // REL.' + String(item.relevance || 1);
+      var date = memoryDate(item);
+      meta.textContent = memoryScopeLabel(item) + ' // REL.' + String(item.relevance || 1) + (date ? ' // ' + date : '');
       body.appendChild(fact);
       body.appendChild(meta);
+      body.appendChild(memoryOrigin(item));
       row.appendChild(body);
       if (item.scope !== 'global') {
         var del = document.createElement('button');

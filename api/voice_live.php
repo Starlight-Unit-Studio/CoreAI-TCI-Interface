@@ -137,6 +137,8 @@ try {
 } catch (Throwable $e) {
   stu_json(['ok' => false, 'error' => 'session_not_found'], 404);
 }
+// 0.8.52: memories from this call record this chat; the memory block marks its own entries.
+ember_mem_chat_session_set($sessionId);
 
 if ($action === 'end') {
   // Mara decides what goes into her long-term memory, after the conversation, as in the chat.
