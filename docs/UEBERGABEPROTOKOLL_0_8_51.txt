@@ -48,8 +48,8 @@ UMSETZUNG
   Auftraege sind, nicht beschreiben, was im Chat bisher passiert ist, und keine Arbeit
   fortgesetzt oder begonnen wird, nur weil sie dort steht.
 - Bestehende Eintraege werden nicht automatisch geloescht (Daten des Betreibers). Loeschen
-  unter Einstellungen > Memory, globale Eintraege als Inhaber oder Admin dort oder unter
-  Admin Core > Memory (global).
+  der eigenen unter Einstellungen > Memory, globale Eintraege als Inhaber oder Admin unter
+  Admin Core > Memory (global); Einstellungen > Memory zeigt globale ohne Loeschknopf.
 - scripts/memory-reflection-selftest.php (neu): laedt die echten Funktionen aus chat.php
   (Tokenizer wie memory-length-selftest.php), nachgebildeter Core und nachgebildete Datenbank
   (SHOW COLUMNS, Einfuegen aufgezeichnet). Prueft Anweisung, Bereich fuer jede Core-Antwort,
@@ -87,7 +87,8 @@ TESTS (IN DIESER SITZUNG AUSGEFUEHRT)
   Native-Preflight auf dem Server.
 
 NAECHSTE SCHRITTE
-- Alte Arbeitsstaende und Testnotizen unter Einstellungen > Memory loeschen.
+- Alte Arbeitsstaende und Testnotizen loeschen: eigene unter Einstellungen > Memory, globale
+  unter Admin Core > Memory (global).
 - Den Datenbank-Auftrag in einem neuen Chat wiederholen: Mara soll nach der Installation
   aufhoeren und danach keine neue Erinnerung zum Auftrag anlegen.
 - Vorschlag des Betreibers fuer spaeter (0.8.52, mit Migration): Herkunftschat je Erinnerung
