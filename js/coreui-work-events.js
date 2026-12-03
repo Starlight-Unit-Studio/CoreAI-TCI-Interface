@@ -338,6 +338,12 @@
         return 'Auch im zweiten Anlauf kam kein gültiger Werkzeugaufruf. Ich habe nichts ausgeführt und sage das in meiner Antwort.';
       case 'Erste Antwort nicht als Arbeitsschritt uebernommen':
         return 'Meine erste Antwort war kein Schritt, den ich direkt ausführen kann. Ich bereite sie mit dem vollen Kontext neu vor.';
+      // #374 (0.8.49): a check that failed in a run with changed files has to pass again before the end.
+      case 'Offene Pruefung vor dem Abschluss':
+        return 'Eine Prüfung ist nach einer Änderung fehlgeschlagen und seitdem nicht bestanden. Bevor ich abschließe, '
+          + 'führe ich sie erneut aus oder nenne, was mich blockiert.';
+      case 'Offene Pruefung wird erneut ausgefuehrt':
+        return 'Ich führe die offene Prüfung jetzt erneut aus. Erst wenn sie bestanden ist, gilt der Auftrag als abgeschlossen.';
       // 0.6.39 (P20.5): Mara's images.
       case 'Bild erzeugt':
         return 'Das Bild ist fertig und hängt an meiner Antwort.';
@@ -638,7 +644,10 @@
     'Angekuendigter Befehl ohne Marker':'Ich habe einen Befehl nur angekündigt',
     'Befehl nach Rueckfrage angefordert':'Ich führe den Befehl jetzt aus',
     'Angekuendigter Befehl blieb ohne Marker':'Befehl nicht ausgeführt',
-    'Erste Antwort nicht als Arbeitsschritt uebernommen':'Ich plane den Arbeitsschritt neu'
+    'Erste Antwort nicht als Arbeitsschritt uebernommen':'Ich plane den Arbeitsschritt neu',
+    // #374 (0.8.49): open checks before the end of a run.
+    'Offene Pruefung vor dem Abschluss':'Offene Prüfung vor dem Abschluss',
+    'Offene Pruefung wird erneut ausgefuehrt':'Ich wiederhole die offene Prüfung'
   };
   function displayTitle(title) {
     var text = String(title || '');

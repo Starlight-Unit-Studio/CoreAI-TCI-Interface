@@ -147,6 +147,10 @@ function coreui_task_protocol_prompt(): string {
     . "Exitcode 0). Fehlt nur noch eine Pruefung, fuehre sie mit einem erlaubten Werkzeug aus; das ist A, "
     . "keine Blockade. C nur, wenn du mit den erlaubten Werkzeugen nicht weiterkommst, etwa weil eine "
     . "Entscheidung der Person fehlt.\n"
+    // #374 (0.8.49): a failed check in a run that changed files has to pass again before DONE.
+    . "Hast du in diesem Auftrag Projektdateien geaendert, muss jede dabei fehlgeschlagene Pruefung (Befehl oder "
+    . "Serverabruf) vor dem Abschluss mit demselben Marker erneut bestanden sein. Ist ein Fehlschlag das erwartete "
+    . "Ergebnis, pruefe so, dass die Pruefung dann Exitcode 0 liefert.\n"
     // 0.8.17: a whole large page in one block ran into the output limit and lost its end marker.
     . "Grosse Dateien schreibst du in Teilen: zuerst ein kurzes, vollstaendiges Grundgeruest, danach je "
     . "Abschnitt ein eigener Aenderungsblock. Jeder Werkzeugblock endet mit seinem Schlussmarker.\n"
@@ -260,5 +264,136 @@ function coreui_task_completion_evidence(array $steps, array $outstandingEdits):
   foreach ($steps as $step) {
     if (!is_array($step) || !isset($step['state'])) return false;
   }
-  return true;
+  // #374 (0.8.49): a check that failed in a run that changed project files must have passed since.
+  return coreui_task_open_checks($steps) === [];
+}
+
+/**
+ * #374 (0.8.49): checks with a clear pass or fail (a command's exit code, a server's HTTP status), and
+ * the tools that change project files. A run that changed files is finished only when every check that
+ * failed in it has passed again since, with the same marker.
+ */
+const COREUI_TASK_CHECK_TOOLS = ['prun', 'pserver_fetch'];
+const COREUI_TASK_CHANGE_TOOLS = ['pfile_write', 'pfile_edit'];
+
+/** The identity of a tool step (pure): the same SHA-256 the task journal stores as input_sha256. */
+function coreui_task_step_key(array $tool): string {
+  return hash('sha256', (string)($tool['tool'] ?? '') . "\n" . (string)($tool['input'] ?? ''));
+}
+
+/**
+ * #374 (0.8.49): the checks that are still open (pure, no words are interpreted).
+ *
+ * $steps in order, each with 'tool', 'state' ('success' or the journal's 'verified' pass; anything else
+ * failed) and 'key' (coreui_task_step_key(); derived from 'input' when missing), optionally 'step' and
+ * 'input'. A check is open when its last run with this identity failed. Only a run that changed a project
+ * file has open checks: a failed test before or after a change ("fixed it") has to pass again, while a
+ * failed probe in a run that only looked or installed something (mariadb --version with exit code 127)
+ * stays an answer, as before. Returns the open checks in the order of their last failure.
+ */
+function coreui_task_open_checks(array $steps): array {
+  $changed = false;
+  $open = [];
+  foreach (array_values($steps) as $i => $step) {
+    if (!is_array($step)) continue;
+    $tool = (string)($step['tool'] ?? '');
+    $passed = in_array((string)($step['state'] ?? ''), ['success', 'verified'], true);
+    if (in_array($tool, COREUI_TASK_CHANGE_TOOLS, true)) {
+      if ($passed) $changed = true;
+      continue;
+    }
+    if (!in_array($tool, COREUI_TASK_CHECK_TOOLS, true)) continue;
+    $key = (string)($step['key'] ?? '');
+    if ($key === '' && array_key_exists('input', $step)) $key = coreui_task_step_key($step);
+    if (preg_match('/^[a-f0-9]{64}$/D', $key) !== 1) continue;
+    unset($open[$key]);
+    if (!$passed) {
+      $open[$key] = ['tool'=>$tool, 'key'=>$key, 'step'=>(int)($step['step'] ?? $i + 1),
+        'input'=>(string)($step['input'] ?? ''), 'outcome'=>(string)($step['outcome'] ?? '')];
+    }
+  }
+  return $changed ? array_values($open) : [];
+}
+
+/** The marker that runs a check again (pure), or '' for an unknown or unusable input. */
+function coreui_task_check_marker(string $tool, string $input): string {
+  $input = trim($input);
+  if ($input === '' || preg_match('~[\r\n]~', $input) === 1) return '';
+  return match ($tool) {
+    'prun' => '[AUSFUEHREN: ' . $input . ']',
+    'pserver_fetch' => '[SERVER_ABRUF: ' . $input . ']',
+    default => '',
+  };
+}
+
+/** How a check ended, from its tool result (pure): "Exitcode 1", "HTTP 500" or ''. */
+function coreui_task_check_outcome(string $tool, string $result): string {
+  if ($tool === 'prun') {
+    $lines = preg_split('~\r?\n~', ltrim($result)) ?: [];
+    $summary = str_starts_with(ltrim($result), 'Befehl: ') ? (string)($lines[1] ?? '') : (string)($lines[0] ?? '');
+    if (preg_match('~Exitcode (-?\d{1,4})\b~', $summary, $m) === 1) return 'Exitcode ' . $m[1];
+    if (preg_match('~Zeitlimit|abgebrochen~iu', $summary) === 1) return 'abgebrochen';
+    return '';
+  }
+  if ($tool === 'pserver_fetch' && preg_match('~^GET [^\n]+: HTTP (\d{3})~', ltrim($result), $m) === 1) {
+    return 'HTTP ' . $m[1];
+  }
+  return '';
+}
+
+/** One open check as the person and the Core read it (pure, bounded). */
+function coreui_task_open_check_line(array $check): string {
+  // One line: a stored command never spans lines, but the text must not break the list it stands in.
+  $input = trim((string)preg_replace('~\s+~u', ' ', (string)($check['input'] ?? '')));
+  if (mb_strlen($input) > 160) $input = mb_substr($input, 0, 157) . '...';
+  $what = $input !== '' ? '`' . str_replace('`', "'", $input) . '`'
+    : (($check['tool'] ?? '') === 'pserver_fetch' ? 'ein Serverabruf' : 'ein Befehl');
+  $details = ['Schritt ' . max(1, (int)($check['step'] ?? 1))];
+  if (($check['outcome'] ?? '') !== '') $details[] = (string)$check['outcome'];
+  return $what . ' (' . implode(', ', $details) . ')';
+}
+
+/**
+ * #374 (0.8.49): the one follow-up when a run that changed files wants to finish with failed checks
+ * (sent to the model only). It names each open check with the marker that runs it again.
+ */
+function coreui_task_open_checks_repair(array $open): string {
+  $lines = [];
+  foreach ($open as $check) {
+    if (!is_array($check)) continue;
+    $marker = coreui_task_check_marker((string)($check['tool'] ?? ''), (string)($check['input'] ?? ''));
+    $lines[] = '- ' . coreui_task_open_check_line($check) . ($marker !== '' ? ': ' . $marker : '');
+  }
+  $one = count($lines) === 1;
+  return "\n\n[CoreAI] Du willst den Auftrag abschliessen, aber in diesem Auftrag wurden Projektdateien geaendert "
+    . ($one ? "und diese Pruefung ist" : "und diese Pruefungen sind")
+    . " zuletzt fehlgeschlagen und seitdem nicht bestanden:\n" . implode("\n", $lines) . "\n"
+    . ($one ? "Fuehre sie jetzt mit genau diesem Marker erneut aus" : "Fuehre sie jetzt nacheinander mit genau diesen Markern erneut aus")
+    . " (behebe vorher die Ursache, falls noetig). Erst wenn " . ($one ? "sie bestanden ist" : "alle bestanden sind")
+    . ", gilt der Auftrag als abgeschlossen. Kannst du " . ($one ? "sie" : "eine davon")
+    . " mit den erlaubten Werkzeugen nicht zum Bestehen bringen, antworte mit " . COREUI_TASK_BLOCKED_OPEN
+    . " und nenne die Ursache. Ist ein Fehlschlag das erwartete Ergebnis, pruefe so, dass die Pruefung dann "
+    . "Exitcode 0 liefert (etwa ! grep -q TODO datei).\n";
+}
+
+/**
+ * Mara's answer when the run is not confirmed as finished (pure): her text, the note and the open checks.
+ * 0.8.18 for a plain answer, 0.8.48 for a DONE text, 0.8.49 for a resumed run's DONE text as well.
+ */
+function coreui_task_unverified_answer(string $answer, array $open): string {
+  $checks = coreui_task_open_checks_note($open);
+  return trim($answer) . "\n\n" . 'Nicht jeder Werkzeugschritt dieses Auftrags ist bestätigt, deshalb gilt er noch nicht '
+    . 'als abgeschlossen. ' . ($checks !== '' ? $checks . ' ' : '')
+    . 'Bereits bestätigte Projektdateien bleiben gespeichert; die Details stehen im Arbeitsweg.';
+}
+
+/** #374 (0.8.49): the open checks in the answer to the person (pure), or '' when there are none. */
+function coreui_task_open_checks_note(array $open): string {
+  $lines = [];
+  foreach ($open as $check) {
+    if (is_array($check)) $lines[] = coreui_task_open_check_line($check);
+  }
+  if ($lines === []) return '';
+  return (count($lines) === 1 ? 'Noch nicht bestanden ist diese Prüfung: ' : 'Noch nicht bestanden sind diese Prüfungen: ')
+    . implode('; ', $lines) . '.';
 }

@@ -910,6 +910,96 @@ loop_test(str_contains($protocol, 'Geprueft heisst: ein Werkzeug hat es bestaeti
   && str_contains($protocol, 'Fehlt nur noch eine Pruefung, fuehre sie mit einem erlaubten Werkzeug aus; das ist A, keine Blockade') && str_contains($protocol, 'Grosse Dateien schreibst du in Teilen'),
   'checking is work, not a blocker; large files are written in parts');
 
+// #374 (0.8.49): open checks (pure). A check is open when its last run failed in a run that changed files.
+$ck = static fn(string $tool, string $input, string $state, int $step, string $outcome = ''): array
+  => ['tool'=>$tool, 'state'=>$state, 'key'=>coreui_task_step_key(['tool'=>$tool, 'input'=>$input]), 'step'=>$step]
+    + (in_array($tool, COREUI_TASK_CHECK_TOOLS, true) ? ['input'=>$input, 'outcome'=>$outcome] : []);
+$chW = $ck('pfile_write', "app.js\nx", 'success', 1);
+$failT = $ck('prun', 'npm test', 'error', 2, 'Exitcode 1');
+$passT = $ck('prun', 'npm test', 'success', 4, 'Exitcode 0');
+$ls = $ck('prun', 'ls', 'success', 3, 'Exitcode 0');
+$openOf = static fn(array $steps): array => array_map(static fn(array $c): string => $c['input'] . '@' . $c['step'],
+  coreui_task_open_checks($steps));
+loop_test(coreui_task_step_key(['tool'=>'prun', 'input'=>'npm test']) === hash('sha256', "prun\nnpm test")
+    && (!function_exists('coreui_task_journal_tool_sha')
+      || coreui_task_step_key(['tool'=>'prun', 'input'=>'npm test']) === coreui_task_journal_tool_sha(['tool'=>'prun', 'input'=>'npm test'])),
+  'the step key is the identity the task journal stores');
+loop_test($openOf([$chW, $failT, $ls]) === ['npm test@2']
+    && $openOf([$chW, $failT, $ls, $passT]) === []
+    && $openOf([$failT, $chW]) === ['npm test@2']
+    && $openOf([$chW, $passT, $failT]) === ['npm test@2']
+    && $openOf([$failT, $ls]) === [] && $openOf([$ck('prun', 'mariadb --version', 'error', 1, 'Exitcode 127'), $ls]) === []
+    && $openOf([$ck('pfile_edit', 'app.js', 'error', 1), $failT]) === []
+    && $openOf([$chW, $failT, $ck('prun', 'npm install && npm test', 'success', 3)]) === ['npm test@2']
+    && $openOf([$chW, $ck('pserver_fetch', '/', 'error', 2, 'HTTP 500'), $ck('pserver_fetch', '/', 'success', 3)]) === []
+    && $openOf([$chW, $ck('pserver_fetch', '/api', 'error', 2, 'HTTP 500')]) === ['/api@2']
+    && $openOf([$chW, $ck('pproc_start', 'node app.js', 'error', 2), $ck('pserver_start', '8000 x', 'info', 3)]) === []
+    && $openOf([$chW, $failT, $ck('prun', 'npm test', 'error', 5, 'Exitcode 2')]) === ['npm test@5']
+    && $openOf([$chW, $failT, $ck('prun', 'node --check a.js', 'error', 3)]) === ['npm test@2', 'node --check a.js@3'],
+  'open checks: a failed check in a run with a change stays open until the same check passes: '
+    . json_encode($openOf([$chW, $failT, $ls])));
+// The journal's stored steps carry only tool, state and key ('verified' counts as passed).
+loop_test(coreui_task_open_checks([['tool'=>'pfile_write', 'state'=>'verified', 'key'=>str_repeat('1', 64), 'step'=>1],
+      ['tool'=>'prun', 'state'=>'error', 'key'=>str_repeat('2', 64), 'step'=>2],
+      ['tool'=>'prun', 'state'=>'verified', 'key'=>str_repeat('3', 64), 'step'=>3]])
+    === [['tool'=>'prun', 'key'=>str_repeat('2', 64), 'step'=>2, 'input'=>'', 'outcome'=>'']]
+    && coreui_task_open_checks([['tool'=>'pfile_write', 'state'=>'verified'], ['tool'=>'prun', 'state'=>'error', 'key'=>'kaputt']]) === []
+    && coreui_task_open_checks([['tool'=>'pfile_write', 'state'=>'success'], ['tool'=>'prun', 'state'=>'error', 'input'=>'npm test']])
+      [0]['key'] === coreui_task_step_key(['tool'=>'prun', 'input'=>'npm test']),
+  'open checks from stored receipts: verified passes, an invalid key is ignored, a key is derived from the input');
+loop_test(!coreui_task_completion_evidence([$chW, $failT, $ls], [])
+    && coreui_task_completion_evidence([$chW, $failT, $ls, $passT], [])
+    && coreui_task_completion_evidence([$ck('prun', 'mariadb --version', 'error', 1), $ls], []),
+  'completion evidence needs every open check passed again');
+loop_test(coreui_task_check_marker('prun', ' npm test ') === '[AUSFUEHREN: npm test]'
+    && coreui_task_check_marker('pserver_fetch', '/api') === '[SERVER_ABRUF: /api]'
+    && coreui_task_check_marker('prun', "a\nb") === '' && coreui_task_check_marker('pfile_write', 'x') === ''
+    && coreui_task_check_marker('prun', '') === '',
+  'the marker that reruns a check');
+loop_test(coreui_task_check_outcome('prun', "Befehl: npm test\nBeendet mit Exitcode 1 in 2 s.\nExitcode 0 erwartet") === 'Exitcode 1'
+    && coreui_task_check_outcome('prun', "Befehl: sleep 999\nNach 120 s abgebrochen (Zeitlimit).") === 'abgebrochen'
+    && coreui_task_check_outcome('prun', "Befehl: echo Exitcode 3\nWartet auf den Sandbox-Dienst.") === ''
+    && coreui_task_check_outcome('pserver_fetch', "GET /api: HTTP 500 (text/plain)\nFehler") === 'HTTP 500'
+    && coreui_task_check_outcome('pfile_read', 'Exitcode 1') === '',
+  'how a check ended comes from the summary line only');
+$longCmd = 'echo ' . str_repeat('x', 300) . ' `id`';
+$noteTwo = coreui_task_open_checks_note([['tool'=>'prun', 'input'=>'npm test', 'step'=>2, 'outcome'=>'Exitcode 1'],
+  ['tool'=>'pserver_fetch', 'input'=>'', 'step'=>4, 'outcome'=>'HTTP 500']]);
+loop_test(coreui_task_open_checks_note([]) === ''
+    && coreui_task_open_checks_note([['tool'=>'prun', 'input'=>'npm test', 'step'=>2, 'outcome'=>'Exitcode 1']])
+      === 'Noch nicht bestanden ist diese Prüfung: `npm test` (Schritt 2, Exitcode 1).'
+    && $noteTwo === 'Noch nicht bestanden sind diese Prüfungen: `npm test` (Schritt 2, Exitcode 1); ein Serverabruf (Schritt 4, HTTP 500).'
+    && mb_strlen(coreui_task_open_check_line(['tool'=>'prun', 'input'=>$longCmd, 'step'=>1])) < 200
+    && !str_contains(coreui_task_open_check_line(['tool'=>'prun', 'input'=>'a `b`', 'step'=>1]), '`b`'),
+  'the note names each open check, bounded and without breaking the code span: ' . $noteTwo);
+$checkRepair = coreui_task_open_checks_repair([['tool'=>'prun', 'input'=>'npm test', 'step'=>2, 'outcome'=>'Exitcode 1'],
+  ['tool'=>'prun', 'input'=>"a\nb", 'step'=>3, 'outcome'=>'']]);
+$oneRepair = coreui_task_open_checks_repair([['tool'=>'prun', 'input'=>'npm test', 'step'=>2, 'outcome'=>'Exitcode 1']]);
+loop_test(str_contains($checkRepair, "- `npm test` (Schritt 2, Exitcode 1): [AUSFUEHREN: npm test]\n- `a b` (Schritt 3)\n")
+    && !str_contains($checkRepair, '[AUSFUEHREN: a')
+    && str_contains($checkRepair, 'diese Pruefungen sind zuletzt fehlgeschlagen')
+    && str_contains($checkRepair, 'Fuehre sie jetzt nacheinander mit genau diesen Markern erneut aus')
+    && str_contains($oneRepair, 'diese Pruefung ist zuletzt fehlgeschlagen und seitdem nicht bestanden:')
+    && str_contains($oneRepair, 'Fuehre sie jetzt mit genau diesem Marker erneut aus')
+    && str_contains($oneRepair, 'Erst wenn sie bestanden ist, gilt der Auftrag als abgeschlossen.')
+    && str_contains($checkRepair, COREUI_TASK_BLOCKED_OPEN) && str_contains($checkRepair, 'Exitcode 0 liefert'),
+  'the follow-up names each check with the marker that reruns it, never an unusable marker');
+loop_test(str_contains($protocol, 'muss jede dabei fehlgeschlagene Pruefung (Befehl oder Serverabruf) vor dem Abschluss mit demselben Marker erneut bestanden sein'),
+  'the protocol states the rule for open checks');
+loop_test(coreui_task_unverified_answer(' Fertig. ', []) === "Fertig.\n\nNicht jeder Werkzeugschritt dieses Auftrags ist bestätigt, "
+      . 'deshalb gilt er noch nicht als abgeschlossen. Bereits bestätigte Projektdateien bleiben gespeichert; die Details stehen im Arbeitsweg.'
+    && coreui_task_unverified_answer('Fertig.', [['tool'=>'prun', 'input'=>'', 'step'=>2, 'outcome'=>'']])
+      === "Fertig.\n\nNicht jeder Werkzeugschritt dieses Auftrags ist bestätigt, deshalb gilt er noch nicht als abgeschlossen. "
+        . 'Noch nicht bestanden ist diese Prüfung: ein Befehl (Schritt 2). Bereits bestätigte Projektdateien bleiben gespeichert; '
+        . 'die Details stehen im Arbeitsweg.',
+  'an unconfirmed answer: Mara\'s text, the note and a stored open check (only its step is known)');
+// A resumed run's DONE without the journal's confirmation shows the same answer (before: a generic sentence).
+$streamSource = (string)file_get_contents(dirname(__DIR__) . '/api/console_stream.php');
+loop_test(str_contains($streamSource, "\$reply=coreui_task_unverified_answer((string)\$decision['text'],\n"
+      . "          coreui_task_journal_open_checks(\$pdo,(int)\$uid,\$sessionId,\$agentRunId) ?? []);")
+    && !str_contains($streamSource, 'Der gespeicherte Projektstand reicht noch nicht'),
+  'the resumed run\'s unconfirmed DONE shows Mara\'s text with the stored open checks');
+
 // End to end: the cut page is repaired into a small skeleton, the run goes on and completes.
 $cutReplies = [$cutPage, "[DATEI_NEU: guestbook.html]\n<h1>Gaestebuch</h1>\n[/DATEI_NEU]",
   $taskDone('Das Gaestebuch hat ein Grundgeruest.')];

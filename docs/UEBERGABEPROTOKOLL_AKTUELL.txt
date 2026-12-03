@@ -1,3 +1,13 @@
+COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 03.12.2026
+Version main: 0.8.48, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.49).
+ZIEL 0.8.49 (#374): in einem Auftrag mit Dateiaenderung muss jede darin
+fehlgeschlagene Pruefung (Befehl, Serverabruf) erneut bestanden sein, bevor
+er als abgeschlossen gilt; einmalige Nachfrage an Mara; gleiche Regel im
+Aufgabenjournal fuer wieder aufgenommene Laeufe. Keine Migration.
+Dokument: docs/UEBERGABEPROTOKOLL_0_8_49.txt.
+Naechster Schritt: einen Auftrag mit fehlschlagendem Test an Mara geben.
+Nach Merge naechste Version 0.8.50.
+--- VORHERIGER STAND ---
 COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 02.12.2026
 Version main: 0.8.47, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.48).
 ZIEL 0.8.48: der Selbsttest der Arbeitsumgebung im Preflight pausiert und

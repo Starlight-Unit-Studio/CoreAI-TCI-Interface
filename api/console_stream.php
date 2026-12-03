@@ -693,8 +693,10 @@ try {
         $reply=(string)$decision['text'];
       } else {
         $GLOBALS['COREUI_AGENT_TASK_OUTCOME']='interrupted';
-        $reply='Der gespeicherte Projektstand reicht noch nicht fuer einen bestaetigten '
-          . 'Abschluss. Bereits gepruefte Dateien sind erhalten; die Aufgabe bleibt offen.';
+        // #374 (0.8.49): Mara's DONE text with the note and the checks still open in the stored receipts
+        // (before, a generic sentence replaced it).
+        $reply=coreui_task_unverified_answer((string)$decision['text'],
+          coreui_task_journal_open_checks($pdo,(int)$uid,$sessionId,$agentRunId) ?? []);
       }
     } elseif ($decision['kind']==='blocked') {
       $GLOBALS['COREUI_AGENT_TASK_OUTCOME']='interrupted';
