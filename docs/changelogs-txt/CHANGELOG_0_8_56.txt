@@ -1,0 +1,135 @@
+COREAI: TCI INTERFACE // CHANGELOG 0.8.56
+Datum: 03.12.2026
+
+ANMELDEN FUER MARA, NACH DEN REFERENZ-SCREENSHOTS
+- Verlangt eine Seite eine Anmeldung, haelt Mara an und zeigt unter der
+  Vorschau ihres Browsers eine Anmeldekarte, in jedem Chat.
+- Die Karte nennt die Seite und zeigt deren eigene Felder mit ihren
+  Beschriftungen (E-Mail, Benutzername, Passwort, Telefon, Text).
+- Die Person traegt ihre Angaben ein und waehlt "Anmelden". Mara fuellt sie
+  in die Seite, schickt das Formular ab und setzt ihre Aufgabe selbst fort.
+- "Selbst steuern" gibt der Person stattdessen die Seite, "Ohne Anmeldung
+  weiter" laesst Mara ohne das Konto weitermachen.
+- Hat eine Anmeldung nicht geklappt, kommt die Karte mit einem Hinweis
+  zurueck.
+- Eine Registrierung ist keine Anmeldung: Mara legt nie ein Konto an.
+
+MARA OEFFNET DIE ANMELDUNG SELBST
+- Braucht ihre Aufgabe ein Konto auf der offenen Seite, kann ihr Core jetzt
+  mit login antworten; Mara folgt dem Anmelde-Link der Seite und zeigt die
+  Karte.
+- Ein Anmeldekasten auf einer gewoehnlichen Seite haelt sie nicht auf, nur
+  eine Anmeldeseite oder eine Seite, die die Anmeldung verlangt.
+
+"AKTION ERFORDERLICH" FUER CAPTCHA, CODE UND PASSKEY
+- Bei einer Pruefung, einem Bestaetigungscode oder einer Passkey-Abfrage
+  legt sich ein Hinweis ueber die Vorschau, mit "Verifizierung abschliessen"
+  und "Ohne diese Pruefung weiter".
+- Eine Pruefseite, die sich selbst loest, bekommt zuerst fuenf Sekunden.
+- Mit "Verifizierung abschliessen" steuert die Person die Seite:
+  - ein Klick ins Bild klickt dort,
+  - Tippen geht in die Seite (Tastenkombinationen bleiben beim eigenen
+    Browser),
+  - das Mausrad scrollt,
+  - eine Leiste bietet ein Textfeld, Enter, Ruecktaste, Tab und Scrollen
+    fuer das Handy.
+- Waehrend die Person steuert, kommt das Bild etwa zweimal pro Sekunde.
+- "Kontrolle zurueckgeben" laesst Mara weitermachen.
+
+WERTE NUR FUER DEN BROWSER
+- Jede Pause bekommt einen eigenen X25519-Schluessel im Speicher des
+  Workers.
+- Der Chat versiegelt jeden Wert sofort fuer genau diese Pause (X25519,
+  HKDF-SHA256, AES-256-GCM). Klicks, Scrollen und einzelne Tasten tragen
+  kein Geheimnis.
+- Gespeicherte Zeilen lassen sich nach der Pause nicht mehr oeffnen; der
+  Worker loescht jede Zeile, sobald er sie gelesen hat, und alle am Ende der
+  Aufgabe.
+- Werte erreichen nie den Core, den Chatverlauf, das Gedaechtnis, die
+  Statuszeilen, die Schritte, das Ergebnis oder ein Log: dort steht •••.
+  Felder mit einem Wert sind in jedem Bild abgedeckt; geht das nicht, wird
+  kein Bild gesendet.
+- Die Felder der Karte werden geleert, sobald die Person sendet.
+
+WARTEN, OHNE ZU BLOCKIEREN
+- Waehrend Mara auf die Person wartet, gibt sie ihren Core fuer andere
+  Chats frei; das Warten zaehlt nicht gegen die Schritte der Recherche.
+- Sie wartet hoechstens 10 Minuten je Pause und 15 Minuten je Aufgabe,
+  hoechstens viermal. Eine Seite, die die Person uebersprungen hat, fragt
+  sie in derselben Aufgabe nicht noch einmal.
+- Die verbleibende Zeit steht auf der Karte.
+
+RECHTE AUF DEM SERVER
+- Wer Research (Playwright) nutzen darf, darf sich anmelden und steuern.
+  Ist Playwright fuer das Konto aus (Betreiberschalter, Kontorichtlinie,
+  Gastschalter, Lockdown oder die eigene Einstellung), wird die Karte
+  abgelehnt.
+- Jede Eingabe prueft der Server fuer Konto, Chat, Auftrag und die aktuelle
+  Pause; kein Konto erreicht den Browser eines anderen.
+- Beide nginx-Vorlagen lassen den neuen Endpunkt console_browse_input.php
+  zu.
+
+EINE AUSGEBLENDETE LIVE-ANSICHT ERSCHEINT
+- Ist die Live-Ansicht ausgeschaltet, erscheint die Karte trotzdem, wenn
+  Mara die Person braucht, und beginnt mit dem neuesten Bild.
+- Der wartende Chat verbraucht dabei sein Abfragebudget nicht.
+
+SUCHENDPUNKT BLEIBT BEIM UPDATE ERHALTEN
+- Ein Update und ein neuer Lauf des Setup-Einzeilers nehmen den
+  Suchendpunkt jetzt aus api/config.local.php (STU_EMBER_WEB_URL), der
+  Datei, die PHP und der Browser-Worker lesen, und schreiben ihn nach
+  var/compose.env; beide Dateien stimmen so ueberein.
+- Vorher wurde var/compose.env immer aus seinem eigenen gespeicherten Wert
+  oder dem Standard mit Port 18889 neu geschrieben, egal was in
+  api/config.local.php stand.
+- Das Update-Log nennt den Endpunkt und woher er kommt.
+- Ein ausdruecklich gesetztes COREUI_SEARXNG_URL fuer diesen Lauf gewinnt
+  weiterhin; Zugangsdaten in einer Adresse landen nie im Log.
+- Der Compose-Preflight warnt, wenn beide Dateien verschiedene Endpunkte
+  nennen.
+
+HANDBUECHER
+- Benutzerhandbuch (Research) und Maras Handbuch (coreai.browser, neu
+  coreai.browser_login) beschreiben Anmeldekarte, "Aktion erforderlich" und
+  das Steuern, mit der ehrlichen Grenze, dass ein Passkey auf dem eigenen
+  Geraet der Person im Browser des Servers nicht funktioniert.
+
+TESTS
+- browse-handoff-selftest.py: neu.
+  - Versiegeln zwischen PHP und Worker mit echtem PHP-Rundlauf, Eingaben,
+    Tresor fuer die Werte, die Aktion login.
+  - Die Pause in der Datenbank (DbHandoff auf SQLite): Karte, Schluessel und
+    Ende veroeffentlicht, Core frei, nur Eingaben dieser Person und dieser
+    Pause, jede Zeile sofort geloescht, Core zurueck.
+  - Echte Chromium-Laeufe gegen lokale Testseiten: Anmeldekarte mit den
+    Feldern der Seite, Werte nur in der Seite und ueberall sonst
+    geschwaerzt, abgedeckte Felder in Bildern, Anmeldepflicht, Ueberspringen,
+    Uebernahme, CAPTCHA und Code durch die Person, Registrierung und
+    gewoehnliche Anmeldekaesten, Zeitablauf.
+- browse-input-selftest.php: neu.
+  - Der echte Eingabe-Endpunkt in eigenen PHP-Prozessen gegen eine
+    Testdatenbank: Methode, CSRF, Chat, Playwright genau dieses Kontos,
+    Auftrag eines anderen Kontos oder Chats, beendeter Auftrag oder keine
+    Pause, falsche oder abgelaufene Pause, eine Eingabe, die die Pause nicht
+    annimmt, kaputter Schluessel, Rueckstau, Datenbankfehler (nur die
+    Klasse im Log).
+  - Werte werden nie beantwortet, geloggt oder im Klartext gespeichert.
+- browse-takeover-ui-selftest.cjs: neu.
+  - Chromium mit den echten Stylesheets und dem echten Kartencode: Felder
+    als Text, einmal gesendet und sofort geleert, der Hinweis, Steuern per
+    Klick, Tippen, Mausrad und Leiste, Eingaben nacheinander (Text vor
+    Enter), Escape bleibt beim Steuern, die ausgeblendete Ansicht.
+  - Tag- und Nachtdesign auf Handy und Desktop mit lesbarem Kontrast und
+    40 px grossen Knoepfen.
+- search-endpoint-selftest.py: neu; die Wahl des Endpunkts im Installer in
+  18 Laeufen gegen temporaere Installationen.
+- session-selftest.php und account-delete-selftest.php pruefen auf der
+  Datenbank, dass das Loeschen eines Chats oder Kontos die Eingaben
+  mitnimmt.
+- In beiden Preflights registriert (mit Chromium-Lauf im Browser-Container
+  oder in der nativen venv, Migration 061 und PHP sodium) und im neuen
+  Workflow browser-handoff.yml.
+
+Migration 061 (Wartespalten in stu_ember_browse_jobs, stu_ember_browse_inputs).
+Das Browser-Image braucht das Python-Paket cryptography; das Update installiert es.
+Modelfile, SYSTEM-Prompt und Ollama unveraendert.

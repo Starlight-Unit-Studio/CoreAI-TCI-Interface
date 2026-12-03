@@ -4048,17 +4048,75 @@
   // einem Netzfehler an der letzten Stelle fort.
   var BROWSE_RECONNECT_MAX = 6;
 
-  function browseStreamUrl(jobId, sessionId, afterFrame, afterStep, visible) {
+  // 0.8.56: latest holt nur das neueste Bild (eine eben eingeblendete Ansicht braucht keinen Verlauf).
+  function browseStreamUrl(jobId, sessionId, afterFrame, afterStep, visible, latest) {
     return API_BASE + '/console_browse_stream.php?job_id=' + (jobId | 0)
       + '&session_id=' + encodeURIComponent(String(sessionId || ''))
       + '&after_frame=' + Math.max(0, Number(afterFrame) || 0)
       + '&after_step=' + Math.max(0, Number(afterStep) || 0)
-      + (visible ? '' : '&steps_only=1');
+      + (visible ? '' : '&steps_only=1')
+      + (latest ? '&latest=1' : '');
   }
 
   function browseThinkLabel(seconds) {
     var s = Math.max(0, Math.floor(Number(seconds) || 0));
     return s < 60 ? s + ' s' : Math.floor(s / 60) + ' min ' + (s % 60) + ' s';
+  }
+
+  // 0.8.56: Mara braucht die Person (Anmeldung, Pruefung, Uebernahme). Was die Person eingibt, geht
+  // an console_browse_input.php; der Server versiegelt es fuer genau diese Pause des Browsers. Es
+  // geht nie an Mara, nie in den Chat, und die Felder der Karte sind gleich nach dem Senden leer.
+  var BROWSE_INPUT_KEYS = ['Enter', 'Backspace', 'Delete', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft',
+    'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'];
+  var BROWSE_TEXT_MAX = 200;
+  var BROWSE_SCROLL_MAX = 2400;
+
+  function browseWaitLabel(seconds) {
+    var s = Math.max(0, Math.floor(Number(seconds) || 0));
+    return 'noch ' + Math.floor(s / 60) + ':' + (s % 60 < 10 ? '0' : '') + (s % 60);
+  }
+
+  function browseFieldLabel(field) {
+    var label = String((field && field.label) || '').trim();
+    if (label) return label;
+    var type = String((field && field.type) || 'text');
+    if (type === 'password') return 'Passwort';
+    if (type === 'email') return 'E-Mail-Adresse';
+    if (type === 'username') return 'Benutzername';
+    if (type === 'tel') return 'Telefonnummer';
+    return 'Eingabe';
+  }
+
+  function browseVerifyText(wait) {
+    var host = String((wait && wait.host) || '') || 'Die Seite';
+    if (wait && wait.reason === 'code') return host + ' fragt nach einem Bestätigungscode.';
+    if (wait && wait.reason === 'passkey') return host + ' möchte einen Passkey.';
+    return host + ' möchte prüfen, ob hier ein Mensch ist.';
+  }
+
+  function browseInputError(error) {
+    var code = String((error && error.message) || '');
+    if (code === 'browse_not_waiting' || code === 'browse_job_not_found') return 'Die Pause ist schon vorbei.';
+    if (code === 'browse_not_allowed') return 'Der Browser ist für dein Konto nicht freigegeben.';
+    if (code === 'browse_input_backlog') return 'Zu viele Eingaben auf einmal. Einen Moment, bitte.';
+    return 'Das kam nicht an. Bitte versuche es noch einmal.';
+  }
+
+  function postBrowseInput(jobId, sessionId, seq, body) {
+    var payload = {session_id: String(sessionId || ''), job_id: jobId | 0, seq: seq | 0};
+    Object.keys(body || {}).forEach(function (key) { payload[key] = body[key]; });
+    return fetch(API_BASE + '/console_browse_input.php', {
+      method: 'POST',
+      credentials: 'include',
+      cache: 'no-store',
+      headers: {'Content-Type': 'application/json', 'X-CoreUI-CSRF': state.csrfToken},
+      body: JSON.stringify(payload)
+    }).then(function (response) {
+      return response.json().catch(function () { return {}; }).then(function (data) {
+        if (!response.ok || !data || !data.ok) throw new Error((data && data.error) || ('HTTP ' + response.status));
+        return data;
+      });
+    });
   }
 
   function openBrowseWindow(jobId, sessionId, showLive, turnId, runKey) {
@@ -4074,17 +4132,13 @@
       panel.hidden = true;
       content.appendChild(panel);
     }
-    var head        = panel.querySelector('.browse-live-state');
-    var urlLabel    = panel.querySelector('.browse-live-url');
-    var status      = panel.querySelector('.browse-live-status');
-    var shot        = panel.querySelector('.browse-live-shot');
-    var placeholder = panel.querySelector('.browse-live-placeholder');
-    var placeholderText = panel.querySelector('.browse-live-placeholder strong');
-    var cursor      = panel.querySelector('.browse-ghost-cursor');
-    var think       = panel.querySelector('.browse-live-think');
-    var sizeButton  = panel.querySelector('.browse-live-size');
-    var stage       = panel.querySelector('.browse-live-stage');
     var assistant   = state.assistantName || 'Mara';
+    // 0.8.56: die Teile der Karte werden neu gebunden, wenn eine ausgeblendete Ansicht erscheint,
+    // weil Mara die Person braucht.
+    var head, urlLabel, status, shot, placeholder, placeholderText, cursor, think, sizeButton, stage;
+    var thinkText, thinkTime;
+    var loginBox, loginForm, loginFields, loginSite, loginTitle, loginNote, loginState, loginGo, loginSelf, loginSkip;
+    var veil, veilText, steerBar, steerForm, steerText, steerSkip, steerDone, steerState;
     // 0.5.79: kompakt im Chat, auf Wunsch gross. 0.8.55: gross heisst ueber dem Chat (wie in der
     // Vorlage). Die Karte selbst wandert in die Ebene und danach an ihren Platz zurueck, so bleiben
     // Stream, Bilder und Cursor dieselben.
@@ -4092,7 +4146,30 @@
     var home = null;
     var focusBefore = null;
     function onOverlayKey(event) {
-      if (event.key === 'Escape') { event.preventDefault(); setExpanded(false); }
+      // 0.8.56: waehrend die Person steuert, gehoert Escape der Seite; schliessen geht ueber den Knopf.
+      if (event.key === 'Escape' && !steering) { event.preventDefault(); setExpanded(false); }
+    }
+    function stageRole() {
+      if (!stage) return;
+      var big = panel.classList.contains('expanded');
+      if (!big && veil && !veil.hidden) {
+        // Die Knoepfe von "Aktion erforderlich" liegen im Bild: das Bild selbst ist dann kein Knopf.
+        stage.removeAttribute('role');
+        stage.removeAttribute('tabindex');
+        stage.removeAttribute('aria-label');
+      } else if (!big) {
+        stage.setAttribute('role', 'button');
+        stage.setAttribute('tabindex', '0');
+        stage.setAttribute('aria-label', 'Browser groß anzeigen');
+      } else if (steering) {
+        stage.setAttribute('role', 'application');
+        stage.setAttribute('tabindex', '0');
+        stage.setAttribute('aria-label', 'Browser steuern: ins Bild klicken, tippen, mit dem Mausrad scrollen');
+      } else {
+        stage.removeAttribute('role');
+        stage.removeAttribute('tabindex');
+        stage.removeAttribute('aria-label');
+      }
     }
     function setExpanded(big) {
       if (big === panel.classList.contains('expanded')) return;
@@ -4105,10 +4182,7 @@
         sizeButton.setAttribute('aria-label', sizeButton.title);
         sizeButton.setAttribute('aria-pressed', big ? 'true' : 'false');
       }
-      if (stage) {
-        if (big) { stage.removeAttribute('role'); stage.removeAttribute('tabindex'); stage.removeAttribute('aria-label'); }
-        else { stage.setAttribute('role', 'button'); stage.setAttribute('tabindex', '0'); stage.setAttribute('aria-label', 'Browser groß anzeigen'); }
-      }
+      stageRole();
       if (big) {
         home = document.createComment('browse-live');
         if (panel.parentNode) panel.parentNode.insertBefore(home, panel);
@@ -4123,9 +4197,11 @@
         overlay.appendChild(panel);
         document.body.appendChild(overlay);
         document.addEventListener('keydown', onOverlayKey);
-        if (sizeButton) sizeButton.focus();
+        if (steering && stage) stage.focus();
+        else if (sizeButton) sizeButton.focus();
         return;
       }
+      steerOpened = false;
       document.removeEventListener('keydown', onOverlayKey);
       // Zurueck an den Platz im Chat; ist die Zeile inzwischen ersetzt, endet die Karte hier.
       if (home && home.parentNode) home.parentNode.replaceChild(panel, home);
@@ -4136,24 +4212,399 @@
       if (focusBefore && focusBefore.isConnected && typeof focusBefore.focus === 'function') focusBefore.focus();
       focusBefore = null;
     }
-    if (sizeButton) sizeButton.addEventListener('click', function (event) {
-      if (event && event.stopPropagation) event.stopPropagation();
-      setExpanded(!panel.classList.contains('expanded'));
-    });
-    // Ein Tipp auf die Vorschau oeffnet sie gross (Enter und Leertaste ebenso).
-    if (stage) {
-      stage.addEventListener('click', function () {
-        if (!panel.classList.contains('expanded')) setExpanded(true);
+    function bindPanel() {
+      head            = panel.querySelector('.browse-live-state');
+      urlLabel        = panel.querySelector('.browse-live-url');
+      status          = panel.querySelector('.browse-live-status');
+      shot            = panel.querySelector('.browse-live-shot');
+      placeholder     = panel.querySelector('.browse-live-placeholder');
+      placeholderText = panel.querySelector('.browse-live-placeholder strong');
+      cursor          = panel.querySelector('.browse-ghost-cursor');
+      think           = panel.querySelector('.browse-live-think');
+      sizeButton      = panel.querySelector('.browse-live-size');
+      stage           = panel.querySelector('.browse-live-stage');
+      thinkText       = panel.querySelector('.browse-think-text');
+      thinkTime       = panel.querySelector('.browse-think-time');
+      loginBox        = panel.querySelector('.browse-live-login');
+      loginForm       = panel.querySelector('.browse-login-form');
+      loginFields     = panel.querySelector('.browse-login-fields');
+      loginSite       = panel.querySelector('.browse-login-site');
+      loginTitle      = panel.querySelector('.browse-login-title');
+      loginNote       = panel.querySelector('.browse-login-note');
+      loginState      = panel.querySelector('.browse-login-state');
+      loginGo         = panel.querySelector('.browse-login-go');
+      loginSelf       = panel.querySelector('.browse-login-self');
+      loginSkip       = panel.querySelector('.browse-login-skip');
+      veil            = panel.querySelector('.browse-live-veil');
+      veilText        = panel.querySelector('.browse-veil-text');
+      steerBar        = panel.querySelector('.browse-live-steer');
+      steerForm       = panel.querySelector('.browse-steer-form');
+      steerText       = panel.querySelector('.browse-steer-text');
+      steerSkip       = panel.querySelector('.browse-steer-skip');
+      steerDone       = panel.querySelector('.browse-steer-done');
+      steerState      = panel.querySelector('.browse-steer-state');
+      if (sizeButton) sizeButton.addEventListener('click', function (event) {
+        if (event && event.stopPropagation) event.stopPropagation();
+        setExpanded(!panel.classList.contains('expanded'));
       });
-      stage.addEventListener('keydown', function (event) {
-        if ((event.key === 'Enter' || event.key === ' ') && !panel.classList.contains('expanded')) {
-          event.preventDefault();
-          setExpanded(true);
-        }
+      // Ein Tipp auf die Vorschau oeffnet sie gross (Enter und Leertaste ebenso). 0.8.56: gross und
+      // waehrend die Person steuert, geht der Klick an die Seite.
+      if (stage) {
+        stage.addEventListener('click', function (event) {
+          if (!panel.classList.contains('expanded')) { setExpanded(true); return; }
+          if (steering) steerClick(event);
+        });
+        stage.addEventListener('keydown', function (event) {
+          if (!panel.classList.contains('expanded')) {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              setExpanded(true);
+            }
+            return;
+          }
+          if (steering) steerKey(event);
+        });
+        stage.addEventListener('wheel', function (event) {
+          if (steering && panel.classList.contains('expanded')) steerWheel(event);
+        }, {passive: false});
+      }
+      if (loginForm) loginForm.addEventListener('submit', sendLogin);
+      if (loginSelf) loginSelf.addEventListener('click', startSteering);
+      if (loginSkip) loginSkip.addEventListener('click', function () { sendPerson({kind: 'skip'}, assistant + ' macht ohne Anmeldung weiter …'); });
+      var veilGo = panel.querySelector('.browse-veil-go');
+      var veilSkip = panel.querySelector('.browse-veil-skip');
+      if (veilGo) veilGo.addEventListener('click', function (event) { event.stopPropagation(); startSteering(); });
+      if (veilSkip) veilSkip.addEventListener('click', function (event) {
+        event.stopPropagation();
+        sendPerson({kind: 'skip'}, assistant + ' macht ohne diese Prüfung weiter …');
+      });
+      if (veil) veil.addEventListener('keydown', function (event) { event.stopPropagation(); });
+      if (steerForm) steerForm.addEventListener('submit', function (event) {
+        event.preventDefault();
+        var text = steerText ? String(steerText.value || '') : '';
+        if (steerText) steerText.value = '';
+        if (text) sendSteer({kind: 'text', text: text.slice(0, BROWSE_TEXT_MAX)});
+        else if (steerText) steerText.focus();
+      });
+      Array.prototype.forEach.call(panel.querySelectorAll('[data-browse-key]'), function (button) {
+        button.addEventListener('click', function () {
+          flushTyped();
+          sendSteer({kind: 'key', key: button.getAttribute('data-browse-key')});
+        });
+      });
+      Array.prototype.forEach.call(panel.querySelectorAll('[data-browse-scroll]'), function (button) {
+        button.addEventListener('click', function () {
+          sendSteer({kind: 'scroll', dy: Number(button.getAttribute('data-browse-scroll')) || 0});
+        });
+      });
+      if (steerSkip) steerSkip.addEventListener('click', function () {
+        flushTyped();
+        sendPerson({kind: 'skip'}, waitNow && waitNow.kind === 'verify'
+          ? assistant + ' macht ohne diese Prüfung weiter …' : assistant + ' macht ohne Anmeldung weiter …');
+      });
+      if (steerDone) steerDone.addEventListener('click', function () {
+        flushTyped();
+        sendPerson({kind: 'done'}, 'Du gibst die Kontrolle zurück …');
       });
     }
-    var thinkText   = panel.querySelector('.browse-think-text');
-    var thinkTime   = panel.querySelector('.browse-think-time');
+
+    // 0.8.56: die Pause, die die Karte gerade zeigt (oeffentliche Daten: Seite, Feldnamen, Restzeit).
+    var waitNow = null;
+    var steering = false;     // die Person steuert das Bild ("Verifizierung abschließen", "Selbst steuern")
+    var steerOpened = false;  // die grosse Ansicht ging fuers Steuern auf und schliesst danach wieder
+    var waitUntil = 0;
+    var waitTimer = null;
+    var personBusy = false;
+    var inputChain = Promise.resolve();
+    var typed = '';
+    var typedTimer = null;
+    var wheelDy = 0;
+    var wheelTimer = null;
+    var frameW = 1280;
+    var latestOnly = false;   // nach dem Einblenden: nur das neueste Bild, nicht den ganzen Verlauf
+
+    function tickWait() {
+      var left = Math.max(0, Math.round((waitUntil - Date.now()) / 1000));
+      Array.prototype.forEach.call(panel.querySelectorAll('.browse-wait-time'), function (el) {
+        el.textContent = browseWaitLabel(left);
+      });
+    }
+
+    // In der Reihenfolge, in der die Person handelt (Text vor Enter).
+    function send(body) {
+      var seq = waitNow ? Number(waitNow.seq) || 0 : 0;
+      var job = inputChain.then(function () { return postBrowseInput(jobId, sessionId, seq, body); });
+      inputChain = job.catch(function () {});
+      return job;
+    }
+
+    function showPersonState(text, warn) {
+      Array.prototype.forEach.call(panel.querySelectorAll('.browse-person-state'), function (el) {
+        el.textContent = text || '';
+        el.hidden = !text;
+        el.classList.toggle('warn', !!warn);
+      });
+    }
+
+    function setPersonBusy(flag) {
+      personBusy = !!flag;
+      panel.classList.toggle('person-busy', personBusy);
+      Array.prototype.forEach.call(panel.querySelectorAll(
+        '.browse-live-login button, .browse-live-login input, .browse-live-veil button, .browse-live-steer button, .browse-live-steer input'
+      ), function (el) { el.disabled = personBusy; });
+    }
+
+    // Klicks, Tasten, Text und Scrollen, waehrend die Person steuert. Eine abgelaufene Pause meldet
+    // der Stream selbst, dafuer braucht es keinen Hinweis.
+    function sendSteer(body) {
+      if (!waitNow || !steering || personBusy) return;
+      send(body).catch(function (error) {
+        var code = String((error && error.message) || '');
+        if (code !== 'browse_not_waiting') showPersonState(browseInputError(error), true);
+      });
+    }
+
+    // Anmelden, ohne Anmeldung weiter, Kontrolle zurueckgeben: danach wartet die Karte auf Mara.
+    function sendPerson(body, busyText) {
+      if (!waitNow || personBusy) return;
+      setPersonBusy(true);
+      showPersonState(busyText, false);
+      send(body).catch(function (error) {
+        setPersonBusy(false);
+        showPersonState(browseInputError(error), true);
+      });
+    }
+
+    function clearLogin() {
+      if (!loginFields) return;
+      Array.prototype.forEach.call(loginFields.querySelectorAll('input'), function (input) { input.value = ''; });
+      loginFields.textContent = '';
+    }
+
+    // Die Felder der Seite, wie der Browser sie gefunden hat. Namen sind Text, nie Markup.
+    function fillLogin(d) {
+      clearLogin();
+      var host = String(d.host || '');
+      if (loginSite) loginSite.textContent = host ? host.replace(/^www\./i, '').charAt(0).toUpperCase() : '◇';
+      if (loginTitle) loginTitle.textContent = host ? 'Bei ' + host + ' anmelden' : 'Anmeldung';
+      if (loginNote) {
+        loginNote.hidden = d.note !== 'again';
+        loginNote.textContent = d.note === 'again' ? 'Die letzte Anmeldung hat nicht geklappt. Prüfe deine Angaben.' : '';
+      }
+      (Array.isArray(d.fields) ? d.fields : []).forEach(function (field) {
+        var n = String((field && field.n) || '');
+        if (!/^[1-9]$/.test(n) || !loginFields) return;
+        var type = String(field.type || 'text');
+        var row = document.createElement('label');
+        row.className = 'browse-login-field';
+        var caption = document.createElement('span');
+        caption.textContent = browseFieldLabel(field);
+        var input = document.createElement('input');
+        input.type = type === 'password' ? 'password' : type === 'email' ? 'email' : type === 'tel' ? 'tel' : 'text';
+        input.setAttribute('data-browse-field', n);
+        input.setAttribute('autocomplete', 'off');
+        input.setAttribute('autocapitalize', 'off');
+        input.setAttribute('autocorrect', 'off');
+        input.spellcheck = false;
+        input.maxLength = 512;
+        row.appendChild(caption);
+        row.appendChild(input);
+        loginFields.appendChild(row);
+      });
+      if (loginGo) loginGo.hidden = !(loginFields && loginFields.children.length);
+    }
+
+    function sendLogin(event) {
+      if (event) event.preventDefault();
+      if (!waitNow || waitNow.kind !== 'login' || steering || personBusy || !loginFields) return;
+      var inputs = loginFields.querySelectorAll('input[data-browse-field]');
+      var fields = {};
+      var filled = false;
+      Array.prototype.forEach.call(inputs, function (input) {
+        fields[input.getAttribute('data-browse-field')] = String(input.value || '');
+        if (input.value !== '') filled = true;
+      });
+      if (!filled) {
+        if (inputs.length) inputs[0].focus();
+        return;
+      }
+      // Die Werte bleiben nicht in der Seite: gleich leeren, gesendet wird nur dieses eine Mal.
+      Array.prototype.forEach.call(inputs, function (input) { input.value = ''; });
+      sendPerson({kind: 'login', fields: fields}, 'Übergebe die Anmeldung an den Browser …');
+      fields = null;
+    }
+
+    function startSteering(event) {
+      if (event && event.preventDefault) event.preventDefault();
+      if (!waitNow || personBusy) return;
+      if (waitNow.kind === 'login') {
+        clearLogin();
+        send({kind: 'takeover'}).catch(function (error) { showPersonState(browseInputError(error), true); });
+      }
+      steering = true;
+      showWait(false);
+      if (!panel.classList.contains('expanded')) {
+        setExpanded(true);
+        steerOpened = true;
+      }
+      if (stage) stage.focus();
+    }
+
+    function showWait(fresh) {
+      var d = waitNow;
+      if (!d) return;
+      panel.classList.add('person');
+      panel.classList.toggle('steering', steering);
+      if (head) head.textContent = steering ? 'DU STEUERST' : d.kind === 'login' ? 'ANMELDUNG' : 'AKTION';
+      var login = d.kind === 'login' && !steering;
+      if (loginBox) {
+        if (login && (fresh || loginBox.hidden)) fillLogin(d);
+        if (!login) clearLogin();
+        loginBox.hidden = !login;
+      }
+      if (veil) {
+        veil.hidden = !(d.kind === 'verify' && !steering);
+        if (veilText) veilText.textContent = browseVerifyText(d);
+      }
+      if (steerBar) steerBar.hidden = !steering;
+      if (steerSkip) steerSkip.textContent = d.kind === 'verify' ? 'Ohne Prüfung weiter' : 'Ohne Anmeldung weiter';
+      showPersonState('', false);
+      stageRole();
+      scrollToBottom();
+    }
+
+    function onWait(d) {
+      if (!d || !d.kind) { endWait(); return; }
+      if (!visible) promote();
+      var fresh = !waitNow || Number(waitNow.seq) !== Number(d.seq);
+      var changed = fresh || waitNow.kind !== d.kind;
+      waitNow = d;
+      waitUntil = Date.now() + Math.max(0, Number(d.seconds_left) || 0) * 1000;
+      if (state.liveBrowse && state.liveBrowse.panel === panel) state.liveBrowse.waiting = true;
+      if (!waitTimer) waitTimer = setInterval(tickWait, 1000);
+      if (changed) {
+        if (fresh) steering = false;
+        if (d.kind === 'takeover') steering = true;
+        setPersonBusy(false);
+        showWait(fresh);
+        if (steering && !panel.classList.contains('expanded')) {
+          setExpanded(true);
+          steerOpened = true;
+        }
+      }
+      tickWait();
+    }
+
+    function endWait() {
+      if (!waitNow && !panel.classList.contains('person')) return;
+      waitNow = null;
+      steering = false;
+      typed = '';
+      clearTimeout(typedTimer);
+      typedTimer = null;
+      wheelDy = 0;
+      clearTimeout(wheelTimer);
+      wheelTimer = null;
+      if (waitTimer) { clearInterval(waitTimer); waitTimer = null; }
+      if (state.liveBrowse && state.liveBrowse.panel === panel) state.liveBrowse.waiting = false;
+      setPersonBusy(false);
+      showPersonState('', false);
+      clearLogin();
+      if (loginBox) loginBox.hidden = true;
+      if (veil) veil.hidden = true;
+      if (steerBar) steerBar.hidden = true;
+      if (steerText) steerText.value = '';
+      panel.classList.remove('person', 'steering');
+      if (head && !doneB) head.textContent = 'LIVE';
+      var close = steerOpened;
+      stageRole();
+      if (close) setExpanded(false);
+    }
+
+    function stageShare(event) {
+      var box = (shot && shot.classList.contains('ready') ? shot : stage).getBoundingClientRect();
+      if (!box.width || !box.height) return null;
+      return {x: clamp((event.clientX - box.left) / box.width, 0, 1), y: clamp((event.clientY - box.top) / box.height, 0, 1)};
+    }
+
+    function steerClick(event) {
+      if (!waitNow || waitNow.kind === 'login') return;
+      var at = stageShare(event);
+      if (!at) return;
+      flushTyped();
+      if (cursor) {
+        cursor.classList.add('active');
+        cursor.style.left = (clamp(at.x, 0.015, 0.985) * 100) + '%';
+        cursor.style.top = (clamp(at.y, 0.02, 0.98) * 100) + '%';
+        pulseCursor();
+      }
+      sendSteer({kind: 'click', x: Math.round(at.x * 10000) / 10000, y: Math.round(at.y * 10000) / 10000});
+      if (stage && document.activeElement !== stage) stage.focus();
+    }
+
+    function flushTyped() {
+      clearTimeout(typedTimer);
+      typedTimer = null;
+      if (!typed) return;
+      var text = typed;
+      typed = '';
+      sendSteer({kind: 'text', text: text});
+    }
+
+    // Tippen im Bild geht als Text an die Seite; Tab verlaesst das Bild (die Leiste hat einen
+    // eigenen Tab-Knopf), Tastenkombinationen bleiben beim eigenen Browser.
+    function steerKey(event) {
+      if (!waitNow || waitNow.kind === 'login' || event.ctrlKey || event.metaKey || event.altKey) return;
+      var key = String(event.key || '');
+      if (key === 'Tab') return;
+      if (key.length === 1 || /^[\uD800-\uDBFF][\uDC00-\uDFFF]$/.test(key)) {
+        event.preventDefault();
+        typed += key;
+        if (typed.length >= BROWSE_TEXT_MAX) flushTyped();
+        else {
+          clearTimeout(typedTimer);
+          typedTimer = setTimeout(flushTyped, 350);
+        }
+        return;
+      }
+      if (BROWSE_INPUT_KEYS.indexOf(key) >= 0) {
+        event.preventDefault();
+        flushTyped();
+        sendSteer({kind: 'key', key: key});
+      }
+    }
+
+    function steerWheel(event) {
+      if (!waitNow || waitNow.kind === 'login' || !stage) return;
+      event.preventDefault();
+      var box = stage.getBoundingClientRect();
+      var unit = event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? 800 : 1;
+      wheelDy += Number(event.deltaY || 0) * unit * (box.width > 0 ? frameW / box.width : 1);
+      if (wheelTimer) return;
+      wheelTimer = setTimeout(function () {
+        wheelTimer = null;
+        var dy = Math.round(clamp(wheelDy, -BROWSE_SCROLL_MAX, BROWSE_SCROLL_MAX));
+        wheelDy = 0;
+        if (dy) sendSteer({kind: 'scroll', dy: dy});
+      }, 140);
+    }
+
+    // Die Live-Ansicht war ausgeblendet (Einstellung oder Auftrag), aber Mara braucht die Person:
+    // die Karte erscheint, der Stream holt ab jetzt auch Bilder (nur das neueste, nicht den Verlauf).
+    function promote() {
+      if (visible || doneB) return;
+      var hidden = panel;
+      panel = buildBrowsePanel(content);
+      if (hidden.parentNode) hidden.parentNode.removeChild(hidden);
+      visible = true;
+      bindPanel();
+      if (state.liveBrowse && state.liveBrowse.panel === hidden) state.liveBrowse.panel = panel;
+      latestOnly = true;
+      reconnects = 0;
+      reconnect(0, true);
+    }
+
+    bindPanel();
 
     var es = null;
     var doneB = false;
@@ -4230,6 +4681,7 @@
         // 1280x900 from an older worker), so the picture and the cursor are never stretched.
         if (Number(d.vw) > 0 && Number(d.vh) > 0) {
           panel.style.setProperty('--browse-ratio', (Number(d.vw) / Number(d.vh)).toFixed(4));
+          frameW = Number(d.vw);
         }
         // Waehrend Mara ueberlegt bleibt ihr Status stehen; neue Bilder zeigen nur die Seite.
         if (d.label && !thinkingSince) setStatusText(d.label, false);
@@ -4271,7 +4723,8 @@
     function queueFrame(d) {
       if (!d) return;
       if (!d.b64) { moveCursorOnly(d); return; }
-      if (uiPreferences.liveFrameMotion === false) frameQueue = [d];
+      // 0.8.56: waehrend Mara auf die Person wartet, zaehlt nur das neueste Bild (sie steuert danach).
+      if (uiPreferences.liveFrameMotion === false || waitNow) frameQueue = [d];
       else frameQueue.push(d);
       // Bei sehr schnellem Surfen nur einen kleinen, aktuellen Verlauf behalten.
       if (frameQueue.length > 16) frameQueue.splice(1, frameQueue.length - 16);
@@ -4311,6 +4764,7 @@
       clearTimeout(bWatch);
       clearTimeout(reconnectTimer);
       stopThinking();
+      endWait();
       try { if (es) es.close(); } catch (e) {}
       if (state.liveBrowse && state.liveBrowse.panel === panel) state.liveBrowse = null;
       if (head) head.textContent = label;
@@ -4345,7 +4799,8 @@
     function connect() {
       if (doneB) return;
       try {
-        es = new EventSource(browseStreamUrl(jobId, sessionId, lastFrameId, lastStepId, visible), { withCredentials: true });
+        es = new EventSource(browseStreamUrl(jobId, sessionId, lastFrameId, lastStepId, visible,
+          latestOnly && lastFrameId === 0), { withCredentials: true });
       } catch (e) {
         if (head) head.textContent = 'OFFLINE';
         setStatusText('Live-Browser konnte nicht verbunden werden.', true);
@@ -4376,9 +4831,18 @@
           if (d.status === 'queued') showQueued();
           else if (d.status === 'running') {
             panel.classList.remove('waiting');
-            if (head) head.textContent = 'LIVE';
+            if (head && !waitNow) head.textContent = 'LIVE';
           }
         } catch (e) {}
+      });
+      // 0.8.56: Mara wartet auf die Person (Anmeldekarte, "Aktion erforderlich", Uebernahme) oder
+      // nicht mehr (kind null). Kommt bei jeder Aenderung und alle 15 s mit der Restzeit.
+      es.addEventListener('wait', function (ev) {
+        armBrowseWatch();
+        reconnects = 0;
+        var d = null;
+        try { d = JSON.parse(ev.data) || null; } catch (e) { return; }
+        onWait(d);
       });
       es.addEventListener('done', function () { finishB('FERTIG ✓'); });
       es.addEventListener('timeout', function (ev) {
@@ -4432,7 +4896,7 @@
       });
     }
 
-    state.liveBrowse = {jobId:jobId,sessionId:sessionId,panel:panel,
+    state.liveBrowse = {jobId:jobId,sessionId:sessionId,panel:panel,waiting:false,
       showLive:showLive,turnId:turnId,runKey:runKey,close:function () {
       setExpanded(false);
       finishB('GETRENNT');
@@ -4468,7 +4932,57 @@
       +     '<span class="browse-think-dots" aria-hidden="true"><i></i><i></i><i></i></span>'
       +     '<span class="browse-think-text"></span>'
       +     '<span class="browse-think-time">0 s</span></div>'
+      // 0.8.56: "Aktion erforderlich" liegt ueber dem Bild, bis die Person uebernimmt.
+      +   '<div class="browse-live-veil" role="group" aria-label="Aktion erforderlich" hidden>'
+      +     '<span class="browse-veil-mark" aria-hidden="true">◇</span>'
+      +     '<strong class="browse-veil-title">Aktion erforderlich</strong>'
+      +     '<span class="browse-veil-text"></span>'
+      +     '<button type="button" class="browse-veil-go">Verifizierung abschließen</button>'
+      +     '<span class="browse-veil-meta"><button type="button" class="browse-veil-skip">Ohne diese Prüfung weiter</button>'
+      +       '<span class="browse-wait-time"></span></span>'
+      +     '<span class="browse-person-state" role="status" hidden></span>'
+      +   '</div>'
       + '</div>'
+      // 0.8.56: die Anmeldekarte mit den Feldern der Seite und die Leiste, waehrend die Person steuert.
+      + '<section class="browse-live-login" aria-label="Anmeldung" hidden>'
+      +   '<div class="browse-login-head">'
+      +     '<span class="browse-login-site" aria-hidden="true">◇</span>'
+      +     '<span class="browse-login-heading"><strong class="browse-login-title">Anmeldung</strong>'
+      +       '<small class="browse-login-safe"></small></span>'
+      +     '<span class="browse-wait-time"></span>'
+      +   '</div>'
+      +   '<p class="browse-login-note" hidden></p>'
+      +   '<form class="browse-login-form" autocomplete="off" novalidate>'
+      +     '<div class="browse-login-fields"></div>'
+      +     '<div class="browse-login-actions">'
+      +       '<button type="submit" class="browse-login-go">Anmelden</button>'
+      +       '<button type="button" class="browse-login-self">Selbst steuern</button>'
+      +       '<button type="button" class="browse-login-skip">Ohne Anmeldung weiter</button>'
+      +     '</div>'
+      +   '</form>'
+      +   '<p class="browse-person-state browse-login-state" role="status" hidden></p>'
+      + '</section>'
+      + '<section class="browse-live-steer" aria-label="Browser steuern" hidden>'
+      +   '<p class="browse-steer-hint"><strong>Du steuerst den Browser.</strong> <span class="browse-steer-note"></span></p>'
+      +   '<form class="browse-steer-form" autocomplete="off">'
+      +     '<input class="browse-steer-text" type="text" maxlength="200" placeholder="Text für die Seite" aria-label="Text für die Seite"'
+      +       ' autocomplete="off" autocapitalize="off" spellcheck="false">'
+      +     '<button type="submit" class="browse-steer-send">Senden</button>'
+      +   '</form>'
+      +   '<div class="browse-steer-keys">'
+      +     '<button type="button" data-browse-key="Enter" title="Enter" aria-label="Enter drücken">↵</button>'
+      +     '<button type="button" data-browse-key="Backspace" title="Zeichen löschen" aria-label="Zeichen löschen">⌫</button>'
+      +     '<button type="button" data-browse-key="Tab" title="Zum nächsten Feld" aria-label="Zum nächsten Feld (Tab)">Tab</button>'
+      +     '<button type="button" data-browse-scroll="-600" title="Nach oben" aria-label="Nach oben scrollen">↑</button>'
+      +     '<button type="button" data-browse-scroll="600" title="Nach unten" aria-label="Nach unten scrollen">↓</button>'
+      +   '</div>'
+      +   '<div class="browse-steer-actions">'
+      +     '<span class="browse-wait-time"></span>'
+      +     '<button type="button" class="browse-steer-skip">Ohne Anmeldung weiter</button>'
+      +     '<button type="button" class="browse-steer-done">Kontrolle zurückgeben</button>'
+      +   '</div>'
+      +   '<p class="browse-person-state browse-steer-state" role="status" hidden></p>'
+      + '</section>'
       + '<div class="browse-live-footer"><span class="browse-live-pulse"></span>'
       +   '<span class="browse-live-url">coreui://browser/verbinden</span>'
       +   '<span class="browse-live-code">N-73 // GHOST</span></div>';
@@ -4476,6 +4990,8 @@
     panel.querySelector('.browse-live-owner').textContent = 'Browser von ' + name;
     panel.querySelector('.browse-think-text').textContent = name + ' überlegt';
     panel.querySelector('.browse-live-shot').alt = 'Aktuelle Ansicht im Browser von ' + name;
+    panel.querySelector('.browse-login-safe').textContent = 'Verschlüsselt direkt an den Browser. ' + name + ' liest nicht mit.';
+    panel.querySelector('.browse-steer-note').textContent = name + ' wartet und liest nicht mit.';
 
     content.appendChild(panel);
     scrollToBottom();
@@ -4531,7 +5047,12 @@
   function doPoll(ses, userMsgId) {
     if (!ses || !state.characterId) return;
     var sessionId = String(ses.id);
-    state.pollAttemptsBySession[sessionId] = Number(state.pollAttemptsBySession[sessionId] || 0) + 1;
+    // 0.8.56: while Mara's browser waits for the person (login card, verification, takeover), the
+    // time is theirs and does not use up the budget for Mara's answer.
+    var browse = state.liveBrowse;
+    if (!(browse && browse.waiting && String(browse.sessionId) === sessionId)) {
+      state.pollAttemptsBySession[sessionId] = Number(state.pollAttemptsBySession[sessionId] || 0) + 1;
+    }
     if (state.pollAttemptsBySession[sessionId] > MAX_POLL_ATTEMPTS) {
       delete state.liveWorkEventsBySession[sessionId];
       delete state.pendingBySession[sessionId];

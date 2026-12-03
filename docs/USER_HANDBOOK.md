@@ -1,6 +1,6 @@
 # CoreAI: TCI Interface: User Handbook
 
-Starlight Unit Studios | Product behavior verified against source 0.8.33 (25 November 2026), updated for source 0.8.55 (3 December 2026)
+Starlight Unit Studios | Product behavior verified against source 0.8.33 (25 November 2026), updated for source 0.8.56 (3 December 2026)
 
 This handbook explains how to use CoreAI: TCI Interface on a phone or desktop, from your first chat to research, development, personalization and administration. It describes the source version, not the installed state of your server. Some functions depend on your account, selected Core, enabled services, hardware or licenses. English interface labels are used throughout; the English UI is still in beta.
 
@@ -108,6 +108,26 @@ If live browser display is on, the browser shows as a card in the chat:
 - **Preview:** the page in the shape of the browser window (16:10) with Mara's cursor. While she thinks, a small badge counts the seconds.
 - **Foot:** the address of the page.
 - **Large view:** tap the preview, press Enter on it or use the enlarge button to open the browser large over the chat. Press Escape, use the button again or click beside the card to put it back in its place.
+
+#### When Mara needs you: sign-in, CAPTCHA, code
+
+Some pages need a person. Mara then stops, frees her Core for your other chats and shows you what is needed, in every chat. If the live view is off, the card appears for this anyway. A countdown on the card shows how long she waits: up to 10 minutes per pause and 15 minutes per research task, at most four pauses. If nobody answers, she continues without you.
+
+**Sign-in card.** When a page asks for a sign-in, or Mara opens the sign-in herself because the task needs an account, a card appears under the preview with the site's name and its own fields (for example e-mail and password).
+
+1. Type your details into the fields.
+2. Select **Anmelden** (sign in). Mara fills the details into the page, sends the form and continues her task on her own. The fields of the card are emptied the moment you send. If the sign-in did not work, the card comes back with a note.
+3. Or select **Selbst steuern** (take control) to work the sign-in page yourself, for example for a second step the card does not cover. Or select **Ohne Anmeldung weiter** (continue without signing in); Mara then does not ask for that site again in this task.
+
+**Aktion erforderlich (action required).** For a CAPTCHA, a confirmation code or a passkey request, a notice covers the preview. A check page that clears itself gets a few seconds first.
+
+1. Select **Verifizierung abschließen** (complete verification). The preview opens large and you steer the page: click on the picture to click there, type to write into the page, use the mouse wheel to scroll. The bar below has a text field with **Senden** (send), keys for Enter, Backspace and Tab, and arrows for scrolling, which helps on a phone. Keyboard shortcuts stay with your own browser, and Escape belongs to the page while you steer.
+2. When the page is done, select **Kontrolle zurückgeben** (hand back control). Mara continues her task.
+3. **Ohne diese Prüfung weiter** (continue without this check) skips it; Mara works with what she can reach.
+
+**What happens to your details.** They travel encrypted for exactly this pause and only to Mara's browser. Mara's Core never sees them; they are not stored in the chat, in memory or in logs; status lines, steps, the answer and the pictures show them blacked out (•••). A sign-in lasts for that research task only. Mara never creates an account for you: a sign-up page is yours to do.
+
+**Limits.** A passkey stored on your own phone or computer cannot work in the browser on the server; choose another way the site offers (password, code) with **Selbst steuern**. Signing in and steering are available to everyone allowed to use Research; with Playwright off for your account they are off as well.
 
 ### Deep Research
 

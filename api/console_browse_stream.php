@@ -12,10 +12,15 @@ declare(strict_types=1);
 // verbindet sich nach dem 15-Minuten-Deckel oder einem Netzfehler neu, ohne alte Bilder
 // doppelt zu bekommen). Jeder Schritt traegt seine Art (step, think, warn), und ein
 // status-Ereignis meldet, ob der Auftrag noch auf Mara wartet oder schon laeuft.
+//
+// 0.8.56: wait meldet, dass Mara auf die Person wartet (Anmeldekarte, "Aktion erforderlich",
+// Uebernahme), mit Seite, Feldnamen und Restzeit, nie mit einem Wert oder dem Schluessel. Waehrend
+// die Person steuert, fragt der Stream alle 350 ms, damit ihre Klicks schnell im Bild sind.
 // ─────────────────────────────────────────────────────────────────────────────
 
 define('STU_CHAT_LIB', 1);
 require __DIR__ . '/chat.php';
+require_once __DIR__ . '/browse_handoff.php';
 
 @ini_set('zlib.output_compression', '0');
 @ini_set('output_buffering', '0');
@@ -169,7 +174,20 @@ bsse_comment('open');
 $lastStepId  = bsse_resume_id($_GET['after_step'] ?? '');
 $lastFrameId = bsse_resume_id($_GET['after_frame'] ?? '');
 $stepsOnly = ($_GET['steps_only'] ?? '') === '1';
+// 0.8.56: latest=1 (eine eben eingeblendete Ansicht, weil Mara die Person braucht) beginnt beim
+// neuesten Bild dieses Auftrags statt beim ersten; Schritte kommen weiter ab after_step.
+if ($lastFrameId === 0 && ($_GET['latest'] ?? '') === '1' && !$stepsOnly) {
+  try {
+    $sl = $pdo->prepare('SELECT id FROM stu_ember_browse_frames WHERE job_id = ? ORDER BY id DESC LIMIT 1');
+    $sl->execute([$jobId]);
+    $newest = (int)($sl->fetchColumn() ?: 0);
+    if ($newest > 0) $lastFrameId = $newest - 1;
+  } catch (Throwable $e) {}
+}
 $lastStatus  = '';
+$lastWait    = '';
+$lastWaitSent = 0;
+$withWait    = true;
 $startTs    = time();
 $MAX_SECS   = 900;   // Sicherheits-Cap passend zu Nginx und PHP-FPM
 
@@ -181,10 +199,40 @@ while (!connection_aborted() && (time() - $startTs) < $MAX_SECS) {
   bsse_emit_steps($pdo, $jobId, $lastStepId);
 
   // Job-Status pruefen.
+  $waitKind = null;
   try {
-    $sj = $pdo->prepare("SELECT status FROM stu_ember_browse_jobs WHERE id = ? LIMIT 1");
-    $sj->execute([$jobId]);
-    $status = (string)($sj->fetchColumn() ?: '');
+    $row = null;
+    if ($withWait) {
+      try {
+        $sj = $pdo->prepare(
+          "SELECT status, wait_kind, wait_info, wait_seq, TIMESTAMPDIFF(SECOND, NOW(), wait_until) AS wait_left
+             FROM stu_ember_browse_jobs WHERE id = ? LIMIT 1"
+        );
+        $sj->execute([$jobId]);
+        $row = $sj->fetch(PDO::FETCH_ASSOC) ?: null;
+      } catch (Throwable $e) {
+        $withWait = false; // vor Migration 061
+      }
+    }
+    if (!$withWait) {
+      $sj = $pdo->prepare("SELECT status FROM stu_ember_browse_jobs WHERE id = ? LIMIT 1");
+      $sj->execute([$jobId]);
+      $row = $sj->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+    $status = (string)($row['status'] ?? '');
+    if ($status === 'running' && $withWait) {
+      $kind = isset($row['wait_kind']) ? (string)$row['wait_kind'] : '';
+      $public = $kind !== '' ? coreui_browse_handoff_public($kind, (string)($row['wait_info'] ?? ''),
+        (int)($row['wait_seq'] ?? 0), (int)($row['wait_left'] ?? 0)) : null;
+      $waitKind = $public['kind'] ?? null;
+      $signature = $public ? $public['kind'] . '|' . $public['seq'] : '';
+      // Bei jeder Aenderung und alle 15 s (Restzeit, haelt die Karte am Leben).
+      if ($signature !== $lastWait || ($public && time() - $lastWaitSent >= 15)) {
+        bsse_send('wait', $public ?? ['kind' => null, 'seq' => (int)($row['wait_seq'] ?? 0)]);
+        $lastWait = $signature;
+        $lastWaitSent = time();
+      }
+    }
     if ($status === 'done' || $status === 'error') {
       // Alle letzten Frames nachreichen, auch wenn der Worker schneller als der Client war.
       for ($batch = 0; !$stepsOnly && $batch < 20; $batch++) {
@@ -203,7 +251,8 @@ while (!connection_aborted() && (time() - $startTs) < $MAX_SECS) {
   } catch (Throwable $e) {}
 
   bsse_comment('ping'); // erkennt Client-Abbruch (connection_aborted) + haelt die Leitung warm
-  usleep(1000000);      // 1s Poll-Intervall
+  // 1s Poll-Intervall; waehrend die Person steuert 350 ms (ihre Klicks sollen schnell im Bild sein).
+  usleep(($waitKind === 'verify' || $waitKind === 'takeover') ? 350000 : 1000000);
 }
 
 // Cap erreicht / Client weg. Der Client setzt mit diesen Punkten fort.

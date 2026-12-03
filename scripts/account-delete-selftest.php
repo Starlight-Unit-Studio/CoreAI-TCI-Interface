@@ -115,6 +115,9 @@ try {
   $job = $pdo->prepare("INSERT INTO stu_ember_browse_jobs (status, goal, channel, recipient_uid, trigger_user_id) VALUES (?, 'Suche', 'console', ?, ?)");
   $job->execute(['done', $uid, $uid]);
   $doneJob = (int)$pdo->lastInsertId();
+  // 0.8.56: inputs of the person for a paused browser job (migration 061).
+  $pdo->prepare("INSERT INTO stu_ember_browse_inputs (job_id, user_id, wait_seq, kind, payload) VALUES (?, ?, 1, 'click', '{}')")
+    ->execute([$doneJob, $uid]);
 
   // The Inhaber and Mara are never deleted, even when asked directly.
   foreach ([$boss, STU_EMBER_USER_ID] as $protected) {
@@ -144,7 +147,7 @@ try {
     'stu_console_media WHERE user_id = ?', 'stu_user_knowledge_sources WHERE user_id = ?', 'stu_user_knowledge_chunks WHERE user_id = ?',
     "ember_memories WHERE user_id = ?", 'stu_kv WHERE user_id = ?', 'stu_user_ai_settings WHERE user_id = ?', 'stu_coreui_profiles WHERE user_id = ?',
     'stu_coreui_profile_media WHERE user_id = ?', 'stu_auth_sessions WHERE user_id = ?', 'stu_user_model_access WHERE user_id = ?',
-    'stu_ember_browse_jobs WHERE recipient_uid = ?',
+    'stu_ember_browse_jobs WHERE recipient_uid = ?', 'stu_ember_browse_inputs WHERE user_id = ?',
   ] as $where) {
     $count = $pdo->prepare('SELECT COUNT(*) FROM ' . $where);
     $count->execute([$uid]);

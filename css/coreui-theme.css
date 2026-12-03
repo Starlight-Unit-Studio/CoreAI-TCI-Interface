@@ -195,6 +195,25 @@ html[data-coreui-theme="dark"] .browse-live.waiting .browse-live-state,
 html[data-coreui-theme="dark"] .browse-live-code,
 html[data-coreui-theme="dark"] .browse-live.warned .browse-live-status { color: var(--amb); }
 html[data-coreui-theme="dark"] .browse-live.complete .browse-live-state { color: var(--cx); }
+/* 0.8.56: login card, steer bar and their fields at night. */
+html[data-coreui-theme="dark"] .browse-live.person .browse-live-state,
+html[data-coreui-theme="dark"] .browse-wait-time,
+html[data-coreui-theme="dark"] .browse-login-note,
+html[data-coreui-theme="dark"] .browse-person-state.warn { color: var(--amb); }
+html[data-coreui-theme="dark"] .browse-live-login,
+html[data-coreui-theme="dark"] .browse-live-steer { background: rgba(226, 155, 57, .07); border-color: rgba(226, 155, 57, .42); }
+html[data-coreui-theme="dark"] .browse-login-field input,
+html[data-coreui-theme="dark"] .browse-steer-text,
+html[data-coreui-theme="dark"] .browse-login-site,
+html[data-coreui-theme="dark"] .browse-login-self,
+html[data-coreui-theme="dark"] .browse-steer-send,
+html[data-coreui-theme="dark"] .browse-steer-keys button { background: rgba(14, 24, 41, .92); color: var(--txt); border-color: var(--line-strong); }
+html[data-coreui-theme="dark"] .browse-login-skip,
+html[data-coreui-theme="dark"] .browse-steer-skip { background: transparent; border-color: transparent; color: #a9b6cc; }
+html[data-coreui-theme="dark"] .browse-login-safe,
+html[data-coreui-theme="dark"] .browse-login-field span,
+html[data-coreui-theme="dark"] .browse-steer-note,
+html[data-coreui-theme="dark"] .browse-person-state { color: #a9b6cc; }
 /* Do not alter webpage screenshots, uploaded images, or embedded content. */
 
 /* Settings / admin, including panels that hardcoded white gradients. */

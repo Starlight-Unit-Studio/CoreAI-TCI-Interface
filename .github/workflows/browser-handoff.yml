@@ -1,0 +1,94 @@
+name: Browser Handoff
+
+on:
+  pull_request:
+    paths:
+      - 'api/browse_handoff.php'
+      - 'api/console_browse_input.php'
+      - 'api/console_browse_stream.php'
+      - 'api/console_session_store.php'
+      - 'api/account_delete.php'
+      - 'config/nginx.conf.template'
+      - 'config/runtime/nginx.conf.template'
+      - 'database/migrations/061_browse_handoff.sql'
+      - 'tools/coreai_browse_handoff.py'
+      - 'tools/ember_browse_worker.py'
+      - 'tools/requirements-browse.txt'
+      - 'js/console-app.js'
+      - 'css/console.css'
+      - 'css/coreui-theme.css'
+      - 'css/coreui-softglass.css'
+      - 'scripts/browse-input-selftest.php'
+      - 'scripts/browse-handoff-selftest.py'
+      - 'scripts/browse-takeover-ui-selftest.cjs'
+      - 'scripts/session-selftest.php'
+      - 'scripts/account-delete-selftest.php'
+      - 'scripts/preflight.sh'
+      - 'scripts/preflight-native.sh'
+      - '.github/workflows/browser-handoff.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'api/browse_handoff.php'
+      - 'api/console_browse_input.php'
+      - 'tools/coreai_browse_handoff.py'
+      - 'tools/ember_browse_worker.py'
+      - 'js/console-app.js'
+
+permissions:
+  contents: read
+
+jobs:
+  browser-handoff:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, openssl, sodium, pdo_sqlite
+          coverage: none
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check syntax
+        run: |
+          php -l api/browse_handoff.php
+          php -l api/console_browse_input.php
+          php -l api/console_browse_stream.php
+          php -l api/console_session_store.php
+          php -l api/account_delete.php
+          php -l scripts/browse-input-selftest.php
+          python3 -m py_compile tools/coreai_browse_handoff.py tools/ember_browse_worker.py scripts/browse-handoff-selftest.py
+          node --check js/console-app.js
+          node --check scripts/browse-takeover-ui-selftest.cjs
+          bash -n scripts/preflight.sh scripts/preflight-native.sh
+      - name: Inputs of the person through the real endpoint
+        run: php scripts/browse-input-selftest.php
+      - name: nginx lets the interface reach the endpoint
+        run: node scripts/api-allowlist-selftest.cjs
+      - name: Install the browser worker's packages
+        run: |
+          python3 -m pip install -r tools/requirements-browse.txt
+          python3 -m playwright install --with-deps chromium
+      - name: Handoff rules with the PHP round trip
+        run: COREAI_BROWSE_LIVE=0 python3 scripts/browse-handoff-selftest.py
+      - name: Handoff in Chromium (login card, CAPTCHA, code, timeout)
+        run: COREAI_BROWSE_LIVE=1 python3 scripts/browse-handoff-selftest.py
+      - name: Browser worker in Chromium
+        run: COREAI_BROWSE_LIVE=1 python3 scripts/browse-worker-selftest.py
+      - name: Install the UI browser test
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Login card and takeover in the chat
+        run: |
+          node scripts/browse-live-ui-selftest.cjs
+          node scripts/browse-card-ui-selftest.cjs
+          node scripts/browse-takeover-ui-selftest.cjs
+      - name: Preflight sync gate
+        run: python3 scripts/preflight-sync-selftest.py

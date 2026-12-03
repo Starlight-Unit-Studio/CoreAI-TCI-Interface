@@ -413,6 +413,19 @@ function coreui_console_session_delete_tx(PDO $pdo, int $uid, string $sessionId,
   $stSteps->execute([$uid, $sessionId]);
   $counts['browse_steps_deleted'] = $stSteps->rowCount();
 
+  // 0.8.56: inputs of the person for a paused job. The worker deletes them as it reads them and at
+  // the end of the job; this is the safety net (before migration 061 the table does not exist).
+  try {
+    $stInputs = $pdo->prepare(
+      "DELETE i FROM stu_ember_browse_inputs i
+         JOIN stu_ember_browse_jobs j ON j.id=i.job_id
+        WHERE j.channel='console' AND j.recipient_uid=? AND j.session_id=?"
+    );
+    $stInputs->execute([$uid, $sessionId]);
+  } catch (PDOException $e) {
+    if ((string)$e->getCode() !== '42S02') throw $e;
+  }
+
   $stDeleteJobs = $pdo->prepare(
     "DELETE FROM stu_ember_browse_jobs
       WHERE channel='console' AND recipient_uid=? AND session_id=?"

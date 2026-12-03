@@ -112,7 +112,10 @@ function coreui_account_delete_tx(PDO $pdo, int $uid): array {
     $mediaPaths[] = 'uploads/ember_browse/job_' . (int)$jobId . '.png';
     coreui_account_delete_rows($pdo, 'DELETE FROM stu_ember_browse_frames WHERE job_id = ?', [(int)$jobId]);
     coreui_account_delete_rows($pdo, 'DELETE FROM stu_ember_browse_steps WHERE job_id = ?', [(int)$jobId]);
+    // 0.8.56: inputs of the person for a paused job (sealed values, clicks).
+    coreui_account_delete_rows($pdo, 'DELETE FROM stu_ember_browse_inputs WHERE job_id = ?', [(int)$jobId]);
   }
+  coreui_account_delete_rows($pdo, 'DELETE FROM stu_ember_browse_inputs WHERE user_id = ?', [$uid]);
   coreui_account_delete_rows($pdo, 'DELETE FROM stu_ember_browse_jobs WHERE recipient_uid = ?', [$uid]);
   $artifactKeys = array_merge($artifactKeys, coreui_account_delete_column($pdo,
     'SELECT storage_key FROM stu_console_artifacts WHERE user_id = ?', [$uid]));

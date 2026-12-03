@@ -3098,6 +3098,389 @@ audio.msg-image {
   white-space: nowrap;
 }
 
+/* 0.8.56: Mara braucht die Person. Waehrend sie wartet, ist der Punkt bernsteinfarben; "Aktion
+   erforderlich" liegt ueber dem Bild, die Anmeldekarte und die Steuerleiste unter dem Bild. Die
+   Felder der Karte nennen nur, was die Seite verlangt; die Werte gehen verschluesselt an den Browser. */
+.browse-live.person .browse-live-dot,
+.browse-live.person .browse-live-pulse {
+  background: var(--amb);
+  box-shadow: 0 0 8px rgba(226, 155, 57, 0.6);
+}
+
+.browse-live.person .browse-live-state {
+  border-color: var(--line-amber);
+  background: var(--panel-amb);
+  color: #8a5a12;
+  animation: none;
+}
+
+.browse-live.steering.expanded .browse-live-stage {
+  cursor: crosshair;
+  box-shadow: inset 0 0 0 2px var(--amb);
+}
+
+.browse-live.steering.expanded .browse-live-stage:focus-visible {
+  outline: 2px solid var(--amb);
+  outline-offset: 2px;
+}
+
+.browse-live-veil {
+  position: absolute;
+  z-index: 6;
+  inset: 0;
+  display: grid;
+  padding: 16px;
+  place-content: center;
+  justify-items: center;
+  gap: 9px;
+  background: rgba(8, 14, 28, 0.8);
+  backdrop-filter: blur(3px);
+  color: #eef3ff;
+  text-align: center;
+  cursor: default;
+}
+
+.browse-live-veil[hidden] {
+  display: none;
+}
+
+.browse-veil-mark {
+  color: var(--amb);
+  font-size: 24px;
+  line-height: 1;
+  filter: drop-shadow(0 0 6px rgba(226, 155, 57, 0.55));
+}
+
+.browse-veil-title {
+  font: 700 20px/1.2 var(--coreui-font, "Rajdhani"), sans-serif;
+  letter-spacing: 0.02em;
+}
+
+.browse-veil-text {
+  max-width: 46ch;
+  color: #c9d6ef;
+  font: 500 15px/1.4 var(--coreui-font, "Rajdhani"), sans-serif;
+}
+
+.browse-veil-go,
+.browse-login-go,
+.browse-steer-done {
+  min-height: 40px;
+  padding: 8px 18px;
+  border: 1px solid var(--amb);
+  background: linear-gradient(100deg, #f2b45c, #e29b39) #e29b39;
+  color: #1d1406;
+  font: 700 15px/1.2 var(--coreui-font, "Rajdhani"), sans-serif;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 9px 100%, 0 calc(100% - 9px));
+}
+
+.browse-veil-go:hover,
+.browse-veil-go:focus-visible,
+.browse-login-go:hover,
+.browse-login-go:focus-visible,
+.browse-steer-done:hover,
+.browse-steer-done:focus-visible {
+  outline: none;
+  box-shadow: var(--glow-amb);
+  filter: brightness(1.05);
+}
+
+.browse-veil-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 14px;
+  color: #a9b8d6;
+  font: 11px/1.3 "Share Tech Mono", monospace;
+}
+
+.browse-veil-skip {
+  min-height: 32px;
+  padding: 4px 6px;
+  border: 0;
+  background: transparent;
+  color: #c9d6ef;
+  font: 500 14px/1.2 var(--coreui-font, "Rajdhani"), sans-serif;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.browse-veil-skip:hover,
+.browse-veil-skip:focus-visible {
+  color: #fff;
+  outline: none;
+}
+
+.browse-wait-time {
+  color: #9b671f;
+  font: 11px/1.3 "Share Tech Mono", monospace;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.browse-live-veil .browse-wait-time {
+  color: #f2c27c;
+}
+
+.browse-person-state {
+  margin: 0;
+  color: #56617a;
+  font: 500 14px/1.35 var(--coreui-font, "Rajdhani"), sans-serif;
+}
+
+.browse-person-state[hidden] {
+  display: none;
+}
+
+.browse-person-state.warn {
+  color: #a5621d;
+}
+
+.browse-live-veil .browse-person-state {
+  color: #c9d6ef;
+}
+
+.browse-live-veil .browse-person-state.warn {
+  color: #f2c27c;
+}
+
+.browse-live-login,
+.browse-live-steer {
+  display: grid;
+  margin-top: 12px;
+  padding: 14px;
+  gap: 10px;
+  border: 1px solid var(--line-amber);
+  background: var(--panel-amb);
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+}
+
+.browse-live-login[hidden],
+.browse-live-steer[hidden] {
+  display: none;
+}
+
+.browse-login-head {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+}
+
+.browse-login-site {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border: 1px solid var(--line-strong);
+  background: var(--panel-solid);
+  color: var(--cx);
+  font: 700 18px/1 var(--coreui-font, "Rajdhani"), sans-serif;
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+}
+
+.browse-login-heading {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.browse-login-title {
+  overflow: hidden;
+  color: var(--txt);
+  font: 700 17px/1.25 var(--coreui-font, "Rajdhani"), sans-serif;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.browse-login-safe {
+  color: #56617a;
+  font: 500 13px/1.3 var(--coreui-font, "Rajdhani"), sans-serif;
+}
+
+.browse-login-note {
+  margin: 0;
+  color: #a5621d;
+  font: 600 14px/1.35 var(--coreui-font, "Rajdhani"), sans-serif;
+}
+
+.browse-login-note[hidden] {
+  display: none;
+}
+
+.browse-login-form,
+.browse-login-fields {
+  display: grid;
+  gap: 10px;
+}
+
+.browse-login-field {
+  display: grid;
+  gap: 4px;
+}
+
+.browse-login-field span {
+  color: #56617a;
+  font: 600 13px/1.3 var(--coreui-font, "Rajdhani"), sans-serif;
+}
+
+.browse-login-field input,
+.browse-steer-text {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 0;
+  background: var(--panel-solid);
+  color: var(--txt);
+  font: 500 15px/1.3 var(--coreui-font, "Rajdhani"), sans-serif;
+}
+
+.browse-login-field input:focus,
+.browse-steer-text:focus {
+  border-color: var(--amb);
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(226, 155, 57, 0.28);
+}
+
+.browse-login-actions,
+.browse-steer-actions,
+.browse-steer-keys {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.browse-steer-actions {
+  justify-content: flex-end;
+}
+
+.browse-steer-actions .browse-wait-time {
+  margin-right: auto;
+}
+
+.browse-login-self,
+.browse-login-skip,
+.browse-steer-skip,
+.browse-steer-send,
+.browse-steer-keys button {
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid var(--line-strong);
+  background: var(--panel-solid);
+  color: var(--txt);
+  font: 600 15px/1.2 var(--coreui-font, "Rajdhani"), sans-serif;
+  cursor: pointer;
+}
+
+.browse-steer-keys button {
+  min-width: 44px;
+  padding: 6px 10px;
+}
+
+.browse-login-skip,
+.browse-steer-skip {
+  border-color: transparent;
+  background: transparent;
+  color: #56617a;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.browse-login-self:hover,
+.browse-login-self:focus-visible,
+.browse-steer-send:hover,
+.browse-steer-send:focus-visible,
+.browse-steer-keys button:hover,
+.browse-steer-keys button:focus-visible {
+  border-color: var(--cx);
+  color: var(--cx);
+  outline: none;
+}
+
+.browse-login-skip:hover,
+.browse-login-skip:focus-visible,
+.browse-steer-skip:hover,
+.browse-steer-skip:focus-visible {
+  color: var(--txt);
+  outline: none;
+}
+
+.browse-live button:disabled,
+.browse-live input:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+.browse-steer-hint {
+  margin: 0;
+  color: var(--txt);
+  font: 500 15px/1.35 var(--coreui-font, "Rajdhani"), sans-serif;
+}
+
+.browse-steer-note {
+  color: #56617a;
+}
+
+.browse-steer-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+/* Gross ueber dem Chat: die Karte darf hoeher werden, die Vorschau bleibt im Format des Browsers. */
+.browse-live.expanded.person {
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+}
+
+.browse-live.expanded.steering .browse-live-stage {
+  width: min(100%, calc((100dvh - 330px) * var(--browse-ratio, 1.6)));
+  margin-inline: auto;
+}
+
+/* 0.8.56: on a phone the card and the bar use the whole width; 16 px text keeps the page from zooming. */
+@media (max-width: 640px) {
+  .browse-live.expanded.person {
+    width: calc(100vw - 16px);
+  }
+
+  .browse-live-login,
+  .browse-live-steer {
+    padding: 12px;
+  }
+
+  .browse-login-field input,
+  .browse-steer-text {
+    font-size: 16px;
+  }
+
+  .browse-login-actions > button {
+    flex: 1 1 auto;
+  }
+
+  .browse-login-go {
+    flex-basis: 100%;
+  }
+
+  .browse-veil-title {
+    font-size: 18px;
+  }
+
+  .browse-veil-text {
+    font-size: 14px;
+  }
+
+  .browse-live.expanded.steering .browse-live-stage {
+    width: 100%;
+  }
+}
+
 @keyframes browse-scan {
   from { transform: translateY(0); }
   to { transform: translateY(1540%); }

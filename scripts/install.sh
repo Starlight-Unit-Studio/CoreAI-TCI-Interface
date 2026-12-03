@@ -62,6 +62,23 @@ read_saved_env() {
   ' "$ENV_FILE"
 }
 
+# 0.8.56: STU_EMBER_WEB_URL as the installer writes it into api/config.local.php
+# (define('STU_EMBER_WEB_URL', '...');). Read as text, never executed; only a plain
+# http(s) address without quotes, backslashes or spaces counts.
+read_config_search_url() {
+  local value pattern='^https?://[^[:space:]"\\]+$'
+  [[ -f "$CONFIG_FILE" && ! -L "$CONFIG_FILE" ]] || return 1
+  value="$(sed -n -E "s/^[[:space:]]*define\([[:space:]]*'STU_EMBER_WEB_URL'[[:space:]]*,[[:space:]]*'([^']*)'[[:space:]]*\)[[:space:]]*;.*$/\1/p" \
+    "$CONFIG_FILE" | tail -n 1)"
+  [[ "$value" =~ $pattern ]] || return 1
+  printf '%s' "$value"
+}
+
+# Scheme, host, port and path only: a search address may carry a key or a login.
+search_url_for_log() {
+  printf '%s' "$1" | sed -E 's#^(https?://)([^/@]*@)?([^/?#]*)([^?#]*).*$#\1\3\4#'
+}
+
 ensure_apt_updated() {
   if [[ "${APT_UPDATED:-0}" != '1' ]]; then
     export DEBIAN_FRONTEND=noninteractive
@@ -673,10 +690,31 @@ if [[ -f "$CONFIG_FILE" && -f "$ENV_FILE" && "$FORCE_CONFIG" != '1' ]]; then
   fi
 fi
 
+# 0.8.56: the search endpoint an existing installation really uses is the one in
+# api/config.local.php (the PHP app and the browser worker read it there). An update keeps it
+# and writes it back to var/compose.env, so both files always agree. Only an explicit
+# COREUI_SEARXNG_URL replaces it; 127.0.0.1:$SEARXNG_PORT is the default of a new installation.
+CONFIG_SEARXNG_URL="$(read_config_search_url || true)"
 if is_enabled "$INSTALL_SEARXNG"; then
-  SEARXNG_URL="${REQUEST_SEARXNG_URL:-${SAVED_SEARXNG_URL:-http://127.0.0.1:$SEARXNG_PORT/search}}"
+  SEARXNG_URL="${REQUEST_SEARXNG_URL:-${CONFIG_SEARXNG_URL:-${SAVED_SEARXNG_URL:-http://127.0.0.1:$SEARXNG_PORT/search}}}"
 else
-  SEARXNG_URL="${REQUEST_SEARXNG_URL:-${SAVED_SEARXNG_URL:-}}"
+  SEARXNG_URL="${REQUEST_SEARXNG_URL:-${CONFIG_SEARXNG_URL:-${SAVED_SEARXNG_URL:-}}}"
+fi
+if [[ -n "$REQUEST_SEARXNG_URL" ]]; then
+  SEARXNG_URL_SOURCE='COREUI_SEARXNG_URL'
+elif [[ -n "$CONFIG_SEARXNG_URL" ]]; then
+  SEARXNG_URL_SOURCE='kept from api/config.local.php'
+elif [[ -n "$SAVED_SEARXNG_URL" ]]; then
+  SEARXNG_URL_SOURCE='kept from var/compose.env'
+else
+  SEARXNG_URL_SOURCE='default of a new installation'
+fi
+if [[ -n "$SEARXNG_URL" ]]; then
+  log "Search endpoint: $(search_url_for_log "$SEARXNG_URL") ($SEARXNG_URL_SOURCE)."
+fi
+if [[ -n "$CONFIG_SEARXNG_URL" && -n "$SAVED_SEARXNG_URL" && "$CONFIG_SEARXNG_URL" != "$SAVED_SEARXNG_URL" \
+    && -z "$REQUEST_SEARXNG_URL" ]]; then
+  log 'var/compose.env named a different search endpoint; it now follows api/config.local.php.'
 fi
 SEARXNG_SECRET="${SAVED_SEARXNG_SECRET:-$(openssl rand -hex 32)}"
 # Preserve an existing instance's HF access across installer/update runs.

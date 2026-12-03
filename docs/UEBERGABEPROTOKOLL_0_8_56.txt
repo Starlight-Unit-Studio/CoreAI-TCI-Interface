@@ -1,0 +1,146 @@
+COREAI: TCI INTERFACE // UEBERGABEPROTOKOLL 0.8.56
+Datum: 03.12.2026
+Repository: Starlight-Unit-Studio/CoreAI-TCI-Interface
+Basis: main 0.8.55 nach PR #418
+Branch: claude/bold-galileo-myoyi0
+
+ANLASS
+Zweite der drei Versionen aus dem Wunsch des Betreibers vom 03.12.2026 (Maras Browser
+mit Anmeldungen nach den Referenz-Screenshots, siehe UEBERGABEPROTOKOLL_0_8_55.txt):
+Anmeldekarte und Uebernahme (Login, CAPTCHA, 2FA-Code, Passkey) durch die Person;
+danach setzt Mara ihre urspruengliche Aufgabe automatisch fort. Alles auch im normalen
+Hauptchat. Rechte nach der Betreiberentscheidung: alle Benutzer mit
+Playwright-Berechtigung, kein eigener Schalter, Playwright aus heisst alles aus, alles
+serverseitig geprueft. Keine Passwoerter im Kontext des Cores, in RAG-Lite, im
+Chatverlauf oder in Logs. Zugangsdaten gehen nur nach Freigabe der Person direkt an den
+Browser.
+Dazu ein Betreiberhinweis vom 03.12.2026: nach jedem CoreAI-Update und jedem
+Setup-Einzeiler standen STU_EMBER_WEB_URL (api/config.local.php) und COREUI_SEARXNG_URL
+(var/compose.env) wieder auf 127.0.0.1:18889; der Betreiber stellte sie jedes Mal von
+Hand auf 8888 zurueck.
+
+UMSETZUNG: UEBERGABE AN DIE PERSON
+- database/migrations/061_browse_handoff.sql (neu): wait_kind, wait_info, wait_key,
+  wait_until, wait_seq an stu_ember_browse_jobs; Tabelle stu_ember_browse_inputs.
+- tools/coreai_browse_handoff.py (neu, rein): PauseKey (X25519 je Pause, nur im
+  Speicher), Oeffnen von "h1:"-Werten (HKDF-SHA256 mit job|pause als info,
+  AES-256-GCM), parse_event (Klick, Scrollen, Taste aus fester Liste, Text, Login-Felder
+  1 bis 6, Grenzen), SecretVault (schwaerzt Werte der Person als •••).
+- tools/ember_browse_worker.py:
+  - DbHandoff: begin() veroeffentlicht Karte, Schluessel und Ende, loescht alte
+    Eingaben und gibt den Core frei (RELEASE_LOCK); poll() nimmt nur Zeilen dieser
+    Pause und dieser Person, loescht jede gelesene Zeile; switch() fuer "Selbst
+    steuern"; end() raeumt auf und holt den Core zurueck (wartet, wenn ein Chat ihn
+    gerade nutzt). Nur Chat-Auftraege (console) mit einer Person.
+  - HANDOFF_JS erkennt Anmeldeseiten (Felder mit Beschriftung, Absendeknopf), CAPTCHA,
+    Code, Passkey und Registrierung; LOGIN_LINK_JS findet den Anmelde-Link.
+  - person_turn() und maybe_hand_over(): Anmeldekarte, "Aktion erforderlich",
+    Uebernahme, Ueberspringen (dieselbe Seite nicht noch einmal), Zeitablauf
+    (STU_EMBER_BROWSE_TAKEOVER_TIMEOUT 600 s je Pause, STU_EMBER_BROWSE_TAKEOVER_TOTAL
+    900 s je Aufgabe, hoechstens 4 Pausen), 5 s fuer Pruefseiten, die sich selbst
+    loesen (STU_EMBER_BROWSE_CHECK_WAIT_MS). Eine Pause belegt keinen Rechercheschritt.
+  - Aktion login fuer den Core nur im Chat; die Regel "Niemals anmelden" bleibt sonst.
+  - Tresor: Core-Prompt, Statuszeilen, Schritte, Ergebnis und Log geschwaerzt; Felder
+    mit einem Wert in jedem Bild abgedeckt (ohne Abdeckung kein Bild).
+- tools/requirements-browse.txt: cryptography>=42,<51 (das Update baut das
+  Browser-Image neu).
+- api/browse_handoff.php (neu): Versiegeln (sodium X25519, hash_hkdf, OpenSSL
+  AES-256-GCM), Pruefung der Eingaben, welche Pause welche Eingabe annimmt,
+  oeffentliche Karte ohne Schluessel, Rechte (Laufzeit des Kontos, dann
+  ember_browse_enabled), Auftrag nur des Kontos und Chats, Rueckstau 120.
+- api/console_browse_input.php (neu): POST, CSRF, Chat, Playwright, Auftrag, Eingabe,
+  Pause (Nummer, offen, Schluessel, Art), dann versiegelt speichern (202). Fehler der
+  Datenbank nur mit ihrer Klasse im Log (in dieser Sitzung vom neuen Test gefunden:
+  eine PDOException ist auch eine RuntimeException und lief zuerst als "nicht
+  verfuegbar" ohne Log durch; behoben).
+- config/nginx.conf.template und config/runtime/nginx.conf.template: console_browse_input
+  in der API-Freiliste (sonst antwortet nginx mit 404, bevor PHP laeuft; gefunden von
+  api-allowlist-selftest.cjs in der Gesamtsuite).
+- api/console_browse_stream.php: Ereignis wait (oeffentliche Karte), 350 ms Takt
+  waehrend des Steuerns, latest=1 fuer eine eben eingeblendete Ansicht.
+- api/console_session_store.php und api/account_delete.php: Eingaben werden beim
+  Loeschen eines Chats oder Kontos mitgeloescht.
+- js/console-app.js: Anmeldekarte (Felder als Text, einmal senden, sofort leeren),
+  "Aktion erforderlich" mit "Verifizierung abschliessen", Steuern per Klick, Tippen
+  (Text gesammelt, dann Enter), Mausrad und Leiste, Eingaben nacheinander, Restzeit,
+  Escape gehoert beim Steuern der Seite, ausgeblendete Ansicht erscheint, das
+  Abfragebudget zaehlt waehrend der Pause nicht.
+- css/console.css, css/coreui-theme.css, css/coreui-softglass.css: Karte, Hinweis,
+  Leiste im Tag- und Nachtdesign, Handy mit 16 px Feldern und 40 px Knoepfen.
+
+UMSETZUNG: SUCHENDPUNKT BEIM UPDATE
+- Befund im Code: scripts/install.sh schrieb var/compose.env bei jedem Lauf aus dem
+  dort gespeicherten Wert oder dem Standard mit Port 18889 neu und sah
+  api/config.local.php dabei nicht an. api/config.local.php selbst schreibt der
+  Installer nur, wenn sie fehlt oder COREUI_FORCE_CONFIG=1 gesetzt ist. Warum auf dem
+  Server auch api/config.local.php wieder auf 18889 stand, ist damit nicht belegt; die
+  Diagnosebefehle unten klaeren das beim naechsten Update.
+- Jetzt: Vorrang COREUI_SEARXNG_URL des Laufs > api/config.local.php >
+  var/compose.env > Standard. read_config_search_url() liest die Datei nur als Text
+  (letzte define-Zeile, keine Kommentare, kein symbolischer Link, nur eine schlichte
+  http(s)-Adresse); search_url_for_log() zeigt im Log keine Zugangsdaten und keinen
+  Schluessel. Weicht var/compose.env ab, sagt das Log, dass es jetzt folgt.
+- scripts/preflight.sh warnt, wenn beide Dateien verschiedene Endpunkte nennen.
+- Das Update-Log nennt jetzt den Endpunkt und seine Herkunft ("Search endpoint: ...
+  (kept from api/config.local.php)"). Falls der Wert danach trotzdem zurueckspringt,
+  bitte die Ausgabe von
+  ls -l --time-style=full-iso /opt/ember-coreui/api/config.local.php* /opt/ember-coreui/var/compose.env*
+  und grep -n "Search endpoint" /opt/ember-coreui/var/update/*.log | tail -5 schicken.
+
+DOKUMENTE
+- README und CAPABILITIES (aktueller Stand, Englisch), Benutzerhandbuch (Research:
+  "When Mara needs you"), Maras Handbuch (coreai.browser, neu coreai.browser_login),
+  CHANGELOG, CHANGELOG_0_8_56.txt, INDEX, dieser Block in UEBERGABEPROTOKOLL_AKTUELL.
+
+PREFLIGHT
+- Beide Preflights: Manifest (Migration 061, browse_handoff.php,
+  console_browse_input.php, coreai_browse_handoff.py, browse-handoff-selftest.py,
+  browse-input-selftest.php), Regeln der Uebergabe offline, der Endpunkt-Test
+  (Compose im PHP-Container, nativ als www-data), Migration 061, PHP sodium und
+  AES-256-GCM, der Chromium-Lauf der Uebergabe (Compose im Browser-Container, nativ in
+  var/venv), search-endpoint-selftest.py, browse-takeover-ui-selftest.cjs.
+- Neuer CI-Workflow browser-handoff.yml.
+
+TESTS (IN DIESER SITZUNG AUSGEFUEHRT)
+- browse-input-selftest.php (neu): OK.
+- browse-handoff-selftest.py (neu): Regeln mit PHP-Rundlauf und DbHandoff OK;
+  Live-Teil mit echtem Chromium (Playwright fuer Python in einer lokalen venv) OK.
+- browse-takeover-ui-selftest.cjs (neu): OK; Bildschirmfotos (Desktop dunkel,
+  Pruefung hell, Steuern hell, Handy dunkel) angesehen.
+- search-endpoint-selftest.py (neu): OK.
+- browse-worker-selftest.py mit echtem Chromium: OK. browse-card-ui-selftest.cjs und
+  browse-live-ui-selftest.cjs: OK.
+- Migration 061 zweimal hintereinander auf MariaDB 10.11 eingespielt (idempotent).
+- session-selftest.php und account-delete-selftest.php mit Datenbankteil auf MariaDB
+  10.11: OK.
+- Mutationspruefungen: 60 von 60 eingebauten Fehlern erkannt (Endpunkt, Modul und
+  Loeschpfade 25, Pause im Worker 14, Karte 12, Suchendpunkt 9).
+- Gates: bash -n beider Preflights und des Installers, preflight-sync-selftest.py,
+  terminal-language-selftest.py, branding-license-selftest.py, cache-bust.py --verify,
+  version-merge-check.py --base-version 0.8.55, tci-language-selftest.cjs,
+  terran-terminology-selftest.cjs, mara-handbook-selftest.php, php -l aller
+  geaenderten PHP-Dateien, node --check, py_compile, YAML des Workflows: OK.
+- Gesamte lokale Suite (239 Selbsttests, ohne Datenbank): 235 OK, 4 nicht OK. Davon
+  api-allowlist-selftest.cjs: echter Fund (console_browse_input fehlte in den
+  nginx-Vorlagen), behoben, danach OK, ebenso alle 26 Tests, die die nginx-Vorlagen
+  lesen. Die drei uebrigen wie schon bei 0.8.55 nur wegen dieser Umgebung:
+  browse-image-selftest.py (kein Playwright fuer Python im System-Python; mit der venv
+  OK), image-service-selftest.py (posix_spawn ohne setsid), python-worker-selftest.php
+  (braucht Datenbank und laufenden Python-Worker; mit Testdatenbank: Zeitueberschreitung
+  des Workers, der hier nicht laeuft).
+- Nicht hier testbar: der echte Browser-Worker auf dem Server mit Ollama, eine echte
+  Website mit Anmeldung und der vollstaendige Compose- und Native-Preflight.
+
+GRENZEN
+- Ein Passkey auf dem eigenen Geraet der Person funktioniert im Browser des Servers
+  nicht; die Person waehlt ueber "Selbst steuern" einen anderen Weg der Seite.
+- Eine Anmeldung gilt nur fuer die laufende Recherche; gespeicherte Sitzungen kommen
+  mit 0.8.57.
+
+NAECHSTE SCHRITTE
+- Update einspielen; Preflight-Zeilen "Migration 061", "Browser handoff" und
+  "Search endpoint" pruefen.
+- Mara eine Seite mit Anmeldung nachsehen lassen: Karte, Anmelden, Selbst steuern,
+  Handy.
+- Danach 0.8.57: verschluesselte, dauerhafte Browsersitzungen und
+  Passwortmanager-Anbindung.

@@ -382,6 +382,7 @@ UI_FILES=(
   database/migrations/058_project_file_history.sql
   database/migrations/059_project_envs.sql
   database/migrations/060_memory_origin.sql
+  database/migrations/061_browse_handoff.sql
   api/console_task_journal.php
   scripts/task-journal-selftest.php
   scripts/task-journal-crash-selftest.php
@@ -565,10 +566,16 @@ UI_FILES=(
   scripts/browse-worker-selftest.py
   scripts/browse-live-ui-selftest.cjs
   scripts/browse-card-ui-selftest.cjs
+  scripts/browse-takeover-ui-selftest.cjs
+  scripts/browse-handoff-selftest.py
+  scripts/browse-input-selftest.php
   scripts/web-search-selftest.php
   scripts/progressive-web-search-selftest.php
   tools/ember_browse_worker.py
+  tools/coreai_browse_handoff.py
   api/console_browse_stream.php
+  api/browse_handoff.php
+  api/console_browse_input.php
   api/core_install.php
   js/coreui-core-install.js
   scripts/media-spike.php
@@ -604,6 +611,7 @@ UI_FILES=(
   scripts/python-input-selftest.py
   tools/ember_inputs.py
   scripts/pdo-mysql-installer-selftest.py
+  scripts/search-endpoint-selftest.py
   api/console_artifact.php
   api/console_artifacts.php
   api/console_data_link_bridge.php
@@ -679,6 +687,13 @@ else
   fail 'PHP PDO MariaDB installer self-test failed.'
 fi
 
+# 0.8.56: an update keeps the search endpoint of api/config.local.php (no return to the default port).
+if search_endpoint_out="$(python3 "$PROJECT_ROOT/scripts/search-endpoint-selftest.py" 2>&1)"; then
+  ok 'Search endpoint: an update keeps the endpoint of api/config.local.php and writes it back to var/compose.env, verified.'
+else
+  fail "Search endpoint: installer self-test failed: $(printf '%s' "$search_endpoint_out" | tail -n 3)"
+fi
+
 # 0.5.58: check the installer regression using a temporary, Docker-free fixture.
 if bash "$PROJECT_ROOT/tests/migration-permissions-selftest.sh" >/dev/null 2>&1; then
   ok 'Migration: executable permissions and Bash invocation before database import verified.'
@@ -720,6 +735,19 @@ if COREAI_BROWSE_LIVE=0 python3 "$PROJECT_ROOT/scripts/browse-worker-selftest.py
   ok 'Browser rules: protected fields, purchases, logins, messages, local network, user-selected Core and heartbeat verified.'
 else
   fail 'Browser rules self-test failed.'
+fi
+
+# 0.8.56: the person takes over Mara's browser. Sealing, inputs, vault and the login action; the
+# real Chromium run follows with the browser worker.
+browse_handoff_rules=''
+if browse_handoff_rules="$(COREAI_BROWSE_LIVE=0 python3 "$PROJECT_ROOT/scripts/browse-handoff-selftest.py" 2>&1)"; then
+  if printf '%s' "$browse_handoff_rules" | grep -q 'skipped here'; then
+    warn 'Browser handoff rules skipped on this host (Python package cryptography missing); the browser worker test runs them.'
+  else
+    ok 'Browser handoff rules: sealing, inputs of the person, blacked-out values and the login action verified.'
+  fi
+else
+  fail "Browser handoff rules self-test failed: $(printf '%s\n' "$browse_handoff_rules" | tail -n 3)"
 fi
 
 # 0.7.77 (P10 B): project runs in the worker; with Docker and the sandbox image real runs in the sandbox.
@@ -1156,6 +1184,22 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     ok 'Migration 060: memory origin (source chat and kind) ready.'
   else
     fail 'Migration 060 missing: memories cannot record their source chat. Run scripts/stack.sh migrate.'
+  fi
+
+  if compose exec -T php php -r \
+      'require "/var/www/coreui/api/db.php"; require "/var/www/coreui/api/browse_handoff.php"; exit(coreui_browse_handoff_ready(stu_pdo()) ? 0 : 1);' \
+      >/dev/null 2>&1; then
+    ok 'Migration 061: browser handoff (pauses and sealed inputs of the person) ready.'
+  else
+    fail 'Migration 061 missing: Mara cannot hand her browser to the person. Run scripts/stack.sh migrate.'
+  fi
+
+  if compose exec -T php php -r \
+      'require "/var/www/coreui/api/browse_handoff.php"; exit(coreui_browse_handoff_crypto_ready() ? 0 : 1);' \
+      >/dev/null 2>&1; then
+    ok 'PHP seals the inputs of the person (sodium X25519, AES-256-GCM).'
+  else
+    fail 'PHP lacks sodium or AES-256-GCM: the login card cannot seal values.'
   fi
 
   if compose exec -T php php scripts/task-journal-selftest.php >/dev/null 2>&1; then
@@ -1930,6 +1974,14 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     fail "Browser routing self-test: ${browser_routing_test:-Unknown error}"
   fi
 
+  # 0.8.56: inputs of the person for Mara's paused browser, through the real endpoint.
+  browse_input_test=''
+  if browse_input_test="$(compose exec -T php php scripts/browse-input-selftest.php 2>&1)"; then
+    ok 'Browser handoff endpoint: method, CSRF, chat, Playwright permission, owner, pause, expiry and backlog verified; values only sealed, never logged.'
+  else
+    fail "Browser handoff endpoint self-test: $(printf '%s\n' "$browse_input_test" | tail -n 3)"
+  fi
+
   compact_test=''
   if compact_test="$(compose exec -T php php scripts/compaction-selftest.php 2>&1)"; then
     ok 'Compress chat: modal, incremental summary, archive-first, search and deletion verified.'
@@ -1970,6 +2022,12 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
       ok 'Browser (real Chromium run): filled form, thinking screenshots, blocked login/contact and blocked local network.'
     else
       fail "Browser-Livetest: ${browse_live:-Unknown error}"
+    fi
+    browse_handoff_live=''
+    if browse_handoff_live="$(compose exec -T -e COREAI_BROWSE_LIVE=1 browse python3 scripts/browse-handoff-selftest.py 2>&1)"; then
+      ok 'Browser handoff (real Chromium run): login card with the site fields, values only in the page, CAPTCHA and code by the person, unanswered pause ends.'
+    else
+      fail "Browser handoff live test: $(printf '%s\n' "$browse_handoff_live" | tail -n 3)"
     fi
   fi
 
@@ -2122,6 +2180,18 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
       fi
     else
       warn 'Browser card: UI test skipped (Playwright for Node.js is not installed).'
+    fi
+    # 0.8.56: the person takes over Mara's browser (login card, "Aktion erforderlich", steering).
+    if node -e "require('playwright')" >/dev/null 2>&1; then
+      browse_takeover_ui=''
+      if browse_takeover_ui="$(node "$PROJECT_ROOT/scripts/browse-takeover-ui-selftest.cjs" 2>&1)"; then
+        ok 'Browser takeover: login card with the page fields (sent once, emptied at once), action required, steering by click, typing, wheel and bar, hand back, day/night and phone verified.'
+      else
+        fail 'Browser takeover: UI test failed.'
+        printf '%s\n' "$browse_takeover_ui" | tail -n 5 >&2
+      fi
+    else
+      warn 'Browser takeover: UI test skipped (Playwright for Node.js is not installed).'
     fi
     # 0.6.67: local Playwright check for viewer -> editor -> FLUX reference handoff.
     if node -e "require('playwright')" >/dev/null 2>&1; then
@@ -2927,6 +2997,19 @@ if is_enabled "${COREUI_INSTALL_SEARXNG:-0}"; then
   else
     fail "Dedicated SearXNG JSON search is not responding on port ${COREUI_SEARXNG_PORT}."
   fi
+fi
+
+# 0.8.56: CoreAI reads its search endpoint from api/config.local.php; var/compose.env keeps a copy
+# for the next update, which writes the endpoint of api/config.local.php back to it.
+config_search="$(sed -n -E "s/^[[:space:]]*define\([[:space:]]*'STU_EMBER_WEB_URL'[[:space:]]*,[[:space:]]*'([^']*)'[[:space:]]*\)[[:space:]]*;.*$/\1/p" \
+  "$CONFIG_FILE" 2>/dev/null | tail -n 1 || true)"
+config_search_shown="$(printf '%s' "$config_search" | sed -E 's#^(https?://)([^/@]*@)?([^/?#]*)([^?#]*).*$#\1\3\4#')"
+if [[ -z "$config_search" ]]; then
+  warn 'api/config.local.php sets no plain search endpoint (STU_EMBER_WEB_URL); the next update keeps the one in var/compose.env.'
+elif [[ -n "${COREUI_SEARXNG_URL:-}" && "$config_search" != "${COREUI_SEARXNG_URL}" ]]; then
+  warn "api/config.local.php and var/compose.env name different search endpoints. CoreAI uses ${config_search_shown}; the next update writes it to var/compose.env."
+else
+  ok "Search endpoint ${config_search_shown} is the same in api/config.local.php and var/compose.env."
 fi
 
 if [[ "${COREUI_BIND_ADDRESS:-127.0.0.1}" == '127.0.0.1' ]]; then

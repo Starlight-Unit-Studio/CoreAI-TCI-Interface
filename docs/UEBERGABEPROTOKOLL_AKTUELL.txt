@@ -1,4 +1,18 @@
 COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 03.12.2026
+Version main: 0.8.55 (nach PR #418), Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.56).
+ZIEL 0.8.56: Anmeldekarte und Uebernahme nach den Referenz-Screenshots. Braucht eine
+Seite eine Person (Anmeldung, CAPTCHA, Code, Passkey), haelt Mara an, gibt ihren Core
+frei und zeigt die Anmeldekarte oder "Aktion erforderlich"; die Person meldet sich an
+oder steuert den Browser, danach setzt Mara ihre Aufgabe fort. Werte versiegelt nur fuer
+den Browser (X25519, HKDF-SHA256, AES-256-GCM), nie im Core, Chat, Gedaechtnis oder
+Log. Migration 061, Python-Paket cryptography im Browser-Image. Dazu: der Suchendpunkt
+aus api/config.local.php bleibt bei Update und Setup-Einzeiler erhalten.
+Zweite von drei Versionen (0.8.57 gespeicherte Sitzungen und Passwortmanager).
+Dokument: docs/UEBERGABEPROTOKOLL_0_8_56.txt.
+Naechster Schritt: Update einspielen, Preflight-Zeilen "Migration 061", "Browser handoff"
+und "Search endpoint" pruefen; Mara eine Seite mit Anmeldung nachsehen lassen.
+--- VORHERIGER STAND ---
+COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 03.12.2026
 Version main: 0.8.54, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.55).
 ZIEL 0.8.55: Maras Browser im Chat als Karte nach den Referenz-Screenshots, mit den
 Zeichen von CoreAI: Kopf mit Live-Punkt, Schritt, "Browser von Mara", LIVE und Knopf
