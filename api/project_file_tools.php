@@ -43,6 +43,7 @@ require_once __DIR__ . '/project_runs_store.php';
 require_once __DIR__ . '/project_vcs_store.php';
 require_once __DIR__ . '/project_procs_store.php';
 require_once __DIR__ . '/project_env_store.php';
+require_once __DIR__ . '/context_time.php';
 
 const COREUI_PFTOOLS_READ_CHARS = 16000;
 const COREUI_PFTOOLS_HINT_FILES = 40;
@@ -1041,11 +1042,16 @@ function coreui_pftools_hint(PDO $pdo, int $uid, string $sessionId, bool $compac
   } catch (Throwable $e) {
     return '';
   }
-  $names = array_map(static fn(array $f): string => $f['path'] . ' (' . max(1, (int)ceil($f['size_bytes'] / 1024)) . ' KB)',
-    array_slice($list['files'], 0, $compact ? 15 : COREUI_PFTOOLS_HINT_FILES));
+  $shown = array_slice($list['files'], 0, $compact ? 15 : COREUI_PFTOOLS_HINT_FILES);
+  // 0.8.53: with the last change of each file ("index.html (12 KB, heute 14:05)").
+  $changed = coreui_context_times($pdo, 'project_file', $uid, array_column($shown, 'path'), ['project_id' => $projectId]);
+  $now = coreui_context_now();
+  $names = array_map(static fn(array $f): string => $f['path'] . ' (' . max(1, (int)ceil($f['size_bytes'] / 1024)) . ' KB'
+    . (isset($changed[$f['path']]) ? ', ' . coreui_context_when($changed[$f['path']], $now) : '') . ')', $shown);
   $more = $list['count'] - count($names);
   $files = $names === [] ? 'Das Projekt hat noch keine Dateien.'
-    : 'Dateien des Projekts: ' . implode(', ', $names) . ($more > 0 ? ' und ' . $more . ' weitere.' : '.');
+    : 'Dateien des Projekts' . ($changed !== [] ? ' (Groesse, letzte Aenderung)' : '') . ': '
+      . implode(', ', $names) . ($more > 0 ? ' und ' . $more . ' weitere.' : '.');
   // 0.7.81 (P11 B): versions and working states; read only here (the first version comes with the first use).
   $vcs = '';
   if (coreui_pvcs_ready($pdo)) {

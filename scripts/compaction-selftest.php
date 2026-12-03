@@ -8,18 +8,22 @@ declare(strict_types=1);
 if (PHP_SAPI !== 'cli') exit(1);
 $root = dirname(__DIR__);
 require_once $root . '/api/console_compaction.php';
+// Without chat.php the times read in PHP's zone; fixed here so the expected times hold everywhere.
+date_default_timezone_set('UTC');
 
 function compact_test(bool $ok, string $why): void {
   if (!$ok) { fwrite(STDERR, "Compaction FAIL: {$why}\n"); exit(1); }
 }
 
-// MySQL statements of the store, translated for SQLite.
+// MySQL statements of the store, translated for SQLite. 0.8.53: UNIX_TIMESTAMP(x) reads the stored
+// time as UTC, as MariaDB does with a UTC session zone.
 final class CompactTestPdo extends PDO {
   public function prepare(string $query, array $options = []): PDOStatement|false {
     $query = str_replace(
       ['ON DUPLICATE KEY UPDATE value = VALUES(value), updated_at = NOW()', 'NOW()'],
       ['ON CONFLICT(user_id, k) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP', 'CURRENT_TIMESTAMP'],
       $query);
+    $query = (string)preg_replace('~UNIX_TIMESTAMP\(((?:[^()]|\([^()]*\))*)\)~', "CAST(strftime('%s', $1) AS INTEGER)", $query);
     return parent::prepare($query, $options);
   }
 }
@@ -74,6 +78,13 @@ $r = coreui_compact_run($pdo, $uid, $session, $ok, false);
 compact_test($r['status'] === 'done' && $r['folded'] === 18 && $r['total'] === 18 && count($calls) === 1, 'first run folds 18 of 30');
 $state = coreui_compact_load($pdo, $uid, $session);
 compact_test($state['upto_id'] === 18 && $state['archived_upto'] === 18 && str_contains($state['summary'], 'Nebelfalke'), 'state saved');
+// 0.8.53: the span of the folded messages (all stored at 2026-10-28 12:00 UTC here) and dated lines.
+$at = (int)gmmktime(12, 0, 0, 10, 28, 2026);
+compact_test($state['from_ts'] === $at && $state['to_ts'] === $at, 'span of the summary stored');
+compact_test(str_contains($calls[0], "[Mi 28.10.2026 12:00] Nutzer: Nachricht 1\n[Mi 28.10.2026 12:00] Mara: Nachricht 2\n"),
+  'summary prompt lines carry their fixed day and time');
+compact_test(str_contains((string)file_get_contents($archive), "### Akashi · 28.10.2026 12:00 (#1)\n"), 'archive keeps its time format');
+compact_test(str_contains($calls[0], 'nie als heute oder gestern'), 'summary dates are fixed dates');
 $text = (string)file_get_contents($archive);
 compact_test(str_starts_with($text, '# Chat-Archiv') && substr_count($text, '### ') === 18 && str_contains($text, 'Port 8443'), 'archive has the 18 messages');
 compact_test(coreui_compact_run($pdo, $uid, $session, $ok, false)['status'] === 'not_needed', 'nothing new outside the window');
@@ -103,7 +114,8 @@ compact_test(coreui_compact_load($pdo, $uid, $session) === null && !is_file($arc
 
 // Wiring.
 $chat = (string)file_get_contents($root . '/api/chat.php');
-compact_test(str_contains($chat, "\$summary = coreui_compact_context_block(coreui_compact_load(\$pdo, \$consoleUid, (string)\$sessionId));"),
+// 0.8.53: with the span of the summarized messages, from the turn instant of the history lines.
+compact_test(str_contains($chat, "\$summary = coreui_compact_context_block(coreui_compact_load_with_period(\$pdo, \$consoleUid, (string)\$sessionId), \$stampNow);"),
   'Mara\'s prompt carries the summary');
 $stream = (string)file_get_contents($root . '/api/console_stream.php');
 compact_test(strpos($stream, "sse_send('done', [") < strpos($stream, 'coreui_compact_with_core($pdo, (int)$uid, $sessionId, false);'),

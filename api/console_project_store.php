@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/context_time.php';
+
 /**
  * Chat-native projects. This store owns the scope boundary and never relies
  * on client-supplied mode flags during an AI request.
@@ -199,7 +201,7 @@ function coreui_project_context_block(PDO $pdo, int $uid, string $sessionId, int
   if (empty($scope['available']) || $scope['id'] === '') return '';
   $budget = max(300,min(3000,$budget));
   $st = $pdo->prepare(
-    "SELECT m.character_name,m.character_id,m.message,s.title FROM stu_chat_messages m
+    "SELECT m.id,m.character_name,m.character_id,m.message,s.title FROM stu_chat_messages m
     JOIN stu_console_sessions s ON s.id=m.session_id AND s.user_id=m.user_id
     WHERE s.project_id=? AND s.user_id=? AND s.id<>?
       AND s.archived_at IS NULL AND m.channel='console'
@@ -210,6 +212,9 @@ function coreui_project_context_block(PDO $pdo, int $uid, string $sessionId, int
   $rows = $st->fetchAll(PDO::FETCH_ASSOC) ?: [];
   $entries = [];
   $used = 0;
+  // 0.8.53: each line with the day and time it was said ("[gestern 21:40] Chat / Name: ...").
+  $said = coreui_context_times($pdo, 'message', $uid, array_column($rows, 'id'));
+  $now = coreui_context_now();
   foreach ($rows as $row) {
     if (strtolower((string)$row['character_id']) === 'system') continue;
     $body = trim((string)$row['message']);
@@ -217,7 +222,9 @@ function coreui_project_context_block(PDO $pdo, int $uid, string $sessionId, int
     if ($body === '') continue;
     if (function_exists('mb_substr')) $body = mb_substr($body,0,260,'UTF-8');
     else $body = substr($body,0,260);
-    $line = (string)$row['title'] . ' / ' . (string)$row['character_name'] . ': ' . $body;
+    $at = $said[(string)($row['id'] ?? '')] ?? null;
+    $line = ($at !== null ? '[' . coreui_context_stamp($at, $now) . '] ' : '')
+      . (string)$row['title'] . ' / ' . (string)$row['character_name'] . ': ' . $body;
     if ($used+strlen($line)>$budget) break;
     $entries[]=$line;
     $used+=strlen($line);
@@ -262,11 +269,13 @@ function coreui_project_knowledge_block(PDO $pdo,int $uid,string $projectId,stri
   }
   if ($rows===[]) return '';
   $selected=[]; $last=[]; $used=0;
+  // 0.8.53: the day each source last changed, after its title ("[Titel, Stand 01.12.2026]").
+  $changed=coreui_context_times($pdo,'knowledge',$uid,array_column($rows,'source_uuid'));
   foreach ($rows as $row) {
     $key=(string)$row['source_uuid'];
     $chunk=(int)$row['chunk_no'];
     if (isset($last[$key]) && abs($last[$key]-$chunk)<=1) continue;
-    $line='- ['.(string)$row['title'].'] '
+    $line='- ['.(string)$row['title'].(isset($changed[$key]) ? ', Stand '.coreui_context_day($changed[$key]) : '').'] '
       .mb_substr(trim((string)$row['chunk_text']),0,1050,'UTF-8');
     if ($used+strlen($line)>$budget) break;
     $selected[]=$line; $last[$key]=$chunk; $used+=strlen($line)+1;

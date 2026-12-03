@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.52: each memory records its source chat and date; Mara sees both, and a chat's memories can be deleted with the chat.
+# CoreAI: TCI Interface 0.8.53: Mara reads the day and time of each chat line, the span of the summary and the dates of sources, plans and project files.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -397,6 +397,8 @@ UI_FILES=(
   scripts/memory-reflection-selftest.php
   scripts/memory-origin-selftest.php
   api/memory_origin.php
+  scripts/context-time-selftest.php
+  api/context_time.php
   api/tts_spike_store.php
   api/image_spike_store.php
   js/coreui-image-samples.js
@@ -1242,6 +1244,17 @@ if command -v php >/dev/null 2>&1; then
     ok 'Memory origin: date and origin in the prompt, top memories first, source chat recorded and confirmed, a chat deletes its memories only on request (database rolled back) verified.'
   else
     fail "Memory origin self-test: ${memory_origin_test:-Unknown error}"
+  fi
+
+  # 0.8.53: time in Mara's context: day and time of each chat line, the span of the summary, the day a
+  # source, plan or project file last changed. Checked offline and against this database with its zone
+  # in UTC and in +01:00, in a transaction that is rolled back.
+  context_time_test=''
+  if context_time_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/context-time-selftest.php" 2>&1)" \
+      && [[ "$context_time_test" == *'(database checked, rolled back)'* ]]; then
+    ok 'Context time: day and time on each chat line, summary span, dates of sources, plans and project files, no copied time in answers (database rolled back) verified.'
+  else
+    fail "Context time self-test: ${context_time_test:-Unknown error}"
   fi
 
   # 0.6.1: read aloud on the PHP side: cache per account, 7 days, guests never, only own answers.

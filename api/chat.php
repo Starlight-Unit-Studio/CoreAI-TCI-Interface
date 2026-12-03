@@ -27,6 +27,7 @@ require_once __DIR__ . '/console_task_journal.php';
 require_once __DIR__ . '/console_web_research.php';
 require_once __DIR__ . '/console_answer_style.php';
 require_once __DIR__ . '/console_timezone.php';
+require_once __DIR__ . '/context_time.php';
 require_once __DIR__ . '/weather_live.php';
 require_once __DIR__ . '/image_gen.php';
 require_once __DIR__ . '/image_work_diagnostic.php';
@@ -418,6 +419,8 @@ function ember_strip_leading_bracket_meta(string $content): string {
 
 function ember_sanitize_public_reply(string $content, string $thinking = ''): string {
   $content = trim(ember_strip_leading_bracket_meta(ember_strip_thinking_block($content)));
+  // 0.8.53: a day and time copied from the conversation lines is no part of the answer.
+  $content = trim(coreui_context_strip_copied_stamp($content));
   // 0.6.40: no copied image note and no "(Hier erscheint das Bild ...)" in place of an image.
   $content = coreui_image_strip_placeholders($content);
   if ($content === '') {
@@ -5599,7 +5602,8 @@ function ember_build_context(
       ? ' AND (reply_to_id IS NULL OR reply_to_id<>?)'
       : '';
     $st = $pdo->prepare(
-      "SELECT id, user_id, character_id, character_name, message FROM stu_chat_messages
+      "SELECT id, user_id, character_id, character_name, message, UNIX_TIMESTAMP(created_at) AS created_ts
+         FROM stu_chat_messages
         WHERE channel='console' AND user_id=? AND session_id=? AND alliance_id IS NULL
           AND deleted_at IS NULL"
       . $excludeSql
@@ -5630,6 +5634,9 @@ function ember_build_context(
     : [];
   $emberUid = ember_user_id();
   $emberCid = strtolower(ember_character_id());
+  // 0.8.53: each line of the private chat starts with its day and time in the person's zone
+  // ("[heute 14:05] Patrick: ..."), so Mara sees when something was said and how long ago.
+  $stampNow = coreui_context_now();
 
   foreach ($rows as $r) {
     $uid = (int)($r['user_id'] ?? 0);
@@ -5662,17 +5669,34 @@ function ember_build_context(
     if ($channel === 'console' && $consoleLineLimit > 0) $lineLimit = min($lineLimit, $consoleLineLimit);
     if (function_exists('mb_substr')) $msg = mb_substr($msg, 0, $lineLimit, 'UTF-8');
     else $msg = substr($msg, 0, $lineLimit);
-    $lines[] = ($isEmberRow ? (($name !== '' ? $name : 'Mara') . ' (du)') : $name) . ': ' . $msg;
+    $speaker = ($isEmberRow ? (($name !== '' ? $name : 'Mara') . ' (du)') : $name) . ': ';
+    $stampTs = $channel === 'console' ? coreui_context_ts($r['created_ts'] ?? null) : null;
+    $lines[] = ($stampTs !== null ? '[' . coreui_context_stamp($stampTs, $stampNow) . '] ' : '') . $speaker . $msg;
   }
   // 0.6.40: the images of these turns as one block after the conversation (not in Mara's lines).
   $imageBlock = coreui_image_history_block($imageNotes);
   if ($imageBlock !== '') $lines[] = "\n" . $imageBlock;
   // 0.5.77: older messages that fell out of the window ride along as summary.
   if ($channel === 'console' && $consoleUid > 0 && isset($sessionId) && function_exists('coreui_compact_context_block')) {
-    $summary = coreui_compact_context_block(coreui_compact_load($pdo, $consoleUid, (string)$sessionId));
+    // 0.8.53: with the span of the summarized messages, from the same turn instant as the lines.
+    $summary = coreui_compact_context_block(coreui_compact_load_with_period($pdo, $consoleUid, (string)$sessionId), $stampNow);
     if ($summary !== '') array_unshift($lines, rtrim($summary));
   }
   return implode("\n", $lines);
+}
+
+/**
+ * 0.8.53: the line in front of the conversation. In the private chat every line carries its day and
+ * time; Mara reads them to know when something was said, and does not copy one into her answer.
+ */
+function ember_context_header(string $channel): string {
+  if ($channel === 'console') {
+    return "Kontext (letzte Zeilen - jede beginnt mit Tag und Uhrzeit in eckigen Klammern, damit du siehst, "
+      . "wann etwas gesagt wurde und wie lange es her ist; Zeilen mit (du) sind DEINE eigenen, bereits "
+      . "gesendeten Antworten; beantworte sie NICHT erneut; schreibe keine solche Zeitangabe an den Anfang "
+      . "deiner Antwort):\n";
+  }
+  return "Kontext (letzte Zeilen - Zeilen mit (du) sind DEINE eigenen, bereits gesendeten Antworten; beantworte sie NICHT erneut):\n";
 }
 
 // Baut den Ember-Prompt (sys + u) - gemeinsam genutzt vom normalen Reply-Pfad
@@ -5854,7 +5878,7 @@ function ember_build_chat_prompt(
   $savedPlanBlock = ($channel === 'console' && $consoleSessionId !== null
       && $existingProjectSourcesState === false)
     ? coreui_plan_prompt_block($pdo,$uid,(string)$consoleSessionId,$profile['plan']) : '';
-  $u = "[SERVERZEIT (nur dein Hintergrundwissen - Datum/Uhrzeit im Gespraech NUR nennen, wenn in der NEU-Nachricht danach gefragt wird; fuer erzeugte Inhalte wie Copyright-Jahr oder Stand-Angaben gilt dieses Datum, nicht das Jahr aus deinem Trainingswissen): {$emberZeit}]{$memBlock}{$repBlock}{$playerStateBlock}{$attachBlock}{$userPromptBlock}{$profilePromptBlock}{$privateKnowledgeBlock}{$handbookBlock}{$projectPromptBlock}{$projectChatBlock}{$projectKnowledgeBlock}{$savedPlanBlock}\n" . "Kontext (letzte Zeilen - Zeilen mit (du) sind DEINE eigenen, bereits gesendeten Antworten; beantworte sie NICHT erneut):\n" . ($ctx !== '' ? $ctx : "(leer)")
+  $u = "[SERVERZEIT (nur dein Hintergrundwissen - Datum/Uhrzeit im Gespraech NUR nennen, wenn in der NEU-Nachricht danach gefragt wird; fuer erzeugte Inhalte wie Copyright-Jahr oder Stand-Angaben gilt dieses Datum, nicht das Jahr aus deinem Trainingswissen): {$emberZeit}]{$memBlock}{$repBlock}{$playerStateBlock}{$attachBlock}{$userPromptBlock}{$profilePromptBlock}{$privateKnowledgeBlock}{$handbookBlock}{$projectPromptBlock}{$projectChatBlock}{$projectKnowledgeBlock}{$savedPlanBlock}\n" . ember_context_header($channel) . ($ctx !== '' ? $ctx : "(leer)")
    . $loreBlock
    . "
 
@@ -6446,7 +6470,7 @@ function ember_generate_reply(
   $projectKnowledgeBlock = ($channel === 'console' && ($projectScope['id'] ?? '') !== '')
     ? coreui_project_knowledge_block($pdo,$uid,(string)$projectScope['id'],
         $cleanLoreQuestion,$promptProfile['compact'] ? 1500 : 3600) : '';
-  $u = "[SERVERZEIT (nur dein Hintergrundwissen - Datum/Uhrzeit im Gespraech NUR nennen, wenn in der NEU-Nachricht danach gefragt wird; fuer erzeugte Inhalte wie Copyright-Jahr oder Stand-Angaben gilt dieses Datum, nicht das Jahr aus deinem Trainingswissen): {$emberZeit}]{$memBlock}{$repBlock}{$playerStateBlock}{$attachBlock}{$userPromptBlock}{$profilePromptBlock}{$privateKnowledgeBlock}{$handbookBlock}{$projectPromptBlock}{$projectChatBlock}{$projectKnowledgeBlock}\n" . "Kontext (letzte Zeilen - Zeilen mit (du) sind DEINE eigenen, bereits gesendeten Antworten; beantworte sie NICHT erneut):\n" . ($ctx !== '' ? $ctx : "(leer)")
+  $u = "[SERVERZEIT (nur dein Hintergrundwissen - Datum/Uhrzeit im Gespraech NUR nennen, wenn in der NEU-Nachricht danach gefragt wird; fuer erzeugte Inhalte wie Copyright-Jahr oder Stand-Angaben gilt dieses Datum, nicht das Jahr aus deinem Trainingswissen): {$emberZeit}]{$memBlock}{$repBlock}{$playerStateBlock}{$attachBlock}{$userPromptBlock}{$profilePromptBlock}{$privateKnowledgeBlock}{$handbookBlock}{$projectPromptBlock}{$projectChatBlock}{$projectKnowledgeBlock}\n" . ember_context_header($channel) . ($ctx !== '' ? $ctx : "(leer)")
    . $loreBlock
    . "
 
