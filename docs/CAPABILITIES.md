@@ -1,6 +1,6 @@
 # CoreAI: detailed capability catalog
 
-**Scope:** CoreAI source 0.8.53. [Product README](../README.md) | [Changelog](../CHANGELOG.md) | [Roadmap](../ROADMAP.md) | [Implementation matrix](COREUI_FEATURE_MATRIX.md)
+**Scope:** CoreAI source 0.8.54. [Product README](../README.md) | [Changelog](../CHANGELOG.md) | [Roadmap](../ROADMAP.md) | [Implementation matrix](COREUI_FEATURE_MATRIX.md)
 
 Mara's OpenPet v2 chat Pet uses separate animation states for working, tool-waiting, reviewing, completing, errors, waving and dragging, plus idle gaze poses. Touch controls support tapping, double-tapping and dragging; legacy Pets remain compatible.
 
@@ -26,6 +26,7 @@ This is an inventory of **implemented, user-facing functions**, not a claim that
 - Save, extend and continue structured Markdown plans through validated native plan actions. This does not grant unrestricted terminal access.
 - Present real work events, technical steps and status; do not expose raw private model thinking or invent tool activity.
 - **Time in the conversation:** in the private chat Mara reads every earlier line with its day and time in the person's time zone (today or yesterday with the time, an older day with weekday and date; the browser sends the zone), so she knows when something was said and how long ago. The summary of older messages names the span it covers and writes dates, never "today", because it is read again on later days. Passages from private knowledge and project sources name the day their source last changed, and lines from the project's other chats, the saved project plan and the project file list carry their time. A time Mara copies to the start of her answer is removed. The global channel and live calls keep their history without times.
+- **Time in the interface:** the chat list in the sidebar groups chats by their last activity under Today, Yesterday, Previous 7 days, Previous 30 days and then one heading per month; the archive view is grouped the same way, pinned chats keep their own section. A chat's last activity changes only with a new message or a restore from the archive, not with a rename or a pin. Inside a chat a fine line names the day where a new day begins (Today, Yesterday or the full date), and the time under each message stays. A project's chat list and Switch chat (Ctrl+K) show each chat's last activity. Days count on the viewer's own clock and roll over at midnight.
 - Stop supported in-progress responses and work. Model inferences are serialized across the system; one Ollama model call runs at a time.
 - Copy, edit, regenerate and read aloud messages; rate answers with persistent 👍/👎 feedback.
 - React once in Mara's own words to a recorded rating or confirmed image generation, without a fabricated spoken request or an endless reaction loop.

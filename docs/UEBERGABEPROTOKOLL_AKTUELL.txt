@@ -1,4 +1,14 @@
 COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 03.12.2026
+Version main: 0.8.53, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.54).
+ZIEL 0.8.54: Zeit in der Oberflaeche. Die Chatliste der Seitenleiste in Gruppen nach
+letzter Aktivitaet (Heute, Gestern, Letzte 7 Tage, Letzte 30 Tage, danach Monate), im
+Chat eine Linie, wo ein neuer Tag beginnt, die letzte Aktivitaet in der Chatliste eines
+Projekts und in "Chat wechseln". Neues js/coreui-time.js. Keine Migration.
+Dokument: docs/UEBERGABEPROTOKOLL_0_8_54.txt.
+Naechster Schritt: Update einspielen, Preflight-Zeile "Interface time" pruefen.
+Danach: Maras Browser mit Anmeldung und Uebergabe an die Person (Konzept folgt).
+--- VORHERIGER STAND ---
+COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 03.12.2026
 Version main: 0.8.52, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.53).
 ZIEL 0.8.53: Zeit in Maras Kontext. Jede Zeile des privaten Chats mit Tag und Uhrzeit
 in der Zeitzone der Person, eine kopierte Zeit am Antwortanfang wird entfernt; die

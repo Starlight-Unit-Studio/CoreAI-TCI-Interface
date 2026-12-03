@@ -415,3 +415,13 @@ body.project-home-active .drawer .drawer-footer {background:var(--panel)!importa
   border-color:var(--red);
   background:color-mix(in srgb,var(--red) 16%,var(--panel));
 }
+/* 0.8.54: group headings of the chat list (Heute, Gestern, Letzte 7 Tage, ...). */
+.app-body .drawer .session-group-label {
+  margin:10px 0 2px;
+  padding:0 10px;
+  color:var(--muted);
+  font:600 12px/1.5 system-ui,sans-serif;
+  letter-spacing:0;
+  text-transform:none;
+}
+.app-body .drawer .session-group-label:first-child {margin-top:2px;}

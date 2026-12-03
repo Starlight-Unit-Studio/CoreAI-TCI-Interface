@@ -1,0 +1,61 @@
+COREAI: TCI INTERFACE // CHANGELOG 0.8.54
+Datum: 03.12.2026
+
+CHATS NACH ZEIT GRUPPIERT
+- Die Chatliste in der Seitenleiste (und ihre Archivansicht) gruppiert die
+  Chats nach ihrer letzten Aktivitaet: Heute, Gestern, Letzte 7 Tage,
+  Letzte 30 Tage, danach eine Ueberschrift je Monat ("November 2026").
+- Die Tage zaehlen nach der Uhr des Geraets, auf dem die Seite offen ist.
+- Die letzte Aktivitaet aendert sich nur mit einer neuen Nachricht oder
+  beim Zurueckholen aus dem Archiv; Umbenennen oder Anpinnen schiebt einen
+  Chat also nicht nach Heute.
+- Angeheftete Chats behalten ihren eigenen Bereich ohne Ueberschriften;
+  innerhalb einer Gruppe bleibt die Reihenfolge wie bisher.
+
+EINE LINIE, WO EIN NEUER TAG BEGINNT
+- Im Chat steht dort, wo ein neuer Tag beginnt, eine feine Linie mit
+  Heute, Gestern oder dem ganzen Tag ("Dienstag, 1. Dezember 2026").
+- Die Zeit unter jeder Nachricht bleibt wie bisher.
+- Die Linien folgen jedem Weg, auf dem Nachrichten kommen (ganzer Verlauf,
+  aeltere Nachrichten, Live-Antwort), ohne diese Wege zu aendern.
+- Beim Laden aelterer Nachrichten bleibt die Nachricht, die man gerade
+  liest, an ihrem Platz, auch wenn darueber neue Tageslinien entstehen.
+- Nach Mitternacht werden Seitenleiste und Linien einmal neu gezeichnet;
+  die Chats von gestern heissen dann nicht mehr Heute.
+
+LETZTE AKTIVITAET IN LISTEN
+- Die Chatliste eines Projekts zeigt unter jedem Titel "Zuletzt: heute
+  14:05", "Zuletzt: gestern 21:40" oder das Datum.
+- "Chat wechseln" (Strg+K) zeigt sie neben Angepinnt oder Geoeffnet.
+
+TECHNIK
+- js/coreui-time.js (neu): Tagesbezeichnungen, Gruppen und kurze Zeiten der
+  Oberflaeche an einer Stelle, mit festen deutschen Woertern, damit jeder
+  Browser dieselben Bezeichnungen zeigt.
+- Jede Nachrichtenzeile traegt ihren Zeitpunkt (data-time), denselben wie
+  die sichtbare Zeit darunter.
+
+MARA-HANDBUCH
+- coreai.chat beschreibt die Gruppen, die Tageslinien und die letzte
+  Aktivitaet.
+
+TESTS
+- time-ui-selftest.cjs: neu.
+  - Die Hilfsfunktionen in Berliner Zeit: Mitternacht gegen UTC, beide
+    Zeitumstellungen, Monats- und Jahreswechsel.
+  - In Chromium mit fester Uhr (03.12.2026 14:30) das echte Markup und die
+    echten Stylesheets der Seitenleiste aus app.html, das echte
+    renderSessionList() und der echte Code der Tageslinien aus
+    console-app.js: Gruppen in Liste und Archiv, angeheftete Chats ohne
+    Ueberschrift, Linien nach ganzem Verlauf, aelteren Nachrichten und einer
+    Live-Antwort, richtige Linien bleiben dieselben Knoten, die Leseposition
+    mit und ohne natives Scroll-Anchoring, der Wechsel um Mitternacht,
+    Tag- und Nachtdesign.
+  - Das echte renderChats() aus coreui-projects.js und "Chat wechseln" aus
+    coreui-shortcuts-app.js.
+  - Verdrahtung.
+- In beiden Preflights registriert.
+- Alle 14 absichtlich eingebauten Fehler werden erkannt.
+
+Keine Migration und keine Aenderung am Server. Installer, Modelfile,
+SYSTEM-Prompt und Ollama unveraendert.

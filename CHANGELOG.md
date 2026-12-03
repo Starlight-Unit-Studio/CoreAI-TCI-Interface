@@ -1,5 +1,16 @@
 # CoreAI: TCI Interface
 
+## 0.8.54 - 03.12.2026
+
+- **Chats grouped by time:** The chat list in the drawer (and its archive view) now groups the chats by their last activity under Heute, Gestern, Letzte 7 Tage, Letzte 30 Tage and then one heading per month ("November 2026"). The days count on the viewer's own clock. The last activity moves only with a new message or a restore from the archive, so renaming or pinning a chat does not move it to Heute. Pinned chats keep their own section without headings; the order inside a group stays as before.
+- **A line where a new day begins:** In the chat a fine line with Heute, Gestern or the full day ("Dienstag, 1. Dezember 2026") stands where a new day begins. The time under each message stays as it was. The lines follow every way messages arrive (the whole history, an older page, a live answer) without changing those paths, and the message the reader is looking at stays in place when an older page with new day lines is loaded. After midnight the drawer and the lines are drawn again once, so yesterday's chats no longer say Heute.
+- **Last activity in lists:** A project's chat list shows "Zuletzt: heute 14:05", "Zuletzt: gestern 21:40" or the date under each title, and "Chat wechseln" (Strg+K) shows it next to Angepinnt or Geöffnet.
+- **New `js/coreui-time.js`:** the day labels, groups and short times of the interface in one place, with fixed German words so every browser shows the same labels.
+- **Mara handbook:** `coreai.chat` describes the groups, the day lines and the last activity.
+- **Tests:** `time-ui-selftest.cjs` (new; the helpers in Berlin time including midnight against UTC, both changes of daylight saving time, the month and year boundaries; in Chromium with the clock fixed at 03.12.2026 14:30 the real drawer markup and stylesheets of `app.html`, the real `renderSessionList()` and day-line code of `console-app.js`: the groups in the list and the archive view, pinned chats without headings, the lines after a whole history, an older page and a live answer, lines that are still right stay the same nodes, the reader's place with native scroll anchoring on and off, the change at midnight, day and night theme; the real `renderChats()` of `coreui-projects.js` and "Chat wechseln" of `coreui-shortcuts-app.js`; the wiring). Registered in both preflights. All 14 deliberate faults tried are caught.
+
+No migration and no server change. Installer, Modelfile, SYSTEM prompt and Ollama unchanged.
+
 ## 0.8.53 - 03.12.2026
 
 - **Mara sees when something was said:** In the private chat every earlier line now starts with its day and time in the person's time zone (the zone the browser sends): "[heute 14:05] Lena: ...", "[gestern 21:40] Mara (du): ...", an older day as "[Di 01.12.2026 09:12] ...". Until now the lines carried no time at all, so Mara could not tell whether a message was a minute or a week old. The line before the conversation explains the times and asks her not to put one at the start of her answer; "heute" and "gestern" count from the instant of the turn, so both prompts of one turn read the same. The time is read with `UNIX_TIMESTAMP()`, which is right for a database in UTC (container) and in local time (native install). The global channel and live calls keep their history without times.

@@ -258,3 +258,6 @@ body.project-home-active .messages-area.is-welcome { display:block !important; }
   .project-floating-menu.project-folder-menu {z-index:220!important;box-shadow:0 -12px 45px #0009!important}
   .project-floating-menu.project-folder-menu .project-menu-close {display:block;text-align:right;color:#bbb;border-bottom:1px solid #444;font-size:15px;min-height:44px}
 }
+/* 0.8.54: the last activity of a project chat, between its title and its preview. */
+.project-chat-result-main small.project-chat-result-when,
+body.project-home-active .project-chat-result-main small.project-chat-result-when {margin-top:2px;font-size:12px;letter-spacing:.02em;}

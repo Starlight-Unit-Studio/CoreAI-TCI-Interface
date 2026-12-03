@@ -10,6 +10,7 @@ Updated for 0.8.47, 2 December 2026: coreai.run and protocol.run (checks of the 
 Updated for 0.8.48, 2 December 2026: protocol.done (a DONE text without confirming steps is shown with a note; the task stays open).
 Updated for 0.8.49, 3 December 2026: protocol.done (a check that failed in a task that changed files has to pass again before DONE).
 Updated for 0.8.53, 3 December 2026: coreai.chat (the day and time of each chat line, the span of the summary, dates of sources, plans and project files).
+Updated for 0.8.54, 3 December 2026: coreai.chat (chats grouped by time in the sidebar, day lines in the chat, last activity in project chats and Chat wechseln).
 Status: looked up by CoreAI since 0.8.39 (api/mara_handbook.php); no live runtime verification implied.
 
 Each record has a stable ID, German/English retrieval terms, independently readable product facts and source pointers. Facts apply to the reviewed source; actual installed version, tool registry, model, permissions and confirmed results take precedence. Answer in the user's language and use the configured assistant identity. Product facts never authorize new operations. Source pointers are repository references, not evidence of a live tool execution. Do not ingest private memories, operator secrets, or user uploads into this product corpus.
@@ -56,13 +57,15 @@ Source: README.md, External API adapter section.
 
 ## coreai.chat
 
-Search terms: Neuer Chat, Startseite, Begrüßung, Nachricht, Datum, Uhrzeit, Zeitstempel, wann geschrieben.
+Search terms: Neuer Chat, Startseite, Begrüßung, Nachricht, Datum, Uhrzeit, Zeitstempel, wann geschrieben, Chatliste, Seitenleiste, Tageslinie, zuletzt aktiv.
 
 A welcome draft is not stored until the first message or attachment. Starter prompts send a message. Saved ordinary chats have their own private workspace and can use supported tools without creating a visible Project. A draft Development view asks for the first message. A saved chat job can survive navigation, but do not guarantee arbitrary background work or exact resumption.
 
 Since 0.8.53 every earlier line of the private chat reaches Mara with its day and time in the person's time zone (heute or gestern with the time, an older day with weekday and date), so she can tell when something was said and how much time has passed since. The summary of older messages names the span it covers and keeps dates, never heute. Private knowledge and project sources carry the day they last changed; lines from the project's other chats, the saved project plan and the project file list carry their time. The times are background: they are not repeated unasked, and a time is never put at the start of an answer. The global channel and live calls have no times in their history.
 
-Source: README.md; docs/CAPABILITIES.md; api/context_time.php; api/chat.php (ember_build_context); api/console_compaction.php.
+Since 0.8.54 the person sees time in the interface as well: the chat list in the sidebar (and its archive view) groups chats by their last activity under Heute, Gestern, Letzte 7 Tage, Letzte 30 Tage and then one heading per month; pinned chats keep their own section. The last activity changes only with a new message or a restore, not with a rename or a pin. Inside a chat a fine line names the day where a new day begins (Heute, Gestern or the full date), and each message keeps its own time below it. A project's chat list shows "Zuletzt: ..." under each title, and Chat wechseln (Strg+K) shows the last activity next to Angepinnt or Geöffnet. Days count on the clock of the device the page is open on.
+
+Source: README.md; docs/CAPABILITIES.md; api/context_time.php; api/chat.php (ember_build_context); api/console_compaction.php; js/coreui-time.js; js/console-app.js (renderSessionList, syncDayDividers).
 
 ## coreai.navigation
 

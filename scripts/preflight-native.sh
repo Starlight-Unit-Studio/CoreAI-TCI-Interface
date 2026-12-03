@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.53: Mara reads the day and time of each chat line, the span of the summary and the dates of sources, plans and project files.
+# CoreAI: TCI Interface 0.8.54: chats in the sidebar grouped by last activity, a line where a new day begins in the chat, last activity in project chats and the chat switch.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -187,6 +187,7 @@ UI_FILES=(
   scripts/storage-ui-selftest.cjs
   js/coreui-shortcuts.js
   js/coreui-shortcuts-app.js
+  js/coreui-time.js
   js/coreui-keyboard-settings.js
   css/coreui-shortcuts.css
   scripts/keyboard-shortcuts-ui-selftest.cjs
@@ -467,6 +468,7 @@ UI_FILES=(
   scripts/voice-input-selftest.php
   scripts/voice-input-ui-selftest.cjs
   scripts/session-list-ui-selftest.cjs
+  scripts/time-ui-selftest.cjs
   database/migrations/025_voice_vocabulary.sql
   js/coreui-voice-terms.js
   scripts/voice-terms-ui-selftest.cjs
@@ -2294,6 +2296,16 @@ if command -v php >/dev/null 2>&1; then
       fi
     else
       ok 'Chat list: UI test skipped (Playwright for Node.js is not installed).'
+    fi
+    # 0.8.54: chat list in time groups, day lines in the chat, last activity in project chats and chat switch.
+    if node -e "require('playwright')" >/dev/null 2>&1; then
+      if node "$PROJECT_ROOT/scripts/time-ui-selftest.cjs" >/dev/null 2>&1; then
+        ok 'Interface time: chat list grouped by last activity, day lines in the chat (history, older page, live answer, midnight, reader position), last activity in project chats and chat switch verified.'
+      else
+        fail 'Interface time: UI test failed.'
+      fi
+    else
+      ok 'Interface time: UI test skipped (Playwright for Node.js is not installed).'
     fi
     # 0.6.22: names and terms for voice messages in the KI-Profil; needs Playwright for Node.
     if node -e "require('playwright')" >/dev/null 2>&1; then
