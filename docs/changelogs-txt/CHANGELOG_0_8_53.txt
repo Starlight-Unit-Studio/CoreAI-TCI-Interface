@@ -1,0 +1,86 @@
+COREAI: TCI INTERFACE // CHANGELOG 0.8.53
+Datum: 03.12.2026
+
+MARA SIEHT, WANN ETWAS GESAGT WURDE
+- Im privaten Chat beginnt jede fruehere Zeile mit Tag und Uhrzeit in der
+  Zeitzone der Person (die der Browser mitschickt):
+  "[heute 14:05] Lena: ...", "[gestern 21:40] Mara (du): ...", ein
+  aelterer Tag als "[Di 01.12.2026 09:12] ...".
+- Bisher trugen die Zeilen gar keine Zeit; Mara konnte nicht erkennen, ob
+  eine Nachricht eine Minute oder eine Woche alt war.
+- Die Zeile vor dem Verlauf erklaert die Zeitangaben und bittet Mara, keine
+  davon an den Anfang ihrer Antwort zu schreiben.
+- "heute" und "gestern" zaehlen ab dem Zeitpunkt der Runde, beide Prompts
+  einer Runde lesen also dasselbe.
+- Die Zeit wird mit UNIX_TIMESTAMP() gelesen und stimmt damit fuer eine
+  Datenbank in UTC (Container) und in Ortszeit (native Installation).
+- Der globale Kanal und Live-Gespraeche behalten ihren Verlauf ohne Zeiten.
+
+EINE KOPIERTE ZEITANGABE WIRD ENTFERNT
+- Beginnt Mara eine Antwort trotzdem mit einer Zeit aus dem Verlauf
+  ("[heute 14:07] Mara (du): ..."), werden Zeit und Sprecher entfernt,
+  bevor die Antwort angezeigt oder gespeichert wird.
+- Nur eine Zeitangabe ganz am Anfang zaehlt; eine Zeit im Text bleibt.
+
+DIE ZUSAMMENFASSUNG NENNT IHREN ZEITRAUM
+- Die Zusammenfassung aelterer Nachrichten ("BISHERIGER VERLAUF") nennt
+  jetzt, welche Zeit sie abdeckt, zum Beispiel "18 aeltere Nachrichten vom
+  Di 01.12.2026 09:12 bis gestern 21:40".
+- Der Zeitraum wird bei jedem Komprimieren gespeichert (das erste legt den
+  Anfang fest). Eine Zusammenfassung von vor 0.8.53 bekommt ihn aus den
+  Nachrichten, die sie abdeckt, nur lesend.
+- Die Nachrichten fuer eine neue Zusammenfassung tragen ihren festen Tag und
+  ihre Uhrzeit, und die Zusammenfassung schreibt Daten, nie "heute" oder
+  "gestern", weil sie an spaeteren Tagen wieder gelesen wird.
+
+ZEITEN IN ARCHIV UND EXPORT
+- Chat-Archiv und Markdown-Export lesen den Zeitpunkt jeder Nachricht statt
+  des gespeicherten Textes.
+- Das Archiv zeigt ihn in der Zeitzone der Person, wenn es nach einer
+  Antwort geschrieben wird, und in der eingestellten Zeitzone
+  (STU_EMBER_TZ) bei "Jetzt komprimieren"; der Export behaelt wie bisher
+  die Zeitzone von PHP. Das Format bleibt gleich.
+
+QUELLEN, PLAENE UND PROJEKTDATEIEN MIT DATUM
+- Auszuege aus dem privaten Wissen und aus Projektquellen nennen den Tag,
+  an dem ihre Quelle zuletzt geaendert wurde ("[Hausbuch, Stand
+  01.12.2026] ...").
+- Zeilen aus den anderen Chats des Projekts tragen Tag und Uhrzeit, der
+  gespeicherte Projektplan sagt, wann er gespeichert wurde ("Gespeichert:
+  ..."), und die Liste der Projektdateien nennt die letzte Aenderung jeder
+  Datei ("index.html (12 KB, heute 14:05)").
+- Diese Zeiten kommen aus einer Abfrage, die nur eigene Zeilen des Kontos
+  liest (bei Dateien nur aus dem Projekt). Scheitert sie, bleiben die
+  Bloecke wie bisher ohne Datum.
+
+MARA-HANDBUCH
+- coreai.chat beschreibt die Zeiten, die Mara sieht, und dass sie sie nicht
+  ungefragt wiederholt.
+
+TESTS
+- context-time-selftest.php: neu.
+  - Die Hilfsfunktionen mit festem Zeitpunkt, auch Mitternacht in Berlin
+    gegen UTC, eine andere und eine unbekannte Zeitzone und Zeitraeume.
+  - Die echten Funktionen aus chat.php auf SQLite: Zeilen des privaten
+    Chats, globaler Kanal ohne Zeiten, Folgesuche, Kopfzeile, entfernte
+    Kopie, Zeitraum der Zusammenfassung, feste Daten im
+    Zusammenfassungs-Prompt, Archiv, ein Komprimieren, das seinen Zeitraum
+    speichert und weiterschiebt, die Zeitabfrage mit ihren Grenzen fuer
+    Konto und Projekt, privates Wissen, Projektquellen und Projektchats,
+    Verdrahtung.
+  - Mit konfigurierter Datenbank: dieselben Bloecke plus gespeicherter Plan
+    und Projektdateien gegen MariaDB, mit der Datenbankzeit in UTC und in
+    +01:00, jede Zeit sekundengenau zurueckgelesen, in einer Transaktion,
+    die zurueckgerollt wird.
+- In beiden Preflights registriert; php -l und Offline-Lauf im CI-Gate,
+  dazu compaction-selftest.php.
+- compaction-selftest.php prueft den gespeicherten Zeitraum, die datierten
+  Zeilen der Zusammenfassung und das Archivformat; es,
+  composer-intent-selftest.php und stabilize-backend-selftest.php
+  uebersetzen UNIX_TIMESTAMP fuer ihre SQLite-Datenbank.
+- voice-input-selftest.php prueft die neue Abfrage des privaten Chats
+  wortwoertlich.
+- Alle 22 absichtlich eingebauten Fehler werden erkannt.
+
+Keine Migration. Installer, Modelfile, SYSTEM-Prompt und Ollama
+unveraendert.

@@ -1,4 +1,15 @@
 COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 03.12.2026
+Version main: 0.8.52, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.53).
+ZIEL 0.8.53: Zeit in Maras Kontext. Jede Zeile des privaten Chats mit Tag und Uhrzeit
+in der Zeitzone der Person, eine kopierte Zeit am Antwortanfang wird entfernt; die
+Zusammenfassung nennt ihren Zeitraum und schreibt feste Daten; privates Wissen,
+Projektquellen, Projektchats, gespeicherter Plan und Projektdateien mit Datum.
+Keine Migration.
+Dokument: docs/UEBERGABEPROTOKOLL_0_8_53.txt.
+Naechster Schritt: Update einspielen, Preflight-Zeile "Context time" pruefen.
+Nach Merge naechste Version 0.8.54 (Zeit in der Oberflaeche).
+--- VORHERIGER STAND ---
+COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 03.12.2026
 Version main: 0.8.51, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.52).
 ZIEL 0.8.52 (Migration 060): jede Erinnerung speichert ihren Herkunftschat und ihr
 Datum; im Prompt stehen Datum und Herkunft vor jedem Eintrag; die wichtigsten Fakten

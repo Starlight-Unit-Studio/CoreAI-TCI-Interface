@@ -1,6 +1,6 @@
 # CoreAI: detailed capability catalog
 
-**Scope:** CoreAI source 0.8.52. [Product README](../README.md) | [Changelog](../CHANGELOG.md) | [Roadmap](../ROADMAP.md) | [Implementation matrix](COREUI_FEATURE_MATRIX.md)
+**Scope:** CoreAI source 0.8.53. [Product README](../README.md) | [Changelog](../CHANGELOG.md) | [Roadmap](../ROADMAP.md) | [Implementation matrix](COREUI_FEATURE_MATRIX.md)
 
 Mara's OpenPet v2 chat Pet uses separate animation states for working, tool-waiting, reviewing, completing, errors, waving and dragging, plus idle gaze poses. Touch controls support tapping, double-tapping and dragging; legacy Pets remain compatible.
 
@@ -25,6 +25,7 @@ This is an inventory of **implemented, user-facing functions**, not a claim that
 - Continue a task whose server worker was lost (for example a restart during an update) once, from its last confirmed tool steps, when the chat is reopened. A tool step with an unknown outcome is never repeated, only one reconnect can take the task over, and a checkpoint is resumed at most once. Both preflights test this with real, killed worker processes against the host's MariaDB, in a throwaway database that is dropped afterwards.
 - Save, extend and continue structured Markdown plans through validated native plan actions. This does not grant unrestricted terminal access.
 - Present real work events, technical steps and status; do not expose raw private model thinking or invent tool activity.
+- **Time in the conversation:** in the private chat Mara reads every earlier line with its day and time in the person's time zone (today or yesterday with the time, an older day with weekday and date; the browser sends the zone), so she knows when something was said and how long ago. The summary of older messages names the span it covers and writes dates, never "today", because it is read again on later days. Passages from private knowledge and project sources name the day their source last changed, and lines from the project's other chats, the saved project plan and the project file list carry their time. A time Mara copies to the start of her answer is removed. The global channel and live calls keep their history without times.
 - Stop supported in-progress responses and work. Model inferences are serialized across the system; one Ollama model call runs at a time.
 - Copy, edit, regenerate and read aloud messages; rate answers with persistent 👍/👎 feedback.
 - React once in Mara's own words to a recorded rating or confirmed image generation, without a fabricated spoken request or an endless reaction loop.

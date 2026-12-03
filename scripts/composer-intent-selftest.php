@@ -128,7 +128,14 @@ intent_test($gOff['tools']['image']['on'] === false
   'guest image switch and web tools can be disabled independently');
 
 // --- Archive and summary (SQLite) -----------------------------------------------------------
-$pdo = new PDO('sqlite::memory:');
+// 0.8.53: the archive reads UNIX_TIMESTAMP(created_at); SQLite reads the stored time as UTC.
+final class IntentTestPdo extends PDO {
+  public function prepare(string $query, array $options = []): PDOStatement|false {
+    $query = (string)preg_replace('~UNIX_TIMESTAMP\(((?:[^()]|\([^()]*\))*)\)~', "CAST(strftime('%s', $1) AS INTEGER)", $query);
+    return parent::prepare($query, $options);
+  }
+}
+$pdo = new IntentTestPdo('sqlite::memory:');
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 $pdo->exec('CREATE TABLE stu_chat_messages (id INTEGER PRIMARY KEY, channel TEXT, user_id INT, session_id TEXT, alliance_id INT,
   deleted_at TEXT, character_id TEXT, character_name TEXT, message TEXT, created_at TEXT)');

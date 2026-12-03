@@ -1,0 +1,104 @@
+COREAI: TCI INTERFACE // UEBERGABEPROTOKOLL 0.8.53
+Datum: 03.12.2026
+Repository: Starlight-Unit-Studio/CoreAI-TCI-Interface
+Basis: main 0.8.52 nach PR #415
+Branch: claude/bold-galileo-myoyi0
+
+ANLASS
+Betreiberentscheidung 03.12.2026: Zeit- und Datumsstempel fehlen an vielen Stellen.
+Plan: 0.8.52 Erinnerungen (gemergt), 0.8.53 Zeit in Maras Kontext (diese Version),
+0.8.54 Zeit in der Oberflaeche. Fuer 0.8.53 vereinbart: Verlaufszeilen mit Datum und
+Uhrzeit, die Zusammenfassung mit ihrem Zeitraum, wo sinnvoll das Aenderungsdatum von
+Projektdateien und Wissensquellen.
+
+UMSETZUNG
+- api/context_time.php (neu): Zeitpunkte, wie Mara sie liest, in der Zeitzone der Person
+  (ember_tz(); ausserhalb des Chats die Zeitzone von PHP wie bisher).
+  - coreui_context_stamp(): "heute 14:05", "gestern 21:40", "Di 01.12.2026 09:12"; heute
+    und gestern ab ember_turn_clock(), also gleich fuer beide Prompts einer Runde.
+  - coreui_context_moment(): fester Zeitpunkt mit Wochentag (fuer Zusammenfassungen).
+  - coreui_context_day() / _when(): Tag allein bzw. kurz fuer Listen.
+  - coreui_context_period(): Zeitraum, am selben Tag "heute 09:12 bis 11:40".
+  - coreui_context_strip_copied_stamp(): entfernt eine kopierte Zeit (und "Name (du):")
+    nur ganz am Anfang einer Antwort.
+  - coreui_context_times(): eine abgesicherte Abfrage fuer Nachrichten, Wissensquellen,
+    Plaene und Projektdateien; nur feste Tabellen und Spalten, nur eigene Zeilen des
+    Kontos (Dateien nur im Projekt); bei einem Fehler [] und der Block bleibt wie bisher.
+- api/chat.php:
+  - ember_build_context(): die Abfrage des privaten Chats liest UNIX_TIMESTAMP(created_at);
+    jede Zeile beginnt mit "[Tag Uhrzeit] ". Der globale Kanal bleibt ohne Zeiten.
+  - ember_context_header(): Kopfzeile vor dem Verlauf, in beiden Prompt-Bauern; fuer den
+    privaten Chat mit Erklaerung der Zeiten und "schreibe keine solche Zeitangabe an den
+    Anfang deiner Antwort"; der globale Kanal behaelt den alten Text.
+  - ember_sanitize_public_reply(): entfernt eine kopierte Zeitangabe am Anfang.
+  - Die Zusammenfassung kommt ueber coreui_compact_load_with_period() mit Zeitraum.
+- api/console_compaction.php:
+  - Nachrichten mit created_ts (UNIX_TIMESTAMP); coreui_compact_row_ts() faellt fuer eine
+    Zeile ohne Zeitpunkt auf den gespeicherten Text zurueck.
+  - coreui_compact_context_block(): "N aeltere Nachrichten vom ... bis ..." (oder "von"
+    bei einem Zeitpunkt); ohne Zeitraum wie bisher.
+  - coreui_compact_load_with_period(): Zustand ohne Zeitraum (vor 0.8.53) bekommt ihn aus
+    den abgedeckten Nachrichten, nur lesend.
+  - coreui_compact_run(): speichert from_ts (beim ersten Komprimieren) und to_ts.
+  - coreui_compact_prompt(): jede Nachricht mit festem Tag und Uhrzeit; Anweisung, Daten
+    statt heute/gestern zu schreiben.
+  - coreui_compact_markdown() und Archivkopf: Zeitpunkt statt Text, Format d.m.Y H:i
+    unveraendert; im Chat die Zeitzone der Person, beim Export die von PHP wie bisher.
+- api/knowledge_store.php: privates Wissen "[Titel, Stand 01.12.2026]".
+- api/console_project_store.php: Projektquellen "[Titel, Stand ...]"; Projektkontext
+  (andere Chats) "[Tag Uhrzeit] Chat / Name: ...".
+- api/console_plan_store.php: gespeicherter Plan "Gespeichert: ...".
+- api/project_file_tools.php: Dateiliste "Dateien des Projekts (Groesse, letzte
+  Aenderung): index.html (12 KB, heute 14:05), ...".
+- Live-Gespraeche (voice_live.php) unveraendert: ihr Verlauf bleibt ohne Zeiten.
+- Mara-Handbuch coreai.chat (Suchbegriffe Datum, Uhrzeit, Zeitstempel); README und
+  CAPABILITIES ("Time in the conversation", Preflight-Hinweis zum zurueckgerollten
+  Datenbanktest); CHANGELOG, CHANGELOG_0_8_53.txt, INDEX.
+- Preflights (Compose und nativ): Manifest (Selbsttest, api/context_time.php) und der
+  Selbsttest; er muss "(database checked, rolled back)" melden, laeuft also auf dem
+  Server gegen die CoreAI-Datenbank in einer Transaktion, die immer zurueckgerollt wird.
+- CI-Gate: php -l (context_time, Selbsttest, compaction, knowledge, Projekt, Plan,
+  Dateiwerkzeuge), Offline-Lauf des Selbsttests und compaction-selftest.php.
+- Keine Migration. Installer, Modelfile, SYSTEM-Prompt und Ollama unveraendert.
+
+TESTS (IN DIESER SITZUNG AUSGEFUEHRT)
+- context-time-selftest.php offline: OK.
+- Lokale MariaDB 10.11 (Datenbank mit allen Migrationen bis 060): context-time-selftest.php
+  mit Datenbank OK, mit Datenbankzeit +00:00 und +01:00; danach 0 Testkonten, 0 Projekte,
+  0 Quellen (zurueckgerollt).
+- Mutationspruefungen: 22 von 22 eingebauten Fehlern erkannt (Zeilen ohne Zeit, globaler
+  Kanal mit Zeit, Text statt Zeitpunkt, kopierte Zeit bleibt, Kopfzeile ohne Regel,
+  aeltere Zusammenfassung ohne Zeitraum, heute in UTC, kein gestern, Zeitzone ignoriert,
+  gleicher Tag doppelt, Sprecher bleibt, Zeiten fremder Konten, Datei eines anderen
+  Projekts, Anfang wandert bei jedem Komprimieren, Zusammenfassung ohne Zeitraum,
+  Zusammenfassung schreibt heute, Archiv in UTC, Wissen ohne Datum, Projektchats ohne
+  Zeit, Projektquelle ohne Datum, Plan ohne Datum, Dateien ohne Datum).
+- compaction-selftest.php, composer-intent-selftest.php, reread-after-compaction-
+  selftest.php, knowledge-search-selftest.php, project-isolation-selftest.php,
+  project-file-tools-selftest.php, project-env-selftest.php, project-env-store-
+  selftest.php, project-merge-selftest.php, project-runs-selftest.php,
+  native-tools-selftest.php, image-gen-selftest.php, thinking-sanitize-selftest.php,
+  thinking-switch-selftest.php, tool-mention-selftest.php, mara-handbook-selftest.php: OK.
+- stabilize-backend-selftest.php (SQLite-Ersatz uebersetzt jetzt UNIX_TIMESTAMP) und
+  voice-input-selftest.php (prueft die neue Abfrage des privaten Chats wortwoertlich):
+  nach der Anpassung OK; vorher scheiterten beide an der neuen Abfrage.
+- php -l der geaenderten PHP-Dateien, bash -n beider Preflights, preflight-sync-selftest.py,
+  terminal-language-selftest.py, branding-license-selftest.py, cache-bust.py --verify,
+  version-merge-check.py --base-version 0.8.52, tci-language-selftest.cjs,
+  terran-terminology-selftest.cjs: OK.
+- Gesamte lokale Suite (mit der lokalen MariaDB): 236 OK, 6 nicht OK. Alle 6 scheitern
+  genauso auf unveraendertem main 0.8.52 in diesem Container und liegen an der
+  Umgebung: account-language (verlangt eine isolierte Testdatenbank), attachment-
+  pipeline (kein Benutzer in der Testdatenbank), task-journal-crash (verlangt eine
+  eigene *_selftest-Datenbank), voice-live (Core-Zuordnung der lokalen Testdatenbank),
+  browse-image-selftest.py (kein Playwright-Modul fuer Python), image-service-
+  selftest.py (posix_spawn ohne setsid).
+- Nicht hier testbar: ein echter Chat mit Mara und der vollstaendige Compose- und
+  Native-Preflight auf dem Server.
+
+NAECHSTE SCHRITTE
+- Update einspielen, Preflight pruefen: Zeile "Context time".
+- In einem bestehenden Chat fragen, wann etwas geschrieben wurde; Mara sollte die Zeit
+  aus dem Verlauf kennen und sie nicht an den Anfang ihrer Antworten schreiben.
+- 0.8.54: Zeit in der Oberflaeche (Nachrichten zeigen das Datum, wenn nicht von heute,
+  und weitere Ansichten).

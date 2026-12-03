@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/context_time.php';
+
 /** Protected, immutable Markdown versions belonging to one account + chat. */
 const COREUI_PLAN_DRAFT_MARKER = '<!-- COREUI_PLAN_DRAFT -->';
 
@@ -172,8 +174,11 @@ function coreui_plan_prompt_block(PDO $pdo, int $uid, string $sessionId, int $ma
   if ($cut) $body = mb_strcut($body,0,intdiv($maxChars * 11, 16),'UTF-8')
     . "\n[MITTELTEIL NICHT IM KONTEXT]\n"
     . mb_strcut($body,strlen($body) - intdiv($maxChars * 7, 32),null,'UTF-8');
+  // 0.8.53: when this version was saved; an old plan is history, not today's task.
+  $saved = coreui_context_times($pdo, 'plan', $uid, [(string)$plan['id']])[(string)$plan['id']] ?? null;
   return "\n\n[DAUERHAFT GESPEICHERTER PROJEKTPLAN v".(int)$plan['version']."]\n"
     . "Titel: ".(string)$plan['title']."\n"
+    . ($saved !== null ? "Gespeichert: ".coreui_context_stamp($saved, coreui_context_now())."\n" : "")
     . "Datei bytegenau gespeichert: ".(int)$plan['byte_size']." Bytes. "
     . ($isDraft ? "STATUS: UNVOLLSTAENDIGER ENTWURF, noch nicht zum Bau freigegeben. "
       . "Nicht behaupten, dass der Plan abgeschlossen ist.\n" : "")
