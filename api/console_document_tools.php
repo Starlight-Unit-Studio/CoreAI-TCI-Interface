@@ -3,9 +3,10 @@ declare(strict_types=1);
 
 /** Read-only access to reference uploads in this private chat, never host paths. */
 const COREUI_DOCUMENT_PAGE_CHARS = 10000;
+const COREUI_DOCUMENT_REQUEST_BYTES = 16000;
 
 function coreui_documents_request(string $input): array {
-  if (strlen($input) > 16000) throw new RuntimeException('invalid_document_request');
+  if (strlen($input) > COREUI_DOCUMENT_REQUEST_BYTES) throw new RuntimeException('invalid_document_request');
   $r = json_decode($input, true);
   if (!is_array($r)) throw new RuntimeException('invalid_document_request');
   $action = $r['action'] ?? 'read';
@@ -23,14 +24,87 @@ function coreui_documents_request(string $input): array {
   return ['action'=>$action,'id'=>$r['id'] ?? '', 'offset'=>$offset,'revision'=>$revision,'query'=>trim($query),'notes'=>$notes];
 }
 
-/** Keep JSON search terms/notes inert even when they mention other tool markers. */
+/**
+ * One protocol parser for detection, dispatch and public-output filtering.
+ * A call is one unquoted terminal block, optionally preceded by plain prose
+ * or public progress. Whitespace is formatting, never part of a tool name.
+ * The JSON boundary is scanned with string/escape awareness: quoted brackets,
+ * braces and tool examples inside query/notes cannot become another action.
+ * Invalid/ambiguous blocks are recognized but never dispatched.
+ * @return array{markers:array,input:?string}
+ */
+function coreui_documents_parse(string $reply): array {
+  $plain = $reply;
+  $token = '#```[\s\S]*?(?:```|\z)|~~~[\s\S]*?(?:~~~|\z)|(?<!`)(?<ticks>`+)[^\r\n]*?\k<ticks>(?!`)|(?m:^[ \t]*>[^\r\n]*)|\[COREUI_PUBLIC_PROGRESS\][^\r\n]*\[/COREUI_PUBLIC_PROGRESS\]|(?<document>\[[ \t\r\n]*DOKUMENT[ \t\r\n]*:)#iu';
+  $markers = [];
+  $scan = 0;
+  $length = strlen($reply);
+  while (preg_match($token, $reply, $m, PREG_OFFSET_CAPTURE|PREG_UNMATCHED_AS_NULL, $scan) === 1) {
+    if (($m['document'][0] ?? null) === null) {
+      // Quoted Markdown/progress is presentation. Mask it byte-for-byte for
+      // the prefix check. Inside JSON, those same characters are source data:
+      // the object scan below consumes them before this lexer continues.
+      $masked = (string)preg_replace('/[^\r\n]/', ' ', $m[0][0]);
+      $plain = substr_replace($plain, $masked, $m[0][1], strlen($m[0][0]));
+      $scan = $m[0][1] + strlen($m[0][0]);
+      continue;
+    }
+    $start = $m[0][1];
+    $at = $start + strlen($m[0][0]);
+    while ($at < $length && str_contains(" \t\r\n", $reply[$at])) $at++;
+    $jsonStart = $at;
+    $jsonEnd = null;
+    $depth = 0;
+    $quoted = $escaped = false;
+    if (($reply[$at] ?? '') === '{') {
+      for (; $at < min($length, $jsonStart + COREUI_DOCUMENT_REQUEST_BYTES); $at++) {
+        $char = $reply[$at];
+        if ($quoted) {
+          if ($escaped) $escaped = false;
+          elseif ($char === '\\') $escaped = true;
+          elseif ($char === '"') $quoted = false;
+        } elseif ($char === '"') $quoted = true;
+        elseif ($char === '{') $depth++;
+        elseif ($char === '}' && --$depth === 0) { $jsonEnd = ++$at; break; }
+      }
+    }
+    while ($at < $length && str_contains(" \t\r\n", $reply[$at])) $at++;
+    $closed = $jsonEnd !== null && ($reply[$at] ?? '') === ']';
+    // An unfinished/oversized control block owns the rest of the response;
+    // its embedded text must not fall through to a different tool parser.
+    $end = $closed ? $at + 1 : $length;
+    $markers[] = ['start'=>$start, 'end'=>$end,
+      'json'=>$closed ? substr($reply, $jsonStart, $jsonEnd - $jsonStart) : null];
+    $scan = $end;
+  }
+  $input = null;
+  if (count($markers) === 1 && $markers[0]['json'] !== null) {
+    $marker = $markers[0];
+    $prefix = substr($plain, 0, $marker['start']);
+    $ownLine = preg_match('~(?:\A|[\r\n])[ \t]*\z~D', $prefix) === 1;
+    $otherControl = preg_match('~\[[ \t]*/?[A-Z_]+(?:[ \t]*:|[ \t]*\])~i', $prefix) === 1;
+    if ($ownLine && !$otherControl && trim(substr($reply, $marker['end'])) === '') {
+      try { coreui_documents_request($marker['json']); $input = $marker['json']; }
+      catch (RuntimeException $e) { /* Recognized control syntax is not a valid request. */ }
+    }
+  }
+  return ['markers'=>$markers, 'input'=>$input];
+}
+
+/** Keep document arguments inert even when a request is invalid or unavailable. */
 function coreui_documents_attempt(string $reply): bool {
-  return preg_match('~\A\s*(?:\[COREUI_PUBLIC_PROGRESS\][^\r\n]*\[/COREUI_PUBLIC_PROGRESS\]\s*)?\[DOKUMENT:~u', $reply) === 1;
+  return coreui_documents_parse($reply)['markers'] !== [];
 }
 
 function coreui_documents_extract(string $reply): ?string {
-  if (preg_match('~\A\s*(?:\[COREUI_PUBLIC_PROGRESS\][^\r\n]*\[/COREUI_PUBLIC_PROGRESS\]\s*)?\[DOKUMENT:\s*(\{[^\r\n]{1,16000}\})\s*\]\s*\z~u', $reply, $m) !== 1) return null;
-  try { coreui_documents_request($m[1]); return $m[1]; } catch (RuntimeException $e) { return null; }
+  return coreui_documents_parse($reply)['input'];
+}
+
+function coreui_documents_strip_markers(string $reply): string {
+  foreach (array_reverse(coreui_documents_parse($reply)['markers']) as $marker) {
+    $reply = substr_replace($reply, '', $marker['start'], $marker['end'] - $marker['start']);
+  }
+  return $reply;
 }
 
 /** Includes persisted multi-uploads and legacy file_uuid, excluding hidden/deleted turns. */

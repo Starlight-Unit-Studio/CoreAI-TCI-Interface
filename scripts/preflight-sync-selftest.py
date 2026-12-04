@@ -21,6 +21,7 @@ REQUIRED_TESTS = (
     "scripts/owner-appearance-ui-selftest.cjs",
     "scripts/operations-selftest.php",
     "scripts/document-tools-selftest.php",
+    "scripts/document-protocol-selftest.php",
     "scripts/operations-ui-selftest.cjs",
     "scripts/model-project-intent-selftest.php",
     "scripts/contextual-project-selftest.php",

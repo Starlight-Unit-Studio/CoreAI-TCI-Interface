@@ -37,8 +37,9 @@ const COREUI_AGENT_FILE_CHANGE_PAUSE = 10;
 
 /** The tool Mara asks for next (pure), or null when she answers. */
 function coreui_agent_next_tool(string $reply, array $allowed): ?array {
-  if (coreui_documents_attempt($reply)) {
-    $input = in_array('document', $allowed, true) ? coreui_documents_extract($reply) : null;
+  $document = coreui_documents_parse($reply);
+  if ($document['markers'] !== []) {
+    $input = in_array('document', $allowed, true) ? $document['input'] : null;
     return $input !== null ? ['tool'=>'document','input'=>$input] : null;
   }
   $checks = [
@@ -57,7 +58,6 @@ function coreui_agent_next_tool(string $reply, array $allowed): ?array {
     'pserver_fetch'=>static fn(string $r): ?string => function_exists('coreui_pftools_extract_server_fetch') ? coreui_pftools_extract_server_fetch($r) : null,
     'pproc_output'=>static fn(string $r): ?string => function_exists('coreui_pftools_extract_proc_output') ? coreui_pftools_extract_proc_output($r) : null,
     'pproc_stop'=>static fn(string $r): ?string => function_exists('coreui_pftools_extract_proc_stop') ? coreui_pftools_extract_proc_stop($r) : null,
-    'document'=>static fn(string $r): ?string => coreui_documents_extract($r),
     'skill'=>static fn(string $r): ?string => function_exists('coreui_skills_extract_marker') ? coreui_skills_extract_marker($r) : null,
     'browse'=>static fn(string $r): ?string => function_exists('ember_extract_browse_marker') ? ember_extract_browse_marker($r) : null,
     'web'=>static fn(string $r): ?string => function_exists('ember_extract_web_marker') ? ember_extract_web_marker($r) : null,
