@@ -107,7 +107,44 @@ PREFLIGHT
 - .github/workflows/web-research-regression.yml fuehrt beide Tests aus.
 
 TESTS (IN DIESER SITZUNG AUSGEFUEHRT)
-@@TESTS@@
+- Neue Tests: web-search-fallback-selftest.php (blockierte Suchmaschinen mit der Messung
+  des Betreibers, Freigabeliste, Wikipedia-Zeilen, Wikipedia nach blockierter und nach
+  ausgefallener Suche, abschaltbar, Einzelsuche und Nachrichten-Check, Cache mit
+  Ablauf, nie leere Seiten, nur Hash-Schluessel, Abstand gemessen 300 ms) und
+  web-search-layer-selftest.py (dasselbe fuer Python, Browserkarte, Preflight-Texte,
+  Wikipedia-Pruefung, Templates und Neustart im Installer): OK, ohne Netzwerkzugriff.
+- Angepasst: progressive-web-search-selftest.php und web-search-selftest.php stellen
+  Cache, Abstand und Wikipedia aus (sie spielen SearXNG Antwort fuer Antwort vor; die
+  neuen Tests decken diese Teile ab), work-events-ui-selftest.js (Hinweise zur
+  blockierten Suche, eingeklappter Schrittfehler, gefaelschte Felder werden
+  ignoriert, andere Fehler bleiben sichtbar), agent-loop-selftest.php (keine zweite
+  Fehlermeldung nach einer Websuche), deep-research-worker-selftest.py (Wikipedia
+  bei SearXNG-Ausfall, abschaltbar, kein echter Netzaufruf), Platzhalter der Suche in
+  browse-worker-, browse-handoff- und browse-sessions-selftest.py nehmen weitere
+  Schluesselwoerter an. Keine Pruefung entfernt oder abgeschwaecht.
+- Mutationsproben: 26 absichtlich eingebaute Fehler (PHP, JavaScript, Python,
+  Templates, Installer), alle 26 von den Tests erkannt. Zwei rutschten zunaechst
+  durch (leere Seiten in den Cache schreiben, Cache-Schluessel als Pfad); die Tests
+  pruefen seitdem auch diese Schicht einzeln.
+- Gates: php -l aller geaenderten PHP-Dateien, bash -n beider Preflights und
+  install.sh, preflight-sync-selftest.py, terminal-language-selftest.py,
+  branding-license-selftest.py, cache-bust.py --verify, version-merge-check.py
+  --base-version 0.8.58 (PASS), tci-language-selftest.cjs,
+  terran-terminology-selftest.cjs, mara-handbook-selftest.php, YAML des Workflows und
+  der gerenderten Templates: OK.
+- Gesamte lokale Suite (244 Selbsttests, sechs parallel, ohne Datenbank): 240 OK,
+  4 nicht OK. Drei wie bei 0.8.56 bis 0.8.58 nur wegen dieser Umgebung:
+  browse-image-selftest.py (kein Playwright im System-Python; mit der venv OK),
+  image-service-selftest.py (posix_spawn ohne setsid), python-worker-selftest.php
+  (braucht Datenbank und laufenden Python-Worker). Der vierte, time-ui-selftest.cjs,
+  misst eine Scrollposition nach einer Animation und war unter der Parallellast zu
+  langsam; allein dreimal hintereinander OK. Er teilt keinen Code mit dieser
+  Aenderung.
+- Danach erneut: alle 62 PHP-Selbsttests, die api/chat.php lesen: OK.
+- Nicht hier testbar: SearXNG mit dem neuen Template (das Installieren von SearXNG zum
+  Testen wurde in dieser Sitzung von der Rechtepruefung abgelehnt; Nachweis ueber den
+  gelesenen Ladecode, siehe oben), eine echte Anfrage an Wikipedia vom Server, der
+  vollstaendige Compose- und Native-Preflight auf dem Server.
 
 HANDBUECHER
 - docs/USER_HANDBOOK.md, Abschnitt Web Search: blockierte Suchmaschinen, Wikipedia,
