@@ -74,7 +74,11 @@ async function browser() {
       await page.evaluate(()=>window.CoreUIShell.refresh());await page.waitForFunction(()=>document.querySelector('.coreui-system-ticker-text').textContent==='edited on another device');
     }
     await page.emulateMedia({reducedMotion:'no-preference'});
+    await page.waitForFunction(()=>getComputedStyle(document.querySelector('.coreui-system-ticker-text')).animationIterationCount==='infinite');
     assert.equal(await page.locator('.coreui-system-ticker-text').evaluate(n=>getComputedStyle(n).animationIterationCount),'infinite');
+    await page.evaluate(()=>document.documentElement.classList.add('pref-reduced-motion'));
+    assert.equal(await page.locator('.coreui-system-ticker-text').evaluate(n=>getComputedStyle(n).animationName),'none','explicit app reduced-motion preference remains readable');
+    assert.equal(await page.locator('.coreui-system-ticker-text').evaluate(n=>getComputedStyle(n).paddingLeft),'12px');
     authenticated=false;
     await page.waitForURL(/login\.html\?session=ended/,{timeout:12000});
     await page.locator('.coreui-session-ended').waitFor({state:'visible'});

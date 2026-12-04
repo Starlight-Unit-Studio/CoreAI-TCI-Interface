@@ -27,3 +27,7 @@
   .coreui-system-ticker-text { animation: none; padding: 0 12px; white-space: pre-wrap; width: auto; }
   .coreui-system-ticker-motion { width: auto; }
 }
+html.pref-reduced-motion .coreui-system-ticker-text {
+  animation: none; padding: 0 12px; white-space: pre-wrap; width: auto;
+}
+html.pref-reduced-motion .coreui-system-ticker-motion { width: auto; }
