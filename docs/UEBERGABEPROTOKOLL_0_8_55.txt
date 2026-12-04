@@ -1,0 +1,79 @@
+COREAI: TCI INTERFACE // UEBERGABEPROTOKOLL 0.8.55
+Datum: 03.12.2026
+Repository: Starlight-Unit-Studio/CoreAI-TCI-Interface
+Basis: main 0.8.54 nach PR #417
+Branch: claude/bold-galileo-myoyi0
+
+ANLASS
+Wunsch des Betreibers vom 03.12.2026 mit fuenf Referenz-Screenshots: Maras Browser
+mit Anmeldungen, das Playwright-Fenster und sein Design nach der Referenz ("Groesse und
+Buttons und alles"), aber mit den typischen CoreAI-Elementen.
+Betreiberentscheidung (Rueckfrage 03.12.2026): drei getrennte Versionen, jede
+vollstaendig umgesetzt, getestet und gemergt, ohne erneute Rueckfrage:
+- 0.8.55: die Browser-Karte nach der Referenz (nur Oberflaeche, diese Version).
+- 0.8.56: Anmeldekarte und Uebernahme (Login, CAPTCHA, 2FA, Passkey) durch die
+  Person; danach setzt Mara ihre urspruengliche Aufgabe automatisch fort.
+- 0.8.57: verschluesselte, dauerhafte Browsersitzungen pro Benutzer, Website und
+  Konto, modulare Passwortmanager-Anbindung, Verwaltung und Widerruf in den
+  Einstellungen.
+Rechte (Betreiberentscheidung): alle Benutzer mit bestehender Playwright-Berechtigung,
+kein zusaetzlicher globaler Schalter; Playwright aus heisst alles aus; jeder verwaltet
+nur seine eigenen Sitzungen; keine Freigabe zwischen Benutzern; Gaeste speichern keine
+Sitzungen; alle Rechte serverseitig geprueft. Keine Passwoerter im Kontext des Cores,
+in RAG-Lite, im Chatverlauf oder in Logs. Kein eigener Passwortmanager.
+
+UMSETZUNG
+- js/console-app.js:
+  - buildBrowsePanel() (neu): Kopf mit Maras Zeichen (◇) und Live-Punkt, Titel (der
+    aktuelle Schritt, Auslassungszeichen und voller Text im Tooltip), "Browser von
+    <Name>", Schild LIVE und Knopf zum Vergroessern; darunter die Buehne (Platzhalter,
+    Bild, Scanlinie, Cursor, Denk-Anzeige); im Fuss Adresse und N-73 // GHOST. Alle
+    Texte ueber textContent.
+  - openBrowseWindow(): setExpanded() verschiebt die Karte in eine Ebene
+    .browse-live-overlay (role=dialog, aria-modal) auf document.body; ein
+    Kommentarknoten haelt ihren Platz. Escape, der Knopf oder ein Klick daneben bringen
+    sie zurueck; der Fokus kehrt zurueck (vor dem Entfernen des Tab-Stopps gemerkt).
+    Die Buehne ist im kleinen Zustand ein Knopf (Tipp, Enter, Leertaste).
+  - Jedes Bild setzt --browse-ratio aus vw/vh; die Vorschau nimmt dieses Format an.
+  - Warteschlange setzt .waiting (Schild WARTET, Punkt bernsteinfarben), running
+    entfernt es; liveBrowse.close() schliesst zuerst die grosse Ansicht.
+- css/console.css: der Block der Karte neu (Breite bis 600 px, Kopf als Raster in einer
+  Zeile, Buehne mit aspect-ratio, grosse Ansicht bis 1180 px und hoechstens so breit,
+  wie die Hoehe des Fensters im Format erlaubt; Handy unter 420 px mit 36 px Knoepfen).
+- css/coreui-theme.css (Nachtdesign) und css/coreui-softglass.css (Rundungen).
+- tools/ember_browse_worker.py: BROWSER_VIEW_W = 1280, BROWSER_VIEW_H = 800 statt
+  1280x900 an allen Stellen (Viewport, Cursorzustand, Rueckfallwerte).
+- Cache-Schluessel mit scripts/cache-bust.py erneuert.
+- README und CAPABILITIES (aktueller Stand), Benutzerhandbuch (Research), Maras
+  Handbuch (coreai.browser), CHANGELOG, CHANGELOG_0_8_55.txt, INDEX.
+- Preflights (Compose und nativ): Manifest und Ausfuehrung von
+  browse-card-ui-selftest.cjs; neuer CI-Workflow browser-card.yml (Playwright mit
+  Chromium).
+- Keine Migration, keine Aenderung am Server. Installer, Modelfile, SYSTEM-Prompt und
+  Ollama unveraendert.
+
+TESTS (IN DIESER SITZUNG AUSGEFUEHRT)
+- browse-card-ui-selftest.cjs (neu): OK. Chromium mit den echten Stylesheets aus
+  app.html und dem echten Kartencode; Desktop hell und dunkel, niedriges
+  Laptop-Fenster 1400x640, Handy 390x844 hell und dunkel; Bildschirmfotos angesehen.
+- browse-live-ui-selftest.cjs (angepasst an grosse Ansicht und Format): OK.
+- browse-worker-selftest.py mit echtem Chromium (Playwright fuer Python in einer
+  lokalen venv): Regeln und Live-Teil OK, Fenster 1280x800.
+- Mutationspruefungen: 15 von 15 eingebauten Fehlern erkannt.
+- Gates: bash -n beider Preflights, preflight-sync-selftest.py,
+  terminal-language-selftest.py, branding-license-selftest.py, cache-bust.py --verify,
+  version-merge-check.py --base-version 0.8.54, tci-language-selftest.cjs,
+  terran-terminology-selftest.cjs, mara-handbook-selftest.php, node --check der
+  geaenderten Skripte, YAML des Workflows: OK. Keine PHP-Datei geaendert.
+- Gesamte lokale Suite (ohne Datenbank): 232 OK, 3 nicht OK, alle 3 genauso auf
+  unveraendertem main 0.8.54: browse-image-selftest.py (kein Playwright fuer Python im
+  System-Python; mit der venv: PASS), image-service-selftest.py (posix_spawn ohne
+  setsid), python-worker-selftest.php (braucht eine Datenbank).
+- Nicht hier testbar: der echte Browser-Worker auf dem Server mit Ollama und der
+  vollstaendige Compose- und Native-Preflight.
+
+NAECHSTE SCHRITTE
+- Update einspielen, Preflight-Zeile "Browser card" pruefen.
+- Mara etwas im Browser nachsehen lassen: Karte im Chat, Tipp auf die Vorschau (gross),
+  Escape (zurueck), Handy.
+- Danach 0.8.56: Anmeldekarte und Uebernahme durch die Person.

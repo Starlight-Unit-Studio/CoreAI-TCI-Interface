@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.54: chats in the sidebar grouped by last activity, a line where a new day begins in the chat, last activity in project chats and the chat switch.
+# CoreAI: TCI Interface 0.8.55: the browser card in the chat after the reference (head with live dot and step, preview in the 16:10 window shape, large view over the chat).
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -564,6 +564,7 @@ UI_FILES=(
   api/console_agent_loop.php
   scripts/browse-worker-selftest.py
   scripts/browse-live-ui-selftest.cjs
+  scripts/browse-card-ui-selftest.cjs
   scripts/web-search-selftest.php
   scripts/progressive-web-search-selftest.php
   tools/ember_browse_worker.py
@@ -2111,6 +2112,16 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
       ok 'Live browser: Mara’s thinking timer, smooth cursor, queue and recovery after interruption verified.'
     else
       fail 'Live browser-UI test failed.'
+    fi
+    # 0.8.55: the browser card after the reference (head, window shape, large view, day/night, phone).
+    if node -e "require('playwright')" >/dev/null 2>&1; then
+      if node "$PROJECT_ROOT/scripts/browse-card-ui-selftest.cjs" >/dev/null 2>&1; then
+        ok 'Browser card: head with live dot and step, preview in the window shape, large view by tap, button and keyboard, day/night and phone verified.'
+      else
+        fail 'Browser card: UI test failed.'
+      fi
+    else
+      warn 'Browser card: UI test skipped (Playwright for Node.js is not installed).'
     fi
     # 0.6.67: local Playwright check for viewer -> editor -> FLUX reference handoff.
     if node -e "require('playwright')" >/dev/null 2>&1; then

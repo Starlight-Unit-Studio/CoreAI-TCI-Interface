@@ -1,4 +1,15 @@
 COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 03.12.2026
+Version main: 0.8.54, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.55).
+ZIEL 0.8.55: Maras Browser im Chat als Karte nach den Referenz-Screenshots, mit den
+Zeichen von CoreAI: Kopf mit Live-Punkt, Schritt, "Browser von Mara", LIVE und Knopf
+zum Vergroessern; Vorschau im Format des Fensters (Worker jetzt 1280x800, 16:10);
+gross ueber dem Chat per Tipp, Knopf oder Enter, zurueck mit Escape. Keine Migration.
+Erste von drei Versionen (0.8.56 Anmeldung und Uebernahme, 0.8.57 gespeicherte
+Sitzungen und Passwortmanager).
+Dokument: docs/UEBERGABEPROTOKOLL_0_8_55.txt.
+Naechster Schritt: Update einspielen, Preflight-Zeile "Browser card" pruefen.
+--- VORHERIGER STAND ---
+COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 03.12.2026
 Version main: 0.8.53, Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.54).
 ZIEL 0.8.54: Zeit in der Oberflaeche. Die Chatliste der Seitenleiste in Gruppen nach
 letzter Aktivitaet (Heute, Gestern, Letzte 7 Tage, Letzte 30 Tage, danach Monate), im

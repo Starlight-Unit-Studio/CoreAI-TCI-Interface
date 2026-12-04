@@ -1,6 +1,6 @@
 # CoreAI: TCI Interface: User Handbook
 
-Starlight Unit Studios | Product behavior verified against source 0.8.33 (25 November 2026), updated for source 0.8.45 (2 December 2026)
+Starlight Unit Studios | Product behavior verified against source 0.8.33 (25 November 2026), updated for source 0.8.55 (3 December 2026)
 
 This handbook explains how to use CoreAI: TCI Interface on a phone or desktop, from your first chat to research, development, personalization and administration. It describes the source version, not the installed state of your server. Some functions depend on your account, selected Core, enabled services, hardware or licenses. English interface labels are used throughout; the English UI is still in beta.
 
@@ -101,6 +101,13 @@ Ask a question that needs current information or choose Web Search in the + menu
 ### Research (browser)
 
 Select Research in the + menu when you need actual page reading or browser navigation. The optional Playwright service must be enabled, the account must have permission and the site must be accessible. If live browser display is enabled, its work view can show the browser. Ordinary Web Search does not automatically launch it. Forms, JavaScript, CAPTCHA and login-required pages can fail or require user involvement; do not expect every site to be accessible.
+
+If live browser display is on, the browser shows as a card in the chat:
+
+- **Head:** Mara's mark with a live dot, what she is doing right now as the title (a long step ends with "…"; hover or long-press for the whole text) and **Browser von Mara** beneath. The dot is green while she works, amber while she waits for her Core or meets a block, and blue when she is done. The badge beside it reads LIVE, WARTET or FERTIG ✓.
+- **Preview:** the page in the shape of the browser window (16:10) with Mara's cursor. While she thinks, a small badge counts the seconds.
+- **Foot:** the address of the page.
+- **Large view:** tap the preview, press Enter on it or use the enlarge button to open the browser large over the chat. Press Escape, use the button again or click beside the card to put it back in its place.
 
 ### Deep Research
 
