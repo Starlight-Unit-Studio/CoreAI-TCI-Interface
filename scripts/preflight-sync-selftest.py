@@ -20,6 +20,7 @@ REQUIRED_TESTS = (
     "scripts/appearance-selftest.php",
     "scripts/owner-appearance-ui-selftest.cjs",
     "scripts/operations-selftest.php",
+    "scripts/document-tools-selftest.php",
     "scripts/operations-ui-selftest.cjs",
     "scripts/model-project-intent-selftest.php",
     "scripts/contextual-project-selftest.php",

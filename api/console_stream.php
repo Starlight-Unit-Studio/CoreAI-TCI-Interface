@@ -735,6 +735,7 @@ try {
   $hasMarker = $projectDecision !== null || (ember_extract_web_marker($reply) !== null)
             || (ember_extract_browse_marker($reply) !== null)
             || (function_exists('ember_py_extract_marker') && ember_py_extract_marker($reply) !== null)
+            || coreui_documents_extract($reply) !== null
             || coreui_extract_archive_marker($reply) !== null
             || coreui_skills_extract_marker($reply) !== null
             || ember_image_marker_in($reply, (int)$uid)
@@ -766,6 +767,7 @@ try {
     $hasMarker = (ember_extract_web_marker($reply) !== null)
               || (ember_extract_browse_marker($reply) !== null)
               || (function_exists('ember_py_extract_marker') && ember_py_extract_marker($reply) !== null)
+            || coreui_documents_extract($reply) !== null
             || coreui_extract_archive_marker($reply) !== null
             || coreui_skills_extract_marker($reply) !== null
             || ember_image_marker_in($reply, (int)$uid)
@@ -862,7 +864,7 @@ try {
   };
   if ($projectDecision === null && $streamPlan === 'complete' && $streamComplete && $hasMarker
       && !$isVisionTurn && !$fileTaskHandled && !$nativeToolHandled && $composerIntentStream === null
-      && $attachmentIds === [] && !coreui_console_download_requested($promptMessage)
+      && ($attachmentIds === [] || coreui_documents_extract($reply) !== null) && !coreui_console_download_requested($promptMessage)
       && !ember_agent_cancel_requested()) {
     $firstTool = ember_agent_loop_first_tool($reply, $firstAllowedTools());
     if ($firstTool !== null) {

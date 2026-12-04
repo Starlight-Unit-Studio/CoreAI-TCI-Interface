@@ -1,5 +1,11 @@
 # CoreAI: TCI Interface
 
+## 0.8.65 - 04.12.2026
+
+- **Read original chat documents:** Mara can search and read long PDF text layers, DOCX body text and supported plain-text attachments in bounded sections, including on later messages in the same private chat. A revision-bound cursor detects source changes; delivered ranges are reported separately from search excerpts. Reading can continue beyond six sections without creating a project task. Older results compact into source receipts and working notes.
+- **Preserved isolation and limits:** Every access verifies the account, chat, visible message association and media storage boundary. Deleted messages revoke access. Existing PDF timeouts, extraction byte limits and ZIP safeguards stay in force. Scanned PDFs without a text layer, unsupported full-text formats and extraction failures report their limits rather than claiming a complete reading. No new service, schema, installer or operator prompt change.
+- **Verification:** Real synthetic PDF/DOCX fixtures, full Unicode chunk reconstruction, middle-text search, follow-up access, legacy uploads, foreign chats, revision changes, corrupt documents, compressed-size caps, cancellation and repeated-request checks run in both preflight variants and unconditional CI. Full production-host preflight remains required before deployment acceptance.
+
 ## 0.8.64 - 04.12.2026
 
 - **Owner appearance defaults:** A separate Admin Core card lets only the owner switch between the current Terra-Net stage and the classic centered login card based on the 0.8.40 presentation. Both modes reuse one current authentication form and its handlers. The selected layout is loaded before revealing the page; public bootstrap exposes only the layout enum. Plain-text owner greetings appear in the existing welcome draft, including for guests; blank restores the time/name greeting. Saves and audit commit together.

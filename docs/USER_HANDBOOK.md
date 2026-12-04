@@ -1,6 +1,6 @@
 # CoreAI: TCI Interface: User Handbook
 
-Starlight Unit Studios | Product behavior verified against source 0.8.33 (25 November 2026), updated for source 0.8.61 (4 December 2026)
+Starlight Unit Studios | Product behavior verified against source 0.8.33 (25 November 2026), updated for source 0.8.65 (4 December 2026)
 
 This handbook explains how to use CoreAI: TCI Interface on a phone or desktop, from your first chat to research, development, personalization and administration. It describes the source version, not the installed state of your server. Some functions depend on your account, selected Core, enabled services, hardware or licenses. English interface labels are used throughout; the English UI is still in beta.
 
@@ -68,6 +68,8 @@ Set up the four-digit account PIN through the available account/security control
 ## 3. Attachments, analysis and downloadable files
 
 Use the + menu to select Photos, Camera or Files. Choose supported files, then describe what Mara should do with them. Up to ten attachments may be accepted at a time, subject to account and size limits. The available text, vision and audio tools determine which content can be understood. Scanned PDFs, silent video, unusual formats and very large documents may require additional extraction or a smaller selection.
+
+Long PDF text layers, DOCX body text and supported plain-text attachments can be searched and read in sections, including later messages in the same chat. Ask Mara to read the relevant chapter or to work through the book when the task needs the whole text. The initial preview and search hits are excerpts. A coverage note reports the source ranges actually delivered in that run, not understanding or permanent retention. Source changes invalidate continuation cursors. Deleted source messages remove this access. Extraction limits still apply; scanned images, annotations and unsupported full-text formats are not silently counted as read.
 
 Typical tasks include summarizing a PDF, explaining a screenshot, reviewing source code, analyzing a CSV and transcribing supported audio. Do not assume an attachment was fully understood just because it uploaded. Ask for a specific page, section, data column or visible feature to check the result.
 
