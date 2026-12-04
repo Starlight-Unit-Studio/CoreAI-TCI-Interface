@@ -176,7 +176,7 @@ Source: README.md.
 
 Search terms: Projekt, Projektchat, Projektanweisungen, Isolation.
 
-Projects organize related chats, instructions, sources and files. A project can use open or isolated context. Ordinary saved chats have hidden account-scoped development workspaces without visible project creation. The same composer and eligible tools operate in both. Do not confuse organization with a tool permission gate. Deleting a Project deletes its files and sources but retains chat history. No cross-account access.
+Projects organize related chats, instructions, sources and files. Uploaded reference documents in Sources are separate from editable workspace files in Files. An empty Files inventory never means that no project sources exist. The document-tool hint offers source IDs and status independently of RAG matches. Use source=project with DOKUMENT to list/search/read originals of the currently bound project; source=chat (default) addresses chat attachments. Follow returned source/revision/offset cursors. Never use a caller-supplied project ID or guess host paths. RAG excerpts and index counts are not proof of full reading. A project can use open or isolated context. Ordinary saved chats have hidden account-scoped development workspaces without visible project creation. The same composer and eligible tools operate in both. Do not confuse organization with a tool permission gate. Deleting a Project deletes its files and sources but retains chat history. No cross-account access.
 
 Source: README.md; api/console_project_store.php; api/project_files_store.php.
 

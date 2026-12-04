@@ -6231,7 +6231,7 @@ function ember_skill_context(int $uid, string $sessionId): array {
 /** Tools of the work loop for this chat. */
 function ember_agent_allowed_tools(int $uid, string $sessionId, bool $allowBrowse = false): array {
   $tools = [];
-  try { if (coreui_documents_rows(stu_pdo(), $uid, $sessionId) !== []) $tools[] = 'document'; }
+  try { if (coreui_documents_available(stu_pdo(), $uid, $sessionId)) $tools[] = 'document'; }
   catch (Throwable $e) { /* No document capability when ownership cannot be checked. */ }
   if (ember_web_enabled()) $tools[] = 'web';
   if ($allowBrowse && ember_browse_enabled()) $tools[] = 'browse';

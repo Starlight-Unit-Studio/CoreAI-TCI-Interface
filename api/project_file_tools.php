@@ -1049,9 +1049,10 @@ function coreui_pftools_hint(PDO $pdo, int $uid, string $sessionId, bool $compac
   $names = array_map(static fn(array $f): string => $f['path'] . ' (' . max(1, (int)ceil($f['size_bytes'] / 1024)) . ' KB'
     . (isset($changed[$f['path']]) ? ', ' . coreui_context_when($changed[$f['path']], $now) : '') . ')', $shown);
   $more = $list['count'] - count($names);
-  $files = $names === [] ? 'Das Projekt hat noch keine Dateien.'
+  $files = $names === [] ? 'Keine bearbeitbaren Arbeitsdateien im Dateien-Register; Projektquellen siehe Quellen-Register.'
     : 'Dateien des Projekts' . ($changed !== [] ? ' (Groesse, letzte Aenderung)' : '') . ': '
       . implode(', ', $names) . ($more > 0 ? ' und ' . $more . ' weitere.' : '.');
+  if (!$compact) $files .= ' Diese Liste betrifft bearbeitbare Arbeitsdateien; hochgeladene Projektquellen im Quellen-Register und Chat-Anhaenge werden separat angeboten.';
   // 0.7.81 (P11 B): versions and working states; read only here (the first version comes with the first use).
   $vcs = '';
   if (coreui_pvcs_ready($pdo)) {

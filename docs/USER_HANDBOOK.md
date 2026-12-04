@@ -1,6 +1,6 @@
 # CoreAI: TCI Interface: User Handbook
 
-Starlight Unit Studios | Product behavior verified against source 0.8.33 (25 November 2026), updated for source 0.8.67 (4 December 2026)
+Starlight Unit Studios | Product behavior verified against source 0.8.33 (25 November 2026), updated for source 0.8.68 (5 December 2026)
 
 This handbook explains how to use CoreAI: TCI Interface on a phone or desktop, from your first chat to research, development, personalization and administration. It describes the source version, not the installed state of your server. Some functions depend on your account, selected Core, enabled services, hardware or licenses. English interface labels are used throughout; the English UI is still in beta.
 
@@ -185,6 +185,8 @@ On an eligible generated file card, Import into project explicitly promotes the 
 ### Personal knowledge (RAG-Lite)
 
 Open Settings > Knowledge to add reusable documents for your own account. Upload a supported file, set its title where offered, and wait for the source to be accepted and indexed. Ask a concrete question using a document title, distinctive topic or term. A project can have its own sources. Uploading a document to ordinary chat and adding it to reusable knowledge are different operations.
+
+In a project, **Sources** contains uploaded reference documents and **Files** contains editable workspace files. Mara receives the uploaded-source inventory independently of matching RAG excerpts. Supported original project text, PDF text layers and DOCX body text can be listed, searched and read in sections from a chat bound to that project. An empty Files tab says nothing about uploaded Sources. Reading remains account/project scoped, respects source status and revisions, and reports delivered ranges. It does not claim that images or all scanned pages were read.
 
 RAG-Lite extracts text, divides it into overlapping chunks and retrieves relevant excerpts for a request. It is not model training, and a retrieved excerpt may omit part of the original. Ask for specific material or provide the original file again when exact wording matters. Remove a source in Knowledge if it is no longer needed; its indexed chunks are removed with it. Private sources are not global operator sources.
 

@@ -10,7 +10,7 @@
 
 **TCI Cores are defaults, not an exclusive model requirement.** CoreAI supports other compatible Ollama models, including **language models from Hugging Face that have been installed through Ollama**. The owner can select installed models and grant access to individual models for other accounts. Model format, capabilities and permissions still matter. No separate application framework needs to be installed.
 
-**Current source version: `0.8.67`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
+**Current source version: `0.8.68`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
 
 **Animated chat companion:** Mara's OpenPet v2 Pet uses distinct work, waiting, review, completion, failure and interaction animations; tap to wave, double tap to jump, drag for directional movement, and (on desktop) move the pointer nearby for idle gaze. Other compatible Pet formats remain supported.
 
@@ -119,7 +119,7 @@ This is an inventory of **implemented, user-facing functions**, not a claim that
 ### 4. Projects, sources and memory
 
 - Create, rename, pin, configure and delete **chat-native projects**; place existing chats into project folders.
-- Set project-specific instructions, add private sources and use **open or isolated project context** with project-scoped RAG-Lite retrieval.
+- Set project-specific instructions, add private sources and use **open or isolated project context** with project-scoped RAG-Lite retrieval. **Sources** holds uploaded reference documents; **Files** holds editable workspace files. Mara receives a source inventory even when Files is empty or no RAG excerpt matches, and can list, search and read supported original project sources in sections. Access follows the current owned project chat; an empty Files tab does not mean there are no uploaded sources. Source revisions, extraction limits and actual reading coverage apply.
 - Use the same full composer in a project as in a regular chat: text, attachments, Core, Thinking, tools and voice.
 - Save text files Mara produces within a project into its **Files** tab, with a folder tree, filename/content search and line numbers.
 - **Import into project** on a generated file message explicitly moves that owned chat into a project workspace and imports its checksum-verified ZIP and text sources without a second upload; nothing is promoted automatically and files from other accounts are inaccessible.
