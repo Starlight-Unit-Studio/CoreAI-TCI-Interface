@@ -22,6 +22,7 @@ REQUIRED_TESTS = (
     "scripts/operations-selftest.php",
     "scripts/document-tools-selftest.php",
     "scripts/document-protocol-selftest.php",
+    "scripts/document-followup-selftest.php",
     "scripts/operations-ui-selftest.cjs",
     "scripts/model-project-intent-selftest.php",
     "scripts/contextual-project-selftest.php",
