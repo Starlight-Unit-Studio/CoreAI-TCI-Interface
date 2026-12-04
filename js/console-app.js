@@ -457,6 +457,32 @@
     var greeting = hour < 11 ? 'Guten Morgen' : (hour < 18 ? 'Guten Tag' : 'Guten Abend');
     var name = String(state.userDisplayName || '').trim().split(/\s+/)[0];
     welcomeGreeting.textContent = greeting + (name ? ', ' + name : '') + '.';
+    if (window.CoreUIWelcome) {
+      var lang = window.CoreUIUiLanguage && window.CoreUIUiLanguage.current() === 'en' ? 'en' : 'de';
+      welcomeGreeting.textContent = window.CoreUIWelcome.greeting(state.ownerWelcome, state.userDisplayName, hour, lang);
+    }
+  }
+
+  var previousWelcomeSuggestions = [];
+  window.addEventListener('coreui:account-state', function (event) {
+    if (event.detail && typeof event.detail.welcome_greeting === 'string') {
+      state.ownerWelcome = event.detail.welcome_greeting;
+      updateWelcomeGreeting();
+    }
+  });
+  function rotateWelcomeSuggestions() {
+    if (!window.CoreUIWelcome) return;
+    var lang = window.CoreUIUiLanguage && window.CoreUIUiLanguage.current() === 'en' ? 'en' : 'de';
+    var selected = window.CoreUIWelcome.choose(lang, state.welcomeTools || {}, previousWelcomeSuggestions);
+    var buttons = document.querySelectorAll('[data-welcome-prompt]');
+    selected.forEach(function (item, i) {
+      if (!buttons[i]) return;
+      buttons[i].setAttribute('data-welcome-prompt', item.prompt);
+      buttons[i].setAttribute('data-welcome-id', item.id);
+      buttons[i].querySelector('.welcome-prompt-icon').textContent = item.icon;
+      buttons[i].querySelector('span:last-child').textContent = item.label;
+    });
+    previousWelcomeSuggestions = selected.map(function (item) { return item.id; });
   }
 
   // A new chat is a view-only draft until the first real user turn.
@@ -486,6 +512,7 @@
     if (welcomeScreen) welcomeScreen.hidden = false;
     if (welcomeError) { welcomeError.textContent = ''; welcomeError.hidden = true; }
     updateWelcomeGreeting();
+    rotateWelcomeSuggestions();
     headerSessionName.textContent = 'NEUE VERBINDUNG';
     setComposerText('');
     updateActivePendingUi();
@@ -5507,6 +5534,7 @@
         state.uid = d.user_id;
         state.csrfToken = d.csrf_token || '';
         state.userDisplayName = d.display_name || null;
+        state.ownerWelcome = typeof d.welcome_greeting === 'string' ? d.welcome_greeting : '';
         state.assistantName = d.assistant_name || 'Mara';
         state.userAvatarUrl = d.avatars && d.avatars.user ? d.avatars.user : null;
         state.assistantAvatarUrl = d.avatars && d.avatars.assistant ? d.avatars.assistant : null;
@@ -5514,6 +5542,12 @@
         updateWelcomeGreeting();
         state.guest = d.is_guest && d.guest ? d.guest : null;
         renderGuestQuota();
+        // Metadata only; a welcome view never requests inference or creates a stored chat.
+        if (window.CoreAIComposerMenu && window.CoreAIComposerMenu.refresh) {
+          return window.CoreAIComposerMenu.refresh().then(function (available) {
+            state.welcomeTools = available && available.tools ? available.tools : {};
+          });
+        }
       });
   }
 

@@ -10,7 +10,7 @@
 
 **TCI Cores are defaults, not an exclusive model requirement.** CoreAI supports other compatible Ollama models, including **language models from Hugging Face that have been installed through Ollama**. The owner can select installed models and grant access to individual models for other accounts. Model format, capabilities and permissions still matter. No separate application framework needs to be installed.
 
-**Current source version: `0.8.63`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
+**Current source version: `0.8.64`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
 
 **Animated chat companion:** Mara's OpenPet v2 Pet uses distinct work, waiting, review, completion, failure and interaction animations; tap to wave, double tap to jump, drag for directional movement, and (on desktop) move the pointer nearby for idle gaze. Other compatible Pet formats remain supported.
 
@@ -187,6 +187,7 @@ This is an inventory of **implemented, user-facing functions**, not a claim that
 - Use Lockdown mode, controlled sessions, account-wide sign-out and role-protected endpoints; uploads and generated files are access checked.
 - Configure **Web Push and/or e-mail notifications** for eligible long tasks, security events and owner update alerts.
 - Manage accounts, roles, limits, audit and operator functions through the separate **Admin Core**.
+- The owner controls server-wide **Appearance and welcome** under **Admin Core > Operations**: choose the Terra-Net login stage or classic centered login, preview it, and save a plain-text greeting for the existing chat start page. Blank restores the time/name greeting. Both layouts share current password, guest, registration, CAPTCHA, MFA, passkey and recovery handlers. The four start cards vary locally on each welcome entry, honor tool grants and language, and do not request a model response or create a chat until clicked/sent. Admins cannot change these owner defaults.
 - In **Admin Core > Operations > Maintenance**, owners and admins publish an application-wide system ticker, optionally with a server-side expiry. It remains visible on sign-in and during maintenance. The background is 70% opaque; reduced-motion users get stationary text. **End all logins** requires confirmation and can retain the issuing session. For maintenance, enable and save the maintenance gate first. Logout preserves saved work; server jobs may continue, while revoked clients lose access to private streams. Counts cover active registered sessions; legacy tokenless sessions are invalidated as well. Announcement expiry does not sign anyone out. Changes are audited; notices use no model calls.
 - Manage **Core library models from Ollama and public Hugging Face GGUFs**: search, inspect, install, update and remove eligible models, protect built-in defaults, choose installed TCI variants and grant access to other Ollama models for individual accounts.
 - Control image licensing, optional services, mail settings, backup/update operations, tool permissions and server diagnostics.
@@ -203,7 +204,7 @@ This is an inventory of **implemented, user-facing functions**, not a claim that
 
 ## Integrations and API connections
 
-`GET api/public_shell.php` is an intentionally public, uncached presentation bootstrap: published notice active/text/expiry and server time only. It stays reachable during maintenance. `POST api/admin.php?action=notice_publish`, `notice_disable` and `sessions_revoke` use the existing staff authorization and CSRF header; no API keys or private account data are exposed. Operational state persists in the shared application settings and SQL authentication session store.
+`GET api/public_shell.php` is an intentionally public, uncached presentation bootstrap: published notice active/text/expiry, server time and the selected login-layout enum only. The owner greeting is returned to authenticated accounts by `GET api/auth.php?action=me`, including guests; it is not part of the public bootstrap. `GET api/admin.php?action=appearance` and `POST api/admin.php?action=appearance_save` are owner-only; writes require the existing CSRF header and are audited. It stays reachable during maintenance. `POST api/admin.php?action=notice_publish`, `notice_disable` and `sessions_revoke` use the existing staff authorization and CSRF header; no API keys or private account data are exposed. Operational state persists in the shared application settings and SQL authentication session store.
 
 
 CoreAI has its **own HTTP/SSE application API** for local inference, research, images, voice and account features. **TCI models are presets, not the only models supported**: other compatible Ollama models can be selected and individually authorized. Optional external providers can be configured where supported; the presence of a configuration field alone does not prove an adapter is active.

@@ -22,6 +22,7 @@ require_once __DIR__ . '/uninstall_store.php';
 require_once __DIR__ . '/update_store.php';
 require_once __DIR__ . '/files_store.php';
 require_once __DIR__ . '/operations_store.php';
+require_once __DIR__ . '/appearance_store.php';
 
 $pdo = stu_pdo();
 $actorId = stu_require_user_id();
@@ -150,6 +151,10 @@ function coreui_admin_get_overview(PDO $pdo, int $actorLevel): void {
 }
 
 if ($method === 'GET') {
+  if ($action === 'appearance') {
+    if ($actorLevel !== 0) stu_json(['ok'=>false,'error'=>'owner_only'],403);
+    stu_json(['ok'=>true,'appearance'=>coreui_appearance_load($pdo)]);
+  }
   if ($action === 'overview') coreui_admin_get_overview($pdo, $actorLevel);
   // Host uninstall is a separate root runner, never a PHP shell command.
   if ($action === 'uninstall_status') {
@@ -357,6 +362,12 @@ if ($method === 'GET') {
 if ($method !== 'POST') stu_json(['ok' => false, 'error' => 'method_not_allowed'], 405);
 stu_require_csrf();
 $body = stu_read_json_body();
+
+if ($action === 'appearance_save') {
+  if ($actorLevel !== 0) stu_json(['ok'=>false,'error'=>'owner_only'],403);
+  try { stu_json(['ok'=>true,'appearance'=>coreui_appearance_save($pdo,$actorId,$actorLevel,$body)]); }
+  catch (RuntimeException $e) { stu_json(['ok'=>false,'error'=>$e->getMessage()==='invalid_appearance' ? 'invalid_appearance' : 'appearance_save_failed'],400); }
+}
 
 if (in_array($action, ['notice_publish','notice_disable','sessions_revoke'], true)) {
   try { stu_json(coreui_operations_mutate($pdo, $actorId, $actorLevel, $action, $body)); }

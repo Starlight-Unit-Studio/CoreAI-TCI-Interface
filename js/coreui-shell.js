@@ -41,6 +41,7 @@
     fetch(url('api/auth.php?action=me'), {credentials:'include', cache:'no-store'})
       .then(function (r) { if (!r.ok) throw new Error('auth_unavailable'); return r.json(); })
       .then(function (data) {
+        if (data.ok) root.dispatchEvent(new CustomEvent('coreui:account-state', {detail:data}));
         if (!data.ok && (data.error === 'not_authenticated' || data.maintenance === true)) {
           redirecting = true;
           root.location.replace(url('login.html?session=ended'));

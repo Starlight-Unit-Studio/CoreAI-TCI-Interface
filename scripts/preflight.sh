@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.63: shared operational notice and global login revocation.
+# CoreAI: TCI Interface 0.8.64: owner appearance, classic login and varied welcome prompts.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -88,6 +88,12 @@ if [[ ! -f "$COMPOSE_FILE" ]]; then
 fi
 
 UI_FILES=(
+  api/appearance_store.php
+  js/coreui-welcome.js
+  js/coreui-login-layout.js
+  css/coreui-login-layout.css
+  scripts/appearance-selftest.php
+  scripts/owner-appearance-ui-selftest.cjs
   api/operations_store.php
   api/public_shell.php
   css/coreui-shell.css
@@ -1952,6 +1958,13 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
   # 0.8.11: the external OpenAI-compatible adapter (translation, permission, connection test, end to end
   # against a stand-in server on 127.0.0.1; the key never reaches a log). 0.8.15: external Cores offered
   # from the provider's list, releases per account, the turn per account, Mara's SYSTEM text.
+  appearance_test=''
+  if appearance_test="$(compose exec -T php php scripts/appearance-selftest.php 2>&1)"; then
+    ok 'Owner appearance: authorization, safe settings, audit and public minimization verified.'
+  else
+    fail "Owner appearance self-test: ${appearance_test:-Unknown error}"
+  fi
+
   operations_test=''
   if operations_test="$(compose exec -T php php scripts/operations-selftest.php 2>&1)"; then
     ok 'Operations: notice persistence, expiry, authorization, global login revocation and audit verified.'
@@ -2233,6 +2246,11 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
       fail 'Operational shell regression failed.'
     fi
     if node -e "require('playwright')" >/dev/null 2>&1; then
+      if node "$PROJECT_ROOT/scripts/owner-appearance-ui-selftest.cjs"; then
+        ok 'Owner appearance: preview, save, reset and admin denial verified in browser.'
+      else
+        fail 'Owner appearance browser regression failed.'
+      fi
       if node "$PROJECT_ROOT/scripts/operations-ui-selftest.cjs" --browser; then
         ok 'Operational shell: every page, reduced motion and logged-out notice verified in browser.'
       else

@@ -56,6 +56,10 @@ jobs:
           php -l api/admin.php
           php -l api/helpers.php
           php -l api/console_browse_stream.php
+          php -l api/auth.php
+          php -l api/appearance_store.php
+          php scripts/appearance-selftest.php
+          node scripts/welcome-composer-ui-selftest.cjs
           php scripts/operations-selftest.php
           node scripts/operations-ui-selftest.cjs
           php scripts/model-project-intent-selftest.php
@@ -83,3 +87,5 @@ jobs:
       - run: npm install --no-save playwright
       - run: npx playwright install --with-deps chromium
       - run: node scripts/operations-ui-selftest.cjs --browser
+      - run: node scripts/login-stage-selftest.cjs
+      - run: node scripts/owner-appearance-ui-selftest.cjs

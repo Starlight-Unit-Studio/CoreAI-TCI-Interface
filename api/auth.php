@@ -8,6 +8,7 @@ require_once __DIR__ . '/guest_access.php';
 require_once __DIR__ . '/captcha.php';
 require_once __DIR__ . '/notifications_store.php';
 require_once __DIR__ . '/security_store.php';
+require_once __DIR__ . '/appearance_store.php';
 
 // Simple username/password auth for Alpha.
 // - Session cookie stores stu_uid when logged in.
@@ -156,6 +157,7 @@ if ($action === 'me') {
           'is_guest' => $guest !== null,
           'guest' => $guest,
           'csrf_token' => stu_csrf_token(),
+          'welcome_greeting' => coreui_appearance_load($pdo)['welcome_greeting'],
         ]);
       }
     } catch (Throwable $e) {

@@ -1,0 +1,23 @@
+/* Classic 0.8.40 presentation around the one current auth form. */
+html[data-login-layout="pending"] .login-page { visibility: hidden; }
+html[data-login-layout="classic"] .login-page,
+html[data-login-layout="stage"] .login-page { visibility: visible; }
+.login-classic-brand, .login-classic-sub { display: none; }
+.login-classic .login-stage-head, .login-classic .login-mara,
+.login-classic .login-features, .login-classic .login-card-title,
+.login-classic .login-card-sub { display: none; }
+.login-classic .login-stage-wrap { display: block; position: relative; z-index: 2; width: min(430px, 100%); min-height: 0; padding: 0; margin: 0; }
+.login-classic .login-stage-main { display: grid; width: min(430px, 100%); place-items: center; grid-template-columns: minmax(0,1fr); }
+.login-classic .login-classic-brand, .login-classic .login-classic-sub { display: block; }
+.login-classic .login-stage-shade { background: linear-gradient(135deg, rgba(245,249,255,.93), rgba(238,244,252,.82)); backdrop-filter: blur(9px); }
+html[data-coreui-theme="dark"] .login-classic .login-stage-shade { background: rgba(5,12,26,.76); }
+.login-classic .login-brand-sub { margin-bottom: 20px; }
+.login-classic { padding: 28px 16px; }
+#ownerAppearance[hidden] { display: none; }
+.owner-login-preview { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: center; padding: 20px; min-height: 150px; background: #10233d url('../images/login_background.webp') center/cover; color: #fff; }
+.owner-login-preview > .owner-preview-card { padding: 16px; background: rgba(9,24,46,.9); border: 1px solid #8cc9ff; text-align: center; }
+.owner-login-preview img { width: 100%; max-height: 120px; object-fit: cover; }
+.owner-login-preview[data-layout="classic"] { grid-template-columns: minmax(0,230px); justify-content: center; }
+.owner-login-preview[data-layout="classic"] > img { display: none; }
+.owner-preview-lines { display: block; border-top: 1px solid #8cc9ff; border-bottom: 1px solid #8cc9ff; margin-top: 12px; height: 25px; }
+@media (max-width: 430px) { .login-classic .login-card { padding: 30px 24px; } }
