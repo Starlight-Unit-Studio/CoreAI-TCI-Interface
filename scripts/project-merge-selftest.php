@@ -126,7 +126,7 @@ $chat = (string)file_get_contents($root . '/api/chat.php');
 pmg_test(str_contains($chat, "if (coreui_pvcs_ready(stu_pdo())) array_push(\$tools, 'pvcs_commit', 'pvcs_branch');")
   && str_contains($chat, "if (coreui_pvcs_merge_ready(stu_pdo())) \$tools[] = 'pvcs_merge';")
   && str_contains($chat, "in_array(\$tool['tool'], ['pfile_read', 'pfile_edit', 'pfile_write', 'prun', 'pvcs_commit', 'pvcs_branch', 'pvcs_merge'], true)")
-  && str_contains($chat, "['web', 'archive', 'skill', 'image', 'pfile_read', 'pfile_edit', 'pfile_write', 'prun', 'pvcs_commit', 'pvcs_branch', 'pvcs_merge']"),
+  && str_contains($chat, "['document', 'web', 'archive', 'skill', 'image', 'pfile_read', 'pfile_edit', 'pfile_write', 'prun', 'pvcs_commit', 'pvcs_branch', 'pvcs_merge']"),
   'chat.php: offered with the migrations, first step, dispatch');
 pmg_test(ember_strip_stray_tool_markers_check($chat), 'chat.php: a version marker that did not run is no text');
 function ember_strip_stray_tool_markers_check(string $chat): bool {

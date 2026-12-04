@@ -36,6 +36,13 @@ function coreui_documents_extract(string $reply): ?string {
 /** Includes persisted multi-uploads and legacy file_uuid, excluding hidden/deleted turns. */
 function coreui_documents_rows(PDO $pdo, int $uid, string $session, ?string $id = null, int $offset = 0): array {
   if ($uid <= 0 || !preg_match('/^[A-Za-z0-9_-]{8,40}$/D', $session)) return [];
+  $locked = false;
+  if (function_exists('coreui_console_chat_lock_ready')) $locked = coreui_console_chat_lock_ready($pdo);
+  else {
+    try { $pdo->query('SELECT locked_at FROM stu_console_sessions LIMIT 0'); $locked = true; }
+    catch (Throwable $e) { /* Legacy deployments without chat locks. */ }
+  }
+  $sessionGuard = ' AND s.archived_at IS NULL' . ($locked ? ' AND s.locked_at IS NULL' : '');
   $association = 'c.file_uuid=m.uuid';
   if (function_exists('coreui_console_attachment_schema_ready') && coreui_console_attachment_schema_ready($pdo)) {
     $association .= ' OR EXISTS (SELECT 1 FROM stu_console_message_attachments a WHERE a.message_id=c.id AND a.user_id=c.user_id AND a.media_uuid=m.uuid)';
@@ -43,7 +50,7 @@ function coreui_documents_rows(PDO $pdo, int $uid, string $session, ?string $id 
   $sql = 'SELECT m.uuid,m.orig_name,m.rel_path,m.mime_type,m.kind FROM stu_console_media m '
     . 'WHERE m.user_id=? AND m.kind=\'document\' AND EXISTS ('
     . 'SELECT 1 FROM stu_chat_messages c JOIN stu_console_sessions s ON s.id=c.session_id AND s.user_id=c.user_id '
-    . "WHERE c.user_id=m.user_id AND c.channel='console' AND c.alliance_id IS NULL AND c.session_id=? AND c.deleted_at IS NULL AND (" . $association . '))';
+    . "WHERE c.user_id=m.user_id AND c.channel='console' AND c.alliance_id IS NULL AND c.session_id=? AND c.deleted_at IS NULL AND (" . $association . ')' . $sessionGuard . ')';
   $args = [$uid,$session];
   if ($id !== null) { $sql .= ' AND m.uuid=?'; $args[]=$id; }
   $sql .= ' ORDER BY m.uuid LIMIT 21 OFFSET ' . max(0,min(100000,$offset));

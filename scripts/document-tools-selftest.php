@@ -31,9 +31,9 @@ $dir=$root.'/var/console_media/document-selftest-'.bin2hex(random_bytes(6));
 if (!mkdir($dir,0700,true)) throw new RuntimeException('Cannot create isolated document fixtures');
 try {
   $pdo=new PDO('sqlite::memory:',null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
-  $pdo->exec('CREATE TABLE stu_console_sessions(id TEXT,user_id INTEGER); CREATE TABLE stu_chat_messages(id INTEGER,user_id INTEGER,session_id TEXT,channel TEXT,alliance_id INTEGER,deleted_at TEXT,file_uuid TEXT); CREATE TABLE stu_console_media(uuid TEXT,user_id INTEGER,orig_name TEXT,rel_path TEXT,mime_type TEXT,kind TEXT); CREATE TABLE stu_console_message_attachments(message_id INTEGER,media_uuid TEXT,user_id INTEGER,position INTEGER)');
+  $pdo->exec('CREATE TABLE stu_console_sessions(id TEXT,user_id INTEGER,archived_at TEXT,locked_at TEXT); CREATE TABLE stu_chat_messages(id INTEGER,user_id INTEGER,session_id TEXT,channel TEXT,alliance_id INTEGER,deleted_at TEXT,file_uuid TEXT); CREATE TABLE stu_console_media(uuid TEXT,user_id INTEGER,orig_name TEXT,rel_path TEXT,mime_type TEXT,kind TEXT); CREATE TABLE stu_console_message_attachments(message_id INTEGER,media_uuid TEXT,user_id INTEGER,position INTEGER)');
   $session='session_432_owner';
-  $pdo->exec("INSERT INTO stu_console_sessions VALUES ('$session',7),('session_other_432',7),('session_foreign_432',8)");
+  $pdo->exec("INSERT INTO stu_console_sessions(id,user_id) VALUES ('$session',7),('session_other_432',7),('session_foreign_432',8)");
   $insert=function(string $id,string $name,string $bytes,string $mime='application/octet-stream') use($pdo,$dir,$root,$session): string {
     $path=$dir.'/'.$name;file_put_contents($path,$bytes);
     $st=$pdo->prepare('INSERT INTO stu_console_media VALUES (?,7,?,?,?,\'document\')');
@@ -78,6 +78,11 @@ try {
   }
   foreach([[8,$session],[7,'session_other_432'],[7,'session_missing_432']] as [$uid,$sid]) {
     [$data,$result]=$run(['id'=>$docId],$uid,$sid);doc_test($result['state']==='error'&&$data['error']==='document_not_in_this_chat','account and chat isolation');
+  }
+  foreach(['locked_at','archived_at'] as $state) {
+    $pdo->exec("UPDATE stu_console_sessions SET $state='unavailable' WHERE id='$session'");
+    [$data]=$run(['id'=>$docId]);doc_test($data['error']==='document_not_in_this_chat','PIN-locked or archived chat revokes access even after extraction was cached');
+    $pdo->exec("UPDATE stu_console_sessions SET $state=NULL WHERE id='$session'");
   }
   $pdo->exec('UPDATE stu_chat_messages SET deleted_at=\'hidden\' WHERE id=1');
   [$data]=$run(['id'=>$docId]);doc_test($data['error']==='document_not_in_this_chat','hidden or deleted message revokes source access even after cached extraction');
