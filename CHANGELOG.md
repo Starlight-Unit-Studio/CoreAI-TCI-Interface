@@ -1,5 +1,11 @@
 # CoreAI: TCI Interface
 
+## 0.8.66 - 04.12.2026
+
+- **Document requests execute with normal formatting:** One shared protocol parser now drives document-call recognition, agent dispatch, first streaming-decision handoff and public-output filtering. It accepts spaces around the marker, multiline JSON and plain narration before a terminal document block. JSON strings and escapes are scanned as data, so braces, brackets and tool examples inside search terms or notes cannot become other actions. Document classification also precedes the generic native/progress guard during first-decision handoff.
+- **Preserved control and scope:** Exactly one unquoted terminal document operation must pass the existing JSON/schema checks. Quoted examples, mixed operations, incomplete or malformed requests remain non-executable. Recognized document arguments cannot fall through to browser, web or Python dispatch; unused control spans are filtered by the same grammar. Account/chat ownership, locks, archive/deletion visibility, revision cursors, extraction limits and cancellation are unchanged.
+- **Verification:** New protocol regressions are registered and invoked in both preflights and unconditional CI. Expanded real PDF/DOCX tests start and continue with the reported formatting through the synchronous and streaming first-tool entrypoints, invoke the actual scoped dispatcher and reconstruct the complete source including its middle. They verify exactly-once ranges and final coverage instead of merely hiding a marker. No deployment or target-host preflight is claimed.
+
 ## 0.8.65 - 04.12.2026
 
 - **Read original chat documents:** Mara can search and read long PDF text layers, DOCX body text and supported plain-text attachments in bounded sections, including on later messages in the same private chat. A revision-bound cursor detects source changes; delivered ranges are reported separately from search excerpts. Reading can continue beyond six sections without creating a project task. Older results compact into source receipts and working notes.

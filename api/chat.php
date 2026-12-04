@@ -375,6 +375,7 @@ function ember_extract_explicit_reply_candidate(string $source): string {
  * `[WEB: ...]`-Befehl") and stay; before 0.5.76 they left "``" behind.
  */
 function ember_strip_stray_tool_markers(string $out): string {
+  if (function_exists('coreui_documents_strip_markers')) $out = coreui_documents_strip_markers($out);
   // An unsupported shell-shaped marker is NOT an executed command. A model
   // must not smuggle an invented operation into a human-visible success story.
   // Do not treat examples inside code fences or inline code as tool requests.
@@ -396,7 +397,7 @@ function ember_strip_stray_tool_markers(string $out): string {
   $out = (string)preg_replace('~\[\s*(?:PROZESS_(?:AUSGABE|BEENDEN))\s*(?::[^\]\r\n]*)?\][ \t]*~u', '', $out);
   $out = (string)preg_replace('~\[\s*SERVER_ABRUF\s*:[^\]\r\n]*\][ \t]*~u', '', $out);
   return (string)preg_replace_callback(
-    '~(```[\s\S]*?```|`[^`\r\n]*`)|\[[ \t]*(?:WEB|BROWSE)[ \t]*:\s*[^\]\r\n]*\]|\[DOKUMENT:[^\r\n]*\]|\[ARCHIV:\s*.*?\]|\[SKILL:\s*.*?\]|\[\s*BILD(?:\s+GRO(?:SS|ß))?(?:\s+ICH)?\s*:[^\[\]]*\]|\[/?PY\]~iu',
+    '~(```[\s\S]*?```|`[^`\r\n]*`)|\[[ \t]*(?:WEB|BROWSE)[ \t]*:\s*[^\]\r\n]*\]|\[ARCHIV:\s*.*?\]|\[SKILL:\s*.*?\]|\[\s*BILD(?:\s+GRO(?:SS|ß))?(?:\s+ICH)?\s*:[^\[\]]*\]|\[/?PY\]~iu',
     static fn(array $m): string => ($m[1] ?? '') !== '' ? $m[1] : '',
     $out);
 }
@@ -4410,10 +4411,13 @@ const COREUI_AGENT_LOOP_FIRST_TOOLS = ['document', 'web', 'archive', 'skill', 'i
  * [BROWSE:] or a native tool keep their own routes; a cancelled run starts nothing.
  */
 function ember_agent_loop_first_tool(string $reply, array $allowed): ?array {
-  if (trim($reply) === '' || ember_py_extract_marker($reply) !== null || ember_extract_browse_marker($reply) !== null
-      || (function_exists('coreui_native_tool_attempt') && coreui_native_tool_attempt($reply))) return null;
   $loopTools = array_values(array_intersect($allowed, array_merge(COREUI_AGENT_LOOP_FIRST_TOOLS,
     defined('COREUI_PFTOOLS_PROC_KINDS') ? COREUI_PFTOOLS_PROC_KINDS : [])));
+  // Classify the document operation before generic native/progress markers.
+  // Its parser owns quoted arguments, mixed-call rejection and tool grants.
+  if (coreui_documents_attempt($reply)) return coreui_agent_next_tool($reply, $loopTools);
+  if (trim($reply) === '' || ember_py_extract_marker($reply) !== null || ember_extract_browse_marker($reply) !== null
+      || (function_exists('coreui_native_tool_attempt') && coreui_native_tool_attempt($reply))) return null;
   if ($loopTools === []) return null;
   return coreui_agent_next_tool($reply, $loopTools) ?? coreui_agent_recover_promised_read($reply, $allowed);
 }

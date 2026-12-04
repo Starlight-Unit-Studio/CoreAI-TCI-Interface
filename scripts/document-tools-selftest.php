@@ -140,6 +140,41 @@ try {
   doc_test($loop['steps']>6&&$calls===$loop['steps']&&str_contains($loop['out'],'vollstaendig abschnittsweise bereitgestellt'),'book continues past six chunks through the existing loop');
   doc_test(!str_contains(end($prompts),'Setze den Projektauftrag')&&str_contains(end($prompts),'Verified working summary'),'document reading is not a project protocol and retains working notes');
   doc_test(substr_count(end($prompts),'Abschnitt 100:')<=1&&strlen(end($prompts))<50000,'older full source chunks compact into receipts rather than growing book prompt');
+  // Reported live response shape, through both actual shared entrypoints and
+  // dispatcher. Every model continuation uses formatted markers too, so this
+  // proves real source reading rather than merely hiding leaked commands.
+  $pdo->prepare('UPDATE stu_chat_messages SET file_uuid=? WHERE id=2')->execute([$pdfId]);
+  $format=static function(array $request,int $turn): string {
+    $before=$turn%2===0 ? "Ich lese jetzt die gespeicherten Textabschnitte. 😅\n\n" : '';
+    return $before."[ DOKUMENT:\n".json_encode($request,$turn%2===0?JSON_UNESCAPED_UNICODE:JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE).' ]';
+  };
+  foreach([$docId,$pdfId] as $sourceId) foreach([false,true] as $streaming) {
+    $initial=$format(['id'=>$sourceId,'offset'=>0],0);
+    $allowed=['document','pfile_write','pfile_edit','prun'];
+    $first=$streaming?ember_agent_loop_first_tool($initial,$allowed):coreui_agent_next_tool($initial,$allowed);
+    doc_test($first!==null&&$first['tool']==='document','formatted sync/SSE first decision selects original attachment');
+    $joined='';$lastRange=[];$reads=0;$followups=0;$middleSeen=false;
+    $dispatch=function(array $operation) use($pdo,$session,&$joined,&$lastRange,&$reads,&$middleSeen): array {
+      $result=ember_agent_run_tool($pdo,$operation,'console',7,$session,0,0);
+      doc_test(is_array($result)&&$result['state']==='success','formatted call actually executes through shared scoped dispatcher');
+      $lastRange=json_decode($result['text'],true);
+      doc_test($lastRange['offset']===mb_strlen($joined),'formatted continuation has neither missing nor repeated source characters');
+      $joined.=$lastRange['text'];$reads++;
+      if(str_contains($lastRange['text'],'ONLY_IN_THE_MIDDLE_432')) $middleSeen=true;
+      return $result;
+    };
+    $continue=function(string $prompt) use(&$lastRange,&$followups,$format): string {
+      $followups++;
+      return $lastRange['next']!==null?$format($lastRange['next']+['notes'=>'Verified working summary'],$followups):'The original source text was read in consecutive verified sections.';
+    };
+    $completed=coreui_agent_loop_run($initial,$first,'Base',$allowed,0,$continue,$dispatch,static function(...$args): void {},static fn():bool=>false);
+    $original=coreui_documents_source(coreui_documents_rows($pdo,7,$session,$sourceId)[0])['text'];
+    doc_test($joined===$original&&$middleSeen,'formatted sync/SSE decisions read the entire real PDF/DOCX including its middle');
+    doc_test($reads===$completed['steps']&&$followups===$reads,'first streaming decision is reused and every source range executes exactly once');
+    doc_test(str_contains($completed['out'],'vollstaendig abschnittsweise bereitgestellt')&&!str_contains($completed['out'],'DOKUMENT')&&!str_contains($completed['out'],$sourceId),'final answer contains verified source coverage and no raw tool payload');
+  }
+  $wrongOwner=ember_agent_run_tool($pdo,ember_agent_loop_first_tool($format(['id'=>$docId],0),['document']),'console',8,$session,0,0);
+  doc_test($wrongOwner['state']==='error','formatted calls still enforce account ownership at execution');
   $cancel=coreui_agent_loop_run($marker,coreui_agent_next_tool($marker,['document']),'Base',['document'],0,$model,static function(): string {throw new RuntimeException('Cancelled tool executed');},static function(...$args): void {},static fn():bool=>true);
   doc_test($cancel['steps']===0,'cancel prevents the next document read');
   $repeat=coreui_agent_loop_run($marker,coreui_agent_next_tool($marker,['document']),'Base',['document'],0,static fn(string $p):string=>$marker,$tool,static function(...$args): void {},static fn():bool=>false);
@@ -157,7 +192,7 @@ try {
   $stream=(string)file_get_contents($root.'/api/console_stream.php');
   doc_test(substr_count($chat,'{$attachBlock}{$documentHint}{$userPromptBlock}')===2&&str_contains($chat,"return coreui_documents_run(\$pdo, \$channel === 'console' ? \$uid : 0"),'both prompt paths and shared dispatcher have scoped document access');
   doc_test(str_contains($stream,'($attachmentIds === [] || coreui_documents_extract($reply) !== null)'),'SSE reuses valid first document decision with attachments');
-  echo "Document tools: real PDF/DOCX extraction, complete chunk reconstruction, search, ownership, revision, caps, follow-up access and loop checks passed.\n";
+  echo "Document tools: real PDF/DOCX extraction, complete chunk reconstruction, search, ownership, revision, caps, follow-up access and formatted sync/SSE read-through checks passed.\n";
 } finally {
   foreach(glob($dir.'/*') ?: [] as $path) unlink($path);
   rmdir($dir);

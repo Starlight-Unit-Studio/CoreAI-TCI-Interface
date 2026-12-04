@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.65: scoped PDF/DOCX attachment reading and search.
+# CoreAI: TCI Interface 0.8.66: shared document protocol parsing and verified read-through.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -73,6 +73,7 @@ UI_FILES=(
   js/coreui-shell.js
   scripts/operations-selftest.php
   scripts/document-tools-selftest.php
+  scripts/document-protocol-selftest.php
   scripts/operations-ui-selftest.cjs
   scripts/ensure-generator-core.py
   scripts/uninstall.sh
@@ -1692,7 +1693,15 @@ if command -v php >/dev/null 2>&1; then
     fail "Owner appearance self-test: ${appearance_test:-Unknown error}"
   fi
 
+  document_protocol_test=''
+  if document_protocol_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/document-protocol-selftest.php" 2>&1)"; then
+    ok 'Document protocol: shared parsing, formatted calls, quoted examples and public filtering verified.'
+  else
+    fail "Document protocol self-test: ${document_protocol_test:-Unknown error}"
+  fi
+
   document_test=''
+
   if document_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/document-tools-selftest.php" 2>&1)"; then
     ok 'Document tools: PDF/DOCX source reading, search, ownership, revision and bounded extraction verified.'
   else
