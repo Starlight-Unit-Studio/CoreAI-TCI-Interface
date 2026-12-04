@@ -1,0 +1,9 @@
+COREAI: TCI INTERFACE // CHANGELOG 0.8.60
+Datum: 04.12.2026
+
+README: LIVE-BEISPIELE
+- Von Mara erstellte Praesentation: https://beispiel.starlight-unit.de
+- Quantum CoreAI-Testinstanz: https://coreui.starlight-unit.de
+- Englische Produktbeschreibung ergaenzt, bestehende Anleitung erhalten.
+- Versionsangaben und Bootstrap-Cache-Schluessel synchronisiert.
+Keine neue Laufzeitfunktion, keine Migration.

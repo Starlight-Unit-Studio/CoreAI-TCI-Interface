@@ -1,0 +1,17 @@
+COREAI: TCI INTERFACE // UEBERGABEPROTOKOLL 0.8.60
+Datum: 04.12.2026
+Basis: main 0.8.59 nach PR #422.
+
+UMSETZUNG
+README: englischer Abschnitt Live examples and test instance vor Quick start.
+Beide URLs stammen vom Betreiber. Kein Live-Abruf bestaetigt.
+Versionsangaben, Bootstrap-Cache-Schluessel, Changelog, Index, Branding-Test
+und beide Preflight-Dateilisten synchronisiert. Keine neue Laufzeitfunktion.
+
+PRUEFUNG
+README-Struktur, Groessenlimit und Pflichtlinks geprueft.
+Bootstrap: alter Blob abgeglichen, neuer SHA-256-basierter Cache-Schluessel
+berechnet, node --check erfolgreich.
+Vollstaendiger lokaler Checkout nicht verfuegbar. Versions-Guard, Branding-Test,
+Cache-Gesamtpruefung und Preflight-Gates vor Merge ausfuehren.
+Kein Live-Deployment und kein ZIP-Release behauptet.
