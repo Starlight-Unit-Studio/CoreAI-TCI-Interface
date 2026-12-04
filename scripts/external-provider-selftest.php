@@ -731,7 +731,5 @@ ext_test(str_contains($adminJs, "post('external_api_test', {})") && str_contains
   && str_contains($adminJs, "post('external_api_models', {})") && str_contains($adminJs, "document.getElementById('externalTest').addEventListener('click', testExternal);")
   && !str_contains($settingsJs, 'aiProvider') && str_contains($coreModeJs, "data.preload === 'external'"), 'the pages');
 
-echo "CoreAI externer Adapter: Adressen, Namen, angebotene externe Cores, Einrichtung, Anfrage, Antwort, Strom, Fehler ohne Schluessel, "
-  . "Liste des Anbieters, Verbindungstest auch ausgeschaltet, Ollama unveraendert, Maras SYSTEM-Text, je Konto (Inhaber, Freigaben, Gast, "
-  . "aus, nicht mehr angeboten, alter Core-Pfad), Verdrahtung, Ende zu Ende (Antwort, Denken, Tokens, abgeschnitten, Dateivorschau, Strom, "
-  . "abgelehnter Schluessel, lokales Konto) OK\n";
+echo "CoreAI external adapter: configuration, account grants, transport, streaming, errors, persona, "
+  . "browser and research job routing, lock ownership and no local fallback verified\n";

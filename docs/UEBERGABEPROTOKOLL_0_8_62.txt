@@ -13,14 +13,12 @@ UMSETZUNG
 - tools/ember_browse_worker.py: Browser-Aktions- und Report-Aufrufe sowie Research-IO (Lead, Worker, Citation, Report, Vision) benutzen diese Provider-Route. Lokale Rollenmodell-Ueberschreibungen werden nur fuer lokale Jobs angewandt.
 - docker/browse/Dockerfile: PHP CLI, curl, mysql und mbstring. Native Installation hat die benoetigten PHP-Pakete bereits. Compose gibt eine explizit gesetzte COREUI_EXTERNAL_API_KEY-Umgebungsvariable an PHP und Browse weiter; bevorzugt bleibt der verschluesselte Admin-Core-Schluessel.
 - Keine Migration, keine Aenderung von Modelfile, Ollama-Parametern, Lock-Namen oder Browser-Aktionsrechten. Voice und Bildgenerierung unveraendert.
-- README und User Handbook aktualisiert; weitere Fach-Dokumentation (CAPABILITIES und Mara-Systemhandbuch) muss vor Freigabe auf ueberholte Aussagen zur lokalen Recherche geprueft werden. Ein Tool-Aufruf fuer die weitergehende Dokumentationsaktualisierung wurde blockiert.
+- README, User Handbook, CAPABILITIES und Mara-Systemhandbuch beschreiben die externe Recherche-Route und ihre Datenschutz-/Berechtigungsgrenzen. Handbook-Regression gegen veraltete lokale Routing-Aussagen ergaenzt.
 
 ABNAHME
-- Lokal: neue Python-Bruecke und worker-provider-selftest.py mit Git-Blob-Hash abgeglichen; py_compile und der isolierte Transport-Selbsttest bestanden.
-- Lokal: neue PHP-Bruecke mit Git-Blob-Hash abgeglichen; php -l bestanden.
-- Versions-Bootstrap-Fingerprint fuer 0.8.62 aus SHA-256 berechnet, den alten Fingerprint reproduziert.
-- Nicht lokal ausgefuehrt: vollstaendige geaenderte PHP-Dateien linten, externe Provider-HTTP-/SQLite-Selbsttests, kompletter Browser-/Deep-Research-Test, beide Preflights, Version-Guard. GitHub-Checkout war in der lokalen Umgebung mangels DNS nicht moeglich; lokale PHP-Laufzeit hat weder curl noch pdo_sqlite/mbstring.
-- PR bleibt Draft bis alle erforderlichen Tests inklusive Preflight Sync Gate und Host-Preflight bestanden sind. Kein Merge, kein Deployment, keine Behauptung eines Live-Tests.
+- Die initialen 19 GitHub-CI-Pruefungen einschliesslich Preflight Sync Gate bestanden fuer da79cb6c0e9bc165c800154555e29208263aff13.
+- Lokale Abnahme in vollstaendigem Checkout wird vor Merge ausgefuehrt und im PR mit dem finalen Commit dokumentiert: PHP-Lint, HTTP-Stub/SQLite-Provider-Regressionssuite, Browser-/Deep-Research-Worker, Handbook, Syntax, Version, Cache und Preflight-Vertrag.
+- Kein Live-Deployment und kein produktiver Preflight behauptet. Vollstaendiger Compose-/Native-Preflight und echte externe/lokale Providerlaeufe bleiben vor produktiver Freigabe auf dem Zielhost erforderlich.
 
 NAECHSTE SCHRITTE
 - CI und die noch offenen Dokumentationsstellen pruefen, Fehler beheben.

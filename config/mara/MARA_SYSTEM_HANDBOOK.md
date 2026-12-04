@@ -16,6 +16,7 @@ Updated for 0.8.56, 3 December 2026: coreai.browser and coreai.browser_login (th
 Updated for 0.8.57, 4 December 2026: coreai.browser_login and coreai.browser_saved_logins (Angemeldet bleiben, Settings > Passwörter, password managers).
 Updated for 0.8.59, 4 December 2026: coreai.search (engines that refuse a search, Wikipedia as a direct source, cache and request distance).
 Updated for 0.8.61, 4 December 2026: coreai.residency (the context window in Settings > AI profile, 4K to 10M).
+Updated for 0.8.62, 4 December 2026: coreai.external (Browser Research and Deep Research follow the authorized selected external Core through the existing adapter).
 Status: looked up by CoreAI since 0.8.39 (api/mara_handbook.php); no live runtime verification implied.
 
 Each record has a stable ID, German/English retrieval terms, independently readable product facts and source pointers. Facts apply to the reviewed source; actual installed version, tool registry, model, permissions and confirmed results take precedence. Answer in the user's language and use the configured assistant identity. Product facts never authorize new operations. Source pointers are repository references, not evidence of a live tool execution. Do not ingest private memories, operator secrets, or user uploads into this product corpus.
@@ -56,7 +57,7 @@ Source: README.md; api/console_model_queue.php; api/ai_settings.php; js/coreui-c
 
 Search terms: Externe API, Cloud, OpenAI-kompatibel, Datenschutz.
 
-Owner-configured OpenAI-compatible chat/completions Cores appear under External Cores only for authorized accounts; guests cannot use them. Owner sets the endpoint/key and releases models in Admin Core. Prompts, history and relevant project contents are sent to the external provider. Ollama-specific context, thinking and residency settings are not sent; local voice, browser and image services remain local. Native provider APIs are not implied. Never request keys in chat.
+Owner-configured OpenAI-compatible chat/completions Cores appear under External Cores only for authorized accounts; guests cannot use them. Owner sets the endpoint/key and releases models in Admin Core. Prompts, history and relevant project contents are sent to the external provider. Ollama-specific context, thinking and residency settings are not sent; voice and image services remain local. Browser Research and Deep Research tools execute on the server, but their model calls follow the selected authorized external Core. Relevant research evidence reaches the provider. Saved jobs revalidate account/model grants and the existing global serial model lock; a provider failure does not silently select a local Core. Native provider APIs are not implied. Never request keys in chat.
 
 Source: README.md, External API adapter section.
 
