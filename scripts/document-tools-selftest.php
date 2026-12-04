@@ -131,7 +131,7 @@ try {
   $last=[];$calls=0;$prompts=[];
   $model=function(string $prompt) use(&$last,&$calls,&$prompts): string { $calls++;$prompts[]=$prompt;return $last['next']!==null?'[DOKUMENT: '.json_encode($last['next']+['notes'=>'Verified working summary']).']':'Reading finished from source.'; };
   $tool=function(array $t) use(&$last,$pdo,$session): array { $result=coreui_documents_run($pdo,7,$session,$t['input']);$last=json_decode($result['text'],true);return $result; };
-  $loop=coreui_agent_loop_run($marker,coreui_agent_next_tool($marker,['document']),'Base',['document'],0,$model,$tool,static function(...$args): void {},static fn():bool=>false);
+  $loop=coreui_agent_loop_run($marker,coreui_agent_next_tool($marker,['document']),'Base',['document','pfile_write','pfile_edit','prun'],0,$model,$tool,static function(...$args): void {},static fn():bool=>false);
   doc_test($loop['steps']>6&&$calls===$loop['steps']&&str_contains($loop['out'],'vollstaendig abschnittsweise bereitgestellt'),'book continues past six chunks through the existing loop');
   doc_test(!str_contains(end($prompts),'Setze den Projektauftrag')&&str_contains(end($prompts),'Verified working summary'),'document reading is not a project protocol and retains working notes');
   doc_test(substr_count(end($prompts),'Abschnitt 100:')<=1&&strlen(end($prompts))<50000,'older full source chunks compact into receipts rather than growing book prompt');
@@ -144,6 +144,11 @@ try {
   $badModel=function(string $p) use(&$attempt,$docId): string {return '[DOKUMENT: '.json_encode(['id'=>$docId,'revision'=>str_repeat('0',64),'offset'=>++$attempt+1]).']';};
   $failed=coreui_agent_loop_run($badMarker,coreui_agent_next_tool($badMarker,['document']),'Base',['document'],0,$badModel,$tool,static function(...$args): void {},static fn():bool=>false);
   doc_test($failed['steps']===3&&$failed['reason']==='document_no_progress','changing invalid cursors cannot bypass consecutive extraction/access failure guard');
+  $GLOBALS['COREUI_TASK_RESUME_ACTIVE']=true;
+  try {
+    $projectFailure=coreui_agent_loop_run($badMarker,coreui_agent_next_tool($badMarker,['document']),'Base',['document','pfile_write','pfile_edit','prun'],0,$badModel,$tool,static function(...$args): void {},static fn():bool=>false);
+    doc_test($projectFailure['steps']===3&&$projectFailure['reason']==='no_progress','failed document cursors also stop in an already active project run');
+  } finally {unset($GLOBALS['COREUI_TASK_RESUME_ACTIVE']);}
   $stream=(string)file_get_contents($root.'/api/console_stream.php');
   doc_test(substr_count($chat,'{$attachBlock}{$documentHint}{$userPromptBlock}')===2&&str_contains($chat,"return coreui_documents_run(\$pdo, \$channel === 'console' ? \$uid : 0"),'both prompt paths and shared dispatcher have scoped document access');
   doc_test(str_contains($stream,'($attachmentIds === [] || coreui_documents_extract($reply) !== null)'),'SSE reuses valid first document decision with attachments');

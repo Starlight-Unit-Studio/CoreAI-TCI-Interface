@@ -1132,7 +1132,7 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
       $resultCounts[$signature] = ($resultCounts[$signature] ?? 0) + 1;
       $repeats = $resultCounts[$signature];
     }
-    $noProgress = $stalled >= 2 || $repeats >= 3;
+    $noProgress = $stalled >= 2 || $repeats >= 3 || ($tool['tool'] === 'document' && $documentFailures >= 3);
     if ($projectWorkflow && $tool['tool'] === 'pfile_read' && $state === 'success'
         && empty($tool['recovery_read']) && $filePath !== '') {
       $readSignature = hash('sha256', $filePath . "\n" . $result);
