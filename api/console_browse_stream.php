@@ -168,6 +168,7 @@ if (!$job
 }
 
 // Session-Lock freigeben - die Schleife laeuft minutenlang.
+$authToken = coreui_auth_session_token();
 if (session_status() === PHP_SESSION_ACTIVE) { @session_write_close(); }
 
 bsse_comment('open');
@@ -208,6 +209,10 @@ $startTs    = time();
 $MAX_SECS   = 900;   // Sicherheits-Cap passend zu Nginx und PHP-FPM
 
 while (!connection_aborted() && (time() - $startTs) < $MAX_SECS) {
+  if (!coreui_auth_session_snapshot_valid($pdo, (int)$uid, $authToken)) {
+    bsse_send('error', ['error'=>'not_authenticated']);
+    break;
+  }
   // Neue Browserbilder zuerst ausliefern. Sie ersetzen das fruehere Schrittprotokoll.
   if (!$stepsOnly) bsse_emit_frames($pdo, $jobId, $lastFrameId);
 

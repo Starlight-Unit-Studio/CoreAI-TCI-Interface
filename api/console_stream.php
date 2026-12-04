@@ -37,6 +37,15 @@ header('X-Accel-Buffering: no'); // verhindert Proxy-/Nginx-Pufferung
 header('Connection: keep-alive');
 
 function sse_send(string $event, $data): void {
+  // Revocation closes the private delivery channel, not the durable server job.
+  // Let existing save/finally paths finish and release only their own model lock.
+  $auth = $GLOBALS['COREUI_STREAM_AUTH'] ?? null;
+  if (is_array($auth) && !coreui_auth_session_snapshot_valid($auth['pdo'], $auth['uid'], $auth['token'])) {
+    if (!empty($GLOBALS['COREUI_STREAM_REVOKED'])) return;
+    $GLOBALS['COREUI_STREAM_REVOKED'] = true;
+    $event = 'error';
+    $data = ['error'=>'not_authenticated'];
+  }
   // 0.8.34: invalid UTF-8 (a cut multibyte character in a partial answer) made json_encode
   // return false, so the client got "data: " without a payload and lost the event.
   $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
@@ -77,6 +86,7 @@ try {
 }
 
 // ── Turn-Referenz (EventSource => GET) ──
+$GLOBALS['COREUI_STREAM_AUTH'] = ['pdo'=>$pdo, 'uid'=>(int)$uid, 'token'=>coreui_auth_session_token()];
 $character_id = (string)($_GET['character_id'] ?? '');
 $generationRequestId = strtolower(trim((string)($_GET['generation_request'] ?? '')));
 $generationRequest = null;

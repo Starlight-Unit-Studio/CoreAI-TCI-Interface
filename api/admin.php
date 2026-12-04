@@ -21,6 +21,7 @@ require_once __DIR__ . '/mailer.php';
 require_once __DIR__ . '/uninstall_store.php';
 require_once __DIR__ . '/update_store.php';
 require_once __DIR__ . '/files_store.php';
+require_once __DIR__ . '/operations_store.php';
 
 $pdo = stu_pdo();
 $actorId = stu_require_user_id();
@@ -356,6 +357,14 @@ if ($method === 'GET') {
 if ($method !== 'POST') stu_json(['ok' => false, 'error' => 'method_not_allowed'], 405);
 stu_require_csrf();
 $body = stu_read_json_body();
+
+if (in_array($action, ['notice_publish','notice_disable','sessions_revoke'], true)) {
+  try { stu_json(coreui_operations_mutate($pdo, $actorId, $actorLevel, $action, $body)); }
+  catch (RuntimeException $e) {
+    $known = ['invalid_notice','invalid_notice_timer','confirmation_required','current_session_invalid','auth_sessions_unavailable'];
+    stu_json(['ok'=>false,'error'=>in_array($e->getMessage(), $known, true) ? $e->getMessage() : 'operation_failed'], 400);
+  }
+}
 
 // Operator-only, CSRF-protected A/B jobs. The client can drive short polls
 // without shell commands, changing the active pGen model or saving test PNGs.

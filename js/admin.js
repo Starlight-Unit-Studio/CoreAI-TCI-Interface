@@ -133,6 +133,7 @@
       adminLevel = typeof data.permission_level === 'number' ? data.permission_level : adminLevel;
       showExternal(data.external || null);
       showGuestGuard(data.client_address || null);
+      loadOperationalNotice();
     }).catch(function (error) { show('Übersicht: ' + error.message, true); });
   }
 
@@ -140,6 +141,62 @@
     if (!value) return '';
     var normalized = String(value).replace(' ', 'T');
     return normalized.slice(0, 16);
+  }
+
+  var noticeState = null, noticeServerClock = 0, noticeReceivedAt = 0;
+  function operationText(de, en) { return window.CoreUIUiLanguage && window.CoreUIUiLanguage.current() === 'en' ? en : de; }
+  function renderNoticeStatus() {
+    var status = document.getElementById('systemNoticeStatus');
+    if (!status || !noticeState) return;
+    var left = noticeState.expires_at ? Math.max(0, Math.ceil((noticeState.expires_at * 1000 - noticeServerClock - (performance.now() - noticeReceivedAt)) / 1000)) : null;
+    status.textContent = !noticeState.active || left === 0 ? operationText('INAKTIV', 'INACTIVE')
+      : (left === null ? operationText('AKTIV BIS ZUR DEAKTIVIERUNG', 'ACTIVE UNTIL DISABLED')
+        : operationText('AKTIV: noch ', 'ACTIVE: ') + Math.floor(left / 60) + ':' + String(left % 60).padStart(2,'0'));
+  }
+  function noticeResponse(data, fill) {
+    noticeState = data.notice;
+    noticeServerClock = Number(data.server_time) * 1000; noticeReceivedAt = performance.now();
+    if (fill && noticeState) {
+      document.getElementById('systemNoticeText').value = noticeState.text || '';
+      document.getElementById('systemNoticeMinutes').value = noticeState.expires_at
+        ? Math.max(0, Math.ceil((noticeState.expires_at - Number(data.server_time)) / 60)) : 0;
+      previewNotice();
+    }
+    renderNoticeStatus();
+  }
+  function loadOperationalNotice() {
+    return fetch(rootUrl('api/public_shell.php'), {credentials:'include',cache:'no-store'})
+      .then(function (r) { return r.json(); }).then(function (data) { if (data.ok) noticeResponse(data, true); })
+      .catch(function (error) { show(error.message, true); });
+  }
+  function previewNotice() {
+    document.getElementById('systemNoticePreview').textContent = document.getElementById('systemNoticeText').value;
+  }
+  function publishNotice() {
+    var minutes = Number(document.getElementById('systemNoticeMinutes').value);
+    if (!Number.isInteger(minutes) || minutes < 0 || minutes > 10080) {
+      show(operationText('Dauer: 0 bis 10080 ganze Minuten.', 'Duration: 0 to 10080 whole minutes.'), true); return;
+    }
+    post('notice_publish', {text:document.getElementById('systemNoticeText').value, minutes:minutes})
+      .then(function (data) { noticeResponse(data, true); if (window.CoreUIShell) window.CoreUIShell.refresh(); })
+      .catch(function (error) { show(error.message, true); });
+  }
+  function disableNotice() {
+    post('notice_disable', {}).then(function (data) {
+      noticeResponse(data, true); if (window.CoreUIShell) window.CoreUIShell.refresh();
+    }).catch(function (error) { show(error.message, true); });
+  }
+  function revokeLogins() {
+    var keep = document.getElementById('keepCurrentLogin').checked;
+    var message = keep ? operationText('Alle anderen Anmeldungen beenden, einschließlich weiterer Admin-Geräte und Gäste?', 'End all other logins, including other admin devices and guests?')
+      : operationText('ALLE Anmeldungen einschließlich dieser Anmeldung beenden?', 'End ALL logins, including this login?');
+    if (!window.confirm(message)) return;
+    var button = document.getElementById('revokeAllLogins'); button.disabled = true;
+    post('sessions_revoke', {confirm:'REVOKE',keep_current:keep}).then(function (data) {
+      var text = data.revoked_count + operationText(' registrierte Anmeldungen beendet. Ältere Sitzungen sind ebenfalls ungültig.', ' registered logins ended. Legacy sessions are also invalid.');
+      document.getElementById('revokeLoginResult').textContent = text;
+      if (!keep) location.replace(rootUrl('login.html?session=ended'));
+    }).catch(function (error) { show(error.message, true); }).finally(function () { button.disabled = false; });
   }
 
   var ROLE_OPTIONS = [[0, 'INHABER'], [1, 'ADMIN'], [4, 'NUTZER']];
@@ -1236,6 +1293,12 @@
   }
 
   function bind() {
+    document.getElementById('systemNoticePublish').addEventListener('click', publishNotice);
+    document.getElementById('systemNoticeDisable').addEventListener('click', disableNotice);
+    document.getElementById('revokeAllLogins').addEventListener('click', revokeLogins);
+    document.getElementById('systemNoticeText').addEventListener('input', previewNotice);
+    setInterval(renderNoticeStatus, 1000);
+    window.addEventListener('coreui:notice', function (event) { noticeResponse(event.detail, false); });
     document.getElementById('refreshOverview').addEventListener('click', loadOverview);
     document.getElementById('reloadUsers').addEventListener('click', loadUsers);
     document.getElementById('searchUsers').addEventListener('click', loadUsers);

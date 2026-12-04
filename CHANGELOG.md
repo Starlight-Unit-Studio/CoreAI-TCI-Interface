@@ -1,5 +1,11 @@
 # CoreAI: TCI Interface
 
+## 0.8.63 - 04.12.2026
+
+- **Operational system notice:** Owner and admins can publish, edit or deactivate a plain-text scrolling notice from the maintenance card, indefinitely or with a server deadline. A shared overlay on all six pages remains public during maintenance and after logout, with a 70%-opaque background, safe-area support and a stationary reduced-motion alternative. Publishing and expiry do not trigger logout or model calls.
+- **Global login revocation:** Staff can end all registered logins with explicit confirmation, optionally keeping their issuing session. Guests and other staff devices are included; expired/revoked rows do not inflate the count. Older tokenless sessions cannot silently recreate a guest login. Revocation and audit commit together. Existing work is retained; server jobs can finish while revoked streams stop delivering private output. Enable maintenance first to prevent immediate non-staff sign-in.
+- **Verification:** New SQLite and UI regressions, both preflight registrations and unconditional CI coverage. Full target-host preflight remains required before production acceptance.
+
 ## 0.8.62 - 04.12.2026
 
 - **External Cores for research:** Browser Research and Deep Research now save the effective `extern:<model>` choice instead of the local placeholder. Browser actions, report writing, research analysis and supported vision calls use the existing OpenAI-compatible provider adapter through a CLI-only bridge. Each call checks the persisted job, account release and global model lock; keys are not included in job payloads. No silent Ollama fallback or additional model execution lane. Local research role overrides remain available for local jobs only. The synchronous Deep Research plan path initializes the account runtime before planning. No schema migration.
