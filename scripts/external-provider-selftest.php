@@ -572,6 +572,80 @@ ext_test(coreui_ai_settings_normalise($db, ['model_override'=>'extern:claude-x@2
   && coreui_ai_settings_normalise($db, ['provider'=>'external'])['provider'] === 'local', 'stored choices');
 $GLOBALS['COREUI_AI_RUNTIME_SETTINGS'] = ['provider'=>'local', 'external'=>null];
 
+// --- Research worker provider: same account grants, transport and model as the chat ---------------
+require_once $root . '/tools/coreai_worker_provider.php';
+$db->exec("CREATE TABLE stu_ember_browse_jobs (id INTEGER PRIMARY KEY, recipient_uid INTEGER, model TEXT, channel TEXT, status TEXT)");
+$db->exec("CREATE TABLE stu_deep_research_runs (id INTEGER PRIMARY KEY, user_id INTEGER, model TEXT, status TEXT, cancel_requested INTEGER)");
+$db->exec("INSERT INTO stu_ember_browse_jobs VALUES
+  (1,1,'extern:stub-model','console','running'),
+  (2,3,'extern:other-model','console','running'),
+  (3,3,'extern:stub-model','console','running'),
+  (4,4,'extern:stub-model','console','running'),
+  (5,1,'extern:stub-model','console','queued')");
+$db->exec("INSERT INTO stu_deep_research_runs VALUES
+  (1,1,'extern:other-model','writing',0),(2,1,'extern:other-model','running',1)");
+$rejectJob = static function (string $kind, int $id, string $choice, string $why) use ($db): void {
+  try {
+    coreui_worker_provider_for_job($db, $kind, $id, $choice);
+  } catch (RuntimeException $e) {
+    ext_test($e->getMessage() === $why, 'worker rejection: ' . $why);
+    return;
+  }
+  ext_test(false, 'worker must reject ' . $why);
+};
+$setChoice(1, 'extern:other-model');
+$turn(1);
+ext_test(coreui_provider_job_choice('local-placeholder') === 'extern:other-model', 'persist external choice');
+$setChoice(1, 'gemma4:e4b');
+$turn(1);
+ext_test(coreui_provider_job_choice('gemma4:e4b') === 'gemma4:e4b', 'persist local choice');
+$pBrowse = coreui_worker_provider_for_job($db, 'browse', 1, 'extern:stub-model');
+$pResearch = coreui_worker_provider_for_job($db, 'research', 1, 'extern:other-model');
+ext_test($pBrowse['model'] === 'stub-model' && $pResearch['model'] === 'other-model'
+  && coreui_worker_provider_for_job($db, 'browse', 2, 'extern:other-model')['model'] === 'other-model',
+  'running browser and research jobs use their saved authorized Cores');
+$rejectJob('browse', 1, 'extern:other-model', 'external_job_invalid');
+$rejectJob('browse', 3, 'extern:stub-model', 'external_job_not_allowed');
+$rejectJob('browse', 4, 'extern:stub-model', 'external_job_not_allowed');
+$rejectJob('browse', 5, 'extern:stub-model', 'external_job_invalid');
+$rejectJob('research', 2, 'extern:other-model', 'external_job_invalid');
+stu_app_setting_set($db, 'external_api_enabled', '0');
+$rejectJob('browse', 1, 'extern:stub-model', 'external_job_not_allowed');
+stu_app_setting_set($db, 'external_api_enabled', '1');
+$db->sqliteCreateFunction('IS_USED_LOCK', static fn($name): int => 42, 1);
+ext_test(coreui_worker_provider_lock_owned($db, 42) && !coreui_worker_provider_lock_owned($db, 43)
+  && !coreui_worker_provider_lock_owned($db, 0), 'worker must own the global lock');
+$requests();
+$workPayload = ['model'=>'extern:stub-model', 'stream'=>false, 'keep_alive'=>-1,
+  'options'=>['num_ctx'=>131072], 'messages'=>[['role'=>'user','content'=>'browser report']]];
+ext_test(coreui_worker_provider_infer($pBrowse, $workPayload, 10) === 'Hallo vom Stub', 'browser report uses provider');
+$workerCalls = $requests();
+ext_test(count($workerCalls) === 1 && $workerCalls[0]['uri'] === '/v1/chat/completions'
+  && $workerCalls[0]['auth'] === 'Bearer ' . EXT_KEY
+  && $workerCalls[0]['body']['model'] === 'stub-model'
+  && $workerCalls[0]['body']['messages'][0] === ['role'=>'system','content'=>$mara]
+  && !isset($workerCalls[0]['body']['keep_alive'], $workerCalls[0]['body']['options'])
+  && !str_contains(json_encode($workerCalls[0]['body']), EXT_KEY), 'worker reuses provider translation, persona and header-only key');
+$workPayload['model'] = 'extern:other-model';
+$workPayload['messages'] = [['role'=>'system','content'=>'research action'], ['role'=>'user','content'=>'visual evidence','images'=>[$png]]];
+ext_test(coreui_worker_provider_infer($pResearch, $workPayload, 10) === 'Hallo vom Stub', 'research vision uses provider');
+$workerCalls = $requests();
+ext_test(count($workerCalls) === 1 && $workerCalls[0]['body']['model'] === 'other-model'
+  && $workerCalls[0]['body']['messages'][0]['content'] === 'research action'
+  && $workerCalls[0]['body']['messages'][1]['content'][1]['image_url']['url'] === 'data:image/png;base64,' . $png,
+  'research vision and explicit system instruction retained');
+foreach (['MODE:401'=>'external_provider_key_refused', 'MODE:429'=>'external_provider_rate_limited',
+    'MODE:200error'=>'external_provider_response', 'MODE:empty'=>'external_provider_empty'] as $mode=>$expected) {
+  $workPayload['messages'] = [['role'=>'user','content'=>$mode]];
+  $error = '';
+  try { coreui_worker_provider_infer($pResearch, $workPayload, 10); }
+  catch (RuntimeException $e) { $error = $e->getMessage(); }
+  $workerCalls = $requests();
+  ext_test($error === $expected && count($workerCalls) === 1
+    && $workerCalls[0]['uri'] === '/v1/chat/completions', 'no local fallback or retry: ' . $expected);
+}
+$GLOBALS['COREUI_AI_RUNTIME_SETTINGS'] = ['provider'=>'local', 'external'=>null];
+
 // --- MariaDB (COREUI_SELFTEST_DB=1): the choice in the Core menu ends the old Core-Pfad -----------------------------------
 if (getenv('COREUI_SELFTEST_DB') === '1') {
   $dsn = 'mysql:host=' . (getenv('COREUI_DB_HOST') ?: '127.0.0.1') . ';port=' . (getenv('COREUI_DB_PORT') ?: '3306')

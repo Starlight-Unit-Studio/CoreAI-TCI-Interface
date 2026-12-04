@@ -1,5 +1,10 @@
 # CoreAI: TCI Interface
 
+## 0.8.62 - 04.12.2026
+
+- **External Cores for research:** Browser Research and Deep Research now save the effective `extern:<model>` choice instead of the local placeholder. Browser actions, report writing, research analysis and supported vision calls use the existing OpenAI-compatible provider adapter through a CLI-only bridge. Each call checks the persisted job, account release and global model lock; keys are not included in job payloads. No silent Ollama fallback or additional model execution lane. Local research role overrides remain available for local jobs only. The synchronous Deep Research plan path initializes the account runtime before planning. No schema migration.
+- **Regression coverage:** Provider job binding, private transport, revoked access, guest rejection, lock ownership, model routing, multimodal request translation and provider errors are covered by updated offline tests and both preflights. The browse image includes the PHP CLI dependencies. Voice and image services are unchanged.
+
 ## 0.8.61 - 04.12.2026
 
 - **Context window up to 10M:** The context window in **Settings > AI profile** now offers thirteen steps: 4K, 8K, 16K, 32K, 64K, 128K, 256K, 512K, 1M, 2M, 4M, 8M and 10M tokens (10,485,760, the largest window an open-weight Core is published with today), next to **Use Core default**. Each step keeps its memory guide value for the selected Core, warns when it may not fit and marks steps above the window the Core was trained for; nothing is locked. Windows in whole millions read as "1M" and "10M" on the slider, in Admin Core and on the plan cards ("Größtes Kontextfenster dieses Servers (10M)"), and the Kontext box shows large windows in millions ("1M / 10,5M"). On wide screens the steps wrap evenly; phones keep two per row so every step has room for its guide value.

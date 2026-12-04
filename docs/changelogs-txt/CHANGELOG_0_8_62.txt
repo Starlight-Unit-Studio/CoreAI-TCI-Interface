@@ -1,0 +1,9 @@
+COREAI: TCI INTERFACE // CHANGELOG 0.8.62
+Datum: 04.12.2026
+
+- Der beim Auftrag gewaehlte externe Core bleibt fuer Browser Research und Deep Research gespeichert.
+- Modellaufrufe der Browser-Aktionen, Quellenanalyse, visuelle Auswertung (modellabhaengig) und Berichte nutzen den vorhandenen OpenAI-kompatiblen Provider.
+- Private CLI-Bruecke: Auftragsidentitaet, Kontofreigabe und vorhandenen globalen Modell-Lock pruefen. Kein API-Schluessel in Auftragsdaten; kein stiller Wechsel zu Ollama.
+- Lokale Cores, lokale Research-Rollenmodelle und serielle Modellwarteschlange unveraendert. Ein explizit ausgewaehlter externer Core wird nicht durch lokale Research-Rollenmodelle ersetzt.
+- Deep-Research-Planerstellung initialisiert auch im synchronen Chat zuerst das KI-Profil.
+- Beide Preflights, Regressionstests und Versionsdateien aktualisiert. Keine Datenbankmigration.

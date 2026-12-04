@@ -2941,6 +2941,8 @@ function ember_browse_enqueue(
   // so the worker never loads a second Core next to the one in use.
   $model = ember_model();
   $numCtx = ember_profile_num_ctx($model);
+  $model = coreui_provider_job_choice($model);
+  if (coreui_provider_is_choice($model)) $numCtx = null;
   // 0.6.22: an https address in the goal is where the worker starts (it checks it again).
   $startUrl = coreui_browse_goal_start_url($goal);
   try {
@@ -2952,6 +2954,8 @@ function ember_browse_enqueue(
       );
       $st->execute([$goal, $startUrl, $ch, $recipientUid, $sessionId, $triggerMessageId, $triggerUid, $model, $numCtx]);
     } catch (Throwable $eColumns) {
+      // Legacy local jobs may fall back; an external job must never lose its provider.
+      if (coreui_provider_is_choice($model)) throw $eColumns;
       // Table without the 0.5.77 columns: the worker falls back to STU_EMBER_MODEL.
       $st = $pdo->prepare(
         "INSERT INTO stu_ember_browse_jobs
@@ -6283,6 +6287,8 @@ function ember_generate_reply(
   // 0.7.38: Deep Research answers with a plan (api/deep_research_store.php); the browse worker
   // does the research after the countdown or Starten. Nothing else is prepared for this turn.
   if ($composerIntent !== null && ($composerIntent['tool'] ?? '') === 'deep' && $consoleUid > 0) {
+    // The synchronous entry can reach this branch before the usual runtime setup.
+    coreui_ai_runtime_apply($pdo, $consoleUid);
     $guestDeep = function_exists('coreui_ai_account_is_guest') && coreui_ai_account_is_guest($pdo, $consoleUid);
     return coreui_dr_reply($pdo, $consoleUid, (string)$consoleSessionId, $userMsg, $composerIntent, $guestDeep, ember_web_enabled());
   }

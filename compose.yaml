@@ -38,6 +38,7 @@ services:
         condition: service_healthy
     environment:
       COREUI_PHP_PORT: ${COREUI_PHP_PORT}
+      COREUI_EXTERNAL_API_KEY: ${COREUI_EXTERNAL_API_KEY:-}
     volumes:
       - .:/var/www/coreui:ro
       - ./var/php-fpm/zz-coreui.conf:/usr/local/etc/php-fpm.d/zzz-coreui.conf:ro
@@ -126,6 +127,7 @@ services:
       PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
       PYTHONUNBUFFERED: "1"
       STU_CONFIG: /var/www/coreui/api/config.local.php
+      COREUI_EXTERNAL_API_KEY: ${COREUI_EXTERNAL_API_KEY:-}
     volumes:
       - .:/var/www/coreui:ro
       - ./logs:/var/www/coreui/logs

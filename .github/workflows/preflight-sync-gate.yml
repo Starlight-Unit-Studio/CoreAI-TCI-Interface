@@ -22,6 +22,8 @@ jobs:
           python3 scripts/preflight-sync-selftest.py
           python3 scripts/terminal-language-selftest.py
           COREAI_BROWSE_LIVE=0 python3 scripts/browse-worker-selftest.py
+          python3 scripts/worker-provider-selftest.py
+          python3 scripts/deep-research-worker-selftest.py
           bash -n setup.sh scripts/install.sh scripts/install-native.sh scripts/migrate.sh
           bash -n scripts/task-journal-crash-preflight.sh
       - name: PHP syntax of plan build and workflow regression contracts
@@ -31,6 +33,8 @@ jobs:
             api/console_task_journal.php api/console_agent_runs.php api/console_agent_loop.php api/console_stream.php \
             scripts/task-journal-selftest.php scripts/task-journal-crash-selftest.php \
             api/chat.php scripts/memory-reflection-selftest.php \
+            api/model_provider.php api/deep_research_store.php tools/coreai_worker_provider.php \
+            scripts/external-provider-selftest.php scripts/deep-research-selftest.php \
             api/memory_origin.php scripts/memory-origin-selftest.php api/memories.php \
             api/console_session_store.php api/console_sessions.php \
             api/context_time.php scripts/context-time-selftest.php api/console_compaction.php \
@@ -44,6 +48,8 @@ jobs:
       - name: Offline preflight regression suite (no production database)
         run: |
           set -eu
+          COREUI_SELFTEST_DB=0 php scripts/external-provider-selftest.php
+          COREUI_SELFTEST_DB=0 php scripts/deep-research-selftest.php
           php scripts/model-project-intent-selftest.php
           php scripts/contextual-project-selftest.php
           php scripts/native-tools-selftest.php

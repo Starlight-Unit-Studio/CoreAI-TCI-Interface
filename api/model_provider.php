@@ -18,7 +18,8 @@ declare(strict_types=1);
  * request is built from the Ollama /api/chat payload and the answer is turned back into Ollama's
  * shape (message.content, message.thinking, done, done_reason, eval_count, prompt_eval_count), so the
  * existing parsing stays untouched. Ollama-only settings (think, keep_alive, num_ctx, num_predict,
- * top_k and the tuning options) are not sent. Audio, live voice and the browser worker stay local.
+ * top_k and the tuning options) are not sent. Audio and live voice stay local. Browser and Deep
+ * Research use the chosen external Core through the CLI worker bridge (0.8.62).
  *
  * coreui_provider_wire() gives both call sites one "line": unchanged for Ollama, translated for the
  * external API. The key is read only when the request is built and never shown or logged.
@@ -221,6 +222,15 @@ function coreui_provider_active(): ?array {
   $model = coreui_provider_model_name((string)($external['model'] ?? ''));
   if ($baseUrl === '' || $model === '' || coreui_provider_key() === '') return null;
   return ['label'=>(string)($external['label'] ?? COREUI_PROVIDER_LABEL_DEFAULT), 'base_url'=>$baseUrl, 'model'=>$model];
+}
+
+/** Persist the effective provider choice, not the local placeholder used by chat helpers. */
+function coreui_provider_job_choice(?string $local): ?string {
+  $runtime = function_exists('coreui_ai_runtime_settings') ? coreui_ai_runtime_settings() : [];
+  if (($runtime['provider'] ?? 'local') !== 'external') return $local;
+  $model = coreui_provider_model_name((string)($runtime['external']['model'] ?? ''));
+  if ($model === '') throw new RuntimeException('external_job_not_allowed');
+  return COREUI_PROVIDER_PREFIX . $model;
 }
 
 /** The type of an image from its base64 bytes (pure); JPEG when unknown. */

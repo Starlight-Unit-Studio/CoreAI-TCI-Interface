@@ -203,6 +203,22 @@ check(w.job_num_ctx({"num_ctx": 100}) is None and w.job_num_ctx({"num_ctx": "819
 check(w.job_num_ctx({"num_ctx": 1048576}) == 1048576 and w.job_num_ctx({"num_ctx": 2097152}) == 2097152
       and w.job_num_ctx({"num_ctx": 10485760}) == 10485760 and w.job_num_ctx({"num_ctx": 10485761}) is None,
       "num_ctx up to 10M")
+# External choices survive the job snapshot, and never reach Ollama.
+external_cfg = w.config_for_job(cfg, {"model": "extern:model@2026+test", "num_ctx": None})
+check(external_cfg["STU_EMBER_MODEL"] == "extern:model@2026+test", "external model preserved")
+check(w.job_model(cfg, {"model": "extern:bad name"}) == "extern:bad name", "invalid external choice fails closed")
+with patch.object(w.worker_provider, "infer", return_value="external response") as external_call, \
+        patch.object(w.requests, "post", create=True) as local_call:
+    check(w.ollama_chat(external_cfg, "SYS", "USER", False) == "external response", "external browser inference")
+    check(external_call.call_args.args[1]["model"] == "extern:model@2026+test", "external payload")
+    local_call.assert_not_called()
+    external_call.side_effect = RuntimeError("external_provider_rate_limited")
+    try:
+        w.ollama_chat(external_cfg, "SYS", "USER", False)
+        fail("external failure must not fall back")
+    except RuntimeError as exc:
+        check(str(exc) == "external_provider_rate_limited", "external error retained")
+    local_call.assert_not_called()
 check(w.character_name({"STU_EMBER_CHARACTER_NAME": "Ember"}) == "Mara" and w.character_name({}) == "Mara"
       and w.character_name({"STU_EMBER_CHARACTER_NAME": "Nova"}) == "Nova", "public name")
 check(w.DEFAULTS["STU_EMBER_CHARACTER_NAME"] == "Mara", "default name")
@@ -346,7 +362,12 @@ check(w.additional_browse_sources("https://other.example/", "https://one.example
       "no companion loading for unrelated jobs or URLs containing credentials")
 chat = (ROOT / "api" / "chat.php").read_text(encoding="utf-8")
 check("ADD COLUMN IF NOT EXISTS model VARCHAR(160) NULL" in chat and "$numCtx = ember_profile_num_ctx($model);" in chat
-      and "max_steps, model, num_ctx)" in chat, "chat stores the Core with the job")
+      and "max_steps, model, num_ctx)" in chat and "$model = coreui_provider_job_choice($model);" in chat,
+      "chat stores the effective Core with the job")
+check('if model_override and not worker_provider.is_external_choice(chosen_cfg["STU_EMBER_MODEL"]):' in src
+      and 'worker_provider.bind_job(job_cfg, run, "research", conn)' in src
+      and 'worker_provider.bind_job(job_cfg, job, "browse", conn)' in src,
+      "both workers bind the selected provider; local role overrides cannot replace it")
 stream = (ROOT / "api" / "console_browse_stream.php").read_text(encoding="utf-8")
 check("bsse_resume_id($_GET['after_frame'] ?? '')" in stream and "'kind' => bsse_step_kind(" in stream
       and "bsse_send('status', ['status' => $status]);" in stream and "'after_frame' => $lastFrameId" in stream,

@@ -75,6 +75,11 @@ $sessions = $read('api/console_session_store.php');
 dr_test(str_contains($sessions, "status IN ('queued','running','writing')") && str_contains($sessions, 'coreui_dr_delete_session($pdo, $uid, $sessionId)'),
   'a chat with a running research is busy, else its runs go with it');
 $worker = $read('tools/ember_browse_worker.py');
+dr_test(str_contains($read('api/deep_research_store.php'), '$model = coreui_provider_job_choice($model);')
+  && strpos($gen, 'coreui_ai_runtime_apply($pdo, $consoleUid);') < strpos($gen, 'coreui_dr_reply(')
+  && str_contains($gen, 'coreui_ai_runtime_apply($pdo, $consoleUid);')
+  && str_contains($worker, 'worker_provider.bind_job(job_cfg, run, "research", conn)'),
+  'Deep Research stores the effective Core after runtime setup and binds it in the worker');
 dr_test(str_contains($worker, 'def claim_next_research(conn):') && str_contains($worker, 'process_research(conn, cfg, research, log)')
   && is_file($root . '/tools/coreai_deep_research.py'), 'the browse worker runs Deep Research');
 dr_test(str_contains($read('scripts/install.sh'), 'compose up -d --force-recreate browse')

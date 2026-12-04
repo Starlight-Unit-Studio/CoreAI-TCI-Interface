@@ -26,6 +26,7 @@ REQUIRED_TESTS = (
     "scripts/project-files-selftest.php",
     "scripts/chat-workspace-selftest.php",
     "scripts/project-env-selftest.php",
+    "scripts/worker-provider-selftest.py",
 )
 RULE_FILES = ("AGENTS.md", "CLAUDE.md", "docs/VERSIONING_POLICY.md")
 

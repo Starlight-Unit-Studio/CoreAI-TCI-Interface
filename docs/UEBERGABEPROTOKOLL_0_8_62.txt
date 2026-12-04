@@ -1,0 +1,28 @@
+COREAI: TCI INTERFACE // UEBERGABEPROTOKOLL 0.8.62
+Datum: 04.12.2026
+Basis: main 0.8.61, PR #426, 4cddf25b905a14f6a8baaa05bbecac72e07dc3d0
+
+ANLASS
+- Der Betreiber hat festgestellt, dass ein externer Core im Chat gewaehlt werden kann, der Browser-Worker und Deep Research jedoch den lokalen Platzhalter erhalten.
+- Der Leerlauf wurde vom Betreiber inzwischen nicht mehr beobachtet; zwei Gaeste nutzen den Dienst. Die globale serielle Warteschlange bleibt unveraendert. Die separate Deadlock-/Wiederherstellungsanalyse ist nicht Gegenstand dieses PR.
+
+UMSETZUNG
+- api/model_provider.php: coreui_provider_job_choice() speichert die tatsaechliche externe Wahl als extern:<model>.
+- api/chat.php und api/deep_research_store.php: Provider-Auswahl wird in die vorhandene model-Spalte geschrieben; bei externen Jobs kein lokaler num_ctx und kein Legacy-Insert ohne Modell. Der synchrone Planpfad initialisiert zuerst das Konto-KI-Profil.
+- tools/coreai_worker_provider.php und .py: interne CLI-Bruecke, kein neuer HTTP-Endpunkt. PHP nutzt die bestehende Provider-Konfiguration, Account-Freigaben, Schluesselentsiegelung und Protokolluebersetzung. Nur ein laufender, passender Job mit bereits gehaltenem globalem Lock darf eine externe Anfrage ausloesen. Fehlercodes ohne Upstream-Fehlertext, kein stiller lokaler Modellwechsel.
+- tools/ember_browse_worker.py: Browser-Aktions- und Report-Aufrufe sowie Research-IO (Lead, Worker, Citation, Report, Vision) benutzen diese Provider-Route. Lokale Rollenmodell-Ueberschreibungen werden nur fuer lokale Jobs angewandt.
+- docker/browse/Dockerfile: PHP CLI, curl, mysql und mbstring. Native Installation hat die benoetigten PHP-Pakete bereits. Compose gibt eine explizit gesetzte COREUI_EXTERNAL_API_KEY-Umgebungsvariable an PHP und Browse weiter; bevorzugt bleibt der verschluesselte Admin-Core-Schluessel.
+- Keine Migration, keine Aenderung von Modelfile, Ollama-Parametern, Lock-Namen oder Browser-Aktionsrechten. Voice und Bildgenerierung unveraendert.
+- README und User Handbook aktualisiert; weitere Fach-Dokumentation (CAPABILITIES und Mara-Systemhandbuch) muss vor Freigabe auf ueberholte Aussagen zur lokalen Recherche geprueft werden. Ein Tool-Aufruf fuer die weitergehende Dokumentationsaktualisierung wurde blockiert.
+
+ABNAHME
+- Lokal: neue Python-Bruecke und worker-provider-selftest.py mit Git-Blob-Hash abgeglichen; py_compile und der isolierte Transport-Selbsttest bestanden.
+- Lokal: neue PHP-Bruecke mit Git-Blob-Hash abgeglichen; php -l bestanden.
+- Versions-Bootstrap-Fingerprint fuer 0.8.62 aus SHA-256 berechnet, den alten Fingerprint reproduziert.
+- Nicht lokal ausgefuehrt: vollstaendige geaenderte PHP-Dateien linten, externe Provider-HTTP-/SQLite-Selbsttests, kompletter Browser-/Deep-Research-Test, beide Preflights, Version-Guard. GitHub-Checkout war in der lokalen Umgebung mangels DNS nicht moeglich; lokale PHP-Laufzeit hat weder curl noch pdo_sqlite/mbstring.
+- PR bleibt Draft bis alle erforderlichen Tests inklusive Preflight Sync Gate und Host-Preflight bestanden sind. Kein Merge, kein Deployment, keine Behauptung eines Live-Tests.
+
+NAECHSTE SCHRITTE
+- CI und die noch offenen Dokumentationsstellen pruefen, Fehler beheben.
+- Auf dem Zielsystem mit autorisiertem externem Core und lokalem Core jeweils Browser Research und Deep Research pruefen; Gast-/Freigabeentzug, API-Fehler und serielle Modellwarteschlange kontrollieren. Modellkennung im Job und Worker-Log muss mit der Auswahl uebereinstimmen.
+- Die geplante Tavily-/Ollama-Websuche-Erweiterung bleibt eine eigene nachfolgende Aenderung.

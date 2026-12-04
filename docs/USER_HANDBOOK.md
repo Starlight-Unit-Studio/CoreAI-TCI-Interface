@@ -348,7 +348,7 @@ In Manage Cores, select installed Original/Uncensored tags for the TCI tier pres
 
 The owner opens Admin Core > Operations > External adapter. Enter the display name and supported base URL, save the API key through the dedicated secret field, load or add provider models, choose those to offer, enable and save the adapter, then check connection. HTTPS is required except supported localhost addresses. Admins can see status/check connection but do not change the owner's adapter or key. API keys are encrypted at rest and not displayed again; a server-configured key overrides the UI field. Release each external Core under Admin Core > Users > Releases. Guests cannot use external Cores.
 
-The generic adapter speaks the OpenAI-compatible chat/completions format; provider-native APIs are not independently implemented simply because their names exist. The provider's terms, costs, privacy and model availability apply. Optional voice, browser and image generation stay local when using this external inference adapter.
+The generic adapter speaks the OpenAI-compatible chat/completions format; provider-native APIs are not independently implemented simply because their names exist. The provider's terms, costs, privacy and model availability apply. Voice and image generation stay local. Browser Research and Deep Research execute their tools on the server, but their model calls follow the selected authorized external Core. Relevant research evidence is sent to the configured provider; provider failure never silently selects a local Core.
 
 ### Updates and diagnostics
 
