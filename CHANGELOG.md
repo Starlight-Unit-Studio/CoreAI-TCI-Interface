@@ -1,5 +1,11 @@
 # CoreAI: TCI Interface
 
+## 0.8.68 - 05.12.2026
+
+- **Project sources are visible independently of editable files:** The document-tool prompt now inventories uploaded project sources even when there are no editable workspace files and no matching RAG terms. Workspace hints identify the Files tab specifically; an empty editable workspace no longer claims that the whole project has no documents. Project RAG remains an excerpt selection, separate from the source inventory.
+- **Read and search original project uploads:** The existing document tool supports the explicit source selector project, derived from the current owned, unlocked, unarchived chat binding. It lists source names, titles and index status, and reads/searches original text, PDF text layers and DOCX body text through the existing bounded extractor and revision cursors. Chat attachments remain the default source. Cursor/results and coverage retain their source store so identical UUIDs cannot merge access or reading evidence. No data is copied into editable files.
+- **Preserved isolation and verification:** Foreign accounts/projects, account-wide knowledge, moved chats, hidden workspace aliases, corrupt bindings, deleted/unready sources, bad paths, symlinks and stale revisions are rejected. Existing extraction limits, cancellation and decision checks remain. Real synthetic text/PDF/DOCX sources are read through both first-tool entrypoints in standard and isolated projects with an empty workspace; complete source reconstruction, middle-text search, inventory without RAG hits, pagination, scope changes and source-store collisions run in both preflights and unconditional CI. No schema/service change or live deployment acceptance is claimed.
+
 ## 0.8.67 - 04.12.2026
 
 - **Validate document follow-up decisions:** After a document tool result, the existing work loop now classifies the next response before accepting a final answer. The shared parser recognizes unquoted reserved document syntax even when the colon/JSON is missing, so placeholder-like control output cannot fall through as public planning prose or another tool. Legitimate public answers and quoted explanations retain their existing behavior through the normal public sanitizer.

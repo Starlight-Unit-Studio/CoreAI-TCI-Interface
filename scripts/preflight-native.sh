@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.67: document follow-up validation and safe continuation.
+# CoreAI: TCI Interface 0.8.68: project source inventory and scoped original-document access.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -75,6 +75,7 @@ UI_FILES=(
   scripts/document-tools-selftest.php
   scripts/document-protocol-selftest.php
   scripts/document-followup-selftest.php
+  scripts/project-document-tools-selftest.php
   scripts/operations-ui-selftest.cjs
   scripts/ensure-generator-core.py
   scripts/uninstall.sh
@@ -1708,7 +1709,15 @@ if command -v php >/dev/null 2>&1; then
     fail "Document follow-up self-test: ${document_followup_test:-Unknown error}"
   fi
 
+  project_document_test=''
+  if project_document_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/project-document-tools-selftest.php" 2>&1)"; then
+    ok 'Project sources: complete inventory, original document reads and current-project isolation verified.'
+  else
+    fail "Project document self-test: ${project_document_test:-Unknown error}"
+  fi
+
   document_test=''
+
 
 
   if document_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/document-tools-selftest.php" 2>&1)"; then
