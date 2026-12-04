@@ -208,7 +208,7 @@ function stu_get_user_id(): ?int {
   stu_start_session();
   $uid = $_SESSION['stu_uid'] ?? null;
   if (!is_int($uid) || $uid <= 0) return null;
-  if (!empty($_SESSION['stu_logged_in']) && function_exists('coreui_auth_session_validate_current')) {
+  if (function_exists('coreui_auth_session_validate_current')) {
     try {
       if (!coreui_auth_session_validate_current(stu_pdo(), $uid)) {
         stu_logout(false);
@@ -380,6 +380,10 @@ function stu_bootstrap_user(?PDO $pdo = null): int {
   }
 
       if (!$pdo) $pdo = stu_pdo();
+  // After operational logout, legacy storage calls cannot silently recreate a guest login.
+  if ((string)stu_app_setting_get($pdo, 'auth_global_epoch', '') !== '') {
+    stu_json(['ok'=>false, 'error'=>'not_authenticated'], 401);
+  }
   stu_enforce_maintenance($pdo, null, 4);
   $guestKey = stu_random_key(40);
   $stmt = $pdo->prepare('INSERT INTO stu_users (guest_key, created_at) VALUES (?, NOW())');

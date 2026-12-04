@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.55: the browser card in the chat after the reference (head with live dot and step, preview in the 16:10 window shape, large view over the chat).
+# CoreAI: TCI Interface 0.8.63: shared operational notice and global login revocation.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -88,6 +88,12 @@ if [[ ! -f "$COMPOSE_FILE" ]]; then
 fi
 
 UI_FILES=(
+  api/operations_store.php
+  api/public_shell.php
+  css/coreui-shell.css
+  js/coreui-shell.js
+  scripts/operations-selftest.php
+  scripts/operations-ui-selftest.cjs
   scripts/ensure-generator-core.py
   scripts/uninstall.sh
   tests/uninstall-runner-selftest.sh
@@ -1946,6 +1952,13 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
   # 0.8.11: the external OpenAI-compatible adapter (translation, permission, connection test, end to end
   # against a stand-in server on 127.0.0.1; the key never reaches a log). 0.8.15: external Cores offered
   # from the provider's list, releases per account, the turn per account, Mara's SYSTEM text.
+  operations_test=''
+  if operations_test="$(compose exec -T php php scripts/operations-selftest.php 2>&1)"; then
+    ok 'Operations: notice persistence, expiry, authorization, global login revocation and audit verified.'
+  else
+    fail "Operations self-test: ${operations_test:-Unknown error}"
+  fi
+
   external_provider_test=''
   if external_provider_test="$(compose exec -T php php -d display_errors=stderr -d log_errors=1 scripts/external-provider-selftest.php 2>&1)"; then
     ok 'External API adapter and external Cores self-test passed.'
@@ -2213,6 +2226,20 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
       ok 'Response duration: stored total and model time in information display verified.'
     else
       fail 'Response duration-JavaScript-self-test failed.'
+    fi
+    if node "$PROJECT_ROOT/scripts/operations-ui-selftest.cjs"; then
+      ok 'Operational shell: safe ticker, deadline and session polling verified.'
+    else
+      fail 'Operational shell regression failed.'
+    fi
+    if node -e "require('playwright')" >/dev/null 2>&1; then
+      if node "$PROJECT_ROOT/scripts/operations-ui-selftest.cjs" --browser; then
+        ok 'Operational shell: every page, reduced motion and logged-out notice verified in browser.'
+      else
+        fail 'Operational shell browser regression failed.'
+      fi
+    else
+      warn 'Operational shell browser test skipped (Playwright for Node.js is not installed).'
     fi
     if node "$PROJECT_ROOT/scripts/welcome-composer-ui-selftest.cjs" >/dev/null 2>&1; then
       ok 'Chat start / composer: greeting draft, first message and stop verified.'

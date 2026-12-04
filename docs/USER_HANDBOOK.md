@@ -344,6 +344,12 @@ Use the unified Core library to browse/search Ollama and public Hugging Face GGU
 
 In Manage Cores, select installed Original/Uncensored tags for the TCI tier presets, manage individually released models and eligible pGen profiles. Protect required default Cores and do not remove a model in use without planning its replacement. Grant access to the account and verify the Core appears in the chat selector. Installing a Core does not automatically give every account permission to use it.
 
+### Maintenance notices and ending logins
+
+In Admin Core > Operations > Maintenance, owners and admins can publish a system notice, update it or deactivate it. Set duration in minutes, or 0 to keep it until disabled. Preview and the active countdown use the server deadline. The notice scrolls at the top of every page, including sign-in; reduced-motion preferences show stationary text. It is plain text, never a Mara message, and uses no model call. Its expiry does not end logins.
+
+For maintenance, enable and save the maintenance mode first. End all logins asks for explicit confirmation; Keep this login preserves only the issuing session, including neither your other devices nor other admins. The reported count excludes already expired/revoked SQL sessions. Legacy tokenless sessions also become invalid. This does not delete accounts or saved work. Server jobs can continue and save their results; revoked clients cannot receive private stream data. Explicit sign-in works again when access is allowed. Mutations are audited.
+
 ### External adapter
 
 The owner opens Admin Core > Operations > External adapter. Enter the display name and supported base URL, save the API key through the dedicated secret field, load or add provider models, choose those to offer, enable and save the adapter, then check connection. HTTPS is required except supported localhost addresses. Admins can see status/check connection but do not change the owner's adapter or key. API keys are encrypted at rest and not displayed again; a server-configured key overrides the UI field. Release each external Core under Admin Core > Users > Releases. Guests cannot use external Cores.

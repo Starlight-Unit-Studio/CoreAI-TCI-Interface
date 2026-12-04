@@ -50,6 +50,14 @@ jobs:
           set -eu
           COREUI_SELFTEST_DB=0 php scripts/external-provider-selftest.php
           COREUI_SELFTEST_DB=0 php scripts/deep-research-selftest.php
+          php -l api/operations_store.php
+          php -l api/public_shell.php
+          php -l api/auth_session_store.php
+          php -l api/admin.php
+          php -l api/helpers.php
+          php -l api/console_browse_stream.php
+          php scripts/operations-selftest.php
+          node scripts/operations-ui-selftest.cjs
           php scripts/model-project-intent-selftest.php
           php scripts/contextual-project-selftest.php
           php scripts/native-tools-selftest.php
@@ -64,3 +72,14 @@ jobs:
           php scripts/project-files-selftest.php
           php scripts/chat-workspace-selftest.php
           php scripts/project-env-selftest.php
+  operations-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/operations-ui-selftest.cjs --browser

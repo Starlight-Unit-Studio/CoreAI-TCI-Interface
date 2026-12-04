@@ -92,6 +92,7 @@ function coreui_auth_session_validate_current(PDO $pdo, int $uid): bool {
   stu_start_session();
   $token = coreui_auth_session_token();
   if ($token === '') {
+    if ((string)stu_app_setting_get($pdo, 'auth_global_epoch', '') !== '') return false;
     // 0.6.85: a token issued here also follows advanced account security (24 hours).
     $hours = function_exists('coreui_security_session_hours') ? coreui_security_session_hours($pdo, $uid) : 720;
     return coreui_auth_session_issue($pdo, $uid, $hours) !== null;
@@ -117,6 +118,34 @@ function coreui_auth_session_validate_current(PDO $pdo, int $uid): bool {
   $_SESSION['coreui_auth_session_id'] = $id;
   $_SESSION['coreui_auth_checked_at'] = time();
   return $requestCache[$cacheKey] = true;
+}
+
+/** Uncached check for streams after PHP releases its session lock. Never issues a new token. */
+function coreui_auth_session_snapshot_valid(PDO $pdo, int $uid, string $token): bool {
+  if ($uid <= 0 || $token === '' || !coreui_auth_session_schema_ready($pdo)) return false;
+  try {
+    $st = $pdo->prepare('SELECT id FROM stu_auth_sessions WHERE user_id=? AND token_hash=? '
+      . 'AND revoked_at IS NULL AND expires_at>CURRENT_TIMESTAMP LIMIT 1');
+    $st->execute([$uid, coreui_auth_session_hash($token)]);
+    return (int)$st->fetchColumn() > 0;
+  } catch (Throwable $e) { return false; } // no private stream data on a failed authorization read
+}
+
+/** Called inside the operational transaction; covers every account and guest device. */
+function coreui_auth_session_revoke_global(PDO $pdo, int $uid, bool $keepCurrent): int {
+  if (!$pdo->inTransaction()) throw new RuntimeException('transaction_required');
+  $sql = "UPDATE stu_auth_sessions SET revoked_at=CURRENT_TIMESTAMP, revoked_reason='admin_global_logout' "
+    . 'WHERE revoked_at IS NULL AND expires_at>CURRENT_TIMESTAMP';
+  $params = [];
+  if ($keepCurrent) {
+    $token = coreui_auth_session_token();
+    if (!coreui_auth_session_snapshot_valid($pdo, $uid, $token)) throw new RuntimeException('current_session_invalid');
+    $sql .= ' AND NOT (user_id=? AND token_hash=?)';
+    $params = [$uid, coreui_auth_session_hash($token)];
+  }
+  $st = $pdo->prepare($sql);
+  $st->execute($params);
+  return $st->rowCount();
 }
 
 function coreui_auth_session_revoke_current(PDO $pdo, int $uid, string $reason = 'logout'): void {

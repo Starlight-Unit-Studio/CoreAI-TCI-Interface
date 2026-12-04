@@ -1,0 +1,7 @@
+CoreAI: TCI Interface 0.8.63
+## 0.8.63 - 04.12.2026
+
+- **Operational system notice:** Owner and admins can publish, edit or deactivate a plain-text scrolling notice from the maintenance card, indefinitely or with a server deadline. A shared overlay on all six pages remains public during maintenance and after logout, with a 70%-opaque background, safe-area support and a stationary reduced-motion alternative. Publishing and expiry do not trigger logout or model calls.
+- **Global login revocation:** Staff can end all registered logins with explicit confirmation, optionally keeping their issuing session. Guests and other staff devices are included; expired/revoked rows do not inflate the count. Older tokenless sessions cannot silently recreate a guest login. Revocation and audit commit together. Existing work is retained; server jobs can finish while revoked streams stop delivering private output. Enable maintenance first to prevent immediate non-staff sign-in.
+- **Verification:** New SQLite and UI regressions, both preflight registrations and unconditional CI coverage. Full target-host preflight remains required before production acceptance.
+

@@ -3,6 +3,16 @@
 (function(root){
   'use strict';
   var en = {
+    "SYSTEMMELDUNG FÜR ALLE SEITEN":"SYSTEM NOTICE ON EVERY PAGE",
+    "Die Meldung läuft oben durch alle Ansichten. Sie aktiviert keine Wartung und beendet keine Anmeldung.":"The notice scrolls across every page. It does not enable maintenance or end logins.",
+    "MELDUNG":"NOTICE",
+    "DAUER IN MINUTEN (0 = BIS ZUR DEAKTIVIERUNG)":"DURATION IN MINUTES (0 = UNTIL DISABLED)",
+    "VERÖFFENTLICHEN / AKTUALISIEREN":"PUBLISH / UPDATE",
+    "DEAKTIVIEREN":"DISABLE",
+    "ALLE ANMELDUNGEN BEENDEN":"END ALL LOGINS",
+    "DIESE ANMELDUNG BEHALTEN":"KEEP THIS LOGIN",
+    "Für Wartung zuerst den Wartungsmodus aktivieren und speichern. Laufende Serveraufträge können weiterlaufen; gespeicherte Arbeit bleibt erhalten.":"For maintenance, enable and save maintenance mode first. Server jobs can continue; saved work is retained.",
+
     'EINSTELLUNGEN':'SETTINGS',
     'KATEGORIEN':'CATEGORIES',
     'Kategorien':'Categories',
