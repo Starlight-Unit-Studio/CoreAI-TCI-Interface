@@ -138,7 +138,7 @@ This is an inventory of **implemented, user-facing functions**, not a claim that
 - Sign in securely with supported **passkeys/security keys, authenticator codes, e-mail codes and recovery codes**; inspect security history.
 - Use Lockdown mode, controlled sessions, account-wide sign-out and role-protected endpoints; uploads and generated files are access checked.
 - Configure **Web Push and/or e-mail notifications** for eligible long tasks, security events and owner update alerts.
-- Manage accounts, roles, limits, audit and operator functions through the separate **Admin Core**.
+- Manage accounts, roles, limits, audit and operator functions through the separate **Admin Core**. Only the owner sets the server-wide login layout (Terra-Net or classic) and plain-text welcome greeting. Both layouts share current authentication; welcome suggestions rotate locally across four distinct, permission-aware cards without a model call.
 - Manage **Ollama models**: inspect/install/update/delete eligible Cores, protect built-in defaults and map installed Original/Uncensored variants to a TCI tier.
 - Control image licensing, optional services, mail settings, backup/update operations, tool permissions and server diagnostics.
 - Update through the owner-only built-in host updater after initial setup, or through the official SSH installer; preserve accounts and user data.

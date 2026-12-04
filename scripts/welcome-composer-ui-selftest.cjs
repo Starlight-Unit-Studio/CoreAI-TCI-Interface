@@ -12,6 +12,32 @@ const css=fs.readFileSync(path.join(root,'css/console.css'),'utf8');
 new vm.Script(source);new vm.Script(voice);
 assert.match(html,/id="welcomeScreen"/);
 assert.equal((html.match(/data-welcome-prompt=/g)||[]).length,4);
+// Owner text and four local starters. No chat creation or inference is part of selection.
+const welcomeContext={window:{}};
+vm.runInNewContext(fs.readFileSync(path.join(root,'js/coreui-welcome.js'),'utf8'),welcomeContext);
+const welcome=welcomeContext.window.CoreUIWelcome;
+assert.equal(welcome.greeting('', 'Rick Schildgen', 8, 'de'),'Guten Morgen, Rick.');
+assert.equal(welcome.greeting('', 'Rick', 19, 'en'),'Good evening, Rick.');
+assert.equal(welcome.greeting('<img src=x onerror=bad()>', 'Rick', 8, 'de'),'<img src=x onerror=bad()>');
+assert.equal(welcome.greeting('  ', '', 13, 'de'),'Guten Tag.');
+for (const tools of [{},{web:{on:false},deep:{on:false},image:{on:false}},
+  {web:{on:true},deep:{on:false},image:{on:false}}, {web:{on:true},deep:{on:true},image:{on:true}}]) {
+  let previous=[];
+  for(let i=0;i<30;i++) {
+    const cards=welcome.choose(i%2?'en':'de',tools,previous,()=>0);
+    assert.equal(cards.length,4);assert.equal(new Set(cards.map(p=>p.id)).size,4);
+    assert.notEqual([...cards.map(p=>p.id)].sort().join(','),[...previous].sort().join(','),'consecutive sets differ, even with repeated random output');
+    if(!tools.deep?.on)assert.ok(cards.every(p=>p.id!=='deep'),'guest/disabled Deep Research excluded');
+    if(!tools.web?.on)assert.ok(cards.every(p=>!['research','compare','legalresearch'].includes(p.id)),'web-disabled and unknown permissions excluded');
+    if(!tools.image?.on)assert.ok(cards.every(p=>p.id!=='image'),'image-disabled excluded');
+    assert.ok(cards.every(p=>p.prompt && p.label)); previous=cards.map(p=>p.id);
+  }
+}
+assert.ok(source.includes('window.CoreUIWelcome.greeting(state.ownerWelcome'));
+const rotation=source.slice(source.indexOf('  function rotateWelcomeSuggestions()'),source.indexOf('\n  // A new chat is a view-only draft'));
+assert.ok(!/fetch\(|dbCreateSession\(|sendMessage\(/.test(rotation),'rotation itself is view-only');
+assert.equal((source.match(/    rotateWelcomeSuggestions\(\);/g)||[]).length,1,'only entering the welcome view rotates cards');
+assert.ok(source.includes("sendMessage(button.getAttribute('data-welcome-prompt'))"),'existing click-to-start retained');
 // 0.6.87: login still starts with the unsaved draft; only a chat link (?session=) opens its chat.
 {const init=source.slice(source.indexOf('  function init() {'));assert.ok(init.includes('var linked = takeLinkedSession();')&&init.includes('if (target && !target.archived) return selectSession(target.id);')&&init.includes('return showDraftChat();'),'login starts with unsaved draft');}
 assert.ok(!source.slice(source.indexOf('function init()')).includes('dbCreateSession('),'login must not create a session');

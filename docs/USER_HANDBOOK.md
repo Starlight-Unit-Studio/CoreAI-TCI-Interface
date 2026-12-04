@@ -344,6 +344,12 @@ Use the unified Core library to browse/search Ollama and public Hugging Face GGU
 
 In Manage Cores, select installed Original/Uncensored tags for the TCI tier presets, manage individually released models and eligible pGen profiles. Protect required default Cores and do not remove a model in use without planning its replacement. Grant access to the account and verify the Core appears in the chat selector. Installing a Core does not automatically give every account permission to use it.
 
+### Owner appearance and welcome
+
+The owner opens Admin Core > Operations > Appearance and welcome. Select Terra-Net or Classic, inspect the preview and save. Classic uses the centered card, studio logo and original background; both layouts keep the same current authentication and security flows. An editable plain-text greeting appears on the existing new-chat start page for users and guests. Leave it blank, or choose Reset greeting and save, to restore the time-of-day/name greeting. This is display text, never an assistant message or a system prompt.
+
+Four start suggestions vary when entering the welcome view. They are selected locally, without a model request, and only suggest tools released to the account. Selecting one keeps the existing click-to-start behavior. Merely opening the start page creates no stored chat. Personal themes remain separate from server defaults.
+
 ### Maintenance notices and ending logins
 
 In Admin Core > Operations > Maintenance, owners and admins can publish a system notice, update it or deactivate it. Set duration in minutes, or 0 to keep it until disabled. Preview and the active countdown use the server deadline. The notice scrolls at the top of every page, including sign-in; reduced-motion preferences show stationary text. It is plain text, never a Mara message, and uses no model call. Its expiry does not end logins.

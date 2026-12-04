@@ -134,6 +134,7 @@
       showExternal(data.external || null);
       showGuestGuard(data.client_address || null);
       loadOperationalNotice();
+      loadOwnerAppearance();
     }).catch(function (error) { show('Übersicht: ' + error.message, true); });
   }
 
@@ -141,6 +142,31 @@
     if (!value) return '';
     var normalized = String(value).replace(' ', 'T');
     return normalized.slice(0, 16);
+  }
+
+  function previewOwnerAppearance() {
+    var classic = document.getElementById('ownerLoginLayout').value === 'classic';
+    document.getElementById('ownerLoginPreview').setAttribute('data-layout', classic ? 'classic' : 'stage');
+    document.getElementById('ownerLoginPreviewText').textContent = classic
+      ? operationText('Klassisch: zentrierte Karte, Studio-Logo und ursprünglicher Hintergrund.', 'Classic: centered card, studio logo and original background.')
+      : operationText('Terra-Net: Mara, Konsole und Funktionskacheln neben der Anmeldung.', 'Terra-Net: Mara, console and feature tiles beside sign-in.');
+    document.getElementById('ownerWelcomePreview').textContent = document.getElementById('ownerWelcomeGreeting').value
+      || operationText('Standard: Begrüßung nach Tageszeit und Name.', 'Default: greeting by local time and name.');
+  }
+  function loadOwnerAppearance() {
+    var card = document.getElementById('ownerAppearance');
+    if (!card || actorLevel !== 0) { if (card) card.hidden = true; return; }
+    api('appearance').then(function (data) {
+      document.getElementById('ownerLoginLayout').value = data.appearance.login_layout;
+      document.getElementById('ownerWelcomeGreeting').value = data.appearance.welcome_greeting;
+      card.hidden = false; previewOwnerAppearance();
+    }).catch(function (error) { show(error.message, true); });
+  }
+  function saveOwnerAppearance() {
+    post('appearance_save', {login_layout:document.getElementById('ownerLoginLayout').value,
+      welcome_greeting:document.getElementById('ownerWelcomeGreeting').value})
+      .then(function () { previewOwnerAppearance(); show(operationText('Vorgaben gespeichert.', 'Defaults saved.')); })
+      .catch(function (error) { show(error.message, true); });
   }
 
   var noticeState = null, noticeServerClock = 0, noticeReceivedAt = 0;
@@ -1293,6 +1319,12 @@
   }
 
   function bind() {
+    document.getElementById('saveOwnerAppearance').addEventListener('click', saveOwnerAppearance);
+    document.getElementById('ownerLoginLayout').addEventListener('change', previewOwnerAppearance);
+    document.getElementById('ownerWelcomeGreeting').addEventListener('input', previewOwnerAppearance);
+    document.getElementById('resetOwnerGreeting').addEventListener('click', function () {
+      document.getElementById('ownerWelcomeGreeting').value = ''; previewOwnerAppearance();
+    });
     document.getElementById('systemNoticePublish').addEventListener('click', publishNotice);
     document.getElementById('systemNoticeDisable').addEventListener('click', disableNotice);
     document.getElementById('revokeAllLogins').addEventListener('click', revokeLogins);

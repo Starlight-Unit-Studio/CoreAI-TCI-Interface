@@ -1,5 +1,11 @@
 # CoreAI: TCI Interface
 
+## 0.8.64 - 04.12.2026
+
+- **Owner appearance defaults:** A separate Admin Core card lets only the owner switch between the current Terra-Net stage and the classic centered login card based on the 0.8.40 presentation. Both modes reuse one current authentication form and its handlers. The selected layout is loaded before revealing the page; public bootstrap exposes only the layout enum. Plain-text owner greetings appear in the existing welcome draft, including for guests; blank restores the time/name greeting. Saves and audit commit together.
+- **Varied starters:** Four distinct welcome prompts are selected locally from a maintained bilingual pool across writing, programming, documents, creative work, research and legal questions. Tool-dependent cards honor existing account/guest grants; consecutive entries avoid the same set. Incidental rendering does not rotate them. Opening the welcome view creates neither a chat nor a model call; existing click-to-start behavior remains.
+- **Verification:** Owner-only, CSRF, safe text, persistence, minimal public data, layout, current auth controls, responsive themes, greeting reset and starter-selection regressions are registered in both preflights and unconditional CI. No schema migration or live settings changes.
+
 ## 0.8.63 - 04.12.2026
 
 - **Operational system notice:** Owner and admins can publish, edit or deactivate a plain-text scrolling notice from the maintenance card, indefinitely or with a server deadline. A shared overlay on all six pages remains public during maintenance and after logout, with a 70%-opaque background, safe-area support and a stationary reduced-motion alternative. Publishing and expiry do not trigger logout or model calls.

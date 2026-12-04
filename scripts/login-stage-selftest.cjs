@@ -60,10 +60,13 @@ for (const id of ['loginForm', 'email', 'password', 'loginBtn', 'passkeyBtn', 'l
   assert.ok(html.includes(`id="${id}"`), 'the sign-in keeps ' + id);
 }
 
-function serve(context, calls) {
+function serve(context, calls, layout) {
   return context.route('https://coreui.test/**', async route => {
     const url = new URL(route.request().url());
     const rel = decodeURIComponent(url.pathname.replace(/^\//, ''));
+    if (rel === 'api/public_shell.php') return route.fulfill({json:{ok:true,
+      notice:{active:true,text:'Service notice',expires_at:null},server_time:Math.floor(Date.now()/1000),
+      presentation:{login_layout:layout || 'stage'}}});
     if (rel === 'api/auth.php') {
       const action = url.searchParams.get('action');
       calls.push(action);
@@ -82,15 +85,17 @@ function serve(context, calls) {
 (async () => {
   const browser = await chromium.launch({headless: true, executablePath: process.env.PW_CHROMIUM_PATH || undefined, args: ['--no-sandbox']});
   const errors = [];
-  const open = async (options, prepare) => {
+  const open = async (options, prepare, layout) => {
     const context = await browser.newContext({locale: 'de-DE', ...options});
     const calls = [];
-    await serve(context, calls);
+    await serve(context, calls, layout);
     const page = await context.newPage();
     page.on('pageerror', e => errors.push(e.message));
     if (prepare) await prepare(page);
     await page.goto('https://coreui.test/login.html');
     await page.waitForFunction(() => document.getElementById('loginModeToggle') && !document.getElementById('loginModeToggle').hidden);
+    await page.waitForFunction(expected=>document.documentElement.getAttribute('data-login-layout')===expected,layout||'stage');
+    await page.locator('.login-card').waitFor({state:'visible'});
     return {context, page, calls};
   };
   const box = (page, selector) => page.locator(selector).boundingBox();
@@ -186,9 +191,37 @@ function serve(context, calls) {
       assert.ok(await dark('.login-stage .login-card') && await dark('.login-mara-bubble'), 'dark card and greeting');
       await context.close();
     }
+    // Both classic phone/desktop presentations retain the same current auth controls.
+    for (const [width,height] of [[390,844],[1440,900]]) {
+      for (const theme of ['light','dark']) {
+        const {context,page,calls}=await open({viewport:{width,height},reducedMotion:'reduce'},p=>p.addInitScript(theme=>{
+          localStorage.setItem('emberCoreUI.preferences.v1',JSON.stringify({theme,uiLanguage:'en'}));
+        },theme),'classic');
+        assert.equal(await page.locator('.login-classic').count(),1);
+        assert.equal(await page.locator('.login-mara').isVisible(),false);
+        assert.equal(await page.locator('.login-features').isVisible(),false);
+        assert.equal(await page.locator('.login-stage-head').isVisible(),false);
+        assert.equal(await page.locator('.login-classic-brand').isVisible(),true,JSON.stringify(await page.locator('.login-classic-brand').evaluate(el=>({box:el.getBoundingClientRect().toJSON(),display:getComputedStyle(el).display,visibility:getComputedStyle(el).visibility,root:document.documentElement.outerHTML.slice(0,200),parent:el.parentElement.className})))) ;
+        assert.equal(await page.locator('.studio-mark-login .logo').isVisible(),true);
+        const card=await box(page,'.login-card');
+        assert.ok(Math.abs(card.x+card.width/2-width/2)<2,'classic card horizontally centered');
+        assert.ok(card.width<=width-24,'classic card fits phone width');
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'classic without horizontal overflow');
+        for(const id of ['loginForm','email','password','loginBtn','passkeyBtn','guestBtn','mfaStep','mfaCode','mfaUse-recovery','loginError']) {
+          assert.equal(await page.locator('#'+id).count(),1,'one shared '+id);
+        }
+        await page.locator('.coreui-system-ticker').waitFor({state:'visible'});
+        await page.focus('#email');await page.keyboard.press('Tab');assert.equal(await page.evaluate(()=>document.activeElement.id),'password','keyboard order');
+        await page.click('#loginModeToggle');assert.equal(await page.locator('#passwordRepeat').isVisible(),true,'registration retained');
+        await page.click('#loginModeToggle');
+        await page.fill('#email','classic@example.test');await page.fill('#password','geheim1234');
+        await page.click('#loginBtn');await page.waitForURL('https://coreui.test/app.html');
+        assert.ok(calls.includes('login'),'classic uses current login handler');await context.close();
+      }
+    }
     assert.deepEqual(errors, [], 'no script errors');
   } finally {
     await browser.close();
   }
   console.log('CoreAI login stage: Mara\'s greeting, console and tiles, her face kept free, phone order, English texts, dark theme and sign-in OK');
-})().catch(e => { console.error('Login stage FAIL:', e && e.message || e); process.exit(1); });
+})().catch(e => { console.error('Login stage FAIL:', e); process.exit(1); });

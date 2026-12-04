@@ -1,0 +1,8 @@
+CoreAI: TCI Interface 0.8.64
+Date: 4 December 2026. Base: main 0.8.63, merged PR #430 (ed8014dd).
+Scope: issue #429, after completion of PR #427 and issue #428. No schema migration, operator Modelfile or provider/queue changes.
+Owner defaults are separate from personal themes: one atomic owner_appearance JSON setting, owner-only POST/CSRF, transactional audit. Public presentation is the validated login_layout enum only. Greeting is supplied only to authenticated accounts including guests and rendered with textContent. Blank restores local time/name greeting. Auth polling can refresh the owner greeting without rotating starters.
+Classic presentation references login.html at 70d8ca1faf614db125eede48dc5cf00d8a5c4d9a (0.8.40); authentication is the current shared form, handlers and backend. Initial layout is hidden until public presentation resolves; failure falls back to Terra-Net. Both layouts retain the global operational ticker.
+Starter selection is local from a bilingual maintained pool, four distinct cards, no identical consecutive set when alternatives exist. Metadata uses the existing composer-tools permission response; unknown grants never advertise gated tools. Selection runs only on welcome entry. Existing draft persistence and click-to-start semantics retained.
+Acceptance results are recorded in the PR after actual execution. Both preflight registrations and unconditional CI include new owner/store/UI, extended login-stage and welcome tests. Local real-browser tests use Debian Chromium Headless Shell with --no-zygote in this constrained environment.
+No deployment or live owner settings changed. Full deployment-specific Compose/Native preflight and multi-device live acceptance remain required before production acceptance.

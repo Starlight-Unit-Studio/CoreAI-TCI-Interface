@@ -3,6 +3,18 @@
 (function(root){
   'use strict';
   var en = {
+    "NUR INHABER":"OWNER ONLY",
+    "Darstellung und Begrüßung":"Appearance and welcome",
+    "Diese Vorgaben gelten für alle Konten. Persönliche Anzeige-Einstellungen bleiben getrennt.":"These defaults apply to all accounts. Personal display preferences remain separate.",
+    "LOGIN-DESIGN":"LOGIN DESIGN",
+    "Klassisch":"Classic",
+    "Gemeinsame sichere Anmeldung":"Shared secure sign-in",
+    "Terra-Net: Mara, Konsole und Funktionskacheln neben der Anmeldung.":"Terra-Net: Mara, console and feature tiles beside sign-in.",
+    "BEGRÜSSUNG AUF DER CHAT-STARTSEITE":"GREETING ON THE CHAT START PAGE",
+    "Leer lassen stellt die bisherige Begrüßung nach Tageszeit und Name wieder her. Nur Text, keine HTML-Vorlagen. Die Begrüßung gilt auch für Gäste.":"Leave blank to restore the time-of-day and name greeting. Plain text, no HTML templates. The greeting also applies to guests.",
+    "VORGABEN SPEICHERN":"SAVE DEFAULTS",
+    "BEGRÜSSUNG ZURÜCKSETZEN":"RESET GREETING",
+
     "SYSTEMMELDUNG FÜR ALLE SEITEN":"SYSTEM NOTICE ON EVERY PAGE",
     "Die Meldung läuft oben durch alle Ansichten. Sie aktiviert keine Wartung und beendet keine Anmeldung.":"The notice scrolls across every page. It does not enable maintenance or end logins.",
     "MELDUNG":"NOTICE",
