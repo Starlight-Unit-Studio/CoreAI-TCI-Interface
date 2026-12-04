@@ -2050,9 +2050,11 @@ function ember_cache_set(string $key, string $value): void {
   @file_put_contents($fn, $value);
 }
 
-function ember_http_get_json(string $url, int $timeout = 6): ?array {
+/** 0.8.59: $userAgent for public APIs that ask clients to name themselves (Wikipedia). */
+function ember_http_get_json(string $url, int $timeout = 6, string $userAgent = ''): ?array {
   $ch = curl_init($url);
   if (!$ch) return null;
+  if (preg_match('~^[A-Za-z0-9 ._:/()+;-]{1,200}$~D', $userAgent) !== 1) $userAgent = 'STU-Ember/1.0 (+server-side tools)';
   curl_setopt_array($ch, [
     CURLOPT_RETURNTRANSFER => true,
     CURLOPT_FOLLOWLOCATION => true,
@@ -2060,7 +2062,7 @@ function ember_http_get_json(string $url, int $timeout = 6): ?array {
     CURLOPT_TIMEOUT => max(3, min(20, $timeout)),
     CURLOPT_HTTPHEADER => [
       'Accept: application/json',
-      'User-Agent: STU-Ember/1.0 (+server-side tools)'
+      'User-Agent: ' . $userAgent
     ],
     CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
   ]);
@@ -2694,17 +2696,26 @@ function ember_web_clean_rows(array $results, int $limit): array {
 
 // SearXNG-JSON-Suche. Gibt Liste [title,url,content,date] zurueck.
 // 0.5.77: findet die Frage nichts, sucht Mara mit den Stichworten daraus noch einmal.
-function ember_web_search(string $query, int $limit = 5, int $timeout = 12): array {
+// 0.8.59 (api/console_web_search.php): cache and pacing, blocked engines in $meta, and
+// Wikipedia directly when SearXNG finds nothing or is not reachable.
+function ember_web_search(string $query, int $limit = 5, int $timeout = 12, ?array &$meta = null, bool $wikipedia = true): array {
+  $meta = ['backend_available' => null, 'blocked' => [], 'search_provider' => ''];
   $query = trim($query);
   if ($query === '') return [];
-  $base = ember_web_url();
   foreach (ember_web_query_variants($query) as $variant) {
-    $url = $base . (str_contains($base, '?') ? '&' : '?')
-      . 'q=' . rawurlencode($variant)
-      . '&format=json&language=de&safesearch=1';
-    $j = ember_http_get_json($url, $timeout);
+    $j = coreui_web_searxng_fetch($variant, 0, $timeout);
+    $meta['backend_available'] = ($meta['backend_available'] ?? false) || is_array($j['results'] ?? null);
+    $meta['blocked'] = coreui_web_blocked_merge($meta['blocked'], coreui_web_blocked_engines($j));
     $rows = (is_array($j) && !empty($j['results']) && is_array($j['results']))
       ? ember_web_clean_rows($j['results'], $limit) : [];
+    if ($rows) {
+      $meta['search_provider'] = 'searxng';
+      return $rows;
+    }
+  }
+  if ($wikipedia && coreui_web_wikipedia_enabled()) {
+    $meta['search_provider'] = 'wikipedia';
+    $rows = coreui_wikipedia_search($query, $limit, $timeout);
     if ($rows) return $rows;
   }
   if (function_exists('ember_tool_log_fail')) ember_tool_log_fail('web', $query, 'no_results');
@@ -5942,19 +5953,20 @@ function ember_agent_run_tool(PDO $pdo, array $tool, string $channel, int $uid, 
         coreui_work_record($pdo, 'tool', 'info', 'Webquelle gefunden',
           ['page_url'=>(string)$row['url'], 'page_title'=>(string)$row['title'], 'source'=>'search_result']);
       }
-      coreui_work_record($pdo, 'tool', 'info', 'Websuche beendet', [
+      // 0.8.59: which engines refused the search, and whether Wikipedia was asked directly.
+      $blocked = $rows === [] || ($webSession['search_provider'] ?? '') === 'wikipedia'
+        ? coreui_web_blocked_meta($webSession['blocked'] ?? []) : '';
+      coreui_work_record($pdo, 'tool', 'info', 'Websuche beendet', array_filter([
         'knowledge_hits'=>count($rows), 'source'=>'web',
-        'reason'=>($webSession['backend_available'] ?? null) === false ? 'research_search_backend_unavailable' : '',
-      ]);
+        'reason'=>coreui_web_research_reason($webSession ?? [], $rows !== []),
+        'blocked_engines'=>$blocked,
+        'search_provider'=>(string)($webSession['search_provider'] ?? ''),
+      ], static fn($v): bool => $v !== ''));
     }, $webSession);
     if ($block !== '') return $block;
-    $unavailable = ($webSession['backend_available'] ?? null) === false;
-    return [
-      'text'=>$unavailable ? 'Der Websuchdienst war gerade nicht erreichbar.'
-        : 'In dieser Suchrunde gab es keine weiteren neuen, verwertbaren Treffer. Verfeinere die Suchbegriffe oder sage offen, was ungeklärt bleibt.',
-      'state'=>'error',
-      'reason'=>$unavailable ? 'research_search_backend_unavailable' : 'research_no_search_results',
-    ];
+    $reason = coreui_web_research_reason($webSession ?? [], false);
+    return ['text'=>coreui_web_research_miss_text($webSession ?? []), 'state'=>'error',
+      'reason'=>$reason !== '' ? $reason : 'research_no_search_results'];
   }
   if ($tool['tool'] === 'archive') return coreui_compact_archive_block($uid, $sessionId, (string)$tool['input']);
   // 0.7.73 (P09 B): project files; the project comes from this chat, never from the marker.
@@ -8662,7 +8674,8 @@ function ember_exec_news_reaction(PDO $pdo, array $ctx): bool {
   }
 
   // Schnelle Suche (SearXNG-Snippets, kein Browser) - Grundlage fuer die Relevanzbewertung.
-  $rows = ember_web_search($query, 5, 12);
+  // 0.8.59: news only from the search engines; a Wikipedia article is no news.
+  $rows = ember_web_search($query, 5, 12, $newsSearch, false);
   if (empty($rows)) {
     if (function_exists('stu__log_error')) stu__log_error(['type'=>'ember_news_check','stage'=>'search_empty','query'=>$query]);
     return false;

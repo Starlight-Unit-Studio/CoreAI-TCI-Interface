@@ -410,6 +410,10 @@ PHP
     -e "s|{{SEARXNG_SECRET}}|$SEARXNG_SECRET|g" \
     -e "s|{{SEARXNG_PORT}}|$SEARXNG_PORT|g" \
     "$PROJECT_ROOT/config/runtime/searxng-settings.yml.template" > "$searxng_tmp"
+  # 0.8.59: SearXNG reads its settings only at start; a changed file restarts it below.
+  if ! cmp -s "$searxng_tmp" "$PROJECT_ROOT/var/searxng/config/settings.yml"; then
+    SEARXNG_SETTINGS_CHANGED=1
+  fi
   install -m 0640 -o root -g root "$searxng_tmp" "$PROJECT_ROOT/var/searxng/config/settings.yml"
 }
 
@@ -881,7 +885,12 @@ fi
 
 if is_enabled "$INSTALL_SEARXNG"; then
   log "Starting the dedicated SearXNG instance on 127.0.0.1:$SEARXNG_PORT."
-  compose up -d searxng
+  if [[ "${SEARXNG_SETTINGS_CHANGED:-0}" == 1 ]]; then
+    log 'SearXNG settings changed; the instance restarts with them.'
+    compose up -d --force-recreate searxng
+  else
+    compose up -d searxng
+  fi
   wait_http "http://127.0.0.1:$SEARXNG_PORT/search?q=ember&format=json" 60 \
     || die 'The isolated SearXNG instance is not returning JSON.'
 else

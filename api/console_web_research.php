@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/console_web_search.php';
+
 /**
  * Per-answer, request-local SearXNG source cursor. The agent can request
  * [WEB: WEITER] to take the next unseen batch from the same query, or supply
@@ -54,6 +56,10 @@ function coreui_web_research_fit_row(array &$row, int $index, int $remaining, in
 function coreui_web_research_next(string $input, array &$state, int $limit, int $timeout,
     ?int $maxChars = null, ?int $snippetChars = null): array {
   $state['backend_available'] = null;
+  // 0.8.59: engines that refused this step's requests, and the source asked last
+  // (searxng, or wikipedia when SearXNG found nothing or was not reachable).
+  $state['blocked'] = [];
+  $state['search_provider'] = '';
   $query = coreui_web_research_resolve_query($input, $state);
   if ($query === '') return [];
   $state['last_query'] = $query;
@@ -63,7 +69,7 @@ function coreui_web_research_next(string $input, array &$state, int $limit, int 
   if (!isset($state['queries'][$key])) {
     $state['queries'][$key] = [
       'variants'=>ember_web_query_variants($query), 'variant'=>0,
-      'page'=>1, 'buffer'=>[], 'exhausted'=>false,
+      'page'=>1, 'buffer'=>[], 'exhausted'=>false, 'wikipedia'=>false,
     ];
   }
   $cursor =& $state['queries'][$key];
@@ -108,35 +114,63 @@ function coreui_web_research_next(string $input, array &$state, int $limit, int 
     $requested = true;
     $variant = (string)($cursor['variants'][$cursor['variant']] ?? $query);
     $page = max(1, (int)$cursor['page']);
-    $base = ember_web_url();
-    $url = $base . (str_contains($base, '?') ? '&' : '?')
-      . 'q=' . rawurlencode($variant)
-      . '&format=json&language=de&safesearch=1&pageno=' . $page;
-    $response = ember_http_get_json($url, $timeout);
+    $response = coreui_web_searxng_fetch($variant, $page, $timeout);
     $state['backend_available'] = is_array($response['results'] ?? null);
-    if (!$state['backend_available']) break;
-    $raw = $response['results'];
+    $state['blocked'] = coreui_web_blocked_merge($state['blocked'], coreui_web_blocked_engines($response));
+    $state['search_provider'] = 'searxng';
+    $raw = $state['backend_available'] ? $response['results'] : [];
+    if ($state['backend_available'] && $raw === []
+        && $page === 1 && $cursor['variant'] + 1 < count($cursor['variants'])) {
+      // Preserve the existing question -> keywords fallback only on page one.
+      $cursor['variant']++;
+      $cursor['page'] = 1;
+      $variant = (string)$cursor['variants'][$cursor['variant']];
+      $response = coreui_web_searxng_fetch($variant, 1, $timeout);
+      $state['blocked'] = coreui_web_blocked_merge($state['blocked'], coreui_web_blocked_engines($response));
+      if (is_array($response['results'] ?? null)) $raw = $response['results'];
+    }
     if ($raw === []) {
-      if ($page === 1 && $cursor['variant'] + 1 < count($cursor['variants'])) {
-        // Preserve the existing question -> keywords fallback only on page one.
-        $cursor['variant']++;
-        $cursor['page'] = 1;
-        $variant = (string)$cursor['variants'][$cursor['variant']];
-        $base = ember_web_url();
-        $url = $base . (str_contains($base, '?') ? '&' : '?')
-          . 'q=' . rawurlencode($variant)
-          . '&format=json&language=de&safesearch=1&pageno=1';
-        $response = ember_http_get_json($url, $timeout);
-        if (is_array($response['results'] ?? null)) $raw = $response['results'];
+      // A valid empty page ends this query; an outage does not, the next step may reach it.
+      if ($state['backend_available']) $cursor['exhausted'] = true;
+      // 0.8.59: nothing on the first page, or no SearXNG at all: Wikipedia directly, once per query.
+      if ($page === 1 && !$cursor['wikipedia'] && coreui_web_wikipedia_enabled()) {
+        $cursor['wikipedia'] = true;
+        $state['search_provider'] = 'wikipedia';
+        $cursor['buffer'] = coreui_wikipedia_search($query, 10, $timeout);
+        if ($cursor['buffer'] !== []) continue;
       }
-      if ($raw === []) {
-        $cursor['exhausted'] = true;
-        break;
-      }
+      break;
     }
     $cursor['page']++;
     $cursor['buffer'] = ember_web_clean_rows($raw, count($raw));
     if ($cursor['buffer'] === []) $cursor['exhausted'] = true;
   }
   return $out;
+}
+
+/**
+ * 0.8.59: why a web step ended without hits (or, with hits, that SearXNG was not reachable).
+ * '' for an ordinary step with hits.
+ */
+function coreui_web_research_reason(array $state, bool $hits): string {
+  if (($state['backend_available'] ?? null) === false) return 'research_search_backend_unavailable';
+  if ($hits) return '';
+  return ($state['blocked'] ?? []) !== [] ? 'research_search_engines_blocked' : 'research_no_search_results';
+}
+
+/** What the Core reads after a web step without hits: honest, with the blocked engines by name. */
+function coreui_web_research_miss_text(array $state): string {
+  $wiki = ($state['search_provider'] ?? '') === 'wikipedia' ? ' Auch Wikipedia hatte keinen passenden Artikel.' : '';
+  if (($state['backend_available'] ?? null) === false) {
+    return 'Der Websuchdienst war gerade nicht erreichbar.' . $wiki
+      . ' Sage offen, dass die Websuche gerade nicht funktioniert, statt Fakten zu raten.';
+  }
+  $blocked = coreui_web_blocked_text($state['blocked'] ?? []);
+  if ($blocked !== '') {
+    return 'Die Suchmaschinen haben diese Suche abgewiesen: ' . $blocked . '.' . $wiki
+      . ' Weitere Suchen in den nächsten Minuten werden wahrscheinlich ebenso abgewiesen. Sage offen, dass die Websuche'
+      . ' gerade blockiert ist, und antworte nur mit dem, was du sicher weißt, statt Fakten zu raten.';
+  }
+  return 'In dieser Suchrunde gab es keine weiteren neuen, verwertbaren Treffer.' . $wiki
+    . ' Verfeinere die Suchbegriffe oder sage offen, was ungeklärt bleibt.';
 }

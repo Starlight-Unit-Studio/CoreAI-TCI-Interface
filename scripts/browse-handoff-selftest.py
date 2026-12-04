@@ -419,7 +419,7 @@ def run(script, person, start, cfg_over=None, max_steps=None):
         return json.dumps(script[min(len(prompts), len(script)) - 1](user_msg))
 
     w.browse_action_call = fake_action
-    w.searxng_search = lambda cfg_, q, log=None: []
+    w.searxng_search = lambda cfg_, q, log=None, **_kw: []
     logs = []
     cfg = dict(w.DEFAULTS, STU_EMBER_BROWSE_ALLOW_PRIVATE="1", STU_EMBER_BROWSE_MIN_SOURCES="1",
                STU_EMBER_BROWSE_CHECK_WAIT_MS="200", STU_EMBER_BROWSE_TAKEOVER_FRAME_MS="250",

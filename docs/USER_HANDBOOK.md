@@ -1,6 +1,6 @@
 # CoreAI: TCI Interface: User Handbook
 
-Starlight Unit Studios | Product behavior verified against source 0.8.33 (25 November 2026), updated for source 0.8.56 (3 December 2026)
+Starlight Unit Studios | Product behavior verified against source 0.8.33 (25 November 2026), updated for source 0.8.59 (4 December 2026)
 
 This handbook explains how to use CoreAI: TCI Interface on a phone or desktop, from your first chat to research, development, personalization and administration. It describes the source version, not the installed state of your server. Some functions depend on your account, selected Core, enabled services, hardware or licenses. English interface labels are used throughout; the English UI is still in beta.
 
@@ -97,6 +97,8 @@ These are distinct workflows.
 ### Web Search
 
 Ask a question that needs current information or choose Web Search in the + menu. CoreAI uses its configured SearXNG search service by default; a separate Google account or Google Search API key is not required. Open sources from the search strip yourself when needed. A returned hit is not proof that Mara visited the page. Ask for additional sources or refine the question when the initial hits are insufficient.
+
+Search engines sometimes refuse a server's searches (a CAPTCHA, too many requests). Then the work timeline names the engines and the reason, for example Brave: too many requests, DuckDuckGo: CAPTCHA, and Mara says that the search is blocked instead of guessing. When the search finds nothing or the search service cannot be reached, Mara looks the words up in Wikipedia directly (German first, then English); hits from there carry "(Wikipedia)" in their title and link to the article. The same search within 10 minutes is answered from a cache, so asking again right away does not reach the engines a second time. All of this is free: no key, no account, no fee.
 
 ### Research (browser)
 

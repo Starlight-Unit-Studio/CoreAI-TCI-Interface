@@ -242,7 +242,10 @@ loop_test(str_contains((string)coreui_agent_public_result_note(['tool'=>'prun','
   && str_contains((string)coreui_agent_public_result_note(['tool'=>'pserver_start','input'=>'8000 app.py'],'success'),'HTTP-Test')
   && str_contains((string)coreui_agent_public_result_note(['tool'=>'pserver_start','input'=>'8000 app.py'],'info'),'nicht als erfolgreich bestätigt')
   && str_contains((string)coreui_agent_public_result_note(['tool'=>'pfile_edit','input'=>'main.js'],'error'),'nicht gespeichert')
-  && coreui_agent_public_result_note(['tool'=>'pfile_read','input'=>'index.html'],'success')===null,
+  && coreui_agent_public_result_note(['tool'=>'pfile_read','input'=>'index.html'],'success')===null
+  // 0.8.59: a web step without hits is told by the search's own note, not as a second failure.
+  && coreui_agent_public_result_note(['tool'=>'web','input'=>'Daniel Jackson'],'error')===null
+  && coreui_agent_public_result_note(['tool'=>'archive','input'=>'x'],'error')!==null,
   'public completion commentary only states real tool status, not invented file content');
 
 // 0.8.9: Regression from the screenshot: guestbook.html failed ten edits

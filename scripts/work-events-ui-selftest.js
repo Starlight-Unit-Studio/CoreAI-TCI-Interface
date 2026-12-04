@@ -418,6 +418,41 @@ assert(otherErrors.includes('Der Schritt „Schritt 4: Projektdatei lesen“ ist
 assert(otherErrors.includes('Meine Änderung an dieser Datei passte zweimal nicht zum gespeicherten Stand. Ich höre hier auf, statt weiter zu raten; der gespeicherte Stand bleibt erhalten.'),
   'the stop after two rejected changes is told in Mara\'s words: ' + otherErrors);
 
+// 0.8.59: a blocked search names the engines and Wikipedia; the step error folds into the
+// technical steps (operator, 04.12.2026: red "Schritt 1 von 6: Websuche ist fehlgeschlagen" lines).
+const blockedSearch = shownLines(work.create({events:[
+  {id:2931,kind:'tool',state:'running',title:'Schritt 1 von 6: Websuche',meta:{step:1,reason:'agent_loop'}},
+  {id:2932,kind:'tool',state:'running',title:'Websuche gestartet',meta:{source:'web'}},
+  {id:2933,kind:'tool',state:'info',title:'Websuche beendet',meta:{knowledge_hits:0,source:'web',
+    reason:'research_search_engines_blocked',search_provider:'wikipedia',
+    blocked_engines:'brave:too_many_requests/duckduckgo:captcha/google_cse:too_many_requests/startpage:suspended'}},
+  {id:2934,kind:'tool',state:'error',title:'Schritt 1 von 6: Websuche',meta:{step:1,reason:'research_search_engines_blocked'}},
+]})).join('\n');
+assert(blockedSearch.includes('Die Suchmaschinen haben die Suche abgewiesen: Brave (zu viele Anfragen), DuckDuckGo (CAPTCHA), '
+  + 'Google CSE (zu viele Anfragen), Startpage (nach CAPTCHA pausiert). Auch Wikipedia hatte keinen passenden Artikel.'),
+  'the blocked engines are named: ' + blockedSearch);
+// The raw reason stays in the folded details (after ⓘ), never in the sentence itself.
+assert(!blockedSearch.includes('ist fehlgeschlagen')
+  && !blockedSearch.split('\n').some(line => line.split('ⓘ')[0].includes('research_search_engines_blocked')),
+  'no red step line and no raw reason for a blocked search: ' + blockedSearch);
+const wikiHelped = work.create({events:[{id:2941,kind:'tool',state:'info',title:'Websuche beendet',meta:{knowledge_hits:2,
+  source:'web',search_provider:'wikipedia',blocked_engines:'duckduckgo:captcha'}}]}).textContent;
+assert(wikiHelped.includes('Die Suchmaschinen haben die Suche abgewiesen: DuckDuckGo (CAPTCHA). Ich habe direkt in Wikipedia nachgeschlagen und prüfe die Artikel.'),
+  'Wikipedia answered directly: ' + wikiHelped);
+const wikiOutage = work.create({events:[{id:2942,kind:'tool',state:'info',title:'Websuche beendet',meta:{knowledge_hits:1,
+  source:'web',search_provider:'wikipedia',reason:'research_search_backend_unavailable'}}]}).textContent;
+assert(wikiOutage.includes('Der Websuchdienst ist gerade nicht erreichbar. Ich habe direkt in Wikipedia nachgeschlagen und prüfe die Artikel.'),
+  'an outage with Wikipedia hits: ' + wikiOutage);
+const forged = work.create({events:[{id:2943,kind:'tool',state:'info',title:'Websuche beendet',meta:{knowledge_hits:0,
+  source:'web',blocked_engines:'<img src=x>:captcha/brave:password'}}]}).textContent;
+assert(forged.includes('Die Websuche hat keine verwertbaren Treffer geliefert.') && !forged.includes('<img') && !forged.includes('password'),
+  'malformed engine lists are ignored: ' + forged);
+const otherWebError = shownLines(work.create({events:[
+  {id:2951,kind:'tool',state:'error',title:'Schritt 2: Websuche',meta:{step:2,reason:'tool_result_error'}},
+]})).join('\n');
+assert(otherWebError.includes('Der Schritt „Schritt 2: Websuche“ ist fehlgeschlagen'),
+  'any other web step failure stays visible: ' + otherWebError);
+
 // 0.8.33: the check after six changes of one file and the pause after ten, in Mara's words.
 const churn = shownLines(work.create({events:[
   {id:2921,kind:'model',state:'info',title:'Abschluss nach sechs Aenderungen derselben Datei angefordert',meta:{reason:'same_file_change_check',step:6}},

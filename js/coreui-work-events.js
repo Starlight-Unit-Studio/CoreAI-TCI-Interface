@@ -22,7 +22,9 @@
     steps:'Bildschritte gesamt', image_px:'Bildbreite (Pixel)',
     image_phase:'Letzte bestätigte Bildphase', image_encoder:'Text-Encoder',
     reference_count:'Referenzbilder', time_limit_s:'Bild-Zeitlimit (s)',
-    elapsed_s:'Bild-Laufzeit (s)', peak_rss_mb:'Maximaler Bild-RAM (MB)'
+    elapsed_s:'Bild-Laufzeit (s)', peak_rss_mb:'Maximaler Bild-RAM (MB)',
+    // 0.8.59: the web search's own report (api/console_web_search.php).
+    blocked_engines:'Abweisende Suchmaschinen', search_provider:'Suchquelle'
   };
 
   // Bounded shape reasons of an unreadable tool reply (never model text).
@@ -96,6 +98,35 @@
     media_insert_failed:'Der Eintrag des Bildes in der Datenbank ist fehlgeschlagen.'
   };
 
+  // 0.8.59: the search names the engines that refused it and says when Wikipedia answered
+  // directly, instead of a bare "no hits" (operator, 04.12.2026: every engine blocked).
+  var ENGINE_NAMES = {brave:'Brave',duckduckgo:'DuckDuckGo',google:'Google',google_cse:'Google CSE',
+    startpage:'Startpage',bing:'Bing',qwant:'Qwant',mojeek:'Mojeek',yahoo:'Yahoo',presearch:'Presearch',
+    wikipedia:'Wikipedia',wikidata:'Wikidata',yandex:'Yandex',seznam:'Seznam',yep:'Yep',mwmbl:'Mwmbl',
+    wiby:'Wiby',ecosia:'Ecosia'};
+  var BLOCK_REASONS = {captcha:'CAPTCHA',too_many_requests:'zu viele Anfragen',access_denied:'Zugriff verweigert',
+    timeout:'keine Antwort',suspended:'nach CAPTCHA pausiert',error:'Fehler'};
+  function blockedEngines(value) {
+    return String(value || '').split('/').map(function (part) {
+      var m = /^([a-z0-9_]{1,30}):([a-z_]{1,20})$/.exec(part);
+      if (!m || !BLOCK_REASONS[m[2]]) return '';
+      var name = ENGINE_NAMES[m[1]] || (m[1].charAt(0).toUpperCase() + m[1].slice(1).replace(/_/g, ' '));
+      return name + ' (' + BLOCK_REASONS[m[2]] + ')';
+    }).filter(Boolean).join(', ');
+  }
+  function webSearchNote(meta) {
+    var hits = Number(meta.knowledge_hits) > 0;
+    var wiki = meta.search_provider === 'wikipedia';
+    var blocked = blockedEngines(meta.blocked_engines);
+    var cause = meta.reason === 'research_search_backend_unavailable' ? 'Der Websuchdienst ist gerade nicht erreichbar.'
+      : blocked ? 'Die Suchmaschinen haben die Suche abgewiesen: ' + blocked + '.' : '';
+    if (hits) {
+      if (wiki) return (cause ? cause + ' ' : '') + 'Ich habe direkt in Wikipedia nachgeschlagen und prüfe die Artikel.';
+      return (cause ? cause + ' ' : '') + 'Ich habe Suchtreffer gefunden und prüfe ihre Angaben (Websuche).';
+    }
+    if (cause) return cause + (wiki ? ' Auch Wikipedia hatte keinen passenden Artikel.' : '');
+    return 'Die Websuche hat keine verwertbaren Treffer geliefert.' + (wiki ? ' Auch Wikipedia hatte keinen passenden Artikel.' : '');
+  }
   function imageFailureNote(event) {
     var meta = event.meta || {};
     var code = String(meta.reason || '');
@@ -281,10 +312,7 @@
       case 'Websuche gestartet':
         return 'Ich suche im Web nach passenden Quellen (Websuche).';
       case 'Websuche beendet':
-        if (event.meta.reason === 'research_search_backend_unavailable') return 'Der Websuchdienst ist gerade nicht erreichbar.';
-        return Number(event.meta.knowledge_hits) > 0
-          ? 'Ich habe Suchtreffer gefunden und prüfe ihre Angaben (Websuche).'
-          : 'Die Websuche hat keine verwertbaren Treffer geliefert.';
+        return webSearchNote(event.meta);
       case 'Webquelle gefunden':
         return '';
       case 'Browserauftrag eingereiht':
@@ -537,6 +565,11 @@
         }
       });
     }
+    // 0.8.59: the search report only in the shape the server writes it.
+    if (meta.blocked_engines && !/^[a-z0-9_]{1,30}:(?:captcha|too_many_requests|access_denied|timeout|suspended|error)(?:\/[a-z0-9_]{1,30}:(?:captcha|too_many_requests|access_denied|timeout|suspended|error))*$/.test(meta.blocked_engines)) {
+      delete meta.blocked_engines;
+    }
+    if (meta.search_provider && meta.search_provider !== 'searxng' && meta.search_provider !== 'wikipedia') delete meta.search_provider;
     // 0.6.65: the image-progress view needs validated private media IDs.
     // These fields are intentionally NOT added to DETAIL_LABELS: the work
     // timeline must not print owner-only media UUIDs as diagnostic prose.
@@ -686,14 +719,23 @@
   };
   // 0.8.32: a rejected file change is told once, by Mara's own note after it; the raw tool
   // and step errors fold into the technical steps ("1 fehlgeschlagen") instead of two red lines.
+  // 0.8.59: likewise a web step without hits: "Websuche beendet" already says why (blocked
+  // engines, no service, Wikipedia without an article); the step error folds away.
+  var WEB_MISSES = {research_no_search_results:1,research_search_engines_blocked:1,research_search_backend_unavailable:1};
   function isFoldedEditFailure(event) {
     return event.state === 'error' && (event.title === 'Projektdatei nicht geaendert'
-      || /^Schritt [0-9]+(?: von [0-9]+)?: Projektdatei aendern$/.test(event.title));
+      || /^Schritt [0-9]+(?: von [0-9]+)?: Projektdatei aendern$/.test(event.title)
+      || /^Schritt [0-9]+(?: von [0-9]+)?: Websuche$/.test(event.title) && WEB_MISSES[event.meta.reason] === 1);
+  }
+  // The end of a search is told when it has news: no hits, blocked engines, no service, or Wikipedia.
+  function isWebSearchNews(event) {
+    return event.title === 'Websuche beendet' && (!(Number(event.meta.knowledge_hits) > 0)
+      || !!event.meta.reason || !!event.meta.blocked_engines || event.meta.search_provider === 'wikipedia');
   }
   function isNarration(event) {
     if (event && isFoldedEditFailure(event)) return false;
     return !!event && (event.kind === 'commentary' || event.state === 'error'
-      || NARRATED[event.title] === 1 || !!event.meta.page_url
+      || NARRATED[event.title] === 1 || !!event.meta.page_url || isWebSearchNews(event)
       || (event.kind === 'tool' && event.state === 'running'
         && event.title !== 'Websuche gestartet'
         && !/^Schritt [0-9]+(?: von [0-9]+)?: /.test(event.title)));

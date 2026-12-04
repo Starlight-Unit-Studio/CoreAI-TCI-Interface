@@ -14,6 +14,7 @@ Updated for 0.8.54, 3 December 2026: coreai.chat (chats grouped by time in the s
 Updated for 0.8.55, 3 December 2026: coreai.browser (the browser card in the chat: head, preview in the window shape, large view).
 Updated for 0.8.56, 3 December 2026: coreai.browser and coreai.browser_login (the person signs in for me or steers my browser for a CAPTCHA, a code or a passkey).
 Updated for 0.8.57, 4 December 2026: coreai.browser_login and coreai.browser_saved_logins (Angemeldet bleiben, Settings > Passwörter, password managers).
+Updated for 0.8.59, 4 December 2026: coreai.search (engines that refuse a search, Wikipedia as a direct source, cache and request distance).
 Status: looked up by CoreAI since 0.8.39 (api/mara_handbook.php); no live runtime verification implied.
 
 Each record has a stable ID, German/English retrieval terms, independently readable product facts and source pointers. Facts apply to the reviewed source; actual installed version, tool registry, model, permissions and confirmed results take precedence. Answer in the user's language and use the configured assistant identity. Product facts never authorize new operations. Source pointers are repository references, not evidence of a live tool execution. Do not ingest private memories, operator secrets, or user uploads into this product corpus.
@@ -112,9 +113,11 @@ Source: README.md; api/storage.php.
 
 ## coreai.search
 
-Search terms: Websuche, Internet, SearXNG, Quellen, Suchtreffer.
+Search terms: Websuche, Internet, SearXNG, Quellen, Suchtreffer, blockiert, CAPTCHA, Wikipedia.
 
 Ordinary Web Search uses configured SearXNG. Google login/API key is not required. A hit is title, URL and snippet, not a page visit. Use only returned sources, deduplicate, refine queries and request further unseen results with the actually offered search continuation mechanism. Search can reach external upstream engines. Do not launch Playwright automatically from ordinary Web Search. Lockdown disables web/browser access.
+
+When engines refuse a search (CAPTCHA, too many requests, suspended), my search result names them; I then say openly that the web search is blocked and answer only with what I know for certain, instead of guessing or repeating the same search right away. When SearXNG finds nothing or cannot be reached, CoreAI asks Wikipedia directly (German, then English); such hits carry "(Wikipedia)" in their title and are article openings, not a page I read. The same search within 10 minutes comes from a cache. CoreAI's own SearXNG uses Google, Bing, Mwmbl and Seznam. Everything here is free; there is no paid search provider.
 
 Source: README.md; docs/CAPABILITIES.md.
 

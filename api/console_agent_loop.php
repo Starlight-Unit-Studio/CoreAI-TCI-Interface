@@ -359,6 +359,9 @@ function coreui_agent_public_result_note(array $tool, string $state, string $res
       return 'Dateiänderung nicht gespeichert: ' . $reason . '. Der gespeicherte Stand bleibt erhalten.'
         . ($rereads ? ' Ich lese die Datei neu und setze die Änderung genau am gespeicherten Text an.' : '');
     }
+    // 0.8.59: a web step without hits is told once, by the note of "Websuche beendet"
+    // (blocked engines, Wikipedia, no hits); a second line would only repeat it as a failure.
+    if ($kind === 'web') return null;
     return 'Der Werkzeugschritt ist fehlgeschlagen. Ich werte den Fehler aus, bevor ich eine Korrektur versuche.';
   }
   if ($state === 'info' && in_array($kind, ['pserver_start','pproc_start','pserver_fetch'], true)) {

@@ -42,6 +42,11 @@ define('STU_EMBER_REFLECT_ENABLED', true);
 define('STU_EMBER_LORE_ENABLED', true);
 define('STU_EMBER_WEB_ENABLED', true);
 define('STU_EMBER_WEB_URL', 'http://127.0.0.1:18889/search');
+// 0.8.59: repeat searches from the cache (seconds, 0 = off), distance between SearXNG
+// requests (milliseconds, 0 = off), Wikipedia as a direct source when SearXNG finds nothing.
+define('STU_EMBER_WEB_CACHE_TTL', 600);
+define('STU_EMBER_WEB_MIN_INTERVAL_MS', 1500);
+define('STU_EMBER_WEB_WIKIPEDIA', true);
 define('STU_EMBER_BROWSE_ENABLED', true);
 define('STU_EMBER_BROWSE_MAX_STEPS', 12);
 define('STU_EMBER_BROWSE_AGENT_TIMEOUT', 420);

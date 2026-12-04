@@ -1,4 +1,25 @@
-use_default_settings: true
+# 0.8.59: only engines that answered from a real CoreAI server (measured 04.12.2026):
+# Google, Bing, Mwmbl and Seznam returned hits. DuckDuckGo (CAPTCHA), Brave (too many
+# requests), Startpage (suspended after a CAPTCHA), Qwant (access denied), Yahoo and Yep
+# (HTTP errors) refused it, Mojeek and Wiby returned nothing. Newer SearXNG releases switch
+# all four off by default, so they are switched on below. CoreAI asks Wikipedia directly.
+use_default_settings:
+  engines:
+    keep_only:
+      - google
+      - bing
+      - mwmbl
+      - seznam
+
+engines:
+  - name: google
+    disabled: false
+  - name: bing
+    disabled: false
+  - name: mwmbl
+    disabled: false
+  - name: seznam
+    disabled: false
 
 general:
   instance_name: "CoreAI: TCI Interface Search"

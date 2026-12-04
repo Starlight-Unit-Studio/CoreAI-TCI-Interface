@@ -5,10 +5,19 @@ on:
     paths:
       - 'api/chat.php'
       - 'api/console_web_research.php'
+      - 'api/console_web_search.php'
+      - 'api/console_work_store.php'
       - 'api/console_agent_loop.php'
+      - 'tools/coreai_web_search.py'
+      - 'tools/ember_browse_worker.py'
+      - 'config/runtime/searxng-settings.yml.template'
+      - 'config/searxng-settings.yml.template'
+      - 'scripts/install.sh'
       - 'scripts/agent-loop-selftest.php'
       - 'scripts/web-search-selftest.php'
       - 'scripts/progressive-web-search-selftest.php'
+      - 'scripts/web-search-fallback-selftest.php'
+      - 'scripts/web-search-layer-selftest.py'
       - 'scripts/weather-live-selftest.php'
       - 'scripts/preflight.sh'
       - 'scripts/preflight-native.sh'
@@ -18,8 +27,12 @@ on:
     branches: [main]
     paths:
       - 'api/console_web_research.php'
+      - 'api/console_web_search.php'
       - 'api/console_agent_loop.php'
+      - 'tools/coreai_web_search.py'
       - 'scripts/progressive-web-search-selftest.php'
+      - 'scripts/web-search-fallback-selftest.php'
+      - 'scripts/web-search-layer-selftest.py'
       - 'scripts/weather-live-selftest.php'
       - '.github/workflows/web-research-regression.yml'
 
@@ -44,7 +57,11 @@ jobs:
           php -l api/chat.php
           php -l api/console_agent_loop.php
           php -l api/console_web_research.php
+          php -l api/console_web_search.php
+          php -l api/console_work_store.php
           php -l scripts/progressive-web-search-selftest.php
+          php -l scripts/web-search-fallback-selftest.php
+          python3 -m py_compile tools/coreai_web_search.py tools/ember_browse_worker.py scripts/web-search-layer-selftest.py
           php -l scripts/agent-loop-selftest.php
           php -l scripts/web-search-selftest.php
           bash -n scripts/preflight.sh scripts/preflight-native.sh
@@ -52,6 +69,8 @@ jobs:
         run: |
           php scripts/progressive-web-search-selftest.php
           php scripts/web-search-selftest.php
+          php scripts/web-search-fallback-selftest.php
+          python3 scripts/web-search-layer-selftest.py
           php scripts/weather-live-selftest.php
           php scripts/agent-loop-selftest.php
           php scripts/browser-routing-selftest.php

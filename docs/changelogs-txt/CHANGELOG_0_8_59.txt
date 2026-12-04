@@ -1,0 +1,55 @@
+COREAI: TCI INTERFACE // CHANGELOG 0.8.59
+Datum: 04.12.2026
+
+BLOCKIERTE SUCHMASCHINEN WERDEN GENANNT
+- SearXNG nennt die Suchmaschinen, die eine Anfrage abgewiesen haben
+  (unresponsive_engines: CAPTCHA, zu viele Anfragen, pausiert). Eine Suche
+  ohne Treffer mit solchen Suchmaschinen heisst nicht mehr "keine Treffer":
+  Der Arbeitsverlauf nennt Suchmaschinen und Grund, und Mara liest dasselbe
+  mit dem Auftrag, offen zu sagen, dass die Suche blockiert ist, statt zu
+  raten.
+- Der Schrittfehler eines solchen Webschritts landet in den technischen
+  Schritten statt als rote Zeile; der Hinweis "Websuche beendet" steht im
+  Chat. Neuer Grund research_search_engines_blocked; Arbeitsereignisse
+  tragen blocked_engines und search_provider (Server und Browser pruefen
+  die Form).
+
+WIKIPEDIA ALS DIREKTE, KOSTENLOSE QUELLE
+- Findet SearXNG nichts oder ist es nicht erreichbar, fragt CoreAI die
+  oeffentliche Suche von Wikipedia direkt, zuerst Deutsch, dann Englisch,
+  und gibt die ersten Saetze der passenden Artikel mit Link weiter.
+- Kein Schluessel, kein Konto, keine Kosten; gesendet werden nur die
+  Suchwoerter mit einem Client-Namen, der auf das Repository verweist.
+- Websuche im Chat, [WEB:]-Marker, Browser-Recherche und Deep Research
+  (vor seiner DuckDuckGo-Reserve) nutzen sie. STU_EMBER_WEB_WIKIPEDIA
+  schaltet sie ab.
+
+CACHE UND ABSTAND
+- Dieselbe Suche innerhalb von 10 Minuten kommt aus einem Cache
+  (STU_EMBER_WEB_CACHE_TTL; der Chat in var/cache/websearch unter einem
+  Hash der Anfrage, der Browser-Worker im Speicher). Leere oder blockierte
+  Seiten werden nie gespeichert.
+- Zwei Anfragen an SearXNG liegen mindestens 1,5 Sekunden auseinander
+  (STU_EMBER_WEB_MIN_INTERVAL_MS).
+- Neue Dateien api/console_web_search.php und tools/coreai_web_search.py.
+
+EIGENES SEARXNG MIT DEN SUCHMASCHINEN, DIE ANTWORTEN
+- Das Template behaelt nur Google, Bing, Mwmbl und Seznam und schaltet sie
+  ein. Bei der Messung des Betreibers vom Server lieferten diese Treffer;
+  DuckDuckGo (CAPTCHA), Brave (zu viele Anfragen), Startpage (pausiert),
+  Qwant (Zugriff verweigert), Yahoo und Yep (HTTP-Fehler) wiesen ab, Mojeek
+  und Wiby lieferten nichts.
+- Der Compose-Installer startet SearXNG neu, wenn sich seine Einstellungen
+  aendern.
+
+PREFLIGHT
+- Die Suchpruefung des Browser-Workers nennt die abweisenden Suchmaschinen
+  und prueft SearXNG live ohne Cache und ohne Wikipedia.
+- Neue Pruefung der oeffentlichen Wikipedia-Suche (Warnung, wenn sie nicht
+  antwortet).
+- Neue Selbsttests web-search-fallback-selftest.php und
+  web-search-layer-selftest.py in beiden Preflights und im Workflow
+  web-research-regression.yml.
+
+Keine Migration. Modelfile, SYSTEM-Prompt und Ollama unveraendert. Installer
+geaendert (SearXNG-Template und Neustart) mit Freigabe des Betreibers.
