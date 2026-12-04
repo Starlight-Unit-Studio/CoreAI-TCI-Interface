@@ -352,6 +352,7 @@ UI_FILES=(
   database/migrations/058_project_file_history.sql
   database/migrations/059_project_envs.sql
   database/migrations/060_memory_origin.sql
+  database/migrations/061_browse_handoff.sql
   api/console_task_journal.php
   scripts/task-journal-selftest.php
   scripts/task-journal-crash-selftest.php
@@ -535,10 +536,16 @@ UI_FILES=(
   scripts/browse-worker-selftest.py
   scripts/browse-live-ui-selftest.cjs
   scripts/browse-card-ui-selftest.cjs
+  scripts/browse-takeover-ui-selftest.cjs
+  scripts/browse-handoff-selftest.py
+  scripts/browse-input-selftest.php
   scripts/web-search-selftest.php
   scripts/progressive-web-search-selftest.php
   tools/ember_browse_worker.py
+  tools/coreai_browse_handoff.py
   api/console_browse_stream.php
+  api/browse_handoff.php
+  api/console_browse_input.php
   api/core_install.php
   js/coreui-core-install.js
   scripts/media-spike.php
@@ -574,6 +581,7 @@ UI_FILES=(
   scripts/python-input-selftest.py
   tools/ember_inputs.py
   scripts/pdo-mysql-installer-selftest.py
+  scripts/search-endpoint-selftest.py
   api/console_artifact.php
   api/console_artifacts.php
   api/console_data_link_bridge.php
@@ -647,6 +655,13 @@ else
   fail 'PHP PDO MariaDB installer self-test failed.'
 fi
 
+# 0.8.56: an update keeps the search endpoint of api/config.local.php (no return to the default port).
+if search_endpoint_out="$(python3 "$PROJECT_ROOT/scripts/search-endpoint-selftest.py" 2>&1)"; then
+  ok 'Search endpoint: an update keeps the endpoint of api/config.local.php and writes it back to var/compose.env, verified.'
+else
+  fail "Search endpoint: installer self-test failed: $(printf '%s' "$search_endpoint_out" | tail -n 3)"
+fi
+
 # 0.5.58: check the installer regression using a temporary, Docker-free fixture.
 if bash "$PROJECT_ROOT/tests/migration-permissions-selftest.sh" >/dev/null 2>&1; then
   ok 'Migration: executable permissions and Bash invocation before database import verified.'
@@ -694,6 +709,19 @@ if COREAI_BROWSE_LIVE=0 python3 "$PROJECT_ROOT/scripts/browse-worker-selftest.py
   ok 'Browser rules: protected fields, purchases, logins, messages, local network, user-selected Core and heartbeat verified.'
 else
   fail 'Browser rules self-test failed.'
+fi
+
+# 0.8.56: the person takes over Mara's browser. Sealing, inputs, vault and the login action; the
+# real Chromium run follows with the browser worker.
+browse_handoff_rules=''
+if browse_handoff_rules="$(COREAI_BROWSE_LIVE=0 python3 "$PROJECT_ROOT/scripts/browse-handoff-selftest.py" 2>&1)"; then
+  if printf '%s' "$browse_handoff_rules" | grep -q 'skipped here'; then
+    warn 'Browser handoff rules skipped on this host (Python package cryptography missing); the browser worker test runs them.'
+  else
+    ok 'Browser handoff rules: sealing, inputs of the person, blacked-out values and the login action verified.'
+  fi
+else
+  fail "Browser handoff rules self-test failed: $(printf '%s\n' "$browse_handoff_rules" | tail -n 3)"
 fi
 
 # 0.7.77 (P10 B): project runs in the worker; with Docker and the sandbox image real runs in the sandbox.
@@ -1690,6 +1718,14 @@ if command -v php >/dev/null 2>&1; then
     fail "Browser routing self-test: ${browser_routing_test:-Unknown error}"
   fi
 
+  # 0.8.56: inputs of the person for Mara's paused browser, through the real endpoint.
+  browse_input_test=''
+  if browse_input_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/browse-input-selftest.php" 2>&1)"; then
+    ok 'Browser handoff endpoint: method, CSRF, chat, Playwright permission, owner, pause, expiry and backlog verified; values only sealed, never logged.'
+  else
+    fail "Browser handoff endpoint self-test: $(printf '%s\n' "$browse_input_test" | tail -n 3)"
+  fi
+
   compact_test=''
   if compact_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/compaction-selftest.php" 2>&1)"; then
     ok 'Compress chat: modal, incremental summary, archive-first, search and deletion verified.'
@@ -1886,6 +1922,18 @@ if command -v php >/dev/null 2>&1; then
       fi
     else
       ok 'Browser card: UI test skipped (Playwright for Node.js is not installed).'
+    fi
+    # 0.8.56: the person takes over Mara's browser (login card, "Aktion erforderlich", steering).
+    if node -e "require('playwright')" >/dev/null 2>&1; then
+      browse_takeover_ui=''
+      if browse_takeover_ui="$(node "$PROJECT_ROOT/scripts/browse-takeover-ui-selftest.cjs" 2>&1)"; then
+        ok 'Browser takeover: login card with the page fields (sent once, emptied at once), action required, steering by click, typing, wheel and bar, hand back, day/night and phone verified.'
+      else
+        fail 'Browser takeover: UI test failed.'
+        printf '%s\n' "$browse_takeover_ui" | tail -n 5 >&2
+      fi
+    else
+      ok 'Browser takeover: UI test skipped (Playwright for Node.js is not installed).'
     fi
     # 0.6.67: local Playwright check for viewer -> editor -> FLUX reference handoff.
     if node -e "require('playwright')" >/dev/null 2>&1; then
@@ -2513,6 +2561,18 @@ if command -v php >/dev/null 2>&1; then
       fail 'Migration 060 missing: memories cannot record their source chat.'
     fi
 
+    if php -r "require '$PROJECT_ROOT/api/db.php'; require '$PROJECT_ROOT/api/browse_handoff.php'; exit(coreui_browse_handoff_ready(stu_pdo()) ? 0 : 1);" >/dev/null 2>&1; then
+      ok 'Migration 061: browser handoff (pauses and sealed inputs of the person) ready.'
+    else
+      fail 'Migration 061 missing: Mara cannot hand her browser to the person.'
+    fi
+
+    if php -r "require '$PROJECT_ROOT/api/browse_handoff.php'; exit(coreui_browse_handoff_crypto_ready() ? 0 : 1);" >/dev/null 2>&1; then
+      ok 'PHP seals the inputs of the person (sodium X25519, AES-256-GCM).'
+    else
+      fail 'PHP lacks sodium or AES-256-GCM: the login card cannot seal values.'
+    fi
+
     if runuser -u www-data -- php "$PROJECT_ROOT/scripts/task-journal-selftest.php" >/dev/null 2>&1; then
       ok 'Task journal: idempotent tool claims, checkpoints and owner isolation verified.'
     else
@@ -2694,6 +2754,14 @@ if command -v php >/dev/null 2>&1; then
           ok 'Browser (real Chromium run): filled form, thinking screenshots, blocked login/contact and blocked local network.'
         else
           fail "Browser-Livetest: ${browse_live:-Unknown error}"
+        fi
+        browse_handoff_live=''
+        if browse_handoff_live="$(runuser -u www-data -- env COREAI_BROWSE_LIVE=1 TMPDIR=/tmp \
+            PLAYWRIGHT_BROWSERS_PATH="$PROJECT_ROOT/var/playwright" HOME="$PROJECT_ROOT/var/worker-home" \
+            "$PROJECT_ROOT/var/venv/bin/python" "$PROJECT_ROOT/scripts/browse-handoff-selftest.py" 2>&1)"; then
+          ok 'Browser handoff (real Chromium run): login card with the site fields, values only in the page, CAPTCHA and code by the person, unanswered pause ends.'
+        else
+          fail "Browser handoff live test: $(printf '%s\n' "$browse_handoff_live" | tail -n 3)"
         fi
       fi
     fi

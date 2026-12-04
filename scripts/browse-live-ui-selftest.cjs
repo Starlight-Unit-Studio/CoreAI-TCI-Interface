@@ -93,6 +93,11 @@ class Element {
   get src() { return this._src; }
   get offsetWidth() { return 10; }
   querySelector(sel) { return this.parts[sel.replace(/^\./, '')] || null; }
+  // 0.8.56: the card's parts by class, selector lists too; attribute selectors find no fake part.
+  querySelectorAll(sel) {
+    return String(sel).split(',').map(s => s.trim()).filter(s => /^\.[\w-]+$/.test(s))
+      .map(s => this.parts[s.slice(1)]).filter(Boolean);
+  }
   replaceChild(child, old) {
     const i = this.children.indexOf(old);
     if (i >= 0) this.children.splice(i, 1, child);

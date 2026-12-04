@@ -39,6 +39,7 @@ session_test_expect(str_contains($store, 'stu_console_generation_requests'), 'La
 session_test_expect(str_contains($store, 'DELETE r FROM stu_chat_reactions'), 'Reaktionen werden beim Sitzungsloeschen nicht entfernt.');
 session_test_expect(str_contains($store, 'DELETE f FROM stu_ember_browse_frames'), 'Browserframes werden beim Sitzungsloeschen nicht entfernt.');
 session_test_expect(str_contains($store, 'DELETE s FROM stu_ember_browse_steps'), 'Browserschritte werden beim Sitzungsloeschen nicht entfernt.');
+session_test_expect(str_contains($store, 'DELETE i FROM stu_ember_browse_inputs i'), 'Eingaben der Person fuer den Browser werden beim Sitzungsloeschen nicht entfernt.');
 session_test_expect(str_contains($store, 'DELETE FROM stu_ember_browse_jobs'), 'Browserjobs werden beim Sitzungsloeschen nicht entfernt.');
 session_test_expect(str_contains($store, 'DELETE FROM stu_chat_messages'), 'Nachrichten werden beim Sitzungsloeschen nicht entfernt.');
 session_test_expect(str_contains($store, 'DELETE FROM stu_console_media'), 'Verwaiste Upload-Datensaetze werden beim Sitzungsloeschen nicht entfernt.');
@@ -234,6 +235,10 @@ if (is_file($config)) {
           (job_id,channel,recipient_uid,step,b64,cursor_click,created_at)
          VALUES (?,'console',?,1,'c2VsZnRlc3Q=',0,NOW())"
       )->execute([$jobId, $testUid]);
+      // 0.8.56: an input of the person for the paused job (migration 061).
+      $pdo->prepare(
+        "INSERT INTO stu_ember_browse_inputs (job_id,user_id,wait_seq,kind,payload) VALUES (?,?,1,'click','{}')"
+      )->execute([$jobId, $testUid]);
 
       coreui_console_session_archive($pdo, $testUid, $sessionA);
       $busyDeleteRejected = false;
@@ -252,6 +257,9 @@ if (is_file($config)) {
       session_test_expect((int)($deleteResult['browse_jobs_deleted'] ?? -1) === 1, 'DB-Test: Browserjob wurde nicht geloescht.');
       session_test_expect((int)($deleteResult['browse_steps_deleted'] ?? -1) === 1, 'DB-Test: Browserschritt wurde nicht geloescht.');
       session_test_expect((int)($deleteResult['browse_frames_deleted'] ?? -1) === 1, 'DB-Test: Browserframe wurde nicht geloescht.');
+      $stInputsLeft = $pdo->prepare('SELECT COUNT(*) FROM stu_ember_browse_inputs WHERE job_id=?');
+      $stInputsLeft->execute([$jobId]);
+      session_test_expect((int)$stInputsLeft->fetchColumn() === 0, 'DB-Test: Eingabe der Person fuer den Browser wurde nicht geloescht.');
       session_test_expect((int)($deleteResult['media_records_deleted'] ?? -1) === 2, 'DB-Test: Mehrere verwaiste Upload-Datensaetze wurden nicht geloescht.');
       $deleteFilePaths = is_array($deleteResult['file_paths'] ?? null) ? $deleteResult['file_paths'] : [];
       session_test_expect(in_array('var/console_media/' . $storedName, $deleteFilePaths, true), 'DB-Test: Verwaiste Upload-Datei wurde nicht zur Bereinigung vorgemerkt.');

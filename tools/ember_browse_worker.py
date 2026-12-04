@@ -20,6 +20,10 @@ Was es tut:
      Live-Ansicht nie eingefroren wirkt.
   7. Postet das Ergebnis als Mara in den Chat (ein Report-Call ohne eigenen System-Text,
      damit Maras Modelfile-Persona gilt).
+  8. Seit 0.8.56: braucht eine Seite einen Menschen (Anmeldung, CAPTCHA, Code, Passkey), haelt
+     Mara an, gibt den Core frei und uebergibt an die Person (Anmeldekarte oder "Aktion
+     erforderlich"). Werte der Person kommen versiegelt an (coreai_browse_handoff.py), gehen
+     nur in die Seite und werden ueberall sonst geschwaerzt; danach macht Mara weiter.
 
 Single-LLM: derselbe Core, zwei Prompt-Modi (Aktion = nuechtern/JSON, Report = Mara).
 Parameterfrei: an Gemma geht nie temperature oder num_predict; einzig num_ctx aus dem
@@ -290,11 +294,36 @@ def ensure_jobs_table(conn):
             # 0.5.77: der Core und das Kontextfenster des Nutzers zum Zeitpunkt des Auftrags.
             "ALTER TABLE stu_ember_browse_jobs ADD COLUMN IF NOT EXISTS model VARCHAR(160) NULL",
             "ALTER TABLE stu_ember_browse_jobs ADD COLUMN IF NOT EXISTS num_ctx INT NULL",
+            # 0.8.56 (Migration 061): Mara wartet auf die Person (Anmeldekarte, Verifizierung).
+            "ALTER TABLE stu_ember_browse_jobs ADD COLUMN IF NOT EXISTS wait_kind VARCHAR(16) NULL",
+            "ALTER TABLE stu_ember_browse_jobs ADD COLUMN IF NOT EXISTS wait_info TEXT NULL",
+            "ALTER TABLE stu_ember_browse_jobs ADD COLUMN IF NOT EXISTS wait_key VARCHAR(64) NULL",
+            "ALTER TABLE stu_ember_browse_jobs ADD COLUMN IF NOT EXISTS wait_until DATETIME NULL",
+            "ALTER TABLE stu_ember_browse_jobs ADD COLUMN IF NOT EXISTS wait_seq INT NOT NULL DEFAULT 0",
         ):
             try:
                 cur.execute(ddl)
             except Exception:
                 pass
+
+
+def ensure_inputs_table(conn):
+    """0.8.56 (Migration 061): Eingaben der Person fuer einen wartenden Auftrag. Werte kommen
+    versiegelt an; jede Zeile wird nach Gebrauch und am Ende des Auftrags geloescht."""
+    with conn.cursor() as cur:
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS stu_ember_browse_inputs (
+              id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+              job_id INT UNSIGNED NOT NULL,
+              user_id BIGINT UNSIGNED NOT NULL,
+              wait_seq INT NOT NULL,
+              kind VARCHAR(16) NOT NULL,
+              payload TEXT NOT NULL,
+              created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              PRIMARY KEY (id),
+              KEY idx_browse_input_job (job_id, id)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        """)
 
 
 def ensure_steps_table(conn):
@@ -440,6 +469,13 @@ def cleanup_browse_frames(conn, cfg):
             )
     except Exception:
         pass
+    # 0.8.56: Eingaben der Person liest und loescht der Worker sofort; uebrig bleiben koennen sie nur,
+    # wenn er mitten in einer Pause beendet wurde. Ihr Schluessel ist dann ohnehin verloren.
+    try:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM stu_ember_browse_inputs WHERE created_at < (NOW() - INTERVAL 1 HOUR)")
+    except Exception:
+        pass
 
 
 def claim_next_job(conn):
@@ -462,13 +498,24 @@ def claim_next_job(conn):
 
 
 def fail_orphaned_browser_jobs(conn):
-    """Called only while holding the model lock, before claiming browser work."""
+    """Called only while holding the model lock, before claiming browser work.
+    0.8.56: a job that waits for its person has given the Core free on purpose; it counts as
+    orphaned only two minutes after its pause should have ended."""
     with conn.cursor() as cur:
-        cur.execute(
-            "UPDATE stu_ember_browse_jobs SET status='error', error=%s, "
-            "finished_at=NOW(), worker_pid=NULL WHERE status='running'",
-            ("Browser worker stopped before finishing",),
-        )
+        try:
+            cur.execute(
+                "UPDATE stu_ember_browse_jobs SET status='error', error=%s, "
+                "finished_at=NOW(), worker_pid=NULL WHERE status='running' AND (wait_kind IS NULL "
+                "OR wait_until IS NULL OR wait_until < DATE_SUB(NOW(), INTERVAL 120 SECOND))",
+                ("Browser worker stopped before finishing",),
+            )
+        except pymysql.err.OperationalError:
+            # Tabelle vor Migration 061 (der Worker legt die Spalten beim Start selbst an).
+            cur.execute(
+                "UPDATE stu_ember_browse_jobs SET status='error', error=%s, "
+                "finished_at=NOW(), worker_pid=NULL WHERE status='running'",
+                ("Browser worker stopped before finishing",),
+            )
         return cur.rowcount
 
 
@@ -512,6 +559,7 @@ import coreai_research_browser as research_browser  # noqa: E402
 import coreai_research_documents as research_documents  # noqa: E402
 import coreai_research_mcp as research_mcp  # noqa: E402
 import coreai_research_search as research_search  # noqa: E402
+import coreai_browse_handoff as handoff  # noqa: E402
 
 FETCH_MAX_BYTES = 2_000_000
 
@@ -919,6 +967,119 @@ def lock_release(conn, cfg):
         pass
 
 
+# --- 0.8.56: die Person uebernimmt --------------------------------------------------
+
+
+class DbHandoff:
+    """Die Pause eines Auftrags in der Datenbank: was die Karte zeigt (wait_*), der oeffentliche
+    Schluessel dieser Pause und die Eingaben der Person. Waehrend der Pause ist der Core frei.
+    Nur im privaten Chat (console) mit einer Person, der der Auftrag gehoert."""
+
+    def __init__(self, conn, cfg, job, log):
+        self.conn = conn
+        self.cfg = cfg
+        self.log = log
+        self.job_id = int(job["id"])
+        self.recipient = int(job.get("recipient_uid") or 0)
+        self.console = (job.get("channel") or "global") == "console"
+        self.seq = int(job.get("wait_seq") or 0)
+        self.key = None
+        self.ready = None
+
+    def available(self):
+        if self.ready is None:
+            self.ready = False
+            if handoff.AVAILABLE and self.console and self.recipient > 0:
+                try:
+                    with self.conn.cursor() as cur:
+                        cur.execute("SELECT wait_kind, wait_seq FROM stu_ember_browse_jobs WHERE id=%s", (self.job_id,))
+                        row = cur.fetchone() or {}
+                        cur.execute("SELECT id FROM stu_ember_browse_inputs LIMIT 0")
+                    self.seq = max(self.seq, int(row.get("wait_seq") or 0))
+                    self.ready = True
+                except Exception:
+                    self.ready = False
+        return self.ready
+
+    def begin(self, kind, info, seconds):
+        """Veroeffentlicht die Karte mit einem frischen Schluessel und gibt den Core frei."""
+        self.seq += 1
+        self.key = handoff.PauseKey(self.job_id, self.seq)
+        with self.conn.cursor() as cur:
+            cur.execute("DELETE FROM stu_ember_browse_inputs WHERE job_id=%s", (self.job_id,))
+            cur.execute(
+                "UPDATE stu_ember_browse_jobs SET wait_kind=%s, wait_info=%s, wait_key=%s, "
+                "wait_until=DATE_ADD(NOW(), INTERVAL %s SECOND), wait_seq=%s WHERE id=%s",
+                (kind, json.dumps(info, ensure_ascii=False)[:8000], self.key.public, int(seconds), self.seq, self.job_id),
+            )
+        lock_release(self.conn, self.cfg)
+        self.log(f"[job {self.job_id}] wartet auf die Person ({kind}, Pause {self.seq}, hoechstens {int(seconds)} s); Core frei")
+
+    def switch(self, kind, info):
+        with self.conn.cursor() as cur:
+            cur.execute(
+                "UPDATE stu_ember_browse_jobs SET wait_kind=%s, wait_info=%s WHERE id=%s AND wait_seq=%s",
+                (kind, json.dumps(info, ensure_ascii=False)[:8000], self.job_id, self.seq),
+            )
+
+    def poll(self):
+        """Neue Eingaben dieser Pause, geoeffnet und geprueft; jede Zeile wird sofort geloescht."""
+        with self.conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, user_id, wait_seq, kind, payload FROM stu_ember_browse_inputs "
+                "WHERE job_id=%s ORDER BY id ASC LIMIT 40",
+                (self.job_id,),
+            )
+            rows = cur.fetchall() or []
+            if rows:
+                ids = [int(row["id"]) for row in rows]
+                cur.execute(
+                    "DELETE FROM stu_ember_browse_inputs WHERE job_id=%s AND id IN (" + ",".join(["%s"] * len(ids)) + ")",
+                    (self.job_id, *ids),
+                )
+        events = []
+        for row in rows:
+            if int(row.get("wait_seq") or 0) != self.seq or int(row.get("user_id") or 0) != self.recipient:
+                continue
+            event = handoff.parse_event(row.get("kind"), row.get("payload"), self.key)
+            if event:
+                events.append(event)
+        return events
+
+    def clear(self):
+        if self.key is not None:
+            self.key.close()
+            self.key = None
+        try:
+            with self.conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE stu_ember_browse_jobs SET wait_kind=NULL, wait_info=NULL, wait_key=NULL, "
+                    "wait_until=NULL WHERE id=%s",
+                    (self.job_id,),
+                )
+                cur.execute("DELETE FROM stu_ember_browse_inputs WHERE job_id=%s", (self.job_id,))
+        except Exception as exc:
+            self.log(f"[job {self.job_id}] Pause aufraeumen: {type(exc).__name__}")
+
+    def end(self, on_wait=None):
+        """Schliesst die Karte, vergisst den Schluessel und holt den Core zurueck (wartet, wenn der
+        Chat ihn gerade braucht)."""
+        self.clear()
+        name = lock_name(self.cfg, "global_ollama")
+        told = False
+        while True:
+            with self.conn.cursor() as cur:
+                cur.execute("SELECT GET_LOCK(%s, 5) AS got", (name,))
+                got = int((cur.fetchone() or {}).get("got") or 0) == 1
+            if got:
+                return
+            if not _RUNNING:
+                raise RuntimeError("worker_stopping")
+            if not told and callable(on_wait):
+                told = True
+                on_wait()
+
+
 # --- Chat ----------------------------------------------------------------------
 
 
@@ -1033,15 +1194,32 @@ ACTION_TAIL = (
     '{"action":"back"}\n'
     '{"action":"done","summary":"konkreter Befund zum Ziel, mit den Quellen"}'
 )
+# 0.8.56: im privaten Chat kann die Person selbst anmelden. Der Core gibt nur das Zeichen dazu;
+# Zugangsdaten sieht und tippt er nie.
+ACTION_LOGIN_RULE = (
+    "- Braucht das ZIEL ein Konto auf der offenen Seite (die Seite verlangt eine Anmeldung, oder es "
+    "geht um Inhalte, die nur angemeldet sichtbar sind), antworte {\"action\":\"login\"}. Die Person "
+    "meldet sich dann selbst an; du siehst und tippst nie Zugangsdaten. Danach machst du mit dem ZIEL "
+    "weiter. CAPTCHAs und Bestaetigungscodes loest ebenfalls die Person.\n"
+)
+ACTION_LOGIN_LINE = '{"action":"login"}\n'
 
 
-def action_system(forms_enabled):
-    """System-Text des Aktions-Modus (rein). Ohne Formulare fehlen type/select/check ganz."""
+def action_system(forms_enabled, login_enabled=False):
+    """System-Text des Aktions-Modus (rein). Ohne Formulare fehlen type/select/check ganz;
+    die Aktion login gibt es nur, wenn die Person uebernehmen kann (privater Chat, 0.8.56)."""
+    rules = ACTION_RULES
+    if login_enabled:
+        rules = rules.replace(
+            "- Niemals anmelden, registrieren,",
+            "- Niemals selbst anmelden (dafuer gibt es login), registrieren,",
+        ) + ACTION_LOGIN_RULE
     return (
         ACTION_INTRO
         + (ACTION_FORMS if forms_enabled else ACTION_NO_FORMS)
-        + ACTION_RULES
+        + rules
         + (ACTION_FORM_LINES if forms_enabled else "")
+        + (ACTION_LOGIN_LINE if login_enabled else "")
         + ACTION_TAIL
     )
 
@@ -1476,6 +1654,120 @@ TEXT_JS = r"""
 
 SIGNATURE_JS = "() => document.title + '|' + (document.body ? document.body.innerText.length : 0)"
 
+# 0.8.56: braucht die Seite einen Menschen? Reihenfolge: CAPTCHA, Code, Passkey, Anmeldung.
+# Markiert die Felder einer Anmeldung (data-coreai-login="1".."6") und ihren Absende-Knopf.
+# Ein unsichtbares reCAPTCHA (Abzeichen unten rechts) zaehlt nicht. Liest keine Werte.
+HANDOFF_JS = r"""
+(intent) => {
+  const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  const visible = (el) => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2 || r.bottom < 0 || r.right < 0) return false;
+    const st = getComputedStyle(el);
+    return st.visibility !== 'hidden' && st.display !== 'none' && Number(st.opacity) !== 0;
+  };
+  document.querySelectorAll('[data-coreai-login]').forEach((e) => e.removeAttribute('data-coreai-login'));
+  document.querySelectorAll('[data-coreai-login-submit]').forEach((e) => e.removeAttribute('data-coreai-login-submit'));
+  const text = clean(document.body ? document.body.innerText : '');
+  const base = { host: location.hostname, title: clean(document.title).slice(0, 120) };
+  const quiet = (el) => !!el.closest('.grecaptcha-badge') || /size=invisible/i.test(String(el.src || ''))
+    || String(el.getAttribute('data-size') || '').toLowerCase() === 'invisible';
+  const captchaFrame = Array.from(document.querySelectorAll('iframe')).some((f) => visible(f) && !quiet(f)
+    && /recaptcha|hcaptcha|challenges\.cloudflare\.com|turnstile|arkoselabs|funcaptcha|geetest|captcha/i.test(String(f.src || '') + ' ' + String(f.title || '')));
+  const captchaBox = Array.from(document.querySelectorAll('.g-recaptcha,.h-captcha,.cf-turnstile,[data-sitekey],[id*="captcha" i],[class*="captcha" i]'))
+    .some((el) => visible(el) && !quiet(el));
+  const checkPage = text.length < 1500 && /ich bin kein roboter|i'?m not a robot|verify (?:that )?you are (?:a )?human|best[äa]tige,? dass du ein mensch bist|checking (?:if the site connection is secure|your browser)|ungew[öo]hnliche[nr]? (?:datenverkehr|aktivit[äa]t)|unusual traffic|are you a robot|sicherheitspr[üu]fung/i.test(text);
+  if (captchaFrame || captchaBox || checkPage) return Object.assign({ kind: 'verify', reason: 'captcha' }, base);
+  const hintOf = (el) => [el.name, el.id, el.getAttribute('aria-label'), el.getAttribute('placeholder'),
+    el.labels && el.labels.length ? el.labels[0].textContent : ''].join(' ');
+  const inputs = Array.from(document.querySelectorAll('input')).filter((el) => visible(el) && !el.disabled && !el.readOnly);
+  const code = inputs.some((el) => String(el.getAttribute('autocomplete') || '').toLowerCase().includes('one-time-code')
+    || /\botp\b|one.?time|einmal.?code|best[äa]tigungs.?code|verification.?code|security.?code|sicherheits.?code|\b2fa\b|two.?factor|zwei.?faktor|\btan\b|authenticator/i.test(hintOf(el)));
+  if (code) return Object.assign({ kind: 'verify', reason: 'code' }, base);
+  const passwords = inputs.filter((el) => String(el.type || '').toLowerCase() === 'password');
+  if (!passwords.length && /\bpasskey|sicherheitsschl[üu]ssel|security key|windows hello/i.test(text)
+      && /anmeld|sign.?in|log.?in|verif|best[äa]tig/i.test(text)) {
+    return Object.assign({ kind: 'verify', reason: 'passkey' }, base);
+  }
+  const userish = (el) => {
+    const type = String(el.type || 'text').toLowerCase();
+    const ac = String(el.getAttribute('autocomplete') || '').toLowerCase();
+    if (!['text', 'email', 'tel'].includes(type)) return false;
+    return type === 'email' || /username|email/.test(ac)
+      || /user|e-?mail|login|account|konto|benutzer|anmelde|mitglied|kunden.?n|phone|telefon|handy/i.test(hintOf(el));
+  };
+  let anchor = passwords[0] || null;
+  if (!anchor && intent) anchor = inputs.find(userish) || null;
+  if (!anchor) return null;
+  const scope = anchor.form || anchor.closest('form,[role="form"],[role="dialog"],main,section') || document.body;
+  const own = inputs.filter((el) => scope.contains(el));
+  if (own.some((el) => /new-password/.test(String(el.getAttribute('autocomplete') || '').toLowerCase()))
+      || own.filter((el) => String(el.type || '').toLowerCase() === 'password').length > 1) {
+    return Object.assign({ kind: 'signup' }, base);
+  }
+  const fields = [];
+  for (const el of own) {
+    const type = String(el.type || 'text').toLowerCase();
+    if (!['text', 'email', 'tel', 'password'].includes(type)) continue;
+    if (type !== 'password' && !userish(el)) continue;
+    if (fields.length >= 6) break;
+    const n = String(fields.length + 1);
+    el.setAttribute('data-coreai-login', n);
+    let label = clean(el.labels && el.labels.length ? el.labels[0].textContent : '')
+      || clean(el.getAttribute('aria-label')) || clean(el.getAttribute('placeholder'));
+    const kind = type === 'password' ? 'password' : (type === 'email' ? 'email' : (type === 'tel' ? 'tel' : 'username'));
+    fields.push({ n, type: kind, label: label.slice(0, 80) });
+  }
+  if (!fields.length) return null;
+  const buttons = Array.from(scope.querySelectorAll('button,input[type="submit"],input[type="image"],[role="button"]')).filter(visible);
+  const named = (b) => clean(b.innerText || b.value || b.getAttribute('aria-label'));
+  const submit = buttons.find((b) => (b.tagName === 'BUTTON' && ['', 'submit'].includes(String(b.type || '').toLowerCase()) && b.form)
+      || (b.tagName === 'INPUT'))
+    || buttons.find((b) => /anmelden|einloggen|log\s*in|sign\s*in|weiter|next|continue|fortfahren/i.test(named(b)));
+  if (submit) submit.setAttribute('data-coreai-login-submit', '1');
+  return Object.assign({ kind: 'login', reason: 'login', fields, submit: !!submit }, base);
+}
+"""
+
+# 0.8.56: ein Link oder Knopf zur Anmeldung (fuer die Aktion login, wenn noch kein Formular da ist).
+LOGIN_LINK_JS = r"""
+() => {
+  document.querySelectorAll('[data-coreai-login-link]').forEach((e) => e.removeAttribute('data-coreai-login-link'));
+  const re = /^(?:jetzt\s+)?(?:anmelden|einloggen|log\s*in|login|sign\s*in)\b/i;
+  for (const el of document.querySelectorAll('a[href],button,[role="button"],[role="link"]')) {
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) continue;
+    const name = String(el.innerText || el.getAttribute('aria-label') || el.title || '').replace(/\s+/g, ' ').trim();
+    if (re.test(name) && name.length <= 40) { el.setAttribute('data-coreai-login-link', '1'); return name; }
+  }
+  return null;
+}
+"""
+
+# 0.8.56: Werte aus den Feldern lesen, damit Python (nicht die Seite) vergleicht, welches Feld einen
+# Wert der Person zeigt; die Seite bekommt nie einen Wert zurueck, nur die Nummern der Felder.
+FIELD_VALUES_JS = r"""
+() => {
+  const skip = ['hidden', 'checkbox', 'radio', 'submit', 'button', 'file', 'image', 'reset', 'range', 'color'];
+  const out = [];
+  document.querySelectorAll('input,textarea').forEach((el, i) => {
+    el.removeAttribute('data-coreai-secret');
+    if (el.tagName === 'INPUT' && skip.includes(String(el.type || '').toLowerCase())) return;
+    const value = String(el.value || '');
+    if (value) out.push([i, value.slice(0, 600)]);
+  });
+  return out;
+}
+"""
+MARK_FIELDS_JS = r"""
+(indices) => {
+  const all = document.querySelectorAll('input,textarea');
+  for (const i of indices) { if (all[i]) all[i].setAttribute('data-coreai-secret', '1'); }
+}
+"""
+SECRET_MASK_SELECTOR = '[data-coreai-secret="1"], input[type="password"]'
+SECRET_MASK_COLOR = "#14213a"
+
 # 0.8.55: the browser window in the shape of the card's preview (16:10, after the reference
 # screenshots). Each frame carries its size, so the chat keeps the picture unstretched.
 BROWSER_VIEW_W = 1280
@@ -1573,6 +1865,14 @@ def split_chunks(text, parts=3, minimum=4):
 
 class BrowseBlocked(Exception):
     """Eine Aktion verstoesst gegen Maras Browser-Regeln und wurde nicht ausgefuehrt."""
+
+
+class PersonWanted(Exception):
+    """0.8.56: das braucht die Person (Anmeldung). Nichts wurde eingegeben oder abgeschickt."""
+
+
+# Woerter eines Anmelde-Links. Den Link anzuklicken oeffnet nur die Anmeldeseite.
+LOGIN_WORD_RE = re.compile(r"^\W*(?:jetzt\s+)?(?:anmelden|einloggen|log\s*in|login|sign\s*in)\b(?!\s*(?:und|&|/)\s*\w)", re.I)
 
 
 # Knoepfe und Links, die etwas ausloesen, das Mara nie ohne den Menschen tut.
@@ -2192,10 +2492,29 @@ def do_action(page, act, env):
         say(f"Neue Suche: „{query[:60]}“")
         count = env["search"](query)
         return (f'search "{query[:60]}" ({count} Treffer)', False, None)
+    if a == "login":
+        # 0.8.56: der Core gibt nur das Zeichen; anmelden kann sich nur die Person.
+        if not env.get("handoff"):
+            raise BrowseBlocked("Anmelden kann hier nur die Person, und sie kann gerade nicht übernehmen")
+        raise PersonWanted("login")
     if a == "click":
         loc, known = element_for(page, act, env)
         name = str(known.get("name") or act.get("name") or "").strip()
-        reason = blocked_click_reason(name, inspect_element(loc))
+        info = inspect_element(loc)
+        if env.get("handoff"):
+            if info.get("form") == "login" and (info.get("submit") or info.get("protected")):
+                raise PersonWanted("login")
+            if LOGIN_WORD_RE.search(name) and not info.get("submit") and not info.get("protected"):
+                # Ein Anmelde-Link oeffnet nur die Anmeldeseite; dort uebernimmt die Person.
+                say(f"Öffne die Anmeldung („{name[:40]}“)")
+                point_at(loc, env, f"Klick: {name[:60]}")
+                url_before = page.url
+                loc.click(timeout=15000)
+                _wait_navigated(page, url_before, timeout=8000)
+                if callable(env.get("login_wanted")):
+                    env["login_wanted"]()
+                return (f'click [{act.get("ref", "-")}] "{name[:60]}" (Anmeldung)', False, None)
+        reason = blocked_click_reason(name, info)
         if reason:
             raise BrowseBlocked(reason)
         say(f"Klicke auf „{name[:60]}“" if name else "Klicke")
@@ -2211,6 +2530,9 @@ def do_action(page, act, env):
         submit = truthy(act.get("submit"), default=False)
         loc, known = element_for(page, act, env)
         info = inspect_element(loc)
+        if env.get("handoff") and info.get("form") == "login":
+            # 0.8.56: in ein Anmeldeformular tippt nie der Core; die Person bekommt die Anmeldekarte.
+            raise PersonWanted("login")
         reason = blocked_type_reason(info, text, env.get("goal", ""), submit=submit)
         if reason:
             raise BrowseBlocked(reason)
@@ -2371,10 +2693,51 @@ def reading_path(targets, limit=24):
 # ----------------------------------------------------------------------------- browse
 
 
-def run_browse(cfg, job, log, push_frame=None, say=None, user_message=""):
+# 0.8.56: eine Pfadangabe, die nach einer Anmeldeseite aussieht (eine Weiterleitung dorthin heisst:
+# ohne Konto geht es hier nicht weiter).
+LOGIN_PATH_RE = re.compile(
+    r"(?:^|/)(?:login|log-in|signin|sign-in|sign_in|anmelden|anmeldung|einloggen|auth|sso|session|accounts?/login)(?:[/._?]|$)",
+    re.I,
+)
+HANDOFF_MAX_PAUSES = 4
+
+
+def wait_label(seconds):
+    """Wartezeit in Worten (rein): 45 Sekunden, 1 Minute, 10 Minuten."""
+    seconds = int(seconds)
+    if seconds == 60:
+        return "1 Minute"
+    if seconds >= 120 and seconds % 60 == 0:
+        return f"{seconds // 60} Minuten"
+    return f"{seconds} Sekunden"
+
+
+def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handoff_io=None, vault=None):
     """Ein Browse-Auftrag. Gibt (befund, schritte, screenshot, quellen) zurueck.
-    say(text, kind) meldet menschlich lesbare Zwischenstaende an die Live-Ansicht."""
-    say_out = say if callable(say) else (lambda text, kind="step": None)
+    say(text, kind) meldet menschlich lesbare Zwischenstaende an die Live-Ansicht.
+    0.8.56: handoff_io (DbHandoff oder ein Testersatz) laesst die Person uebernehmen; vault schwaerzt
+    ihre Werte in allem, was den Browser verlaesst (Core, Status, Log, Bilder, Ergebnis)."""
+    vault = vault if vault is not None else handoff.SecretVault()
+    raw_say = say if callable(say) else (lambda text, kind="step": None)
+    raw_log = log
+
+    def say_out(text, kind="step"):
+        raw_say(vault.redact(text), kind)
+
+    def log(msg):
+        raw_log(vault.redact(msg))
+
+    can_handoff = False
+    try:
+        can_handoff = bool(handoff_io is not None and handoff_io.available())
+    except Exception:
+        can_handoff = False
+    # Wie lange Mara auf die Person wartet (je Pause, je Auftrag; der Auftrag im Chat lebt 30 Minuten),
+    # wie oft das Bild waehrend einer Uebernahme kommt und wie lange eine Pruefseite sich selbst loesen darf.
+    takeover_timeout = cfg_int(cfg, "STU_EMBER_BROWSE_TAKEOVER_TIMEOUT", 600, 10, 900)
+    takeover_total = cfg_int(cfg, "STU_EMBER_BROWSE_TAKEOVER_TOTAL", 900, 10, 1500)
+    takeover_frame_ms = cfg_int(cfg, "STU_EMBER_BROWSE_TAKEOVER_FRAME_MS", 450, 250, 2000)
+    check_wait_ms = cfg_int(cfg, "STU_EMBER_BROWSE_CHECK_WAIT_MS", 5000, 0, 15000)
     goal = job["goal"]
     start_url = safe_browser_url(job.get("start_url"))
     max_steps = int(job.get("max_steps") or cfg_int(
@@ -2388,7 +2751,7 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message=""):
     )
     heartbeat = cfg_int(cfg, "STU_EMBER_BROWSE_HEARTBEAT_SEC", 4, 2, 30)
     forms = cfg_bool(cfg, "STU_EMBER_BROWSE_FORMS", True)
-    system = action_system(forms)
+    system = action_system(forms, login_enabled=can_handoff)
     name = character_name(cfg)
     min_sources = job_min_sources(cfg, start_url)
     steps, summary, sources = [], "", []
@@ -2427,15 +2790,30 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message=""):
             current = page.url
             return "searxng://local/search" if current in ("", "about:blank") else current
 
+        def mark_secret_fields():
+            """Markiert Felder, die einen Wert der Person zeigen. Verglichen wird hier in Python; die
+            Seite bekommt nur die Nummern der Felder zurueck, nie einen Wert."""
+            try:
+                rows = page.evaluate(FIELD_VALUES_JS) or []
+                hits = [int(row[0]) for row in rows if isinstance(row, list) and len(row) == 2 and vault.contains(row[1])]
+                page.evaluate(MARK_FIELDS_JS, hits)
+                return True
+            except Exception:
+                return False
+
         def grab_frame(step, label, url_override=None, cursor=None, cursor_click=False, only_if_changed=False):
             """Nimmt den sichtbaren Viewport (1280x800) auf und reicht ihn privat weiter."""
             if not callable(push_frame):
                 return False
             try:
-                raw = page.screenshot(
-                    type="jpeg", quality=frame_quality, full_page=False, animations="disabled",
-                    timeout=8000,
-                )
+                shot_args = {"type": "jpeg", "quality": frame_quality, "full_page": False,
+                             "animations": "disabled", "timeout": 8000}
+                if vault.active:
+                    # 0.8.56: Felder mit Werten der Person abdecken; geht das nicht, kein Bild.
+                    if not mark_secret_fields():
+                        return False
+                    shot_args.update(mask=[page.locator(SECRET_MASK_SELECTOR)], mask_color=SECRET_MASK_COLOR)
+                raw = page.screenshot(**shot_args)
                 # Schutz gegen unerwartet grosse Seiten/Browserfehler.
                 if not raw or len(raw) > 3_000_000:
                     return False
@@ -2451,8 +2829,8 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message=""):
                     int(step), encoded,
                     pointer.get("cx"), pointer.get("cy"),
                     pointer.get("vw"), pointer.get("vh"),
-                    str(url_override if url_override is not None else display_url()),
-                    str(label or "Browser aktiv"),
+                    vault.redact(str(url_override if url_override is not None else display_url())),
+                    vault.redact(str(label or "Browser aktiv")),
                     bool(cursor_click),
                 )
                 return True
@@ -2469,7 +2847,7 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message=""):
                                  "vw": int(viewport.get("width") or BROWSER_VIEW_W), "vh": int(viewport.get("height") or BROWSER_VIEW_H)})
             try:
                 push_frame(int(step), "", cursor_state["cx"], cursor_state["cy"], cursor_state["vw"],
-                           cursor_state["vh"], display_url(), str(label), False)
+                           cursor_state["vh"], vault.redact(display_url()), vault.redact(str(label)), False)
             except Exception:
                 pass
 
@@ -2564,15 +2942,242 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message=""):
                 cursor_click=bool(click),
             )
 
+        # ---- 0.8.56: die Person uebernimmt (Anmeldekarte, Aktion erforderlich) ----------------
+        want = {"login": False, "followup": False, "link": False, "last_login": ""}
+        pauses = {"count": 0, "waited": 0.0, "skipped": set(), "verify_skipped": set(), "told": False}
+
+        def login_wanted():
+            want["login"] = True
+
+        def detect_person_need(intent):
+            try:
+                found = page.evaluate(HANDOFF_JS, bool(intent))
+            except Exception:
+                return None
+            return found if isinstance(found, dict) else None
+
+        def apply_input(ev):
+            viewport = page.viewport_size or {"width": BROWSER_VIEW_W, "height": BROWSER_VIEW_H}
+            vw = int(viewport.get("width") or BROWSER_VIEW_W)
+            vh = int(viewport.get("height") or BROWSER_VIEW_H)
+            kind = ev.get("kind")
+            try:
+                if kind == "click":
+                    x, y = float(ev["x"]) * vw, float(ev["y"]) * vh
+                    page.mouse.click(x, y)
+                    cursor_state.update({"cx": x, "cy": y, "vw": vw, "vh": vh})
+                elif kind == "scroll":
+                    page.mouse.wheel(0, int(ev["dy"]))
+                elif kind == "key":
+                    page.keyboard.press(" " if ev["key"] == "Space" else ev["key"])
+                elif kind == "text":
+                    # Was die Person in die Seite tippt, kann ein Passwort oder Code sein: geschwaerzt.
+                    vault.add(ev["text"])
+                    page.keyboard.type(ev["text"])
+            except Exception as exc:
+                log(f"  uebernahme: {kind} ging nicht ({short_error(exc)})")
+
+        def submit_login(fields, shown):
+            """Fuellt die Felder mit den Werten der Person und schickt die Anmeldung ab."""
+            again = detect_person_need(True)
+            now = [(f.get("n"), f.get("type")) for f in (again or {}).get("fields") or []] \
+                if again and again.get("kind") == "login" else []
+            if now != [(f.get("n"), f.get("type")) for f in shown]:
+                return "changed"
+            for value in fields.values():
+                vault.add(value)
+            last = None
+            for n, _kind in now:
+                value = fields.get(str(n), "")
+                if not value:
+                    continue
+                last = page.locator(f'[data-coreai-login="{int(n)}"]').first
+                last.fill(value, timeout=8000)
+            if last is None:
+                return "changed"
+            url_before = page.url
+            button = page.locator('[data-coreai-login-submit="1"]').first
+            if again.get("submit") and button.count():
+                button.click(timeout=8000)
+            else:
+                last.press("Enter", timeout=8000)
+            _wait_navigated(page, url_before, timeout=12000)
+            try:
+                page.wait_for_load_state("load", timeout=6000)
+            except Exception:
+                pass
+            return "submitted"
+
+        def person_turn(step, found):
+            """Mara haelt an, gibt den Core frei und wartet auf die Person. Rueckgabe: submitted,
+            done, skip, timeout, changed, failed oder stopped."""
+            host = str(found.get("host") or urlsplit(page.url).hostname or "")[:120]
+            kind = "login" if found.get("kind") == "login" else "verify"
+            reason = str(found.get("reason") or kind)
+            shown = list(found.get("fields") or []) if kind == "login" else []
+            info = {"host": host, "title": str(found.get("title") or "")[:120], "reason": reason,
+                    "note": "again" if kind == "login" and want["last_login"] == host else "",
+                    "fields": shown}
+            pauses["count"] += 1
+            if kind == "login":
+                tell(f"{name} braucht eine Anmeldung bei {host}")
+            elif reason == "code":
+                tell(f"{host} fragt nach einem Bestätigungscode, {name} braucht dich")
+            elif reason == "passkey":
+                tell(f"{host} möchte einen Passkey, {name} braucht dich")
+            else:
+                tell(f"{host} möchte prüfen, ob hier ein Mensch ist, {name} braucht dich")
+            grab_frame(step, "Aktion erforderlich" if kind == "verify" else f"Anmeldung bei {host}")
+            limit = int(min(takeover_timeout, max(10, takeover_total - pauses["waited"])))
+            started = time.monotonic()
+            mode, result, last_shot = kind, None, 0.0
+            handoff_io.begin(kind, info, limit)
+            try:
+                while result is None:
+                    for ev in handoff_io.poll():
+                        if ev["kind"] == "skip":
+                            result = "skip"
+                        elif mode == "login" and ev["kind"] == "takeover":
+                            mode = "takeover"
+                            handoff_io.switch("takeover", dict(info, reason="person"))
+                            tell(f"Du steuerst jetzt den Browser, {name} wartet")
+                        elif mode == "login" and ev["kind"] == "login":
+                            try:
+                                result = submit_login(ev["fields"], shown)
+                            except Exception as exc:
+                                log(f"  anmeldung ging nicht: {short_error(exc)}")
+                                result = "failed"
+                        elif mode != "login" and ev["kind"] == "done":
+                            result = "done"
+                        elif mode != "login":
+                            apply_input(ev)
+                            last_shot = 0.0
+                        if result is not None:
+                            break
+                    if result is not None:
+                        break
+                    if time.monotonic() - started >= limit:
+                        result = "timeout"
+                        break
+                    if not _RUNNING:
+                        result = "stopped"
+                        break
+                    interval = takeover_frame_ms / 1000.0 if mode != "login" else 3.0
+                    if time.monotonic() - last_shot >= interval:
+                        grab_frame(step, "Du steuerst den Browser" if mode != "login" else f"Anmeldung bei {host}",
+                                   only_if_changed=True)
+                        last_shot = time.monotonic()
+                    time.sleep(0.15)
+            finally:
+                pauses["waited"] += time.monotonic() - started
+                handoff_io.end(on_wait=lambda: tell(f"{name} wartet auf ihren Core", "think"))
+            steps.append(f"step{step}: person {kind}/{reason} -> {result}")
+            if result == "stopped":
+                raise RuntimeError("worker_stopping")
+            if result == "submitted":
+                tell("Anmeldeformular übermittelt ✓")
+                want.update(login=False, followup=True, last_login=host)
+                grab_burst(step, "Anmeldeformular übermittelt", count=min(2, frame_burst))
+            elif result == "done":
+                tell("Verifizierung ist abgeschlossen ✓" if mode == "verify" else "Du hast die Kontrolle zurückgegeben ✓")
+                if kind == "login":
+                    # Die Person hat die Anmeldung selbst gesteuert; dieselbe Seite fragt Mara nicht noch einmal.
+                    pauses["skipped"].add(host)
+                want.update(login=False, followup=False)
+                grab_burst(step, "Weiter mit der Aufgabe", count=min(2, frame_burst))
+            elif result == "changed":
+                tell("Die Anmeldeseite hat sich verändert, ich frage gleich noch einmal", "warn")
+            else:
+                if kind == "login":
+                    pauses["skipped"].add(host)
+                else:
+                    pauses["verify_skipped"].add((host, reason))
+                want.update(login=False, followup=False)
+                if result == "skip":
+                    tell(f"{name} macht ohne Anmeldung weiter" if kind == "login" else f"{name} macht ohne diese Prüfung weiter")
+                elif result == "failed":
+                    tell("Das Anmelden hat nicht geklappt", "warn")
+                else:
+                    tell(f"Keine Antwort innerhalb von {wait_label(limit)}, {name} macht ohne dich weiter", "warn")
+            return result
+
+        def maybe_hand_over(step):
+            """Prueft vor einem Schritt, ob die Seite die Person braucht. True: eine Pause oder ein
+            Anmelde-Link hat diesen Schritt belegt."""
+            if not page.url.startswith(("http://", "https://")):
+                return False
+            host = urlsplit(page.url).hostname or ""
+            intent = want["login"] or want["followup"]
+            found = detect_person_need(intent)
+            if found and found.get("kind") == "verify" and found.get("reason") == "captcha":
+                # Manche Pruefseiten loesen sich nach ein paar Sekunden selbst.
+                page.wait_for_timeout(check_wait_ms)
+                found = detect_person_need(intent)
+            if found and found.get("kind") == "login" and not intent \
+                    and not LOGIN_PATH_RE.search(urlsplit(page.url).path or ""):
+                found = None  # ein Anmeldekasten auf einer gewoehnlichen Seite
+            if found and found.get("kind") == "signup":
+                if want["login"]:
+                    tell("Das ist eine Registrierung. Ein Konto legst nur du selbst an.", "warn")
+                    steps.append(f"step{step}: login -> registrierung, nicht unterstuetzt")
+                want.update(login=False, followup=False)
+                return False
+            if not found:
+                if want["login"] and not want["link"]:
+                    want["link"] = True
+                    try:
+                        link = page.evaluate(LOGIN_LINK_JS)
+                    except Exception:
+                        link = None
+                    if link:
+                        tell(f"Öffne die Anmeldung („{str(link)[:40]}“)")
+                        loc = page.locator('[data-coreai-login-link="1"]').first
+                        point_at(loc, {"point": point}, f"Klick: {str(link)[:60]}")
+                        url_before = page.url
+                        try:
+                            loc.click(timeout=10000)
+                            _wait_navigated(page, url_before, timeout=8000)
+                        except Exception as exc:
+                            log(f"  anmelde-link ging nicht: {short_error(exc)}")
+                        grab_burst(step, "Anmeldung geöffnet", count=min(2, frame_burst))
+                        steps.append(f"step{step}: anmelde-link geoeffnet")
+                        return True
+                if want["login"]:
+                    tell(f"Auf {host} finde ich keine Anmeldung", "warn")
+                    steps.append(f"step{step}: login -> keine anmeldung gefunden")
+                want.update(login=False, followup=False)
+                return False
+            if found.get("kind") == "login" and host in pauses["skipped"]:
+                want.update(login=False, followup=False)
+                return False
+            if found.get("kind") == "verify" and (host, found.get("reason")) in pauses["verify_skipped"]:
+                return False
+            if pauses["count"] >= HANDOFF_MAX_PAUSES or pauses["waited"] >= takeover_total - 10:
+                if not pauses["told"]:
+                    pauses["told"] = True
+                    tell(f"{name} wartet nicht noch einmal und macht mit dem weiter, was sie hat", "warn")
+                want.update(login=False, followup=False)
+                return False
+            want["followup"] = False
+            person_turn(step, found)
+            return True
+
         text_state = {"url": None, "offset": 0}
         last_sig = None
         stall = 0
         nudged = False
-        for step in range(1, max_steps + 1):
+        step = 0
+        while step < max_steps:
+            step += 1
             live["step"] = step
             # Cookie-Banner erscheinen oft erst nach dem Laden: vor jedem Schritt pruefen.
             if page.url.startswith(("http://", "https://")) and dismiss_consent(page, log):
                 grab_frame(step, "Cookie-Hinweis abgelehnt")
+            if can_handoff and maybe_hand_over(step):
+                # Eine Pause belegt keinen Schritt der Recherche (hoechstens HANDOFF_MAX_PAUSES).
+                if steps and " person " in steps[-1]:
+                    max_steps += 1
+                continue
             try:
                 title = page.title()
             except Exception:
@@ -2586,10 +3191,10 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message=""):
             elements = collect_elements(page)
             chunk, offset, total = text_window(page_full_text(page), text_state["offset"])
             text_state["offset"] = offset
-            user_msg = action_user_prompt(
+            user_msg = vault.redact(action_user_prompt(
                 goal, render_results(srch["results"]), url, title, elements, chunk, offset, total,
                 steps, step, max_steps, notes=notes, visited_hosts=visited_hosts, min_sources=min_sources,
-            )
+            ))
             tell(f"{name} liest die Seite und überlegt den nächsten Schritt ({step} von {max_steps})", "think")
             ticks = {"frame": 0.0, "say": 0.0, "read": 0}
             try:
@@ -2660,10 +3265,17 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message=""):
                 "point": point,
                 "restore_search": restore_search,
                 "search": new_search,
+                "handoff": can_handoff,
+                "login_wanted": login_wanted,
             }
             url_before = page.url
             try:
                 desc, done, summ = do_action(page, act, env)
+            except PersonWanted:
+                want["login"] = True
+                want["link"] = False
+                steps.append(f"step{step}: {act.get('action')} -> anmeldung durch die person")
+                continue
             except BrowseBlocked as exc:
                 tell(f"Nicht erlaubt: {exc}", "warn")
                 steps.append(f"step{step}: BLOCKIERT {act.get('action')}: {exc}")
@@ -2732,12 +3344,24 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message=""):
             else:
                 summary = "(kein klarer Befund)"
         try:
-            page.screenshot(path=shot_path, full_page=False, timeout=8000)
+            if vault.active:
+                if not mark_secret_fields():
+                    raise RuntimeError("mask")
+                page.screenshot(path=shot_path, full_page=False, timeout=8000,
+                                mask=[page.locator(SECRET_MASK_SELECTOR)], mask_color=SECRET_MASK_COLOR)
+            else:
+                page.screenshot(path=shot_path, full_page=False, timeout=8000)
         except Exception:
             shot_path = None
         ctx.close()
         browser.close()
 
+    # 0.8.56: nichts, was die Person eingegeben hat, verlaesst den Auftrag (Ergebnis, Chat, Datenbank).
+    summary = vault.redact(summary)
+    steps = [vault.redact(item) for item in steps]
+    sources = [vault.redact(item) for item in sources]
+    notes = [dict(item, **{key: vault.redact(item.get(key)) for key in ("text", "url", "title", "host") if key in item})
+             for item in notes]
     return summary, steps, shot_path, sources, notes
 
 
@@ -2807,10 +3431,15 @@ def process_job(conn, cfg, job, log):
             page_url=page_url, frame_label=frame_label,
         )
 
+    # 0.8.56: Werte der Person (Anmeldung, Uebernahme) bleiben nur fuer diesen Auftrag im Speicher
+    # und werden in allem geschwaerzt, was den Browser verlaesst.
+    vault = handoff.SecretVault()
+    person = DbHandoff(conn, cfg, job, log)
     try:
         original_user_message = browse_original_user_message(conn, job)
         summary, steps, shot, sources, notes = run_browse(
-            job_cfg, job, log, push_frame=jframe, say=say, user_message=original_user_message
+            job_cfg, job, log, push_frame=jframe, say=say, user_message=original_user_message,
+            handoff_io=person, vault=vault,
         )
         say(f"{name} formuliert die Antwort", "think")
         # Ergebnis in Maras Stimme. Kein eigener System-Text: ihr Modelfile bestimmt die Persona.
@@ -2829,8 +3458,8 @@ def process_job(conn, cfg, job, log):
             report = clean_report(call_with_heartbeat(
                 lambda: ollama_chat(
                     job_cfg, "",
-                    report_prompt(job["goal"], summary, sources, name, channel == "console",
-                                  notes=notes, user_message=original_user_message),
+                    vault.redact(report_prompt(job["goal"], summary, sources, name, channel == "console",
+                                               notes=notes, user_message=original_user_message)),
                     want_json=False, think=False, timeout=report_timeout,
                 ),
                 on_tick,
@@ -2848,6 +3477,7 @@ def process_job(conn, cfg, job, log):
             # Nur Werkzeugmarker, Denkprotokoll oder nichts: nie eine leere Antwort im Chat.
             log(f"[job {job['id']}] Bericht unbrauchbar, nutze Befund und Notizen.")
             report = fallback_report(summary, notes, sources, channel == "console")
+        report = vault.redact(report)
         insert_ember_message(
             conn,
             cfg,
@@ -2862,9 +3492,13 @@ def process_job(conn, cfg, job, log):
         finish_job(conn, job["id"], "done", result=summary, steps=steps, shot=shot)
         log(f"[job {job['id']}] fertig.")
     except Exception:
-        err = traceback.format_exc()
+        err = vault.redact(traceback.format_exc())
         log(f"[job {job['id']}] FEHLER:\n{err}")
         finish_job(conn, job["id"], "error", error=err[:4000])
+    finally:
+        if person.ready:
+            person.clear()
+        vault.clear()
 
 
 # ----------------------------------------------------------------------------- main
@@ -2911,7 +3545,8 @@ def main():
         f"Report-Timeout={cfg_int(cfg, 'STU_EMBER_BROWSE_REPORT_TIMEOUT', 420, 30, 1800)}s "
         f"Frame-Q={cfg_int(cfg, 'STU_EMBER_BROWSE_FRAME_QUALITY', 45, 25, 75)} "
         f"Frame-TTL={cfg_int(cfg, 'STU_EMBER_BROWSE_FRAME_RETENTION_HOURS', 24, 1, 168)}h "
-        f"Formulare={'an' if cfg_bool(cfg, 'STU_EMBER_BROWSE_FORMS', True) else 'aus'}")
+        f"Formulare={'an' if cfg_bool(cfg, 'STU_EMBER_BROWSE_FORMS', True) else 'aus'} "
+        f"Uebergabe={'an' if handoff.AVAILABLE else 'aus (Python-Paket cryptography fehlt)'}")
 
     # EINE Verbindung fuer alles -> der Ollama-Lock haengt an dieser Session und wird bei
     # Worker-Tod automatisch freigegeben.
@@ -2919,6 +3554,7 @@ def main():
     ensure_jobs_table(conn)
     ensure_steps_table(conn)
     ensure_frames_table(conn)
+    ensure_inputs_table(conn)
     cleanup_browse_frames(conn, cfg)
 
     try:

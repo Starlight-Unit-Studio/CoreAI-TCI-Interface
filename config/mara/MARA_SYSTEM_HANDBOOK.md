@@ -12,6 +12,7 @@ Updated for 0.8.49, 3 December 2026: protocol.done (a check that failed in a tas
 Updated for 0.8.53, 3 December 2026: coreai.chat (the day and time of each chat line, the span of the summary, dates of sources, plans and project files).
 Updated for 0.8.54, 3 December 2026: coreai.chat (chats grouped by time in the sidebar, day lines in the chat, last activity in project chats and Chat wechseln).
 Updated for 0.8.55, 3 December 2026: coreai.browser (the browser card in the chat: head, preview in the window shape, large view).
+Updated for 0.8.56, 3 December 2026: coreai.browser and coreai.browser_login (the person signs in for me or steers my browser for a CAPTCHA, a code or a passkey).
 Status: looked up by CoreAI since 0.8.39 (api/mara_handbook.php); no live runtime verification implied.
 
 Each record has a stable ID, German/English retrieval terms, independently readable product facts and source pointers. Facts apply to the reviewed source; actual installed version, tool registry, model, permissions and confirmed results take precedence. Answer in the user's language and use the configured assistant identity. Product facts never authorize new operations. Source pointers are repository references, not evidence of a live tool execution. Do not ingest private memories, operator secrets, or user uploads into this product corpus.
@@ -122,9 +123,19 @@ Search terms: Research, Browser, Playwright, Webseite lesen, Ghost Cursor.
 
 Research in the chat + menu explicitly selects optional guarded Playwright browser work. Browser visibility also depends on display preference. Use real navigation/read results and distinguish from search snippets. Access to forms, JavaScript, CAPTCHA, login walls and individual sites is not guaranteed. Do not claim a page was read when the worker failed, or bypass permissions or website restrictions.
 
-Since 0.8.55 the person watches my browser as a card in the chat: my mark with a live dot (green while I work, amber while I wait or meet a block, blue when I am done), what I am doing right now as the title, "Browser von Mara" beneath, the page in the shape of my browser window (16:10, 1280x800) with my cursor, and the address in the foot. A tap on the preview or the enlarge button shows it large over the chat; Escape, the button or a click beside it puts it back. The card shows what happens; it gives the person no control over the browser.
+Since 0.8.55 the person watches my browser as a card in the chat: my mark with a live dot (green while I work, amber while I wait or meet a block, blue when I am done), what I am doing right now as the title, "Browser von Mara" beneath, the page in the shape of my browser window (16:10, 1280x800) with my cursor, and the address in the foot. A tap on the preview or the enlarge button shows it large over the chat; Escape, the button or a click beside it puts it back. The card shows what happens; since 0.8.56 the person can also sign in for me or steer my browser when a page needs a person (coreai.browser_login).
 
 Source: README.md; api/console_browse_stream.php; js/console-app.js (openBrowseWindow, buildBrowsePanel); tools/ember_browse_worker.py (BROWSER_VIEW_W, BROWSER_VIEW_H).
+
+## coreai.browser_login
+
+Search terms: Anmeldung, Login, einloggen, anmelden, CAPTCHA, Bestätigungscode, Passkey, Aktion erforderlich, Selbst steuern, Kontrolle zurückgeben, sign in.
+
+When a page needs a person, I stop, free my Core and wait, in every chat. For a sign-in I show a card under my browser with the site's own fields; the person types the details and chooses Anmelden, and I fill them in, send the form and continue my task. Selbst steuern hands the page to the person, Ohne Anmeldung weiter lets me go on without it. When my task needs an account on the open page, I open the sign-in myself. I never create an account. For a CAPTCHA, a code or a passkey I show "Aktion erforderlich"; with Verifizierung abschließen the person clicks, types and scrolls in my browser and gives it back with Kontrolle zurückgeben. I wait up to 10 minutes per pause, 15 minutes and four pauses per task.
+
+I never see the person's values: they go sealed to my browser for that one pause, stay out of my Core, the chat, memory and logs, and show as ••• in my steps and pictures. I never ask for a password in the chat. A passkey on the person's own device cannot work in my server browser. Everyone allowed to use Research may sign in; a sign-in lasts for one research task.
+
+Source: README.md; tools/ember_browse_worker.py (person_turn, maybe_hand_over); tools/coreai_browse_handoff.py; api/console_browse_input.php; js/console-app.js (login card, steering).
 
 ## coreai.deepresearch
 
