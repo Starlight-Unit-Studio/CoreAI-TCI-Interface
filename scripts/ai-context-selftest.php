@@ -38,13 +38,17 @@ ctx_test(str_contains($sourcePreload,"['model'=>$"."model, 'keep_alive'=>0]"),
   'explicit Core switching still unloads the old local model');
 
 // --- Whitelist ---------------------------------------------------------
-$stops = [4096, 8192, 16384, 32768, 65536, 131072];
-ctx_test(coreui_ai_num_ctx_choices() === $stops, 'six slider stops from 4K to 128K');
+// 0.8.61: 4K to 10M, the largest window an open-weight Core is published with today.
+$stops = [4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576, 2097152, 4194304, 8388608, 10485760];
+ctx_test(coreui_ai_num_ctx_choices() === $stops, 'thirteen slider stops from 4K to 10M');
+ctx_test(COREUI_AI_NUM_CTX_STOPS === $stops, 'one list for slider and server');
 foreach ($stops as $n) {
-  ctx_test(coreui_ai_num_ctx_normalise($n) === $n && coreui_ai_num_ctx_normalise((string)$n) === $n,
-    'stop accepted: ' . $n);
+  ctx_test(coreui_ai_num_ctx_normalise($n) === $n && coreui_ai_num_ctx_normalise((string)$n) === $n
+    && coreui_ai_num_ctx_normalise(' ' . $n . ' ') === $n, 'stop accepted: ' . $n);
 }
-foreach ([null, '', false, 0, -4096, 12345, 262144, 4096.5, '4096abc', 'model', [8192], true] as $bad) {
+// Between the stops, above 10M and nine digits stay refused; nothing outside the list reaches Ollama.
+foreach ([null, '', false, 0, -4096, 12345, 262143, 1000000, 10485761, 16777216, 20971520, '104857600',
+  '10485760.0', 4096.5, '4096abc', 'model', [8192], true] as $bad) {
   ctx_test(coreui_ai_num_ctx_normalise($bad) === null, 'invalid window refused: ' . var_export($bad, true));
 }
 
@@ -140,15 +144,18 @@ $layout = coreui_ai_kv_layout($gemma27);
 ctx_test($layout !== null && $layout['global_per_token'] === 10 * 16 * 256 * 2
   && $layout['local_per_token'] === 52 * 16 * 256 * 2 && $layout['window'] === 1024,
   'Gemma 3 rhythm: ten global and fifty two sliding layers');
+// The estimate math is checked on the six stops up to the trained 128K of this Core; the stops
+// above it (0.8.61) follow in their own block below.
+$sixStops = array_slice($stops, 0, 6);
 $base = ['model'=>'gemma3:27b', 'weights_bytes'=>17 * $gib, 'model_info'=>$gemma27,
   'parameters'=>"num_ctx 131072\ntemperature 1", 'loaded'=>null, 'loaded_total'=>0,
-  'mem_available'=>96 * $gib, 'choices'=>$stops];
+  'mem_available'=>96 * $gib, 'choices'=>$sixStops];
 $est = coreui_ai_context_estimate_calc($base);
 ctx_test($est['applicable'] && $est['method'] === 'metadata' && count($est['stops']) === 6, 'six estimated stops');
 $prev = 0.0;
 foreach ($est['stops'] as $i => $stop) {
-  ctx_test($stop['tokens'] === $stops[$i] && $stop['low_gb'] !== null && $stop['high_gb'] >= $stop['low_gb'],
-    'every stop has a range: ' . $stops[$i]);
+  ctx_test($stop['tokens'] === $sixStops[$i] && $stop['low_gb'] !== null && $stop['high_gb'] >= $stop['low_gb'],
+    'every stop has a range: ' . $sixStops[$i]);
   ctx_test($stop['low_gb'] >= $prev, 'estimates grow with the window');
   ctx_test(!$stop['warn'], 'no warning with plenty of memory');
   $prev = $stop['low_gb'];
@@ -202,6 +209,29 @@ ctx_test(coreui_ai_kv_layout($gemma4Pattern)['global_per_token'] === 8 * 8 * 512
 $trained = coreui_ai_context_estimate_calc(['model_info'=>array_merge($gemma27, ['gemma3.context_length'=>32768])] + $base);
 ctx_test(empty($trained['stops'][3]['beyond_model']) && !empty($trained['stops'][4]['beyond_model']),
   'stops above the trained window are marked');
+
+// 0.8.61: all thirteen stops up to 10M get a real number, warn honestly and mark what the Core
+// was not trained for; nothing overflows or is cut off.
+$all = coreui_ai_context_estimate_calc(['choices'=>$stops] + $base);
+ctx_test(count($all['stops']) === 13 && array_column($all['stops'], 'tokens') === $stops, 'thirteen estimated stops');
+$prev = 0.0;
+foreach ($all['stops'] as $i => $stop) {
+  ctx_test(is_float($stop['low_gb']) && is_finite($stop['high_gb']) && $stop['high_gb'] >= $stop['low_gb']
+    && $stop['low_gb'] >= $prev, 'a finite, growing estimate at ' . $stop['tokens']);
+  $prev = $stop['low_gb'];
+  ctx_test(empty($stop['beyond_model']) === ($stop['tokens'] <= 131072), 'trained 128K, beyond marked at ' . $stop['tokens']);
+}
+ctx_test(!$all['stops'][5]['warn'] && $all['stops'][12]['warn'] && $all['stops'][12]['low_gb'] > 96,
+  '10M on 96 GB warns, 128K does not');
+$llama = ['general.architecture'=>'llama4', 'llama4.block_count'=>48, 'llama4.attention.head_count'=>40,
+  'llama4.attention.head_count_kv'=>8, 'llama4.attention.key_length'=>128, 'llama4.attention.value_length'=>128,
+  'llama4.context_length'=>10485760, 'llama4.embedding_length'=>5120];
+$scout = coreui_ai_context_estimate_calc(['model'=>'llama4:scout', 'model_info'=>$llama, 'parameters'=>"num_ctx 10485760",
+  'choices'=>$stops, 'mem_available'=>4096 * $gib] + $base);
+ctx_test($scout['method'] === 'metadata' && $scout['stops'][12]['low_gb'] > 1000
+  && empty($scout['stops'][12]['beyond_model']) && !$scout['stops'][12]['warn'],
+  'a Core trained for 10M is estimated (terabytes), not marked at 10M; enough memory, no warning');
+ctx_test($scout['default_context'] === 10485760, 'an eight-digit num_ctx in the Modelfile is the Core-Standard');
 $fallback = coreui_ai_context_estimate_calc(['parameters'=>'', 'loaded'=>['size'=>18 * $gib,
   'size_vram'=>0, 'context_length'=>4096]] + $base);
 ctx_test($fallback['default_context'] === 4096, 'without Modelfile value the loaded window is the default');

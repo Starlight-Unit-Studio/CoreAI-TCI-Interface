@@ -1,6 +1,6 @@
 # CoreAI: TCI Interface: User Handbook
 
-Starlight Unit Studios | Product behavior verified against source 0.8.33 (25 November 2026), updated for source 0.8.59 (4 December 2026)
+Starlight Unit Studios | Product behavior verified against source 0.8.33 (25 November 2026), updated for source 0.8.61 (4 December 2026)
 
 This handbook explains how to use CoreAI: TCI Interface on a phone or desktop, from your first chat to research, development, personalization and administration. It describes the source version, not the installed state of your server. Some functions depend on your account, selected Core, enabled services, hardware or licenses. English interface labels are used throughout; the English UI is still in beta.
 
@@ -36,6 +36,8 @@ Thinking is a separate, model-dependent control. Some Cores support named effort
 ### Context and performance
 
 The context indicator and guided context-window setting describe how much text the selected Core can work with. They are not a measure of all stored messages, knowledge or memory. Long chats, retrieved documents, attachments and tool results consume context. Ask Mara to focus on relevant sections, or start a new chat with a useful summary if necessary. Model residency is separate from chat history: a resident model does not remember every earlier prompt indefinitely.
+
+Choose the context window in Settings > AI profile: thirteen steps from 4K to 10M tokens, or Use Core default. Each step shows an estimated memory need for the selected Core, warns when it may not fit and marks steps above the window the Core was trained for. Nothing is locked, but a window that does not fit into memory can make the Core fail to load or become very slow; windows of 1M tokens and more need hundreds of gigabytes to terabytes. The owner may offer fewer steps on a server or for an account. Cloud Cores keep the provider's window.
 
 Local model calls are serialized across CoreAI. An active Core normally remains loaded until a different local Core is needed or the operator changes the policy. Waiting for another model call, loading a large model or processing a long context can cause delays. This is not by itself a failed run.
 

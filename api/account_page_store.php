@@ -154,7 +154,9 @@ function coreui_plan_catalog(array $ctxChoices): array {
   return $out;
 }
 
+/** "128K", "1M", "10M" (pure); 0.8.61: whole millions of tokens as M. */
 function coreui_plan_ctx_label(int $n): string {
+  if ($n >= 1048576 && $n % 1048576 === 0) return (string)intdiv($n, 1048576) . 'M';
   return (string)(int)round($n / 1024) . 'K';
 }
 

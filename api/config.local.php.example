@@ -33,6 +33,10 @@ define('STU_EMBER_UNVERIFIED_TUNING_ENABLED', false);
 // define('STU_EMBER_REPEAT_PENALTY', 1.18);
 // define('STU_EMBER_REPEAT_LAST_N', 96);
 
+// Highest context window the AI profile offers (default 10485760 = 10M; for example 131072
+// keeps every account at 128K or below). Admin Core can lower it further per account.
+// define('STU_EMBER_NUM_CTX_MAX', 131072);
+
 define('STU_EMBER_TIMEOUT', 600);
 define('STU_EMBER_TIMEOUT_RETRY', 600);
 define('STU_EMBER_MAX_REPLY_CHARS', 60000);

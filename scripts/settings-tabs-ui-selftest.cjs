@@ -49,7 +49,9 @@ function server(level) {
         policies: {3: {tools: {web: true, browse: true, python: false}, daily_messages: 40, max_num_ctx: 16384, used_today: 12, storage_mb: null}},
         // 0.7.28: storage: Lena uses 1,5 GB, the limit for all accounts is 20 GB.
         storage_used: {3: 1610612736}, storage_limit_mb: 20480, storage_ready: true,
-        tools: {web: true, browse: false, python: true}, policy_ready: true, ctx_choices: [4096, 8192, 16384, 32768, 65536, 131072],
+        tools: {web: true, browse: false, python: true}, policy_ready: true,
+        // 0.8.61: the server offers 4K to 10M.
+        ctx_choices: [4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576, 2097152, 4194304, 8388608, 10485760],
         // 0.6.86: plans per account (Lena has none yet) and what each template writes.
         plans: {}, plan_ready: true, plan_catalog: {
           free: {label: 'Free', policy: {tools: {web: true, browse: false, python: false, image: false}, daily_messages: null, max_num_ctx: 8192}},
@@ -414,7 +416,8 @@ const smallText = page => page.evaluate(() => {
     assert.equal(await page.inputValue('.user-edit-row input[type="number"]'), '40');
     assert.equal(await page.inputValue('.user-edit-row select:not(.user-plan-select)'), '16384');
     assert.deepEqual(await page.$$eval('.user-edit-row select:not(.user-plan-select) option', o => o.map(x => x.textContent)),
-      ['ohne Grenze', 'bis 4K', 'bis 8K', 'bis 16K', 'bis 32K', 'bis 64K', 'bis 128K']);
+      ['ohne Grenze', 'bis 4K', 'bis 8K', 'bis 16K', 'bis 32K', 'bis 64K', 'bis 128K', 'bis 256K', 'bis 512K',
+        'bis 1M', 'bis 2M', 'bis 4M', 'bis 8M', 'bis 10M']);
     // 0.7.28: Speicher (GB): empty follows the limit for all accounts, the used space is shown.
     const storageField = '.user-edit-row input[type="number"][max="10240"]';
     assert.equal(await page.inputValue(storageField), '');

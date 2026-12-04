@@ -27,6 +27,8 @@
   }
   function shortTokens(value) {
     var n = Math.max(0, Number(value) || 0);
+    // 0.8.61: windows up to 10M tokens read as "10,5M", not "10485,8k".
+    if (n >= 1000000) return String(Math.round(n / 100000) / 10).replace('.', ',') + 'M';
     if (n >= 1000) return String(Math.round(n / 100) / 10).replace('.', ',') + 'k';
     return String(Math.round(n));
   }

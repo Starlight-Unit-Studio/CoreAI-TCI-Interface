@@ -238,7 +238,9 @@
   }
 
   function ctxLabel(n) {
-    return Math.round(Number(n) / 1024) + 'K';
+    n = Number(n) || 0;
+    if (n >= 1048576 && n % 1048576 === 0) return (n / 1048576) + 'M';
+    return Math.round(n / 1024) + 'K';
   }
 
   function policyOf(user) {

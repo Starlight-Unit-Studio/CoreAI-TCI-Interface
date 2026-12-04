@@ -4673,7 +4673,7 @@ function ember_ollama_ps_context(string $model): ?int {
 
 /** "num_ctx 65536" from the parameters text that /api/show returns. */
 function ember_ollama_parameters_num_ctx(string $parameters): ?int {
-  if (preg_match('~(?m)^\s*num_ctx\s+(\d{3,7})\s*$~', $parameters, $m) !== 1) return null;
+  if (preg_match('~(?m)^\s*num_ctx\s+(\d{3,8})\s*$~', $parameters, $m) !== 1) return null;
   $ctx = (int)$m[1];
   return $ctx >= 256 ? $ctx : null;
 }

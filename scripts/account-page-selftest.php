@@ -32,6 +32,15 @@ foreach (['admin', 'mara', 'coreai', 'inhaber', 'root', 'terra-net'] as $reserve
 // --- Plans: templates fitted to the server ---------------------------------------------------------------
 $full = [4096, 8192, 16384, 32768, 65536, 131072];
 $cat = coreui_plan_catalog($full);
+// 0.8.61: windows in whole millions read as M; the server offers up to 10M.
+a_test(coreui_plan_ctx_label(8192) === '8K' && coreui_plan_ctx_label(131072) === '128K' && coreui_plan_ctx_label(524288) === '512K'
+  && coreui_plan_ctx_label(1048576) === '1M' && coreui_plan_ctx_label(10485760) === '10M', 'window labels K and M');
+$stops10m = [4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576, 2097152, 4194304, 8388608, 10485760];
+$cat10m = coreui_plan_catalog($stops10m);
+$proWords = coreui_plan_features($cat10m['pro']['policy'], $stops10m);
+a_test($cat10m['plus']['policy']['max_num_ctx'] === 65536 && $cat10m['pro']['policy']['max_num_ctx'] === null
+  && $proWords[count($proWords) - 1] === 'Größtes Kontextfenster dieses Servers (10M)',
+  'Pro names the 10M window, the smaller plans keep theirs');
 a_test(array_keys($cat) === ['free', 'go', 'plus', 'pro'], 'four plans in order');
 a_test(array_column($cat, 'label') === ['Free', 'Go', 'Plus', 'Pro'], 'plan names');
 a_test($cat['free']['policy'] === ['tools' => ['web' => true, 'browse' => false, 'python' => false, 'image' => false], 'daily_messages' => null, 'max_num_ctx' => 8192], 'Free writes');

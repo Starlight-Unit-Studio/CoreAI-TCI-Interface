@@ -74,7 +74,10 @@ context_test(ember_ollama_context_window('gemma4:e4b') === 65536,
 // /api/show when the model is not loaded. CoreAI never writes it.
 context_test(ember_ollama_parameters_num_ctx("temperature 1\ntop_k 64\nnum_ctx 65536\ntop_p 0.95") === 65536
   && ember_ollama_parameters_num_ctx("temperature 1\ntop_k 64") === null
-  && ember_ollama_parameters_num_ctx("num_ctx -1") === null,
+  && ember_ollama_parameters_num_ctx("num_ctx -1") === null
+  // 0.8.61: a Modelfile with an eight-digit window (10M) is read, nine digits are not a window.
+  && ember_ollama_parameters_num_ctx("num_ctx 10485760") === 10485760
+  && ember_ollama_parameters_num_ctx("num_ctx 104857600") === null,
   'num_ctx must be read from the Modelfile parameters only when it is a real size');
 
 // 2. Budget: generous for cloud, output room first for a small local window.

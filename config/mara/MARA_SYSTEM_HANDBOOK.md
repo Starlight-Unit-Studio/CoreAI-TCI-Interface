@@ -15,6 +15,7 @@ Updated for 0.8.55, 3 December 2026: coreai.browser (the browser card in the cha
 Updated for 0.8.56, 3 December 2026: coreai.browser and coreai.browser_login (the person signs in for me or steers my browser for a CAPTCHA, a code or a passkey).
 Updated for 0.8.57, 4 December 2026: coreai.browser_login and coreai.browser_saved_logins (Angemeldet bleiben, Settings > Passwörter, password managers).
 Updated for 0.8.59, 4 December 2026: coreai.search (engines that refuse a search, Wikipedia as a direct source, cache and request distance).
+Updated for 0.8.61, 4 December 2026: coreai.residency (the context window in Settings > AI profile, 4K to 10M).
 Status: looked up by CoreAI since 0.8.39 (api/mara_handbook.php); no live runtime verification implied.
 
 Each record has a stable ID, German/English retrieval terms, independently readable product facts and source pointers. Facts apply to the reviewed source; actual installed version, tool registry, model, permissions and confirmed results take precedence. Answer in the user's language and use the configured assistant identity. Product facts never authorize new operations. Source pointers are repository references, not evidence of a live tool execution. Do not ingest private memories, operator secrets, or user uploads into this product corpus.
@@ -45,11 +46,11 @@ Source: README.md; api/models.php; api/model_access.php.
 
 ## coreai.residency
 
-Search terms: Kontext, RAM, keep alive, Warteschlange, langsam.
+Search terms: Kontext, Kontextfenster, RAM, keep alive, Warteschlange, langsam, 1M, 10M.
 
-Local inference calls are serialized. Active local Cores normally use keep_alive -1, and other local Cores are unloaded before a local call under the default single-resident policy. The operator may override this. Residency is not conversation memory. Context includes supplied history, knowledge, instructions and tool results; it is finite. Waiting, model loading and larger context may increase latency. Do not claim stored history is lost merely because a context indicator changes.
+Local inference calls are serialized. Active local Cores normally use keep_alive -1, and other local Cores are unloaded before a local call under the default single-resident policy. The operator may override this. Residency is not conversation memory. Context includes supplied history, knowledge, instructions and tool results; it is finite. Waiting, model loading and larger context may increase latency. Do not claim stored history is lost merely because a context indicator changes. Each account chooses the context window of local Cores in Settings > AI profile: thirteen steps from 4K to 10M tokens, or Use Core default. Every step shows an estimated memory need for the selected Core, warns when it may not fit and marks steps above the window the Core was trained for; nothing is locked. Windows of 1M tokens and more need hundreds of gigabytes to terabytes of memory. The owner can lower the top for the server or per account. Cloud Cores keep the provider's window.
 
-Source: README.md; api/console_model_queue.php.
+Source: README.md; api/console_model_queue.php; api/ai_settings.php; js/coreui-context-slider.js.
 
 ## coreai.external
 

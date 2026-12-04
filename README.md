@@ -10,7 +10,7 @@
 
 **TCI Cores are defaults, not an exclusive model requirement.** CoreAI supports other compatible Ollama models, including **language models from Hugging Face that have been installed through Ollama**. The owner can select installed models and grant access to individual models for other accounts. Model format, capabilities and permissions still matter. No separate application framework needs to be installed.
 
-**Current source version: `0.8.60`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
+**Current source version: `0.8.61`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
 
 **Animated chat companion:** Mara's OpenPet v2 Pet uses distinct work, waiting, review, completion, failure and interaction animations; tap to wave, double tap to jump, drag for directional movement, and (on desktop) move the pointer nearby for idle gaze. Other compatible Pet formats remain supported.
 
@@ -175,6 +175,7 @@ This is an inventory of **implemented, user-facing functions**, not a claim that
 - Choose native angular CoreAI or optional SoftGlass; configure **system/light/dark**, colors, typography, contrast, motion and chat width.
 - The sign-in page shows the Terra-Net panorama with Mara in her cockpit: she greets the visitor for the local time of day, a short console shows whether the page arrived over an encrypted connection (HTTPS), and four tiles name what CoreAI can do (projects, images, research, voice). On a phone Mara appears as an avatar above the sign-in card. The page follows the light/dark mode, the interface language and reduced motion, and reveals nothing about the server before sign-in.
 - Personalize the assistant using **seven base writing styles**, formatting, instructions, name/portrait and image references.
+- Choose the **context window** for local Cores under **Settings > AI profile**: thirteen steps from 4K to 10M tokens (10M is the largest window an open-weight Core is published with today), or **Use Core default**. Each step shows an estimated memory need for the selected Core, warns when it may not fit and marks steps above the window the Core was trained for; nothing is locked. The owner can lower the top for the whole server with `STU_EMBER_NUM_CTX_MAX` in `api/config.local.php`, or per account in **Admin Core**. Cloud Cores keep the provider's window.
 - Configure voice, keyboard shortcuts, interface language (English is **beta**) and a separate German/English default answer language.
 - View account profile, activity history, token totals, tool usage, storage and plan/usage analytics.
 
@@ -348,7 +349,7 @@ The interactive script asks for `COREAI UNINSTALL`. Preview without changes: `su
 
 **CPU-only is the baseline.** CoreAI is designed to operate on a Linux root server **without a dedicated GPU or VRAM**. CPU performance, system RAM and SSD/NVMe storage matter more than a graphics card for the standard deployment.
 
-These configurations are **planning guidelines, not benchmarks or guarantees**. They assume one locally active Ollama model in roughly 4-bit quantization and a relatively short 4K-8K token context. Much larger contexts, such as 131K tokens, can increase memory requirements substantially.
+These configurations are **planning guidelines, not benchmarks or guarantees**. They assume one locally active Ollama model in roughly 4-bit quantization and a relatively short 4K-8K token context. Much larger contexts, such as 131K tokens, can increase memory requirements substantially; windows of 1M tokens and more, which the AI profile offers up to 10M, need hundreds of gigabytes to terabytes. The AI profile shows the estimate for the selected Core at every step.
 
 | CPU-only profile | System RAM | CPU | Available SSD/NVMe space | Intended use |
 | --- | --- | --- | --- | --- |
