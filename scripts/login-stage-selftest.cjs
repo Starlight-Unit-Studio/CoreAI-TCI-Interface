@@ -201,6 +201,7 @@ function serve(context, calls, layout) {
         assert.equal(await page.locator('.login-mara').isVisible(),false);
         assert.equal(await page.locator('.login-features').isVisible(),false);
         assert.equal(await page.locator('.login-stage-head').isVisible(),false);
+        await page.locator('.login-classic-brand').waitFor({state:'visible',timeout:5000});
         assert.equal(await page.locator('.login-classic-brand').isVisible(),true,JSON.stringify(await page.locator('.login-classic-brand').evaluate(el=>({box:el.getBoundingClientRect().toJSON(),display:getComputedStyle(el).display,visibility:getComputedStyle(el).visibility,root:document.documentElement.outerHTML.slice(0,200),parent:el.parentElement.className})))) ;
         assert.equal(await page.locator('.studio-mark-login .logo').isVisible(),true);
         const card=await box(page,'.login-card');
