@@ -57,7 +57,12 @@ TESTS (IN DIESER SITZUNG AUSGEFUEHRT)
   terminal-language-selftest.py, branding-license-selftest.py, cache-bust.py --verify,
   version-merge-check.py --base-version 0.8.57 (PASS), tci-language-selftest.cjs,
   terran-terminology-selftest.cjs, node --check des Tests, YAML des Workflows: OK.
-- Gesamte lokale Suite: laeuft; das Ergebnis folgt in diesem Abschnitt.
+- Gesamte lokale Suite (242 Selbsttests, ohne Datenbank): 239 OK, 3 nicht OK, alle drei
+  wie bei 0.8.56 und 0.8.57 nur wegen dieser Umgebung: browse-image-selftest.py (kein
+  Playwright im System-Python; mit der venv OK), image-service-selftest.py (posix_spawn
+  ohne setsid), python-worker-selftest.php (braucht Datenbank und laufenden
+  Python-Worker).
+- Nicht hier testbar: der vollstaendige Compose- und Native-Preflight auf dem Server.
 
 HANDBUECHER
 - Benutzerhandbuch und Maras Handbuch unveraendert: Die Korrektur stellt nur das
