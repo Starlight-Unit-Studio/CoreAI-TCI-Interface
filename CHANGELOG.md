@@ -1,5 +1,11 @@
 # CoreAI: TCI Interface
 
+## 0.8.67 - 04.12.2026
+
+- **Validate document follow-up decisions:** After a document tool result, the existing work loop now classifies the next response before accepting a final answer. The shared parser recognizes unquoted reserved document syntax even when the colon/JSON is missing, so placeholder-like control output cannot fall through as public planning prose or another tool. Legitimate public answers and quoted explanations retain their existing behavior through the normal public sanitizer.
+- **Bounded correction and honest interruption:** A completed invalid model decision can be corrected once using the existing prompt and verified next cursor. No read is replayed or inferred from prose. Cancellation, failed/refused/incomplete transport and rate limits do not trigger this correction. A second invalid decision ends the run as interrupted, retains actual source coverage and uses the existing terminal return path; generic text continuation cannot restart that stopped decision. Existing ownership, revision, extraction, cancellation and repeated-request protections remain.
+- **Verification:** New follow-up regressions are registered and invoked in both preflights and unconditional CI. A 358,130-character fixture reproduces failure after three reads and verifies exact-once recovery through all 36 ranges for local/external completion metadata. Real PDF/DOCX read-through tests also inject the failure after three ranges through synchronous and streaming first-tool entrypoints. Unrecoverable decisions, private-only output, truncated decisions, cancellation, provider failures and legitimate English/German prose are covered. No live model or target-host acceptance is claimed.
+
 ## 0.8.66 - 04.12.2026
 
 - **Document requests execute with normal formatting:** One shared protocol parser now drives document-call recognition, agent dispatch, first streaming-decision handoff and public-output filtering. It accepts spaces around the marker, multiline JSON and plain narration before a terminal document block. JSON strings and escapes are scanned as data, so braces, brackets and tool examples inside search terms or notes cannot become other actions. Document classification also precedes the generic native/progress guard during first-decision handoff.

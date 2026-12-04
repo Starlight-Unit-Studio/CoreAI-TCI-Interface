@@ -148,12 +148,12 @@ try {
     $before=$turn%2===0 ? "Ich lese jetzt die gespeicherten Textabschnitte. 😅\n\n" : '';
     return $before."[ DOKUMENT:\n".json_encode($request,$turn%2===0?JSON_UNESCAPED_UNICODE:JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE).' ]';
   };
-  foreach([$docId,$pdfId] as $sourceId) foreach([false,true] as $streaming) {
+  foreach([$docId,$pdfId] as $sourceId) foreach([false,true] as $streaming) foreach([false,true] as $badFollowup) {
     $initial=$format(['id'=>$sourceId,'offset'=>0],0);
     $allowed=['document','pfile_write','pfile_edit','prun'];
     $first=$streaming?ember_agent_loop_first_tool($initial,$allowed):coreui_agent_next_tool($initial,$allowed);
     doc_test($first!==null&&$first['tool']==='document','formatted sync/SSE first decision selects original attachment');
-    $joined='';$lastRange=[];$reads=0;$followups=0;$middleSeen=false;
+    $joined='';$lastRange=[];$reads=0;$followups=0;$middleSeen=false;$invalidInjected=false;
     $dispatch=function(array $operation) use($pdo,$session,&$joined,&$lastRange,&$reads,&$middleSeen): array {
       $result=ember_agent_run_tool($pdo,$operation,'console',7,$session,0,0);
       doc_test(is_array($result)&&$result['state']==='success','formatted call actually executes through shared scoped dispatcher');
@@ -163,14 +163,19 @@ try {
       if(str_contains($lastRange['text'],'ONLY_IN_THE_MIDDLE_432')) $middleSeen=true;
       return $result;
     };
-    $continue=function(string $prompt) use(&$lastRange,&$followups,$format): string {
+    $continue=function(string $prompt) use(&$lastRange,&$followups,$format,&$reads,$badFollowup,&$invalidInjected): string {
       $followups++;
+      if ($badFollowup && $reads===3 && !$invalidInjected) { $invalidInjected=true; return '[ DOKUMENT... ] Internal marker-planning output instead of a decision.'; }
       return $lastRange['next']!==null?$format($lastRange['next']+['notes'=>'Verified working summary'],$followups):'The original source text was read in consecutive verified sections.';
     };
     $completed=coreui_agent_loop_run($initial,$first,'Base',$allowed,0,$continue,$dispatch,static function(...$args): void {},static fn():bool=>false);
     $original=coreui_documents_source(coreui_documents_rows($pdo,7,$session,$sourceId)[0])['text'];
     doc_test($joined===$original&&$middleSeen,'formatted sync/SSE decisions read the entire real PDF/DOCX including its middle');
+    if (!$badFollowup) {
     doc_test($reads===$completed['steps']&&$followups===$reads,'first streaming decision is reused and every source range executes exactly once');
+    } else {
+      doc_test($invalidInjected&&$reads===$completed['steps']&&$followups===$reads+1,'real PDF/DOCX continuation corrects one invalid decision after three reads without repeating any source range');
+    }
     doc_test(str_contains($completed['out'],'vollstaendig abschnittsweise bereitgestellt')&&!str_contains($completed['out'],'DOKUMENT')&&!str_contains($completed['out'],$sourceId),'final answer contains verified source coverage and no raw tool payload');
   }
   $wrongOwner=ember_agent_run_tool($pdo,ember_agent_loop_first_tool($format(['id'=>$docId],0),['document']),'console',8,$session,0,0);

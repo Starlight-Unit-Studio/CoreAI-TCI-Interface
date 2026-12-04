@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.66: shared document protocol parsing and verified read-through.
+# CoreAI: TCI Interface 0.8.67: document follow-up validation and safe continuation.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -101,6 +101,7 @@ UI_FILES=(
   scripts/operations-selftest.php
   scripts/document-tools-selftest.php
   scripts/document-protocol-selftest.php
+  scripts/document-followup-selftest.php
   scripts/operations-ui-selftest.cjs
   scripts/ensure-generator-core.py
   scripts/uninstall.sh
@@ -1974,7 +1975,15 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     fail "Document protocol self-test: ${document_protocol_test:-Unknown error}"
   fi
 
+  document_followup_test=''
+  if document_followup_test="$(compose exec -T php php scripts/document-followup-selftest.php 2>&1)"; then
+    ok 'Document follow-up: validated decisions, exact-once continuation and safe interruption verified.'
+  else
+    fail "Document follow-up self-test: ${document_followup_test:-Unknown error}"
+  fi
+
   document_test=''
+
 
   if document_test="$(compose exec -T php php scripts/document-tools-selftest.php 2>&1)"; then
     ok 'Document tools: PDF/DOCX source reading, search, ownership, revision and bounded extraction verified.'

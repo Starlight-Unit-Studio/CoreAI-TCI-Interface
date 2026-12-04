@@ -886,6 +886,31 @@ function coreui_agent_empty_followup_retryable(array $status): bool {
     && in_array($reason, ['', 'stop', 'length'], true);
 }
 
+/** A document decision may be corrected only after a completed model response. */
+function coreui_agent_document_call_complete(array $report): bool {
+  if ($report === []) return true; // Offline callers without a provider-report callback.
+  $code = (int)($report['http_code'] ?? 0);
+  return $code >= 200 && $code < 300 && !empty($report['transport_ok'])
+    && !empty($report['done_seen']) && !empty($report['done'])
+    && (int)($report['curl_errno'] ?? 0) === 0
+    && in_array((string)($report['done_reason'] ?? ''), ['', 'stop', 'length'], true);
+}
+
+/** Classify post-document output before treating anything as a public answer. */
+function coreui_agent_document_decision(string $reply, array $allowed, array $report, callable $public): array {
+  $invalid = static fn(string $shape): array => ['kind'=>'invalid','tool'=>null,'text'=>'','shape'=>$shape];
+  if (!coreui_agent_document_call_complete($report)) return $invalid('model_incomplete');
+  if (coreui_task_output_cut($report)) return $invalid('output_truncated');
+  $tool = coreui_agent_next_tool($reply,$allowed);
+  if ($tool !== null) return ['kind'=>'action','tool'=>$tool,'text'=>'','shape'=>''];
+  if (coreui_documents_attempt($reply)) return $invalid('document_marker_invalid');
+  $decision = coreui_task_decision($reply, static fn(string $s): ?array => null);
+  if ($decision['kind'] === 'invalid' && $decision['shape'] !== 'prose_only') return $decision;
+  $text = trim($public(in_array($decision['kind'], ['done','blocked'], true) ? $decision['text'] : $reply));
+  if ($text === '') return $invalid('empty_or_private');
+  return ['kind'=>$decision['kind'] === 'blocked' ? 'blocked' : 'answer','tool'=>null,'text'=>$text,'shape'=>''];
+}
+
 /** Whitelist bounded, nonsecret API metadata for public technical events. */
 function coreui_agent_empty_followup_meta(array $report, int $step): array {
   $provider = (string)($report['provider'] ?? '');
@@ -1354,6 +1379,38 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
     }
     $next = $callModel($prompt);
     $out = (is_string($next) && trim($next) !== '') ? $next : '';
+    if (!$projectWorkflow && $documentSteps > 0) {
+      $report = $modelReport !== null ? $modelReport() : [];
+      if (!is_array($report)) $report = [];
+      $decision = coreui_agent_document_decision($out,$allowed,$report,$publicReply);
+      if ($decision['kind'] === 'invalid') {
+        $record('model','info','Dokument-Folgeentscheidung unvollstaendig',
+          ['reason'=>'document_decision_invalid','step'=>$used,'error_type'=>$decision['shape']]);
+        if (!$cancelled() && coreui_agent_document_call_complete($report)) {
+          // Correct the decision once using the already verified source result
+          // and its next cursor. Never replay a read or infer one from prose.
+          $repairPrompt = $prompt . "\n\nDOKUMENT-FOLGEENTSCHEIDUNG: Die letzte Ausgabe war kein gueltiger naechster Schritt. "
+            . "Gib genau einen vollstaendigen autorisierten Werkzeugblock mit echtem JSON aus, wenn noch Text fehlt. "
+            . "Nutze dabei den next-Cursor aus dem bestaetigten Ergebnis. Leerzeichen und Zeilenumbrueche sind erlaubt. "
+            . "Sonst gib die wirkliche Antwort oder einen konkreten Hinderungsgrund aus. "
+            . "Keine Platzhalter, Formatueberlegungen oder internen Planungen. Wiederhole keinen bereits gelesenen Bereich.";
+          $repair = $callModel($repairPrompt);
+          $out = is_string($repair) ? trim($repair) : '';
+          $report = $modelReport !== null ? $modelReport() : [];
+          $decision = coreui_agent_document_decision($out,$allowed,is_array($report)?$report:[],$publicReply);
+        }
+      }
+      if ($cancelled()) { $stopReason='cancelled'; break; }
+      if ($decision['kind'] === 'invalid' || $decision['kind'] === 'blocked') {
+        $stopReason = $decision['kind'] === 'blocked' ? 'document_blocked' : 'document_decision_invalid';
+        $out = $decision['kind'] === 'blocked' ? $decision['text']
+          : 'Ich konnte nach dem Lesen keinen gueltigen naechsten Schritt oder eine sichere Antwort erzeugen. Das Weiterlesen ist unterbrochen; die Dokumentlektuere ist noch nicht abgeschlossen.';
+        $record('model','error','Dokumentlektuere ohne gueltigen Abschluss unterbrochen',
+          ['reason'=>$stopReason,'step'=>$used,'error_type'=>$decision['shape']]);
+        break;
+      }
+      if ($decision['kind'] === 'answer') { $out=$decision['text']; $tool=null; break; }
+    }
     if ($repairingRepeatedReads && !$cancelled()) {
       $readDecision = coreui_task_decision($out, static fn(string $r): ?array => coreui_agent_next_tool($r,$allowed));
       $nextTool = $readDecision['tool'] ?? [];
@@ -1621,6 +1678,9 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
     if (in_array($framed['kind'], ['done', 'blocked'], true) && trim($framed['text']) !== '') $out = $framed['text'];
   }
   if ($out !== '') $out .= coreui_documents_coverage($steps);
+  $documentTerminal = str_starts_with($stopReason,'document_')
+    || ($stopReason === 'cancelled' && ($documentSteps > 0 || ($tool['tool'] ?? '') === 'document'));
+  if (str_starts_with($stopReason,'document_')) $taskOutcome='interrupted';
   return ['out'=>$out !== '' ? $out : null, 'browse'=>null, 'steps'=>count($steps), 'prompt'=>$prompt,
-    'outcome'=>$taskOutcome, 'reason'=>$stopReason];
+    'outcome'=>$taskOutcome, 'reason'=>$stopReason, 'terminal'=>$documentTerminal];
 }

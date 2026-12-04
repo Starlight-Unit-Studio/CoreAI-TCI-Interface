@@ -67,6 +67,8 @@ jobs:
           php -l scripts/document-tools-selftest.php
           php -l scripts/document-protocol-selftest.php
           php scripts/document-protocol-selftest.php
+          php -l scripts/document-followup-selftest.php
+          php scripts/document-followup-selftest.php
           php -d memory_limit=128M scripts/document-tools-selftest.php
           php -d memory_limit=512M scripts/stabilize-security-selftest.php
           php scripts/operations-selftest.php

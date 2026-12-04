@@ -35,7 +35,7 @@ function coreui_documents_request(string $input): array {
  */
 function coreui_documents_parse(string $reply): array {
   $plain = $reply;
-  $token = '#```[\s\S]*?(?:```|\z)|~~~[\s\S]*?(?:~~~|\z)|(?<!`)(?<ticks>`+)[^\r\n]*?\k<ticks>(?!`)|(?m:^[ \t]*>[^\r\n]*)|\[COREUI_PUBLIC_PROGRESS\][^\r\n]*\[/COREUI_PUBLIC_PROGRESS\]|(?<document>\[[ \t\r\n]*DOKUMENT[ \t\r\n]*:)#iu';
+  $token = '#```[\s\S]*?(?:```|\z)|~~~[\s\S]*?(?:~~~|\z)|(?<!`)(?<ticks>`+)[^\r\n]*?\k<ticks>(?!`)|(?m:^[ \t]*>[^\r\n]*)|\[COREUI_PUBLIC_PROGRESS\][^\r\n]*\[/COREUI_PUBLIC_PROGRESS\]|(?<document>\[[ \t\r\n]*DOKUMENT\b)#iu';
   $markers = [];
   $scan = 0;
   $length = strlen($reply);
@@ -52,11 +52,14 @@ function coreui_documents_parse(string $reply): array {
     $start = $m[0][1];
     $at = $start + strlen($m[0][0]);
     while ($at < $length && str_contains(" \t\r\n", $reply[$at])) $at++;
+    $colon = ($reply[$at] ?? '') === ':';
+    if ($colon) $at++;
+    while ($at < $length && str_contains(" \t\r\n", $reply[$at])) $at++;
     $jsonStart = $at;
     $jsonEnd = null;
     $depth = 0;
     $quoted = $escaped = false;
-    if (($reply[$at] ?? '') === '{') {
+    if ($colon && ($reply[$at] ?? '') === '{') {
       for (; $at < min($length, $jsonStart + COREUI_DOCUMENT_REQUEST_BYTES); $at++) {
         $char = $reply[$at];
         if ($quoted) {
