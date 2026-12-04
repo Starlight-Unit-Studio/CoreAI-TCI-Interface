@@ -76,7 +76,8 @@ async function browser() {
     await page.emulateMedia({reducedMotion:'no-preference'});
     await page.waitForFunction(()=>getComputedStyle(document.querySelector('.coreui-system-ticker-text')).animationIterationCount==='infinite');
     assert.equal(await page.locator('.coreui-system-ticker-text').evaluate(n=>getComputedStyle(n).animationIterationCount),'infinite');
-    await page.evaluate(()=>document.documentElement.classList.add('pref-reduced-motion'));
+    await page.evaluate(()=>window.CoreUIPreferences.save(Object.assign({}, window.CoreUIPreferences.load(), {motionMode:'on'})));
+    await page.waitForFunction(()=>getComputedStyle(document.querySelector('.coreui-system-ticker-text')).paddingLeft==='12px');
     assert.equal(await page.locator('.coreui-system-ticker-text').evaluate(n=>getComputedStyle(n).animationName),'none','explicit app reduced-motion preference remains readable');
     assert.equal(await page.locator('.coreui-system-ticker-text').evaluate(n=>getComputedStyle(n).paddingLeft),'12px');
     authenticated=false;
