@@ -10,7 +10,7 @@
 
 **TCI Cores are defaults, not an exclusive model requirement.** CoreAI supports other compatible Ollama models, including **language models from Hugging Face that have been installed through Ollama**. The owner can select installed models and grant access to individual models for other accounts. Model format, capabilities and permissions still matter. No separate application framework needs to be installed.
 
-**Current source version: `0.8.64`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
+**Current source version: `0.8.65`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
 
 **Animated chat companion:** Mara's OpenPet v2 Pet uses distinct work, waiting, review, completion, failure and interaction animations; tap to wave, double tap to jump, drag for directional movement, and (on desktop) move the pointer nearby for idle gaze. Other compatible Pet formats remain supported.
 
@@ -97,7 +97,7 @@ This is an inventory of **implemented, user-facing functions**, not a claim that
 
 ### 3. Code, calculations, files and generated outputs
 
-- Handle chat attachments from Photos, Camera and Files (up to ten at a time within account limits).
+- Handle chat attachments from Photos, Camera and Files (up to ten at a time within account limits). Long PDF text layers, DOCX body text and supported plain-text uploads can be searched and read in sections, including on later messages in the same private chat. Reading uses source revisions and reports delivered ranges; search hits and the initial preview do not count as a complete reading. Existing extraction caps and timeouts apply. Scanned PDFs without text need the separate visual/OCR path; document reading does not claim that every image, annotation or scan was read.
 - Analyze supported uploaded content with an appropriate text/vision/audio Core or tool, rather than assuming every Ollama model supports every media type.
 - Use an isolated **Python** tool for allowed calculations and data tasks, with real results and errors.
 - Produce named source/text files and validated **multi-file ZIP** downloads for suitable code-generation requests.

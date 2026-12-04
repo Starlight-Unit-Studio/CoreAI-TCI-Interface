@@ -140,7 +140,8 @@ function ember_attach_read_plain(string $path, int $max): string {
 /** 0.8.34: at most this many bytes of text are taken out of one PDF or Office file. */
 const EMBER_ATTACH_EXTRACT_BYTES = 8 * 1024 * 1024;
 
-function ember_attach_read_pdf(string $path, int $max): ?string {
+function ember_attach_read_pdf(string $path, int $max, ?array &$meta = null): ?string {
+  $meta = ['limited'=>false,'failed'=>true];
   $bin = ember_attach_bin('pdftotext');
   if ($bin === null) return null;
   // 0.8.34: a time limit and a byte cap; a crafted or huge PDF could hold the chat turn and fill memory.
@@ -153,12 +154,20 @@ function ember_attach_read_pdf(string $path, int $max): ?string {
     $pipe = @popen($cmd, 'r');
     if (!is_resource($pipe)) return null;
     $out = (string)stream_get_contents($pipe, EMBER_ATTACH_EXTRACT_BYTES);
-    pclose($pipe);
+    $meta['failed'] = pclose($pipe) !== 0;
   } elseif (function_exists('shell_exec') && ($head = ember_attach_bin('head')) !== null) {
-    $out = (string)@shell_exec($cmd . ' | ' . escapeshellarg($head) . ' -c ' . EMBER_ATTACH_EXTRACT_BYTES);
+    // A pipeline's last exit code belongs to head, not the extractor. Keep the
+    // extractor status inside the capped stream so a timeout cannot look complete.
+    $out = (string)@shell_exec('(' . $cmd . '; printf \'\nCOREUI_PDF_EXIT:%s\n\' "$?") | '
+      . escapeshellarg($head) . ' -c ' . EMBER_ATTACH_EXTRACT_BYTES);
+    if (preg_match('/\nCOREUI_PDF_EXIT:([0-9]+)\n\z/D', $out, $status) === 1) {
+      $meta['failed'] = (int)$status[1] !== 0;
+      $out = substr($out, 0, -strlen($status[0]));
+    }
   } else {
     return null;
   }
+  $meta['limited'] = strlen($out) >= EMBER_ATTACH_EXTRACT_BYTES;
   if (trim($out) === '') return null;
   return ember_attach_clean_text($out, $max);
 }

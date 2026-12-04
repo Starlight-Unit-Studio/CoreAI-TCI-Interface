@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.64: owner appearance, classic login and varied welcome prompts.
+# CoreAI: TCI Interface 0.8.65: scoped PDF/DOCX attachment reading and search.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -72,6 +72,7 @@ UI_FILES=(
   css/coreui-shell.css
   js/coreui-shell.js
   scripts/operations-selftest.php
+  scripts/document-tools-selftest.php
   scripts/operations-ui-selftest.cjs
   scripts/ensure-generator-core.py
   scripts/uninstall.sh
@@ -1691,7 +1692,15 @@ if command -v php >/dev/null 2>&1; then
     fail "Owner appearance self-test: ${appearance_test:-Unknown error}"
   fi
 
+  document_test=''
+  if document_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/document-tools-selftest.php" 2>&1)"; then
+    ok 'Document tools: PDF/DOCX source reading, search, ownership, revision and bounded extraction verified.'
+  else
+    fail "Document tools self-test: ${document_test:-Unknown error}"
+  fi
+
   operations_test=''
+
   if operations_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/operations-selftest.php" 2>&1)"; then
     ok 'Operations: notice persistence, expiry, authorization, global login revocation and audit verified.'
   else

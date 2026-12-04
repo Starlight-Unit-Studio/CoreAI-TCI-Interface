@@ -396,7 +396,7 @@ function ember_strip_stray_tool_markers(string $out): string {
   $out = (string)preg_replace('~\[\s*(?:PROZESS_(?:AUSGABE|BEENDEN))\s*(?::[^\]\r\n]*)?\][ \t]*~u', '', $out);
   $out = (string)preg_replace('~\[\s*SERVER_ABRUF\s*:[^\]\r\n]*\][ \t]*~u', '', $out);
   return (string)preg_replace_callback(
-    '~(```[\s\S]*?```|`[^`\r\n]*`)|\[[ \t]*(?:WEB|BROWSE)[ \t]*:\s*[^\]\r\n]*\]|\[ARCHIV:\s*.*?\]|\[SKILL:\s*.*?\]|\[\s*BILD(?:\s+GRO(?:SS|ß))?(?:\s+ICH)?\s*:[^\[\]]*\]|\[/?PY\]~iu',
+    '~(```[\s\S]*?```|`[^`\r\n]*`)|\[[ \t]*(?:WEB|BROWSE)[ \t]*:\s*[^\]\r\n]*\]|\[DOKUMENT:[^\r\n]*\]|\[ARCHIV:\s*.*?\]|\[SKILL:\s*.*?\]|\[\s*BILD(?:\s+GRO(?:SS|ß))?(?:\s+ICH)?\s*:[^\[\]]*\]|\[/?PY\]~iu',
     static fn(array $m): string => ($m[1] ?? '') !== '' ? $m[1] : '',
     $out);
 }
@@ -2602,6 +2602,7 @@ function ember_web_capability_hint_compact(): string {
  * Python. Fenced blocks stay (a [PY] call may wrap its code in one).
  */
 function ember_without_inline_code(string $s): string {
+  if (function_exists('coreui_documents_attempt') && coreui_documents_attempt($s)) return '';
   // A reply that is nothing but one marker in backticks is still a call.
   if (preg_match('~\A\s*`(\[[ \t]*(?:WEB|BROWSE)[ \t]*:[^`\]]+\]|\[PY\][^`]*\[/PY\])`\s*\z~iu', $s, $sole) === 1) return $sole[1];
   return (string)preg_replace('~(?<!`)`(?!`)[^`\r\n]+`(?!`)~u', '', $s);
@@ -4399,7 +4400,7 @@ function ember_stream_failure_text(string $plan, bool $external, int $httpCode):
 }
 
 /** The work-loop tools a first reply may start, as in ember_generate_reply's loop. */
-const COREUI_AGENT_LOOP_FIRST_TOOLS = ['web', 'archive', 'skill', 'image', 'pfile_read', 'pfile_edit', 'pfile_write',
+const COREUI_AGENT_LOOP_FIRST_TOOLS = ['document', 'web', 'archive', 'skill', 'image', 'pfile_read', 'pfile_edit', 'pfile_write',
   'prun', 'pvcs_commit', 'pvcs_branch', 'pvcs_merge'];
 
 /**
@@ -5893,7 +5894,8 @@ function ember_build_chat_prompt(
   $savedPlanBlock = ($channel === 'console' && $consoleSessionId !== null
       && $existingProjectSourcesState === false)
     ? coreui_plan_prompt_block($pdo,$uid,(string)$consoleSessionId,$profile['plan']) : '';
-  $u = "[SERVERZEIT (nur dein Hintergrundwissen - Datum/Uhrzeit im Gespraech NUR nennen, wenn in der NEU-Nachricht danach gefragt wird; fuer erzeugte Inhalte wie Copyright-Jahr oder Stand-Angaben gilt dieses Datum, nicht das Jahr aus deinem Trainingswissen): {$emberZeit}]{$memBlock}{$repBlock}{$playerStateBlock}{$attachBlock}{$userPromptBlock}{$profilePromptBlock}{$privateKnowledgeBlock}{$handbookBlock}{$projectPromptBlock}{$projectChatBlock}{$projectKnowledgeBlock}{$savedPlanBlock}\n" . ember_context_header($channel) . ($ctx !== '' ? $ctx : "(leer)")
+  $documentHint = $channel === 'console' ? coreui_documents_hint($pdo, $consoleUid, (string)$consoleSessionId) : '';
+  $u = "[SERVERZEIT (nur dein Hintergrundwissen - Datum/Uhrzeit im Gespraech NUR nennen, wenn in der NEU-Nachricht danach gefragt wird; fuer erzeugte Inhalte wie Copyright-Jahr oder Stand-Angaben gilt dieses Datum, nicht das Jahr aus deinem Trainingswissen): {$emberZeit}]{$memBlock}{$repBlock}{$playerStateBlock}{$attachBlock}{$documentHint}{$userPromptBlock}{$profilePromptBlock}{$privateKnowledgeBlock}{$handbookBlock}{$projectPromptBlock}{$projectChatBlock}{$projectKnowledgeBlock}{$savedPlanBlock}\n" . ember_context_header($channel) . ($ctx !== '' ? $ctx : "(leer)")
    . $loreBlock
    . "
 
@@ -5950,6 +5952,9 @@ AKTUELLER ABSENDER (WICHTIG): {$senderChar['name']} [{$senderChar['id']}]
  */
 function ember_agent_run_tool(PDO $pdo, array $tool, string $channel, int $uid, string $sessionId,
     int $triggerId, int $triggerRevision, int $imageCount = 1, ?array &$webSession = null): string|array {
+  if ($tool['tool'] === 'document') {
+    return coreui_documents_run($pdo, $channel === 'console' ? $uid : 0, $sessionId, (string)$tool['input']);
+  }
   if ($tool['tool'] === 'web') {
     coreui_work_record($pdo, 'tool', 'running', 'Websuche gestartet', ['source'=>'web']);
     $block = ember_web_results_block((string)$tool['input'], static function (array $rows) use ($pdo, &$webSession): void {
@@ -6222,6 +6227,8 @@ function ember_skill_context(int $uid, string $sessionId): array {
 /** Tools of the work loop for this chat. */
 function ember_agent_allowed_tools(int $uid, string $sessionId, bool $allowBrowse = false): array {
   $tools = [];
+  try { if (coreui_documents_rows(stu_pdo(), $uid, $sessionId) !== []) $tools[] = 'document'; }
+  catch (Throwable $e) { /* No document capability when ownership cannot be checked. */ }
   if (ember_web_enabled()) $tools[] = 'web';
   if ($allowBrowse && ember_browse_enabled()) $tools[] = 'browse';
   if (ember_py_enabled()) $tools[] = 'python';
@@ -6488,7 +6495,8 @@ function ember_generate_reply(
   $projectKnowledgeBlock = ($channel === 'console' && ($projectScope['id'] ?? '') !== '')
     ? coreui_project_knowledge_block($pdo,$uid,(string)$projectScope['id'],
         $cleanLoreQuestion,$promptProfile['compact'] ? 1500 : 3600) : '';
-  $u = "[SERVERZEIT (nur dein Hintergrundwissen - Datum/Uhrzeit im Gespraech NUR nennen, wenn in der NEU-Nachricht danach gefragt wird; fuer erzeugte Inhalte wie Copyright-Jahr oder Stand-Angaben gilt dieses Datum, nicht das Jahr aus deinem Trainingswissen): {$emberZeit}]{$memBlock}{$repBlock}{$playerStateBlock}{$attachBlock}{$userPromptBlock}{$profilePromptBlock}{$privateKnowledgeBlock}{$handbookBlock}{$projectPromptBlock}{$projectChatBlock}{$projectKnowledgeBlock}\n" . ember_context_header($channel) . ($ctx !== '' ? $ctx : "(leer)")
+  $documentHint = $channel === 'console' ? coreui_documents_hint($pdo, $consoleUid, (string)$consoleSessionId) : '';
+  $u = "[SERVERZEIT (nur dein Hintergrundwissen - Datum/Uhrzeit im Gespraech NUR nennen, wenn in der NEU-Nachricht danach gefragt wird; fuer erzeugte Inhalte wie Copyright-Jahr oder Stand-Angaben gilt dieses Datum, nicht das Jahr aus deinem Trainingswissen): {$emberZeit}]{$memBlock}{$repBlock}{$playerStateBlock}{$attachBlock}{$documentHint}{$userPromptBlock}{$profilePromptBlock}{$privateKnowledgeBlock}{$handbookBlock}{$projectPromptBlock}{$projectChatBlock}{$projectKnowledgeBlock}\n" . ember_context_header($channel) . ($ctx !== '' ? $ctx : "(leer)")
    . $loreBlock
    . "
 
@@ -7565,7 +7573,7 @@ AKTUELLER ABSENDER (WICHTIG): {$senderChar['name']} [{$senderChar['id']}]
       return 'Das gewaehlte Projektwerkzeug ist fuer diesen Auftrag nicht mehr freigegeben.';
     }
     $loopTools = array_values(array_intersect($loopAllowed,
-      array_merge(['web', 'archive', 'skill', 'image', 'pfile_read', 'pfile_edit', 'pfile_write', 'prun', 'pvcs_commit', 'pvcs_branch', 'pvcs_merge'],
+      array_merge(['document', 'web', 'archive', 'skill', 'image', 'pfile_read', 'pfile_edit', 'pfile_write', 'prun', 'pvcs_commit', 'pvcs_branch', 'pvcs_merge'],
         COREUI_PFTOOLS_PROC_KINDS)));
     $loopTool ??= coreui_agent_next_tool($out, $loopTools);
     // A smaller Core sometimes says "Ich lese mir jetzt style.css durch"

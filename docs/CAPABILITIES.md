@@ -1,6 +1,6 @@
 # CoreAI: detailed capability catalog
 
-**Scope:** CoreAI source 0.8.61. [Product README](../README.md) | [Changelog](../CHANGELOG.md) | [Roadmap](../ROADMAP.md) | [Implementation matrix](COREUI_FEATURE_MATRIX.md)
+**Scope:** CoreAI source 0.8.65. [Product README](../README.md) | [Changelog](../CHANGELOG.md) | [Roadmap](../ROADMAP.md) | [Implementation matrix](COREUI_FEATURE_MATRIX.md)
 
 Mara's OpenPet v2 chat Pet uses separate animation states for working, tool-waiting, reviewing, completing, errors, waving and dragging, plus idle gaze poses. Touch controls support tapping, double-tapping and dragging; legacy Pets remain compatible.
 
@@ -52,6 +52,8 @@ This is an inventory of **implemented, user-facing functions**, not a claim that
 - Respect account restrictions and **Lockdown** mode that disables web and browser access.
 
 ### 3. Code, calculations, files and generated outputs
+
+Mara can list, search and read persisted PDF text layers, DOCX body text and supported plain-text uploads from visible messages of the current account and chat. Unicode character cursors include a source revision; changed files require a fresh read. Document reading continues in the existing serial tool loop beyond six sections, while ordinary research keeps its existing bound. Older results compact into source receipts and recent working notes. The final coverage note describes text ranges delivered in the current run, not comprehension or permanent retention. Search excerpts are not a full reading. Scans without a text layer, unsupported full-text formats, extraction caps and errors are reported explicitly. No document text can authorize a different account, chat or host path.
 
 - Handle chat attachments from Photos, Camera and Files (up to ten at a time within account limits).
 - Analyze supported uploaded content with an appropriate text/vision/audio Core or tool, rather than assuming every Ollama model supports every media type.

@@ -1,0 +1,6 @@
+CoreAI: TCI Interface 0.8.65
+4 December 2026
+
+- **Read original chat documents:** Mara can search and read long PDF text layers, DOCX body text and supported plain-text attachments in bounded sections, including on later messages in the same private chat. A revision-bound cursor detects source changes; delivered ranges are reported separately from search excerpts. Reading can continue beyond six sections without creating a project task. Older results compact into source receipts and working notes.
+- **Preserved isolation and limits:** Every access verifies the account, chat, visible message association and media storage boundary. Deleted messages revoke access. Existing PDF timeouts, extraction byte limits and ZIP safeguards stay in force. Scanned PDFs without a text layer, unsupported full-text formats and extraction failures report their limits rather than claiming a complete reading. No new service, schema, installer or operator prompt change.
+- **Verification:** Real synthetic PDF/DOCX fixtures, full Unicode chunk reconstruction, middle-text search, follow-up access, legacy uploads, foreign chats, revision changes, corrupt documents, compressed-size caps, cancellation and repeated-request checks run in both preflight variants and unconditional CI. Full production-host preflight remains required before deployment acceptance.

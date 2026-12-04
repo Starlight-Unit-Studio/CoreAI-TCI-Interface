@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/console_task_control.php';
+require_once __DIR__ . '/console_document_tools.php';
 
 /*
  * 0.5.77: Maras Arbeitsschleife im privaten Chat.
@@ -36,6 +37,10 @@ const COREUI_AGENT_FILE_CHANGE_PAUSE = 10;
 
 /** The tool Mara asks for next (pure), or null when she answers. */
 function coreui_agent_next_tool(string $reply, array $allowed): ?array {
+  if (coreui_documents_attempt($reply)) {
+    $input = in_array('document', $allowed, true) ? coreui_documents_extract($reply) : null;
+    return $input !== null ? ['tool'=>'document','input'=>$input] : null;
+  }
   $checks = [
     // 0.7.73: project files first; their blocks may contain code that looks like other markers.
     'pfile_write'=>static fn(string $r): ?string => function_exists('coreui_pftools_extract_write') ? coreui_pftools_extract_write($r) : null,
@@ -52,6 +57,7 @@ function coreui_agent_next_tool(string $reply, array $allowed): ?array {
     'pserver_fetch'=>static fn(string $r): ?string => function_exists('coreui_pftools_extract_server_fetch') ? coreui_pftools_extract_server_fetch($r) : null,
     'pproc_output'=>static fn(string $r): ?string => function_exists('coreui_pftools_extract_proc_output') ? coreui_pftools_extract_proc_output($r) : null,
     'pproc_stop'=>static fn(string $r): ?string => function_exists('coreui_pftools_extract_proc_stop') ? coreui_pftools_extract_proc_stop($r) : null,
+    'document'=>static fn(string $r): ?string => coreui_documents_extract($r),
     'skill'=>static fn(string $r): ?string => function_exists('coreui_skills_extract_marker') ? coreui_skills_extract_marker($r) : null,
     'browse'=>static fn(string $r): ?string => function_exists('ember_extract_browse_marker') ? ember_extract_browse_marker($r) : null,
     'web'=>static fn(string $r): ?string => function_exists('ember_extract_web_marker') ? ember_extract_web_marker($r) : null,
@@ -180,7 +186,7 @@ function coreui_browse_goal_start_url(string $goal): ?string {
 
 /** Work view title of a step (pure, ASCII as the work store requires). */
 function coreui_agent_step_title(array $tool, int $step, int $max): string {
-  $what = ['web'=>'Websuche', 'archive'=>'Archiv durchsucht', 'python'=>'Python-Rechnung', 'browse'=>'Browser-Recherche',
+  $what = ['document'=>'Dokument lesen', 'web'=>'Websuche', 'archive'=>'Archiv durchsucht', 'python'=>'Python-Rechnung', 'browse'=>'Browser-Recherche',
     'skill'=>'Skill geladen', 'image'=>'Bild', 'pfile_read'=>'Projektdatei lesen', 'pfile_edit'=>'Projektdatei aendern',
     'pfile_write'=>'Projektdatei schreiben', 'prun'=>'Projekt ausfuehren', 'pvcs_commit'=>'Version sichern',
     'pvcs_branch'=>'Arbeitsstand', 'pvcs_merge'=>'Arbeitsstaende zusammenfuehren', 'pproc_start'=>'Prozess starten',
@@ -194,7 +200,7 @@ function coreui_agent_step_note(array $tool): ?string {
   $input = trim((string)preg_replace('~\s+~u', ' ', (string)$tool['input']));
   if ($tool['tool'] === 'python' || $input === '') return null;
   // 0.7.91: markers without text say what happens; an input line may be private (a password) and is not shown.
-  $fixed = ['pproc_output'=>'Ich lese die Ausgabe des laufenden Prozesses.', 'pproc_stop'=>'Ich beende den laufenden Prozess.',
+  $fixed = ['document'=>'Ich lese oder durchsuche den Anhang.', 'pproc_output'=>'Ich lese die Ausgabe des laufenden Prozesses.', 'pproc_stop'=>'Ich beende den laufenden Prozess.',
     'pproc_input'=>'Ich schicke eine Eingabe an den laufenden Prozess.'];
   if (isset($fixed[(string)$tool['tool']])) return $fixed[(string)$tool['tool']];
   $prefix = ['web'=>'Ich suche nach: ', 'archive'=>'Ich schaue im Archiv nach: ', 'browse'=>'Ich recherchiere auf Webseiten: ',
@@ -240,7 +246,7 @@ function coreui_agent_proc_status(string $result): string {
 }
 
 /** Stabilize 0.8.33: tools whose result is content (file, page, search, archive, guide, output), not a status. */
-const COREUI_AGENT_CONTENT_TOOLS = ['pfile_read', 'web', 'archive', 'skill', 'python', 'browse', 'image'];
+const COREUI_AGENT_CONTENT_TOOLS = ['document', 'pfile_read', 'web', 'archive', 'skill', 'python', 'browse', 'image'];
 
 /**
  * Confirm the result, not the intention. A rejected file operation and a
@@ -383,6 +389,7 @@ function coreui_agent_step_label(array $tool, int $step, int $max, string $state
   $input = (string)$tool['input'];
   $short = mb_strlen($input) > 80 ? mb_substr($input, 0, 77) . '…' : $input;
   $what = match ((string)$tool['tool']) {
+    'document' => 'Anhang gelesen oder durchsucht',
     'web' => 'Websuche: „' . $short . '“',
     'archive' => 'Archiv durchsucht: „' . $short . '“',
     'python' => 'Python-Rechnung',
@@ -454,6 +461,7 @@ function coreui_agent_blocked_text(array $decision, array $allowed): string {
 /** The markers Mara may use in the loop, in words (pure). */
 function coreui_agent_tool_menu(array $allowed): string {
   $lines = [];
+  if (in_array('document', $allowed, true)) $lines[] = coreui_documents_menu();
   if (in_array('web', $allowed, true)) {
     $lines[] = '[WEB: neue, genauere Suchbegriffe] fuer eine weitere, gezielte Websuche';
     $lines[] = '[WEB: WEITER] um weitere, noch nicht gezeigte Treffer der letzten Suche anzufordern';
@@ -538,7 +546,8 @@ function coreui_agent_step_prompt(string $base, array $steps, int $used, int $ma
     . "keine historischen Archive und keine Zitate. Ordne jede konkrete Behauptung einer "
     . "wirklich vorhandenen Quelle zu; sonst benenne die Unsicherheit.\n"
     . ($max > 0 ? 'Du hast ' . $used . ' von ' . $max . " Arbeitsschritten genutzt.\n"
-      : 'Du hast bisher ' . $used . " Arbeitsschritte genutzt. Setze den Projektauftrag ohne Nutzer-Nachricht fort, bis er wirklich verifiziert ist.\n")
+      : ($max < 0 ? "Lies bei Bedarf weitere Dokumentabschnitte. Benenne die tatsaechlich gelesenen Bereiche; Suchtreffer sind keine vollstaendige Lektuere.\n"
+        : 'Du hast bisher ' . $used . " Arbeitsschritte genutzt. Setze den Projektauftrag ohne Nutzer-Nachricht fort, bis er wirklich verifiziert ist.\n"))
     . ($max === 0
       // Project work: no contradictory "finish in free prose" instruction.
       // Every turn is a tool decision, verified DONE or BLOCKED.
@@ -894,7 +903,7 @@ function coreui_agent_empty_followup_meta(array $report, int $step): array {
 
 /** Stabilize 0.8.33 (F5): tools that make a run a project run (files, commands, versions, processes). */
 function coreui_agent_is_project_tool(?array $tool): bool {
-  return $tool !== null && !in_array((string)($tool['tool'] ?? ''), ['web', 'archive', 'skill', 'browse', 'python', 'image'], true);
+  return $tool !== null && !in_array((string)($tool['tool'] ?? ''), ['document', 'web', 'archive', 'skill', 'browse', 'python', 'image'], true);
 }
 
 /**
@@ -932,6 +941,8 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
     ? static fn(string $text): string => ember_sanitize_public_reply(ember_strip_stray_tool_markers($text))
     : static fn(string $text): string => $text;
   $steps = [];
+  $documentSteps = 0;
+  $documentFailures = 0;
   $prompt = null;
   // 0.6.22: $route(array $tool): array may send a step another way (a weather question about
   // a place in NRW goes to the WDR place search in the browser, api/weather_live.php).
@@ -1003,7 +1014,7 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
     function_exists('ember_ollama_context_window') && function_exists('ember_model') ? ember_ollama_context_window(ember_model()) : null);
   // Review 0.8.34: research first, then a file: the six-step research bound must not drop the first
   // project tool; it switches the run into project mode below, as on any earlier step.
-  while ($tool !== null && ($projectWorkflow || $used < COREUI_AGENT_MAX_STEPS
+  while ($tool !== null && ($projectWorkflow || $used - $documentSteps < COREUI_AGENT_MAX_STEPS || $tool['tool'] === 'document'
       || ($projectCapable && coreui_agent_is_project_tool($tool)))) {
     if (!$projectWorkflow && $projectCapable && coreui_agent_is_project_tool($tool)) {
       $projectWorkflow = true;
@@ -1012,7 +1023,7 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
     }
     // Keep legacy image/research cancellation semantics, but never launch a new
     // project command after an explicit cancellation.
-    if ($projectWorkflow && $cancelled()) { $stopReason = 'cancelled'; break; }
+    if (($projectWorkflow || $tool['tool'] === 'document') && $cancelled()) { $stopReason = 'cancelled'; break; }
     if ($projectWorkflow && $journal !== null && $tool['tool'] !== 'browse') {
       // Claim the exact step BEFORE executing any side effect. A previous
       // claim can mean the old worker died during a write; never replay it.
@@ -1028,7 +1039,7 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
       $record('tool','info','Angekündigte Projektdatei wird tatsächlich gelesen',
         ['reason'=>'read_intent_without_marker','step'=>$used + 1]);
     }
-    $title = coreui_agent_step_title($tool, $used + 1, $maxSteps);
+    $title = coreui_agent_step_title($tool, $used + 1, $tool['tool'] === 'document' ? 0 : $maxSteps);
     // Mara's own public note before a tool, in every chat with project tools (also before a web step).
     $publicNote = $projectCapable ? coreui_agent_public_progress_note($out, $tool) : null;
     // A meaningful, safe model-authored public update takes priority over the
@@ -1044,12 +1055,14 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
       return ['out'=>null, 'browse'=>(string)$tool['input'], 'steps'=>count($steps), 'prompt'=>$prompt, 'outcome'=>'waiting_tool'];
     }
     $used++;
+    if ($tool['tool'] === 'document') $documentSteps++;
     $record('tool', 'running', $title, ['step'=>$used, 'reason'=>'agent_loop']);
     $toolResult = $runTool($tool);
     $result = is_array($toolResult) ? $toolResult['text'] : $toolResult;
     $state = is_array($toolResult) ? $toolResult['state'] : coreui_agent_tool_result_state($tool, $result);
     $reason = is_array($toolResult) ? $toolResult['reason']
       : ($state === 'success' ? 'verified_tool_result' : 'tool_result_' . $state);
+    if ($tool['tool'] === 'document') $documentFailures = $state === 'success' ? 0 : $documentFailures + 1;
     if ($tool['tool'] === 'web') $webMisses = $state === 'success' ? 0 : $webMisses + 1;
     if ($projectWorkflow && $journal !== null
         && $journal('finish',$tool,$used,$result,$state) !== true) {
@@ -1101,7 +1114,16 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
     $repairingRepeatedReads = false;
     // Repeating the same unsuccessful command with the same response cannot
     // make progress. End the loop instead of wasting the model queue.
-    $signature = hash('sha256', (string)$tool['tool'] . "\n" . (string)$tool['input'] . "\n" . $result);
+    $signatureInput = (string)$tool['input'];
+    $signatureResult = $result;
+    if ($tool['tool'] === 'document') {
+      try { $request = coreui_documents_request($signatureInput); }
+      catch (RuntimeException $e) { $request = json_decode($signatureInput, true); }
+      $receipt = json_decode($result, true);
+      if (is_array($request)) { unset($request['notes']); ksort($request); $signatureInput = json_encode($request); }
+      if (is_array($receipt)) { unset($receipt['notes']); $signatureResult = json_encode($receipt); }
+    }
+    $signature = hash('sha256', (string)$tool['tool'] . "\n" . $signatureInput . "\n" . $signatureResult);
     $stalled = $signature === $lastSignature ? $stalled + 1 : 0;
     $lastSignature = $signature;
     // Reads have their own handling of unchanged rereads below.
@@ -1252,6 +1274,11 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
       $record('tool','info','Werkzeug fuer diesen Auftrag beendet: drei ergebnislose Wiederholungen',
         ['reason'=>'repeated_identical_tool_disabled','step'=>$used,'source'=>(string)$tool['tool']]);
     }
+    if (!$projectWorkflow && $tool['tool'] === 'document' && ($noProgress || $documentFailures >= 3)) {
+      $stopReason = 'document_no_progress';
+      $out = 'Ich habe beim Weiterlesen dreimal keinen neuen Dokumentinhalt erhalten und das Weiterlesen beendet. Die Dokumentlektuere ist noch nicht abgeschlossen.';
+      break;
+    }
     if ($projectWorkflow && $noProgress) {
       $stopReason = 'no_progress';
       $record('tool','error','Projektarbeit ohne Fortschritt beendet',
@@ -1292,14 +1319,14 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
       }
       return ['out'=>$final, 'browse'=>null, 'steps'=>count($steps), 'prompt'=>$prompt, 'terminal'=>true];
     }
-    if ($cancelled()) { if ($projectWorkflow) $stopReason='cancelled'; break; }
+    if ($cancelled()) { if ($projectWorkflow || $documentSteps > 0) $stopReason='cancelled'; break; }
     $repairingEdit = ($tool['recovery_read'] ?? false) === true && !$editAlreadyThere;
     // Stabilize 0.8.33 (P1, P3): the normal step prompt, also for the edit repair. Its earlier steps
     // stay byte for byte as in the previous call; only the compaction points change them.
     $prompt = $projectWorkflow && $projectCompact
       ? coreui_agent_compact_project_prompt($base, $steps, $used, $allowed)
-      : coreui_agent_step_prompt($base, $projectWorkflow ? coreui_agent_prompt_steps($steps, $promptView, $resultHigh, $resultLow) : $steps,
-        $used, $maxSteps, $allowed);
+      : coreui_agent_step_prompt($base, $projectWorkflow ? coreui_agent_prompt_steps(coreui_documents_prompt_steps($steps), $promptView, $resultHigh, $resultLow) : coreui_documents_prompt_steps($steps),
+        $projectWorkflow ? $used : $used - $documentSteps, !$projectWorkflow && $documentSteps > 0 ? -1 : $maxSteps, $allowed);
     if ($repairingEdit) {
       $prompt .= "\n\nDATEIÄNDERUNG KORRIGIEREN: Nutze den zuletzt gelesenen Quelltext. "
         . "Kopiere den kleinsten eindeutigen SUCHEN-Abschnitt exakt mit allen Leerzeichen "
@@ -1551,7 +1578,10 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
     if ($tool !== null && $route !== null) $tool = $route($tool);
   }
   // Never show a requested but unexecuted tool as proof of success.
-  if ($projectWorkflow && $stopReason !== '') {
+  if (!$projectWorkflow && $stopReason === 'cancelled' && ($documentSteps > 0 || ($tool['tool'] ?? '') === 'document')) {
+    $taskOutcome = 'cancelled';
+    $out = 'Das Weiterlesen wurde abgebrochen. Die Dokumentlektuere ist noch nicht abgeschlossen.';
+  } elseif ($projectWorkflow && $stopReason !== '') {
     $taskOutcome = $stopReason === 'cancelled' ? 'cancelled' : 'interrupted';
     $record('run','info','Projektauftrag unterbrochen, Dateien bleiben erhalten',
       ['reason'=>$stopReason,'steps'=>$used]);
@@ -1590,6 +1620,7 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
     $framed = coreui_task_decision($out, static fn(string $reply): ?array => null);
     if (in_array($framed['kind'], ['done', 'blocked'], true) && trim($framed['text']) !== '') $out = $framed['text'];
   }
+  if ($out !== '') $out .= coreui_documents_coverage($steps);
   return ['out'=>$out !== '' ? $out : null, 'browse'=>null, 'steps'=>count($steps), 'prompt'=>$prompt,
     'outcome'=>$taskOutcome, 'reason'=>$stopReason];
 }
