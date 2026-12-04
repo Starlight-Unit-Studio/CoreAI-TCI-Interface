@@ -2354,9 +2354,10 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
       warn 'Sign-in page: stage UI test skipped (Playwright for Node.js is not installed).'
     fi
     # 0.6.87: chat menu (⋮) and Settings > Archivierte Chats; needs Playwright for Node.
+    # 0.8.58: the chat menu test also checks that the floating notice is readable (day and night theme).
     if node -e "require('playwright')" >/dev/null 2>&1; then
       if node "$PROJECT_ROOT/scripts/chat-menu-ui-selftest.cjs" >/dev/null 2>&1 && node "$PROJECT_ROOT/scripts/archived-chats-ui-selftest.cjs" >/dev/null 2>&1; then
-        ok 'Chat menu and archived chats verified in browser.'
+        ok 'Chat menu (with a readable floating notice in the day and night theme) and archived chats verified in browser.'
       else
         fail 'Chat menu or archived chats: UI test failed.'
       fi

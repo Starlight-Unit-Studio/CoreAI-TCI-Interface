@@ -1,0 +1,72 @@
+COREAI: TCI INTERFACE // UEBERGABEPROTOKOLL 0.8.58
+Datum: 04.12.2026
+Repository: Starlight-Unit-Studio/CoreAI-TCI-Interface
+Basis: main 0.8.57 nach PR #420 (gespeicherte Anmeldungen und Passwortmanager)
+Branch: claude/bold-galileo-myoyi0
+
+ANLASS
+Meldung des Betreibers vom 04.12.2026: Die schwebenden Hinweise sind komplett schwarz;
+nach dem Loeschen eines Chats schwebt nur ein dicker schwarzer Balken statt Text.
+
+URSACHE
+- Der Hinweis (#chatMenuToast, Klasse chat-menu-toast; dieselbe Klasse nutzen die
+  Hinweise der Tastenkuerzel in js/coreui-shortcuts-app.js) nimmt in css/console.css die
+  Textfarbe als Hintergrund: background: var(--txt), color: var(--panel-solid).
+- css/coreui-project-theme.css (seit 0.7.99, 19.11.2026) fasste ihn mit Menue, Suche,
+  Dialogen und Eingabefeldern zu einer Gruppe zusammen, die color: var(--txt) setzt.
+  Die Regel ".app-body .chat-menu-toast" ist spezifischer und kommt spaeter, also hatte
+  der Text genau die Farbe des Hintergrunds: Kontrast 1:1, im Tagdesign ein dunkler, im
+  Nachtdesign ein heller Balken, mit und ohne Softglass.
+- Kein Test pruefte die Farben des Hinweises; chat-menu-ui-selftest.cjs pruefte nur
+  seinen Text.
+
+UMSETZUNG
+- css/coreui-project-theme.css: .app-body .chat-menu-toast aus der Gruppe genommen und
+  mit eigener Regel versehen (eckige Form und Schrift des CoreAI-Designs wie bisher,
+  Text in var(--panel-solid)). Ergebnis im Browser gemessen: Tagdesign Text
+  rgb(251,253,255) auf rgb(16,22,38), etwa 17,7:1; Nachtdesign Text rgb(23,38,63) auf
+  rgb(238,244,255), etwa 13,7:1; Softglass aendert nur Ecken und Form.
+- Andere Seiten und Elemente: ein Durchlauf ueber app.html und settings.html (alle
+  verborgenen Elemente sichtbar gemacht, Tag und Nacht, mit und ohne Softglass) fand
+  sonst keinen Text in der Farbe seines eigenen Hintergrunds; die uebrigen Treffer waren
+  Fortschrittsbalken und leere Platzhalter ohne Text oder Folgen davon, dass der Lauf
+  ohne Skripte geschah.
+
+TESTS UND PREFLIGHT
+- scripts/chat-menu-ui-selftest.cjs: nach "Chat geloescht." schwebt der Hinweis sichtbar
+  ueber dem Chat; Hintergrund und Text sind deckend und der Kontrast betraegt mindestens
+  4,5:1 im Tag- und Nachtdesign, jeweils mit und ohne Softglass. Mit Bildschirmfoto,
+  wenn COREUI_SHOTS gesetzt ist.
+- scripts/preflight.sh und scripts/preflight-native.sh: die Zeile zum Chatmenue nennt
+  jetzt die Pruefung ("Chat menu (with a readable floating notice in the day and night
+  theme) and archived chats verified in browser."); der Test war schon in beiden
+  Preflights registriert.
+- .github/workflows/sidebar-coreai-theme.yml: installiert Playwright und fuehrt
+  chat-menu-ui-selftest.cjs in Chromium aus; ausgeloest auch durch Aenderungen an
+  js/coreui-shortcuts-app.js und am Test selbst.
+
+TESTS (IN DIESER SITZUNG AUSGEFUEHRT)
+- Nachstellung vor der Korrektur: Text und Hintergrund in allen vier Varianten
+  identisch (Tag, Nacht, jeweils mit und ohne Softglass).
+- chat-menu-ui-selftest.cjs mit der Korrektur: OK. Mit dem CSS von 0.8.57
+  (Gegenprobe): schlaegt fehl mit "the notice text is readable on its background, 1:1
+  (light)".
+- Bildschirmfotos des Hinweises im Tagdesign und im Nachtdesign mit Softglass
+  angesehen: Text klar lesbar.
+- Gates: bash -n beider Preflights, preflight-sync-selftest.py,
+  terminal-language-selftest.py, branding-license-selftest.py, cache-bust.py --verify,
+  version-merge-check.py --base-version 0.8.57 (PASS), tci-language-selftest.cjs,
+  terran-terminology-selftest.cjs, node --check des Tests, YAML des Workflows: OK.
+- Gesamte lokale Suite: laeuft; das Ergebnis folgt in diesem Abschnitt.
+
+HANDBUECHER
+- Benutzerhandbuch und Maras Handbuch unveraendert: Die Korrektur stellt nur das
+  beschriebene Verhalten wieder her, es gibt keine neue Funktion und keinen neuen Text.
+
+Keine Migration. Installer, Modelfile, SYSTEM-Prompt und Ollama unveraendert.
+
+NAECHSTE SCHRITTE
+- Update einspielen; Preflight-Zeile "Chat menu (with a readable floating notice ...)"
+  pruefen.
+- Einen Chat loeschen oder archivieren: Der Hinweis zeigt seinen Text, im Tag- und im
+  Nachtdesign.

@@ -432,10 +432,16 @@ body.project-home-active .drawer .drawer-close {
 .app-body .chat-search,
 .app-body .chat-dialog-box,
 .app-body .chat-files li,
-.app-body .chat-home-link input,
-.app-body .chat-menu-toast {
+.app-body .chat-home-link input {
   border-radius:0;
   color:var(--txt);
+  font-family:var(--coreui-font,"Rajdhani"),"Segoe UI",sans-serif;
+}
+/* 0.8.58: the floating notice ("Chat gelöscht.") has the text color as its background (css/console.css),
+   so its text takes the panel color. In the group above it got color:var(--txt) and was one solid bar. */
+.app-body .chat-menu-toast {
+  border-radius:0;
+  color:var(--panel-solid,#ffffff);
   font-family:var(--coreui-font,"Rajdhani"),"Segoe UI",sans-serif;
 }
 .app-body .chat-menu-btn {

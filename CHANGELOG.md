@@ -1,5 +1,10 @@
 # CoreAI: TCI Interface
 
+## 0.8.58 - 04.12.2026
+
+- **Floating notices readable again:** The notice that floats over the chat after deleting, archiving, pinning, sharing or copying a link ("Chat gelöscht.", "Link kopiert.") and the notices of the keyboard shortcuts were one solid bar without visible text since 0.7.99. The notice uses the text color as its background (`css/console.css`), and the CoreAI theme (`css/coreui-project-theme.css`) gave its text the same color. The notice now has its own rule there: the text takes the panel color, light on dark in the day theme and dark on light in the night theme, with and without Softglass (contrast about 18:1 and 14:1).
+- **Test:** `scripts/chat-menu-ui-selftest.cjs` now checks, after "Chat gelöscht.", that the notice floats over the chat with an opaque background and text and a contrast of at least 4.5:1 in the day and night theme, each with and without Softglass. With the CSS of 0.8.57 it fails at 1:1. Both preflights name the check, and the workflow `sidebar-coreai-theme.yml` now runs the test in Chromium.
+
 ## 0.8.57 - 04.12.2026
 
 - **Mara stays signed in:** The sign-in card and the steering bar offer **Angemeldet bleiben**, never ticked in advance. Once the sign-in is complete (the page asks for no sign-in and no check anymore), Mara keeps the cookies and the local storage of that site, together with the sign-in pages it led through (for example a sign-in service on another domain), and says "Deine Anmeldung bei … ist gespeichert ✓". The next time one of her tasks in the person's chat opens this site, the cookies go along with the very first request and the local storage is set once per address, so she is signed in without asking. At the end of a task newer cookies of the sign-ins she used are written back. A saved sign-in that a site no longer accepts is not written back; the sign-in card appears as before.

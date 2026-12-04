@@ -112,6 +112,30 @@ async function open(browser, chat, viewport) {
 
 const CHAT = {id: 'cs_test1234', title: 'Wetter in Köln', pinned: false, busy: false, assistant: 'Mara'};
 const toast = page => page.waitForFunction(() => !document.getElementById('chatMenuToast').hidden).then(() => page.textContent('#chatMenuToast'));
+// 0.8.58: the floating notice can be read. From 0.7.99 on its text took its own background color
+// (css/coreui-project-theme.css) and it was one solid bar. Contrast of the text against its own,
+// opaque background in the day and night theme, with and without Softglass; then back to the start.
+async function toastColors(page) {
+  const out = [];
+  for (const theme of ['light', 'dark']) {
+    for (const skin of ['', 'softglass']) {
+      out.push(await page.evaluate(([t, s]) => {
+        const html = document.documentElement;
+        html.dataset.coreuiTheme = t;
+        if (s) html.dataset.coreuiSkin = s; else delete html.dataset.coreuiSkin;
+        const cs = getComputedStyle(document.getElementById('chatMenuToast'));
+        const rgba = c => { const v = (c.match(/[\d.]+/g) || []).map(Number); return v.length === 3 ? v.concat(1) : v; };
+        const lum = v => v.slice(0, 3).map(x => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); })
+          .reduce((sum, x, i) => sum + x * [0.2126, 0.7152, 0.0722][i], 0);
+        const fg = rgba(cs.color), bg = rgba(cs.backgroundColor);
+        const ratio = (Math.max(lum(fg), lum(bg)) + 0.05) / (Math.min(lum(fg), lum(bg)) + 0.05);
+        return {mode: t + (s ? '+' + s : ''), opaque: bg[3] === 1 && fg[3] === 1, ratio: Math.round(ratio * 100) / 100};
+      }, [theme, skin]));
+    }
+  }
+  await page.evaluate(() => { document.documentElement.dataset.coreuiTheme = 'dark'; delete document.documentElement.dataset.coreuiSkin; });
+  return out;
+}
 async function choose(page, action) {
   await page.evaluate(() => { const t = document.getElementById('chatMenuToast'); t.hidden = true; t.textContent = ''; });
   await page.click('#chatMenuBtn');
@@ -324,6 +348,14 @@ async function choose(page, action) {
       }
       await page.click('#chatDeleteOk');
       assert.equal(await toast(page), wantToast);
+      if (count === 0) {
+        assert.equal(await page.isVisible('#chatMenuToast'), true, 'the notice floats over the chat');
+        for (const c of await toastColors(page)) {
+          assert.ok(c.opaque, 'the notice has an opaque background and text (' + c.mode + ')');
+          assert.ok(c.ratio >= 4.5, 'the notice text is readable on its background, ' + c.ratio + ':1 (' + c.mode + ')');
+        }
+        if (shots) await page.screenshot({path: path.join(shots, 'chat-deleted-notice.png')});
+      }
       assert.deepEqual(srv.st.posts.pop(), {action: 'delete_permanently', id: 'cs_test1234', confirmation: 'DELETE:cs_test1234', archive_first: true,
         delete_memories: tick});
       assert.deepEqual(await page.evaluate(() => window.__calls.removed), ['cs_test1234']);
