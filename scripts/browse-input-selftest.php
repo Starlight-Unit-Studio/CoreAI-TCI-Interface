@@ -12,10 +12,14 @@ declare(strict_types=1);
  * job of another account or chat, a finished or unpaused job, a wrong or expired pause, an input
  * the pause does not take, the backlog limit and a database error. Values are stored sealed only,
  * never answered and never logged.
+ * 0.8.57: "Angemeldet bleiben" travels sealed with the login and plainly with the end of a takeover,
+ * never for a guest or without migration 062; the person's own CoreAI password goes to another site
+ * only after a confirmation; the card says whether it may offer both.
  */
 if (PHP_SAPI !== 'cli') exit(1);
 const BI_ROOT = __DIR__ . '/..';
 require_once BI_ROOT . '/api/browse_handoff.php';
+require_once BI_ROOT . '/api/browse_sessions.php';
 date_default_timezone_set('UTC');
 
 /** SQLite understands the endpoint's NOW() as datetime('now') (UTC, like the test rows). */
@@ -59,7 +63,7 @@ if (($argv[1] ?? '') === '--child') {
     return $GLOBALS['BI_CASE']['body'];
   }
   function coreui_console_session_require(PDO $pdo, int $uid, string $sessionId, bool $forWrite = false): array {
-    if (!in_array($uid . ':' . $sessionId, ['5:chat-0001', '5:chat-0002', '6:chat-0003'], true)) {
+    if (!in_array($uid . ':' . $sessionId, ['5:chat-0001', '5:chat-0002', '6:chat-0003', '7:chat-0007'], true)) {
       throw new RuntimeException('session_not_found');
     }
     return ['id' => $sessionId];
@@ -98,16 +102,24 @@ function bi_open(?string $sealed, string $workerSecret, string $workerPublic, in
 // ------------------------------------------------------------------ Part 1: the pure rules
 $ev = 'coreui_browse_handoff_event';
 foreach ([['kind' => 'takeover'], ['kind' => 'done'], ['kind' => 'skip']] as $body) {
-  bi_test($ev($body) === ['kind' => $body['kind'], 'payload' => '{}'], 'plain control ' . $body['kind']);
+  bi_test($ev($body) === ['kind' => $body['kind'], 'payload' => '{}', 'remember' => false], 'plain control ' . $body['kind']);
 }
-bi_test($ev(['kind' => 'click', 'x' => 0.25, 'y' => '0.75']) === ['kind' => 'click', 'payload' => '{"x":0.25,"y":0.75}'], 'a click as a share of the picture');
+bi_test($ev(['kind' => 'done', 'remember' => true]) === ['kind' => 'done', 'payload' => '{"remember":true}', 'remember' => true],
+  'the end of a takeover may keep the sign-in');
+foreach ([1, 'true', 'yes', [true], null] as $notTrue) {
+  bi_test($ev(['kind' => 'done', 'remember' => $notTrue]) === ['kind' => 'done', 'payload' => '{}', 'remember' => false],
+    'only true keeps a sign-in: ' . json_encode($notTrue));
+}
+bi_test($ev(['kind' => 'takeover', 'remember' => true])['remember'] === false && $ev(['kind' => 'skip', 'remember' => true])['payload'] === '{}',
+  '"Selbst steuern" and "Überspringen" keep nothing');
+bi_test($ev(['kind' => 'click', 'x' => 0.25, 'y' => '0.75']) === ['kind' => 'click', 'payload' => '{"x":0.25,"y":0.75}', 'remember' => false], 'a click as a share of the picture');
 bi_test($ev(['kind' => 'click', 'x' => 0, 'y' => 1]) !== null, 'the edges of the picture');
 foreach ([['x' => -0.01, 'y' => 0.5], ['x' => 0.5, 'y' => 1.01], ['x' => 'NaN', 'y' => 0.5], ['x' => '1e400', 'y' => 0.5],
     ['x' => null, 'y' => 0.5], ['x' => [0.5], 'y' => 0.5], ['x' => true, 'y' => 0.5], ['y' => 0.5]] as $bad) {
   bi_test($ev(['kind' => 'click'] + $bad) === null, 'a click outside the picture: ' . json_encode($bad));
 }
-bi_test($ev(['kind' => 'scroll', 'dy' => -600]) === ['kind' => 'scroll', 'payload' => '{"dy":-600}'], 'scrolling up');
-bi_test($ev(['kind' => 'scroll', 'dy' => 2400.0]) === ['kind' => 'scroll', 'payload' => '{"dy":2400}'], 'a whole number as float');
+bi_test($ev(['kind' => 'scroll', 'dy' => -600]) === ['kind' => 'scroll', 'payload' => '{"dy":-600}', 'remember' => false], 'scrolling up');
+bi_test($ev(['kind' => 'scroll', 'dy' => 2400.0]) === ['kind' => 'scroll', 'payload' => '{"dy":2400}', 'remember' => false], 'a whole number as float');
 foreach ([0, 2401, -2401, 1.5, '600', null, PHP_INT_MAX] as $bad) {
   bi_test($ev(['kind' => 'scroll', 'dy' => $bad]) === null, 'scrolling refused: ' . var_export($bad, true));
 }
@@ -115,13 +127,18 @@ foreach (COREUI_BROWSE_KEYS as $key) bi_test($ev(['kind' => 'key', 'key' => $key
 foreach (['F12', 'Meta', 'Control', 'a', 'enter', '', 'Enter ', 'ArrowUp+Shift'] as $bad) {
   bi_test($ev(['kind' => 'key', 'key' => $bad]) === null, 'key refused: ' . $bad);
 }
-bi_test($ev(['kind' => 'text', 'text' => 'Grün 42 €']) === ['kind' => 'text', 'payload' => '{"text":"Grün 42 €"}'], 'text with umlauts');
+bi_test($ev(['kind' => 'text', 'text' => 'Grün 42 €']) === ['kind' => 'text', 'payload' => '{"text":"Grün 42 €"}', 'remember' => false], 'text with umlauts');
 bi_test($ev(['kind' => 'text', 'text' => str_repeat('ä', 200)]) !== null, '200 characters of text');
 foreach (['', str_repeat('a', 201), "\xff\xfe", 42, null, ['a']] as $bad) {
   bi_test($ev(['kind' => 'text', 'text' => $bad]) === null, 'text refused: ' . var_export(is_string($bad) ? strlen($bad) : $bad, true));
 }
 $login = $ev(['kind' => 'login', 'fields' => ['1' => 'mara@example.org', '2' => 'Sehr-Geheim-42', '3' => '']]);
-bi_test($login === ['kind' => 'login', 'payload' => '{"fields":{"1":"mara@example.org","2":"Sehr-Geheim-42","3":""}}'], 'login values by field number');
+bi_test($login === ['kind' => 'login', 'payload' => '{"fields":{"1":"mara@example.org","2":"Sehr-Geheim-42","3":""}}', 'remember' => false,
+  'fields' => ['1' => 'mara@example.org', '2' => 'Sehr-Geheim-42', '3' => '']], 'login values by field number');
+$keep = $ev(['kind' => 'login', 'fields' => ['1' => 'mara@example.org'], 'remember' => true]);
+bi_test($keep['payload'] === '{"fields":{"1":"mara@example.org"},"remember":true}' && $keep['remember'] === true,
+  '"Angemeldet bleiben" travels inside the sealed login');
+bi_test($ev(['kind' => 'login', 'fields' => ['1' => 'x'], 'remember' => 'true'])['payload'] === '{"fields":{"1":"x"}}', 'only true asks to keep it');
 bi_test($ev(['kind' => 'login', 'fields' => ['1' => str_repeat('ö', 512)]]) !== null, 'a 512 character value');
 foreach ([[], ['1' => '', '2' => ''], ['0' => 'x'], ['10' => 'x'], ['a' => 'x'], ['1' => 5], ['1' => null], ['1' => ['x']],
     ['1' => str_repeat('a', 513)], ['1' => "\xc3"], array_fill(1, 7, 'x'), 'x'] as $bad) {
@@ -155,7 +172,12 @@ $info = json_encode([
   'value' => 'Sehr-Geheim-42', 'key' => 'worker-key',
 ]);
 $card = $pub('verify', $info, 3, -5);
-bi_test(is_array($card) && array_keys($card) === ['seq', 'kind', 'host', 'title', 'reason', 'note', 'fields', 'seconds_left'], 'the card has exactly its public parts');
+bi_test(is_array($card) && array_keys($card) === ['seq', 'kind', 'host', 'title', 'reason', 'note', 'fields', 'seconds_left', 'remember', 'managers'],
+  'the card has exactly its public parts');
+bi_test($card['remember'] === false && $card['managers'] === 0, 'without a word the card offers neither keeping nor managers');
+bi_test($pub('login', $info, 3, 9, true, 2)['remember'] === true && $pub('login', $info, 3, 9, true, 2)['managers'] === 2
+  && $pub('login', $info, 3, 9, true, 99)['managers'] === 5 && $pub('login', $info, 3, 9, false, -3)['managers'] === 0,
+  'keeping and the number of managers, within bounds');
 bi_test($card['seq'] === 3 && $card['kind'] === 'verify' && $card['host'] === 'sozialnetz.example' && $card['reason'] === 'captcha'
   && $card['note'] === 'again' && $card['seconds_left'] === 0, 'site, reason, note, no negative time');
 bi_test(array_column($card['fields'], 'n') === ['1', '2', '3'] && $card['fields'][0]['label'] === 'E-Mail'
@@ -201,13 +223,16 @@ register_shutdown_function(static function () use ($tmp): void {
 });
 $endpointSource = (string)file_get_contents(BI_ROOT . '/api/console_browse_input.php');
 $head = "<?php\ndeclare(strict_types=1);\n";
-$requires = "define('STU_CHAT_LIB', 1);\nrequire __DIR__ . '/chat.php';\nrequire_once __DIR__ . '/browse_handoff.php';\n";
-bi_test(str_starts_with($endpointSource, $head) && substr_count($endpointSource, $requires) === 1, 'the endpoint loads chat.php and browse_handoff.php as expected');
+$requires = "define('STU_CHAT_LIB', 1);\nrequire __DIR__ . '/chat.php';\nrequire_once __DIR__ . '/browse_handoff.php';\n"
+  . "require_once __DIR__ . '/browse_sessions.php';\n";
+bi_test(str_starts_with($endpointSource, $head) && substr_count($endpointSource, $requires) === 1,
+  'the endpoint loads chat.php, browse_handoff.php and browse_sessions.php as expected');
 $endpoint = $tmp . '/endpoint.php';
 file_put_contents($endpoint, str_replace($requires, '', $endpointSource));
 
 $db = $tmp . '/test.sqlite';
 $emptyDb = $tmp . '/empty.sqlite';
+$no062 = $tmp . '/no062.sqlite';
 $pdo = new BrowseInputTestPdo('sqlite:' . $db);
 bi_test(!coreui_browse_handoff_ready(new BrowseInputTestPdo('sqlite:' . $emptyDb)), 'without migration 061 the handoff is not ready');
 $pdo->exec("CREATE TABLE stu_ember_browse_jobs (id INTEGER PRIMARY KEY, status TEXT, channel TEXT, recipient_uid INTEGER,
@@ -217,6 +242,7 @@ $pdo->exec("CREATE TABLE stu_ember_browse_inputs (id INTEGER PRIMARY KEY AUTOINC
 $pdo->exec("CREATE TRIGGER bi_broken BEFORE INSERT ON stu_ember_browse_inputs WHEN NEW.job_id = 19
   BEGIN SELECT RAISE(ABORT, 'database refused the row'); END");
 bi_test(coreui_browse_handoff_ready($pdo), 'with migration 061 the handoff is ready');
+$ownPassword = 'Mein-CoreAI-Passwort-57';
 $soon = gmdate('Y-m-d H:i:s', time() + 300);
 $gone = gmdate('Y-m-d H:i:s', time() - 5);
 $job = $pdo->prepare('INSERT INTO stu_ember_browse_jobs (id, status, channel, recipient_uid, session_id, wait_kind, wait_info, wait_key, wait_until, wait_seq)
@@ -236,10 +262,27 @@ foreach ([
   [20, 'running', 'console', 5, 'chat-0001', 'takeover', '{}', $workerKey, $soon, 6],     // backlog
   [21, 'running', 'console', 5, 'chat-0001', 'takeover', '{}', 'AAAA', $soon, 7],         // broken key
   [22, 'running', 'console', 5, 'chat-0001', 'takeover', '{}', bi_b64url(str_repeat("\0", 32)), $soon, 8], // low-order key
+  [23, 'running', 'console', 7, 'chat-0007', 'login', $cardInfo, $workerKey, $soon, 2],   // a guest's login card
+  [24, 'running', 'console', 5, 'chat-0001', 'takeover', '{}', $workerKey, $soon, 9],     // a takeover to keep
+  [25, 'running', 'console', 5, 'chat-0001', 'login', $cardInfo, $workerKey, $soon, 3],   // login card, own password
 ] as $row) $job->execute($row);
+// The same jobs without migration 062 (no table for saved sign-ins yet).
+$pdo = null;
+copy($db, $no062);
+$pdo = new BrowseInputTestPdo('sqlite:' . $db);
+$pdo->exec("CREATE TABLE stu_users (id INTEGER PRIMARY KEY, is_guest INTEGER NOT NULL DEFAULT 0, password_hash TEXT NOT NULL DEFAULT '')");
+$pdo->prepare('INSERT INTO stu_users (id, is_guest, password_hash) VALUES (5, 0, ?), (6, 0, ?), (7, 1, ?)')
+  ->execute([password_hash($ownPassword, PASSWORD_DEFAULT), '', password_hash($ownPassword, PASSWORD_DEFAULT)]);
+$pdo->exec("CREATE TABLE stu_ember_browse_sessions (id INTEGER PRIMARY KEY, user_id INTEGER, site TEXT, account_key TEXT, account_label TEXT,
+  active INTEGER, domains TEXT, state TEXT, state_bytes INTEGER, cookie_count INTEGER, expires_at TEXT, created_at TEXT, updated_at TEXT, last_used_at TEXT)");
+$pdo->exec("CREATE TABLE stu_ember_browse_pwm (id INTEGER PRIMARY KEY, user_id INTEGER, provider TEXT, label TEXT, endpoint TEXT, secret TEXT,
+  last_status TEXT, created_at TEXT, last_used_at TEXT)");
+bi_test(coreui_browse_sessions_ready($pdo) && !coreui_browse_sessions_ready(new BrowseInputTestPdo('sqlite:' . $no062)), 'migration 062 is recognised');
+bi_test(!coreui_browse_account_is_guest($pdo, 5) && coreui_browse_account_is_guest($pdo, 7) && coreui_browse_account_is_guest($pdo, 99)
+  && coreui_browse_account_is_guest($pdo, 0), 'a guest, and an unknown account counts as one');
 $log = $tmp . '/error.log';
 touch($log);
-$secrets = ['mara@example.org', 'Sehr-Geheim-42', 'Code-4711-Geheim'];
+$secrets = ['mara@example.org', 'Sehr-Geheim-42', 'Code-4711-Geheim', 'Mein-CoreAI-Passwort-57'];
 $answers = '';
 
 $request = static function (array $body, array $over = []) use ($tmp, $db, $log, $endpoint, &$answers): array {
@@ -289,6 +332,11 @@ foreach ([
   'login values during a verification' => [['job_id' => 14, 'seq' => 4] + $loginBody, [], 409, 'browse_not_waiting'],
   'Mara browses alone' => [['session_id' => 'chat-0001', 'job_id' => 17, 'seq' => 1, 'kind' => 'skip'], [], 409, 'browse_not_waiting'],
   'a pause without key' => [['session_id' => 'chat-0001', 'job_id' => 18, 'seq' => 3, 'kind' => 'text', 'text' => 'Code-4711-Geheim'], [], 409, 'browse_not_waiting'],
+  'a guest keeps no sign-in' => [['session_id' => 'chat-0007', 'job_id' => 23, 'remember' => true] + $loginBody, ['uid' => 7, 'allowed' => [7]], 403, 'browse_remember_not_allowed'],
+  'no keeping without migration 062' => [['remember' => true, 'job_id' => 25, 'seq' => 3] + $loginBody, ['db' => $no062], 403, 'browse_remember_not_allowed'],
+  'a takeover kept without migration 062' => [['session_id' => 'chat-0001', 'job_id' => 24, 'seq' => 9, 'kind' => 'done', 'remember' => true], ['db' => $no062], 403, 'browse_remember_not_allowed'],
+  'the own CoreAI password' => [['job_id' => 25, 'seq' => 3, 'fields' => ['1' => 'mara@example.org', '2' => 'Mein-CoreAI-Passwort-57']] + $loginBody, [], 409, 'browse_login_own_password'],
+  'the own CoreAI password, confirmed with "yes"' => [['job_id' => 25, 'seq' => 3, 'own_password_ok' => 'yes', 'fields' => ['1' => 'mara@example.org', '2' => 'Mein-CoreAI-Passwort-57']] + $loginBody, [], 409, 'browse_login_own_password'],
 ] as $name => [$body, $over, $status, $error]) {
   [$gotStatus, $gotError] = $request($body, $over);
   bi_test($gotStatus === $status && $gotError === $error, "{$name}: {$gotStatus} {$gotError} instead of {$status} {$error}");
@@ -308,6 +356,27 @@ bi_test(bi_open($stored[0]['payload'], $workerSecret, $workerPublic, 10, 3) === 
 [$status] = $request(['kind' => 'takeover'] + $loginBody);
 $stored = $rows(10);
 bi_test($status === 202 && count($stored) === 2 && $stored[1]['kind'] === 'takeover' && $stored[1]['payload'] === '{}', '"Selbst steuern" from the login card');
+
+// 0.8.57: "Angemeldet bleiben", the end of a takeover kept, the own CoreAI password confirmed.
+[$status] = $request(['job_id' => 25, 'seq' => 3, 'remember' => true] + $loginBody);
+$stored = $rows(25);
+bi_test($status === 202 && count($stored) === 1 && !str_contains($stored[0]['payload'], 'remember')
+  && bi_open($stored[0]['payload'], $workerSecret, $workerPublic, 25, 3) === '{"fields":{"1":"mara@example.org","2":"Sehr-Geheim-42"},"remember":true}',
+  '"Angemeldet bleiben" is sealed with the login values');
+[$status] = $request(['session_id' => 'chat-0001', 'job_id' => 24, 'seq' => 9, 'kind' => 'done', 'remember' => true]);
+$stored = $rows(24);
+bi_test($status === 202 && count($stored) === 1 && $stored[0]['kind'] === 'done' && $stored[0]['payload'] === '{"remember":true}',
+  'the end of a takeover asks plainly to keep the sign-in');
+[$status] = $request(['job_id' => 25, 'seq' => 3, 'fields' => ['1' => 'Mein-CoreAI-Passwort-57', '2' => 'Sehr-Geheim-42']] + $loginBody);
+bi_test($status === 202, 'the own password in a field that is no password field is no reason to ask');
+[$status] = $request(['job_id' => 25, 'seq' => 3, 'own_password_ok' => true, 'fields' => ['1' => 'mara@example.org', '2' => 'Mein-CoreAI-Passwort-57']] + $loginBody);
+$stored = $rows(25);
+bi_test($status === 202 && count($stored) === 3
+  && bi_open($stored[2]['payload'], $workerSecret, $workerPublic, 25, 3) === '{"fields":{"1":"mara@example.org","2":"Mein-CoreAI-Passwort-57"}}',
+  'after the confirmation the own password goes to the site, sealed');
+[$status] = $request(['session_id' => 'chat-0007', 'job_id' => 23, 'fields' => ['1' => 'g@example.org', '2' => 'Sehr-Geheim-42']] + $loginBody,
+  ['uid' => 7, 'allowed' => [7]]);
+bi_test($status === 202, 'a guest signs in for Mara without keeping it');
 
 $verify = ['session_id' => 'chat-0001', 'job_id' => 14, 'seq' => 4];
 foreach ([
@@ -360,6 +429,9 @@ foreach ($pdo->query("SELECT payload FROM stu_ember_browse_inputs")->fetchAll(PD
 $stream = (string)file_get_contents(BI_ROOT . '/api/console_browse_stream.php');
 bi_test(str_contains($stream, "bsse_send('wait'") && str_contains($stream, 'coreui_browse_handoff_public(') && !str_contains($stream, 'wait_key'),
   'the stream sends the public card of a pause and never the key');
+bi_test(str_contains($stream, "(int)(\$row['wait_left'] ?? 0), \$canRemember, \$managerCount)")
+  && str_contains($stream, "coreui_browse_sessions_ready(\$pdo) && !coreui_browse_account_is_guest(\$pdo, (int)\$uid)"),
+  'the stream offers keeping only to a person who is no guest, with the number of their managers');
 $handoff = (string)file_get_contents(BI_ROOT . '/api/browse_handoff.php');
 bi_test(!preg_match('~error_log\(|stu__log_error\(|var_dump\(|print_r\(~', $handoff), 'the handoff module logs nothing');
 bi_test(preg_match("~stu__log_error\(\['type'=>'browse_input_failed', 'class'=>get_class\(\\\$e\)\]\)~", $endpointSource) === 1
@@ -375,6 +447,9 @@ $sessionStore = (string)file_get_contents(BI_ROOT . '/api/console_session_store.
 $accountDelete = (string)file_get_contents(BI_ROOT . '/api/account_delete.php');
 bi_test(str_contains($sessionStore, 'DELETE i FROM stu_ember_browse_inputs i') && str_contains($accountDelete, "'DELETE FROM stu_ember_browse_inputs WHERE user_id = ?'"),
   'deleting a chat or an account removes the inputs too');
+bi_test(str_contains($accountDelete, "'DELETE FROM stu_ember_browse_sessions WHERE user_id = ?'")
+  && str_contains($accountDelete, "'DELETE FROM stu_ember_browse_pwm WHERE user_id = ?'"),
+  'deleting an account removes its saved sign-ins and password manager connections');
 foreach (['scripts/preflight.sh', 'scripts/preflight-native.sh'] as $preflight) {
   $text = (string)file_get_contents(BI_ROOT . '/' . $preflight);
   bi_test(str_contains($text, "  scripts/browse-input-selftest.php\n") && substr_count($text, 'scripts/browse-input-selftest.php') >= 2,
@@ -383,4 +458,5 @@ foreach (['scripts/preflight.sh', 'scripts/preflight-native.sh'] as $preflight) 
 
 echo "CoreAI browse input: inputs checked, pauses take only their inputs, the card shows no value or key, sealed for the "
   . "worker's key of the pause (PHP round trip); endpoint: method, CSRF, chat, Playwright of this account, owner, chat, pause, "
-  . "expiry, backlog, database error; values never answered, logged or stored in plain text OK\n";
+  . "expiry, backlog, database error; \"Angemeldet bleiben\" sealed, never for a guest or without migration 062; the own "
+  . "CoreAI password only after a confirmation; values never answered, logged or stored in plain text OK\n";

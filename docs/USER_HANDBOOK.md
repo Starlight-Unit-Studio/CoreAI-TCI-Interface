@@ -125,9 +125,29 @@ Some pages need a person. Mara then stops, frees her Core for your other chats a
 2. When the page is done, select **Kontrolle zurückgeben** (hand back control). Mara continues her task.
 3. **Ohne diese Prüfung weiter** (continue without this check) skips it; Mara works with what she can reach.
 
-**What happens to your details.** They travel encrypted for exactly this pause and only to Mara's browser. Mara's Core never sees them; they are not stored in the chat, in memory or in logs; status lines, steps, the answer and the pictures show them blacked out (•••). A sign-in lasts for that research task only. Mara never creates an account for you: a sign-up page is yours to do.
+**What happens to your details.** They travel encrypted for exactly this pause and only to Mara's browser. Mara's Core never sees them; they are not stored in the chat, in memory or in logs; status lines, steps, the answer and the pictures show them blacked out (•••). Mara never creates an account for you: a sign-up page is yours to do.
 
-**Limits.** A passkey stored on your own phone or computer cannot work in the browser on the server; choose another way the site offers (password, code) with **Selbst steuern**. Signing in and steering are available to everyone allowed to use Research; with Playwright off for your account they are off as well.
+**Angemeldet bleiben (stay signed in).** Tick this box on the sign-in card, or in the bar while you steer, if Mara should keep the sign-in. It is never ticked in advance. Once the sign-in is complete (the page asks for no sign-in and no check anymore), Mara says "Deine Anmeldung bei … ist gespeichert ✓". She keeps the site's cookies and local storage, together with the sign-in pages it went through (for example a sign-in service on another address), encrypted on the server, for your account, that site and that account only. The next time one of her tasks in your chat opens the site, she is signed in from the start and says so in her status line. Without the tick, a sign-in lasts for that research task only. Guests cannot keep a sign-in. A very large sign-in (more than 4 MB, 600 cookies or 6 sites) is not kept; Mara tells you.
+
+**From your password manager.** If you connected a password manager under Settings > Passwörter, the card shows **Passwortmanager** (password manager). It lists only the entries saved for exactly this site, by title and user name. Choose one and confirm with **Freigeben** (approve): only then does CoreAI read that entry, and user name and password go encrypted straight to Mara's browser, never into the chat. An entry saved for a different or look-alike address is never offered. While you steer a page that asks for a one-time code, **Code aus Passwortmanager** (code from password manager) fetches the entry's current code the same way. Your browser's or phone's own password management can also fill the card's fields; it knows them under CoreAI's address, so you may have to pick the site's entry by hand.
+
+**Your CoreAI password.** If what you type into a password field of the card is your own CoreAI password, CoreAI asks once more: **Trotzdem senden** (send anyway) or **Abbrechen** (cancel).
+
+**Limits.** A passkey stored on your own phone or computer cannot work in the browser on the server; choose another way the site offers (password, code) with **Selbst steuern**. Signing in, steering, keeping sign-ins and password managers are available to everyone allowed to use Research; with Playwright off for your account they are off as well (saved sign-ins are not used then, but you can still revoke them).
+
+#### Settings > Passwörter (passwords)
+
+**Gespeicherte Anmeldungen (saved sign-ins)** lists what Mara keeps for you: the site, the account (only its start, for example "ma•••@example.org", or "Selbst angemeldet" when you signed in yourself), when it was saved, last used and how long the site keeps it valid, and the other sites that came along.
+
+- **FÜR MARA VERWENDEN** (use for Mara): with several accounts on one site, choose the one Mara uses. The chosen one shows **FÜR MARA AKTIV**.
+- **WIDERRUFEN** (revoke) deletes one sign-in, **ALLE WIDERRUFEN** (revoke all) deletes all of them after a question. The sign-in at the site itself is not ended by this; sign out there as well if you want that.
+
+**Passwortmanager (password managers).** CoreAI keeps no passwords of its own. Connect your own manager under **Passwortmanager verbinden** (connect a password manager):
+
+- **Bitwarden** (also Vaultwarden): the address of the Bitwarden CLI's `bw serve` with an unlocked vault, for example `http://127.0.0.1:8087` on the server. A token only if a proxy in front of it asks for one.
+- **1Password Connect**: the address of your Connect server and an access token with read access to your vaults.
+
+**VERBINDEN** (connect) stores the connection and checks it at once; the token is kept encrypted and never shown again. **PRÜFEN** (check) tells you whether the manager is reachable and unlocked, **ENTFERNEN** (remove) deletes the connection. Up to five connections. An address on the internet needs HTTPS; an address in a local network or on the server itself works only after the operator released it for your account. Each account sees and manages only its own sign-ins and managers; guests cannot use this page.
 
 ### Deep Research
 

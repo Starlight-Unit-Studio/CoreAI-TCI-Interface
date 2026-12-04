@@ -16,6 +16,10 @@
 //    picture; the answer budget of the chat does not count while the person has the browser.
 // 5. Day and night theme, desktop and phone: readable, nothing wider than the screen, 40 px targets.
 // 6. Wiring: endpoint, stream (latest, wait), both preflights know this test.
+// 7. 0.8.57: "Angemeldet bleiben" (only when offered, never checked by itself), the device may fill the
+//    card (username, current-password), the person confirms before their own CoreAI password leaves, the
+//    password manager: entries of the site as text, a question before anything is read, the approval
+//    sends only manager and entry; the one-time code while steering; keeping a takeover.
 'use strict';
 const {chromium} = require('playwright');
 const fs = require('node:fs');
@@ -105,9 +109,10 @@ const CONTRAST = `window.__contrast = function (fgEl, bgEl, base) {
 };`;
 
 async function open(browser, theme, viewport, options) {
-  const opts = Object.assign({showLive: true, reply: null}, options || {});
+  const opts = Object.assign({showLive: true, reply: null, pwmReply: null}, options || {});
   const context = await browser.newContext({viewport, locale: 'de-DE', deviceScaleFactor: shots ? 2 : 1});
   const requests = [];
+  const pwmRequests = [];
   await context.route('http://coreui.test/**', route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -130,6 +135,13 @@ async function open(browser, theme, viewport, options) {
       if (body.kind === 'text') return new Promise(resolve => setTimeout(resolve, 400)).then(finish);
       return finish();
     }
+    if (url.pathname === '/api/console_browse_pwm.php') {
+      const body = JSON.parse(request.postData() || '{}');
+      pwmRequests.push({method: request.method(), csrf: request.headers()['x-coreui-csrf'], body});
+      const answer = opts.pwmReply ? opts.pwmReply(body) : null;
+      if (answer) return route.fulfill({status: answer.status, contentType: 'application/json', body: JSON.stringify(answer.body)});
+      return route.fulfill({status: 202, contentType: 'application/json', body: '{"ok":true}'});
+    }
     const file = path.join(root, decodeURIComponent(url.pathname));
     if (fs.existsSync(file) && fs.statSync(file).isFile()) {
       return route.fulfill({contentType: types[path.extname(file)] || 'application/octet-stream', body: fs.readFileSync(file)});
@@ -141,7 +153,7 @@ async function open(browser, theme, viewport, options) {
   page.on('pageerror', e => errors.push(e.message));
   await page.goto('http://coreui.test/page.html');
   await page.evaluate(() => document.fonts.ready);
-  return {context, page, errors, requests};
+  return {context, page, errors, requests, pwmRequests};
 }
 
 async function frame(page, b64) {
@@ -427,13 +439,18 @@ const hexToRgb = hex => {
         return {
           panelOverflow: panel.scrollWidth - panel.clientWidth,
           pageOverflow: document.scrollingElement.scrollWidth - window.innerWidth,
+          // 0.8.57: options the card does not offer here (password manager, confirmation) stay hidden and are no targets.
           targets: Array.from(panel.querySelectorAll('.browse-live-login button, .browse-login-field input'))
+            .filter(el => el.getClientRects().length > 0)
             .map(el => { const b = el.getBoundingClientRect(); return [el.className || el.type, b.width, b.height]; }),
           inputFont: parseFloat(getComputedStyle(panel.querySelector('.browse-login-field input')).fontSize),
         };
       });
       assert.ok(sizes.panelOverflow <= 0 && sizes.pageOverflow <= 0, where + ': nothing wider than the screen');
-      for (const [name, w, h] of sizes.targets) assert.ok(h >= 40 && w >= 40, where + ': ' + name + ' is a 40 px target (' + w + 'x' + h + ')');
+      assert.ok(['browse-login-self', 'browse-login-go'].every(c => sizes.targets.some(([name]) => String(name).split(' ').includes(c)))
+        && sizes.targets.filter(([name]) => name === 'text' || name === 'password' || name === 'email').length >= 2,
+        where + ': the fields and both buttons are shown: ' + sizes.targets.map(t => t[0]).join(', '));
+      for (const [name, w, h] of sizes.targets) assert.ok(h + 0.01 >= 40 && w + 0.01 >= 40, where + ': ' + name + ' is a 40 px target (' + w + 'x' + h + ')');
       if (viewport.width < 500) assert.ok(sizes.inputFont >= 16, where + ': 16 px text in the fields (no zoom on a phone)');
       for (const sel of ['.browse-login-title', '.browse-login-safe', '.browse-login-field span', '.browse-login-self', '.browse-login-go',
         '.browse-wait-time']) {
@@ -454,11 +471,12 @@ const hexToRgb = hex => {
         const s = panel.querySelector('.browse-live-stage').getBoundingClientRect();
         return {left: b.left, right: b.right, top: b.top, bottom: b.bottom, ratio: s.width / s.height,
           targets: Array.from(panel.querySelectorAll('.browse-live-steer button, .browse-steer-text'))
+            .filter(el => el.getClientRects().length > 0)
             .map(el => { const r = el.getBoundingClientRect(); return [el.className || el.getAttribute('data-browse-key') || el.getAttribute('data-browse-scroll'), r.width, r.height]; })};
       });
       assert.ok(steer.left >= 0 && steer.right <= viewport.width + 0.5, where + ': the steering view fits the width');
       assert.ok(Math.abs(steer.ratio - 1.6) < 0.01, where + ': the picture keeps 16:10 while steering');
-      for (const [name, w, h] of steer.targets) assert.ok(h >= 40 && w >= 40, where + ': ' + name + ' is a 40 px target (' + w + 'x' + h + ')');
+      for (const [name, w, h] of steer.targets) assert.ok(h + 0.01 >= 40 && w + 0.01 >= 40, where + ': ' + name + ' is a 40 px target (' + w + 'x' + h + ')');
       for (const sel of ['.browse-steer-hint', '.browse-steer-note', '.browse-steer-done', '.browse-steer-send']) {
         const ratio = await page.evaluate(([s, b]) => window.__contrast(document.querySelector(s), document.querySelector(s), b), [sel, base]);
         assert.ok(ratio >= 4.5, where + ': ' + sel + ' readable, contrast ' + ratio.toFixed(2));
@@ -467,8 +485,170 @@ const hexToRgb = hex => {
       assert.deepEqual(errors, [], where + ': no page errors');
       await context.close();
     }
+
+    // --- 7. 0.8.57: keeping a sign-in, the own CoreAI password, the password manager -----------------------------
+    {
+      const replies = [];
+      const entries = [
+        {manager: 1, manager_name: 'Mein Tresor', ref: '11111111-1111-4111-8111-111111111111', title: 'Konto bei sozialnetz', account: 'ma•••@example.org'},
+        {manager: 2, manager_name: '1Password', ref: 'v:i', title: '<img src=x onerror="window.__xss=2">Zweitkonto', account: ''},
+      ];
+      const {context, page, errors, requests, pwmRequests} = await open(browser, 'light', {width: 1180, height: 820}, {
+        reply: () => replies.shift() || null,
+        pwmReply: body => body.action === 'list'
+          ? {status: 200, body: {ok: true, site: 'sozialnetz.example', entries, problems: [{manager: 3, manager_name: 'Büro', error: 'pwm_locked'}]}}
+          : (replies.length ? replies.shift() : null),
+      });
+      await frame(page, picture);
+      const shown = sel => page.evaluate(s => Array.from(document.querySelectorAll(s)).some(el => !el.hidden && el.getClientRects().length > 0), sel);
+      // Offered only when the server says so.
+      await emitWait(page, LOGIN);
+      assert.equal(await shown('.browse-login-keep'), false, 'no "Angemeldet bleiben" when keeping is not offered (guest, no migration)');
+      assert.equal(await shown('.browse-login-pwm'), false, 'no password manager button without a connected manager');
+      await emitWait(page, Object.assign({}, LOGIN, {seq: 4, remember: true, managers: 2}));
+      assert.equal(await shown('.browse-login-keep'), true, '"Angemeldet bleiben" is offered');
+      assert.equal(await page.isChecked('.browse-login-remember'), false, 'and never checked by itself');
+      assert.equal(await shown('.browse-login-pwm'), true, 'the password manager button is there');
+      assert.equal(await page.textContent('.browse-login-keep'), 'Angemeldet bleiben');
+      assert.equal(await page.textContent('.browse-login-pwm'), 'Passwortmanager');
+      const fill = await page.evaluate(() => Array.from(document.querySelectorAll('.browse-login-field input'))
+        .map(i => [i.type, i.getAttribute('autocomplete'), i.name]));
+      assert.deepEqual(fill, [['email', 'username', 'username'], ['password', 'current-password', 'password']],
+        'the device may fill name and password into the card');
+      assert.equal(await page.getAttribute('.browse-login-form', 'autocomplete'), 'on');
+      // The own CoreAI password: the server asks, the person confirms.
+      replies.push({status: 409, body: {ok: false, error: 'browse_login_own_password'}});
+      await page.check('.browse-login-remember');
+      await page.fill('.browse-login-field input[type=email]', 'mara@example.org');
+      await page.fill('.browse-login-field input[type=password]', 'Mein-CoreAI-Passwort');
+      await page.click('.browse-login-go');
+      await waitFor(requests, 1, 'the login goes out');
+      assert.deepEqual(requests[0].body, {session_id: 's1', job_id: 77, seq: 4, kind: 'login', remember: true,
+        fields: {1: 'mara@example.org', 2: 'Mein-CoreAI-Passwort'}}, '"Angemeldet bleiben" travels with the login');
+      await page.waitForFunction(() => !document.querySelector('.browse-login-own').hidden);
+      assert.equal(await page.textContent('.browse-login-own-text'), 'Das ist dein CoreAI-Passwort. Soll es wirklich an sozialnetz.example gehen?');
+      assert.ok(await page.evaluate(() => !document.documentElement.outerHTML.includes('Mein-CoreAI-Passwort')
+        && Array.from(document.querySelectorAll('.browse-login-field input')).every(i => i.value === '')), 'no value is in the page meanwhile');
+      assert.ok(await page.evaluate(() => document.activeElement === document.querySelector('.browse-login-own-yes')), 'the question has the focus');
+      await page.click('.browse-login-own-yes');
+      await waitFor(requests, 2, 'confirmed');
+      assert.deepEqual(requests[1].body, {session_id: 's1', job_id: 77, seq: 4, kind: 'login', remember: true, own_password_ok: true,
+        fields: {1: 'mara@example.org', 2: 'Mein-CoreAI-Passwort'}}, 'sent again only after the confirmation');
+      assert.equal(await shown('.browse-login-own'), false, 'the question closes');
+      // "Abbrechen" sends nothing.
+      await emitWait(page, Object.assign({}, LOGIN, {seq: 5, remember: true, managers: 2}));
+      replies.push({status: 409, body: {ok: false, error: 'browse_login_own_password'}});
+      await page.fill('.browse-login-field input[type=email]', 'mara@example.org');
+      await page.fill('.browse-login-field input[type=password]', 'Mein-CoreAI-Passwort');
+      await page.click('.browse-login-go');
+      await waitFor(requests, 3, 'the second login goes out');
+      await page.waitForFunction(() => !document.querySelector('.browse-login-own').hidden);
+      await page.click('.browse-login-own-no');
+      await page.waitForTimeout(200);
+      assert.equal(requests.length, 3, '"Abbrechen" sends nothing');
+      assert.equal(await page.isDisabled('.browse-login-go'), false, 'the card is free again');
+      assert.deepEqual((await look(page)).state, ['Nicht gesendet.']);
+      // The password manager: entries of the site as text, a question, then only manager and entry go out.
+      await emitWait(page, Object.assign({}, LOGIN, {seq: 6, remember: true, managers: 2}));
+      await page.click('.browse-login-pwm');
+      await page.waitForFunction(() => document.querySelectorAll('.browse-live-login .browse-pwm-entry').length === 2);
+      assert.deepEqual(pwmRequests[0].body, {session_id: 's1', job_id: 77, seq: 6, action: 'list'}, 'the list of this pause');
+      assert.equal(pwmRequests[0].csrf, 'csrf-test-token');
+      const listed = await page.evaluate(() => Array.from(document.querySelectorAll('.browse-live-login .browse-pwm-entry'))
+        .map(b => [b.querySelector('strong').textContent, b.querySelector('small').textContent]));
+      assert.deepEqual(listed, [['Konto bei sozialnetz', 'ma•••@example.org · Mein Tresor'],
+        ['<img src=x onerror="window.__xss=2">Zweitkonto', '1Password']], 'title, start of the name and manager, as text');
+      assert.ok(await page.evaluate(() => !window.__xss && !document.querySelector('.browse-pwm img')), 'an entry title is never markup');
+      assert.equal(await page.textContent('.browse-live-login .browse-pwm-state'),
+        'Büro: Der Passwortmanager ist gesperrt. Entsperre ihn und versuche es noch einmal.', 'a manager that could not answer is named');
+      assert.equal(await shown('.browse-live-login .browse-pwm-confirm'), false, 'nothing is read before a choice');
+      await page.check('.browse-login-remember');
+      await page.click('.browse-live-login .browse-pwm-entry >> nth=0');
+      assert.equal(await page.textContent('.browse-live-login .browse-pwm-question'),
+        'Anmeldung bei sozialnetz.example mit „Konto bei sozialnetz“ ausfüllen? Die Werte gehen verschlüsselt direkt an den Browser.');
+      assert.equal(await page.getAttribute('.browse-live-login .browse-pwm-entry >> nth=0', 'aria-pressed'), 'true');
+      if (shots) await page.screenshot({path: path.join(shots, 'browse-login-pwm-desktop-light.png')});
+      const sizes = await page.evaluate(() => Array.from(document.querySelectorAll('.browse-live-login button, .browse-login-keep'))
+        .filter(el => el.getClientRects().length > 0).map(el => { const b = el.getBoundingClientRect(); return [el.className, b.width, b.height]; }));
+      for (const [name, w, h] of sizes) assert.ok(h + 0.01 >= 40 && w + 0.01 >= 40, 'light 1180: ' + name + ' is a 40 px target (' + w + 'x' + h + ')');
+      for (const sel of ['.browse-login-keep span', '.browse-live-login .browse-pwm-question', '.browse-live-login .browse-pwm-entry strong',
+        '.browse-live-login .browse-pwm-entry small', '.browse-live-login .browse-pwm-yes', '.browse-live-login .browse-pwm-state']) {
+        const ratio = await page.evaluate(([s, b]) => window.__contrast(document.querySelector(s), document.querySelector(s), b), [sel, 'rgb(255,255,255)']);
+        assert.ok(ratio >= 4.5, 'light 1180: ' + sel + ' readable, contrast ' + ratio.toFixed(2));
+      }
+      await page.click('.browse-live-login .browse-pwm-yes');
+      await page.waitForFunction(() => document.querySelector('.browse-login-go').disabled);
+      for (let i = 0; i < 40 && pwmRequests.length < 2; i++) await page.waitForTimeout(50);
+      assert.deepEqual(pwmRequests[1].body, {session_id: 's1', job_id: 77, seq: 6, action: 'fill', manager: 1,
+        ref: '11111111-1111-4111-8111-111111111111', remember: true}, 'the approval sends manager and entry only');
+      assert.equal(await shown('.browse-live-login .browse-pwm'), false, 'the choice closes');
+      // A refusal says why and frees the card.
+      await emitWait(page, Object.assign({}, LOGIN, {seq: 7, remember: true, managers: 2}));
+      replies.push({status: 409, body: {ok: false, error: 'pwm_entry_wrong_site'}});
+      await page.click('.browse-login-pwm');
+      await page.waitForFunction(() => document.querySelectorAll('.browse-live-login .browse-pwm-entry').length === 2);
+      await page.click('.browse-live-login .browse-pwm-entry >> nth=1');
+      await page.click('.browse-live-login .browse-pwm-yes');
+      await page.waitForFunction(() => !document.querySelector('.browse-login-go').disabled);
+      assert.deepEqual(pwmRequests[3].body, {session_id: 's1', job_id: 77, seq: 7, action: 'fill', manager: 2, ref: 'v:i'},
+        'without "Angemeldet bleiben" nothing asks to keep it');
+      assert.deepEqual((await look(page)).state, ['Dieser Eintrag gehört nicht zu sozialnetz.example.']);
+      // While steering: the one-time code and keeping the sign-in made by the person.
+      await emitWait(page, Object.assign({}, VERIFY, {seq: 8, reason: 'code', remember: true, managers: 1}));
+      await page.click('.browse-veil-go');
+      assert.equal(await shown('.browse-steer-code'), true, 'the code button while steering');
+      assert.equal(await shown('.browse-steer-keep'), true, '"Angemeldet bleiben" while steering');
+      assert.equal(await page.isChecked('.browse-steer-remember'), false);
+      await page.click('.browse-steer-code');
+      await page.waitForFunction(() => document.querySelectorAll('.browse-live-steer .browse-pwm-entry').length === 2);
+      await page.click('.browse-live-steer .browse-pwm-entry >> nth=0');
+      assert.equal(await page.textContent('.browse-live-steer .browse-pwm-question'),
+        'Den aktuellen Code von „Konto bei sozialnetz“ in die Seite tippen? Klicke vorher in das Code-Feld.');
+      await page.click('.browse-live-steer .browse-pwm-yes');
+      for (let i = 0; i < 40 && pwmRequests.length < 6; i++) await page.waitForTimeout(50);
+      assert.deepEqual(pwmRequests[5].body, {session_id: 's1', job_id: 77, seq: 8, action: 'code', manager: 1,
+        ref: '11111111-1111-4111-8111-111111111111'}, 'the code request names the entry only');
+      await page.waitForFunction(() => Array.from(document.querySelectorAll('.browse-person-state')).some(el => !el.hidden && /Code an die Seite/.test(el.textContent)));
+      await page.check('.browse-steer-remember');
+      const before = requests.length;
+      await page.click('.browse-steer-done');
+      await waitFor(requests, before + 1, 'done goes out');
+      assert.deepEqual(requests[before].body, {session_id: 's1', job_id: 77, seq: 8, kind: 'done', remember: true},
+        'giving control back keeps the sign-in when chosen');
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+    for (const [theme, viewport, base] of [['dark', {width: 1180, height: 820}, 'rgb(12,20,39)'],
+      ['light', {width: 390, height: 844}, 'rgb(255,255,255)'], ['dark', {width: 390, height: 844}, 'rgb(12,20,39)']]) {
+      const where = theme + ' ' + viewport.width;
+      const {context, page, errors} = await open(browser, theme, viewport, {
+        pwmReply: body => body.action === 'list' ? {status: 200, body: {ok: true, site: 'sozialnetz.example', problems: [],
+          entries: [{manager: 1, manager_name: 'Mein Tresor', ref: 'r', title: 'Konto bei sozialnetz', account: 'ma•••@example.org'}]}} : null,
+      });
+      await frame(page, picture);
+      await emitWait(page, Object.assign({}, LOGIN, {remember: true, managers: 1}));
+      await page.click('.browse-login-pwm');
+      await page.waitForFunction(() => document.querySelectorAll('.browse-live-login .browse-pwm-entry').length === 1);
+      await page.click('.browse-live-login .browse-pwm-entry');
+      const look7 = await page.evaluate(() => {
+        const panel = document.querySelector('.browse-live');
+        return {overflow: Math.max(panel.scrollWidth - panel.clientWidth, document.scrollingElement.scrollWidth - window.innerWidth),
+          targets: Array.from(panel.querySelectorAll('.browse-live-login button, .browse-login-keep'))
+            .filter(el => el.getClientRects().length > 0).map(el => { const b = el.getBoundingClientRect(); return [el.className, b.width, b.height]; })};
+      });
+      assert.ok(look7.overflow <= 0, where + ': nothing wider than the screen with the manager list open');
+      for (const [name, w, h] of look7.targets) assert.ok(h + 0.01 >= 40 && w + 0.01 >= 40, where + ': ' + name + ' is a 40 px target (' + w + 'x' + h + ')');
+      for (const sel of ['.browse-login-keep span', '.browse-live-login .browse-pwm-question', '.browse-live-login .browse-pwm-entry strong',
+        '.browse-live-login .browse-pwm-entry small', '.browse-live-login .browse-pwm-yes', '.browse-live-login .browse-pwm-no']) {
+        const ratio = await page.evaluate(([s, b]) => window.__contrast(document.querySelector(s), document.querySelector(s), b), [sel, base]);
+        assert.ok(ratio >= 4.5, where + ': ' + sel + ' readable, contrast ' + ratio.toFixed(2));
+      }
+      if (shots) await page.screenshot({path: path.join(shots, `browse-login-pwm-${viewport.width < 500 ? 'phone' : 'desktop'}-${theme}.png`)});
+      assert.deepEqual(errors, [], where + ': no page errors');
+      await context.close();
+    }
   } finally {
     await browser.close();
   }
-  console.log('CoreAI browser takeover: login card with the page\'s fields (text only, sent once, emptied at once), "Aktion erforderlich" with "Verifizierung abschließen", steering by click, typing, wheel and bar, "Kontrolle zurückgeben", "Selbst steuern", hidden view appears, day and night, phone and desktop, wiring OK');
+  console.log('CoreAI browser takeover: login card with the page\'s fields (text only, sent once, emptied at once), "Aktion erforderlich" with "Verifizierung abschließen", steering by click, typing, wheel and bar, "Kontrolle zurückgeben", "Selbst steuern", hidden view appears, day and night, phone and desktop, wiring; 0.8.57: "Angemeldet bleiben", the own CoreAI password confirmed, password manager entries and codes approved one by one OK');
 })().catch(error => { console.error('Browser takeover FAIL: ' + (error && error.message || error)); process.exit(1); });

@@ -3366,9 +3366,13 @@ audio.msg-image {
 
 .browse-login-self,
 .browse-login-skip,
+.browse-login-pwm,
+.browse-login-own button,
 .browse-steer-skip,
+.browse-steer-code,
 .browse-steer-send,
-.browse-steer-keys button {
+.browse-steer-keys button,
+.browse-pwm button {
   min-height: 40px;
   padding: 8px 14px;
   border: 1px solid var(--line-strong);
@@ -3394,6 +3398,14 @@ audio.msg-image {
 
 .browse-login-self:hover,
 .browse-login-self:focus-visible,
+.browse-login-pwm:hover,
+.browse-login-pwm:focus-visible,
+.browse-login-own button:hover,
+.browse-login-own button:focus-visible,
+.browse-steer-code:hover,
+.browse-steer-code:focus-visible,
+.browse-pwm button:hover,
+.browse-pwm button:focus-visible,
 .browse-steer-send:hover,
 .browse-steer-send:focus-visible,
 .browse-steer-keys button:hover,
@@ -3409,6 +3421,117 @@ audio.msg-image {
 .browse-steer-skip:focus-visible {
   color: var(--txt);
   outline: none;
+}
+
+/* 0.8.57: "Angemeldet bleiben", the password manager and the question about the CoreAI password. */
+.browse-login-keep,
+.browse-steer-keep {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  color: var(--txt);
+  font: 600 14px/1.3 var(--coreui-font, "Rajdhani"), sans-serif;
+  cursor: pointer;
+}
+
+.browse-login-keep[hidden],
+.browse-steer-keep[hidden],
+.browse-login-own[hidden],
+.browse-pwm[hidden],
+.browse-pwm-confirm[hidden],
+.browse-pwm-state[hidden] {
+  display: none;
+}
+
+.browse-login-keep input,
+.browse-steer-keep input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--amb);
+}
+
+.browse-login-own,
+.browse-pwm {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  background: var(--panel-solid);
+}
+
+.browse-login-own {
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  border-color: rgba(226, 155, 57, 0.7);
+}
+
+.browse-login-own p,
+.browse-pwm p {
+  margin: 0;
+  color: var(--txt);
+  font: 600 14px/1.35 var(--coreui-font, "Rajdhani"), sans-serif;
+}
+
+.browse-pwm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.browse-pwm-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.browse-pwm-list:empty {
+  display: none;
+}
+
+.browse-pwm .browse-pwm-entry {
+  display: grid;
+  width: 100%;
+  gap: 2px;
+  text-align: left;
+}
+
+.browse-pwm-entry strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.browse-pwm-entry small {
+  color: #56617a;
+  font-weight: 500;
+}
+
+.browse-pwm-entry[aria-pressed="true"] {
+  border-color: var(--amb);
+  box-shadow: inset 3px 0 0 var(--amb);
+}
+
+.browse-pwm-confirm {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.browse-pwm .browse-pwm-yes,
+.browse-login-own .browse-login-own-yes {
+  border-color: var(--amb);
+  background: var(--amb);
+  color: #10131a;
+}
+
+.browse-pwm-state.warn {
+  color: #a5621d;
 }
 
 .browse-live button:disabled,
@@ -3462,6 +3585,16 @@ audio.msg-image {
 
   .browse-login-actions > button {
     flex: 1 1 auto;
+  }
+
+  .browse-login-own,
+  .browse-pwm-confirm {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .browse-login-own p,
+  .browse-pwm-confirm p {
+    grid-column: 1 / -1;
   }
 
   .browse-login-go {

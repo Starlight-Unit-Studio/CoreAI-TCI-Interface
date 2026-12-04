@@ -353,6 +353,7 @@ UI_FILES=(
   database/migrations/059_project_envs.sql
   database/migrations/060_memory_origin.sql
   database/migrations/061_browse_handoff.sql
+  database/migrations/062_browse_sessions.sql
   api/console_task_journal.php
   scripts/task-journal-selftest.php
   scripts/task-journal-crash-selftest.php
@@ -537,15 +538,24 @@ UI_FILES=(
   scripts/browse-live-ui-selftest.cjs
   scripts/browse-card-ui-selftest.cjs
   scripts/browse-takeover-ui-selftest.cjs
+  scripts/browse-logins-ui-selftest.cjs
   scripts/browse-handoff-selftest.py
   scripts/browse-input-selftest.php
+  scripts/browse-sessions-selftest.py
+  scripts/browse-logins-selftest.php
   scripts/web-search-selftest.php
   scripts/progressive-web-search-selftest.php
   tools/ember_browse_worker.py
   tools/coreai_browse_handoff.py
+  tools/coreai_browse_sessions.py
   api/console_browse_stream.php
   api/browse_handoff.php
   api/console_browse_input.php
+  api/browse_sessions.php
+  api/browse_pwm.php
+  api/console_browse_pwm.php
+  api/browse_logins.php
+  js/coreui-browser-logins.js
   api/core_install.php
   js/coreui-core-install.js
   scripts/media-spike.php
@@ -722,6 +732,19 @@ if browse_handoff_rules="$(COREAI_BROWSE_LIVE=0 python3 "$PROJECT_ROOT/scripts/b
   fi
 else
   fail "Browser handoff rules self-test failed: $(printf '%s\n' "$browse_handoff_rules" | tail -n 3)"
+fi
+
+# 0.8.57: saved sign-ins of Mara's browser. Site, sealing like api/secret_box.php, account key and
+# label, the size limit (refused, never cut) and the store; the real Chromium run follows.
+browse_sessions_rules=''
+if browse_sessions_rules="$(COREAI_BROWSE_LIVE=0 python3 "$PROJECT_ROOT/scripts/browse-sessions-selftest.py" 2>&1)"; then
+  if printf '%s' "$browse_sessions_rules" | grep -q 'skipped here'; then
+    warn 'Saved browser sign-in rules skipped on this host (Python package cryptography missing); the browser worker test runs them.'
+  else
+    ok 'Saved browser sign-ins: site, sealing, account key, size limit and the per-person store verified.'
+  fi
+else
+  fail "Saved browser sign-in rules self-test failed: $(printf '%s\n' "$browse_sessions_rules" | tail -n 3)"
 fi
 
 # 0.7.77 (P10 B): project runs in the worker; with Docker and the sandbox image real runs in the sandbox.
@@ -1726,6 +1749,14 @@ if command -v php >/dev/null 2>&1; then
     fail "Browser handoff endpoint self-test: $(printf '%s\n' "$browse_input_test" | tail -n 3)"
   fi
 
+  # 0.8.57: Settings > Passwords and the password managers on the sign-in card, with stand-in managers.
+  browse_logins_test=''
+  if browse_logins_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/browse-logins-selftest.php" 2>&1)"; then
+    ok 'Saved sign-ins and password managers: own rows only, guests, Playwright off, manager addresses, look-alike sites refused, values sealed, never logged.'
+  else
+    fail "Saved sign-ins and password managers self-test: $(printf '%s\n' "$browse_logins_test" | tail -n 3)"
+  fi
+
   compact_test=''
   if compact_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/compaction-selftest.php" 2>&1)"; then
     ok 'Compress chat: modal, incremental summary, archive-first, search and deletion verified.'
@@ -1934,6 +1965,18 @@ if command -v php >/dev/null 2>&1; then
       fi
     else
       ok 'Browser takeover: UI test skipped (Playwright for Node.js is not installed).'
+    fi
+    # 0.8.57: Settings > Passwörter (saved sign-ins of Mara's browser, password managers).
+    if node -e "require('playwright')" >/dev/null 2>&1; then
+      browse_logins_ui=''
+      if browse_logins_ui="$(node "$PROJECT_ROOT/scripts/browse-logins-ui-selftest.cjs" 2>&1)"; then
+        ok 'Saved sign-ins page: names as text, choose, revoke, revoke all after a question, password manager connect without keeping the token, check and remove, Playwright-off and guest notes, day/night and phone verified.'
+      else
+        fail 'Saved sign-ins page: UI test failed.'
+        printf '%s\n' "$browse_logins_ui" | tail -n 5 >&2
+      fi
+    else
+      ok 'Saved sign-ins page: UI test skipped (Playwright for Node.js is not installed).'
     fi
     # 0.6.67: local Playwright check for viewer -> editor -> FLUX reference handoff.
     if node -e "require('playwright')" >/dev/null 2>&1; then
@@ -2567,6 +2610,12 @@ if command -v php >/dev/null 2>&1; then
       fail 'Migration 061 missing: Mara cannot hand her browser to the person.'
     fi
 
+    if php -r "require '$PROJECT_ROOT/api/db.php'; require '$PROJECT_ROOT/api/browse_sessions.php'; exit(coreui_browse_sessions_ready(stu_pdo()) ? 0 : 1);" >/dev/null 2>&1; then
+      ok 'Migration 062: saved browser sign-ins and password manager connections ready.'
+    else
+      fail 'Migration 062 missing: Mara cannot keep sign-ins or reach password managers.'
+    fi
+
     if php -r "require '$PROJECT_ROOT/api/browse_handoff.php'; exit(coreui_browse_handoff_crypto_ready() ? 0 : 1);" >/dev/null 2>&1; then
       ok 'PHP seals the inputs of the person (sodium X25519, AES-256-GCM).'
     else
@@ -2762,6 +2811,14 @@ if command -v php >/dev/null 2>&1; then
           ok 'Browser handoff (real Chromium run): login card with the site fields, values only in the page, CAPTCHA and code by the person, unanswered pause ends.'
         else
           fail "Browser handoff live test: $(printf '%s\n' "$browse_handoff_live" | tail -n 3)"
+        fi
+        browse_sessions_live=''
+        if browse_sessions_live="$(runuser -u www-data -- env COREAI_BROWSE_LIVE=1 TMPDIR=/tmp \
+            PLAYWRIGHT_BROWSERS_PATH="$PROJECT_ROOT/var/playwright" HOME="$PROJECT_ROOT/var/worker-home" \
+            "$PROJECT_ROOT/var/venv/bin/python" "$PROJECT_ROOT/scripts/browse-sessions-selftest.py" 2>&1)"; then
+          ok 'Saved sign-ins (real Chromium run): kept only on request, loaded on the next task, sign-in service along, guests and revoked sign-ins excluded.'
+        else
+          fail "Saved sign-ins live test: $(printf '%s\n' "$browse_sessions_live" | tail -n 3)"
         fi
       fi
     fi

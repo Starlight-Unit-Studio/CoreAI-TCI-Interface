@@ -2640,6 +2640,32 @@ html[data-coreui-theme="dark"] .settings-body .notify-planned { color: var(--amb
   .settings-body .po-insight dt, .settings-body .po-insight dd { font-size: 15px; }
 }
 
+/* 0.8.57: Settings > Passwörter (saved sign-ins of Mara's browser, password managers). */
+.settings-body .bl-notice[hidden], .settings-body .bl-form[hidden] { display: none; }
+.settings-body .bl-list { margin-top: 4px; }
+.settings-body .bl-account { color: var(--txt); font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.settings-body .bl-session.is-active { border-color: var(--cx); }
+.settings-body .bl-badge {
+  display: inline-flex; align-items: center; min-height: 32px; padding: 4px 10px; border: 1px solid var(--cx);
+  border-radius: 999px; color: #2a5fc4; font-size: 13px; font-weight: 700; letter-spacing: .04em;
+}
+.settings-body .bl-check { color: var(--muted); font-size: 14px; font-weight: 600; }
+/* The darker tones keep the states readable on the light pages; the night view uses its own lighter ones. */
+.settings-body .bl-check.ok { color: #1d7a52; }
+.settings-body .bl-check.warn { color: #8a5a12; }
+html[data-coreui-theme="dark"] .settings-body .bl-badge { color: var(--cx); }
+html[data-coreui-theme="dark"] .settings-body .bl-check.ok { color: var(--green); }
+html[data-coreui-theme="dark"] .settings-body .bl-check.warn { color: var(--amb); }
+.settings-body .bl-form { display: grid; gap: 12px; padding: 16px 0 18px; border-top: 1px solid var(--line); }
+.settings-body .bl-form-title { color: var(--txt); font-size: 17px; }
+.settings-body .bl-form select { min-height: 44px; }
+/* Every button of the page is a 40 px target, also the compact ones of the lists. */
+.settings-body #view-passwoerter .settings-action.compact { min-height: 40px; }
+@media (max-width: 640px) {
+  .settings-body .bl-session .sec-item-actions, .settings-body .bl-manager .sec-item-actions { width: 100%; }
+  .settings-body .bl-session .sec-item-actions > *, .settings-body .bl-manager .sec-item-actions > * { flex: 1 1 auto; }
+}
+
 /* 0.6.85: Settings > Sicherheit und Anmeldung (overview rows and sub pages like the reference). */
 .settings-body .sec-main[hidden], .settings-body .sec-sub[hidden], .settings-body .sec-row[hidden],
 .settings-body .sec-confirm[hidden], .settings-body .sec-hint[hidden] { display: none; }

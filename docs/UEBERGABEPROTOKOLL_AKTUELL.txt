@@ -1,3 +1,21 @@
+COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 04.12.2026
+Version main: 0.8.56 (nach PR #419), Branch in Arbeit: claude/bold-galileo-myoyi0
+(0.8.57).
+ZIEL 0.8.57: Mara bleibt angemeldet. "Angemeldet bleiben" auf der Anmeldekarte und
+beim Steuern behaelt Cookies und lokalen Speicher einer Seite verschluesselt je Person,
+Seite und Konto (Migration 062); die naechste Aufgabe ist dort angemeldet.
+Einstellungen > Passwoerter zeigt die Anmeldungen (waehlen, widerrufen, alle widerrufen)
+und verbindet eigene Passwortmanager (Bitwarden ueber "bw serve", 1Password Connect),
+modular ueber CoreuiPasswordManager. Eintraege nur fuer die offene Seite, gelesen erst
+nach "Freigeben", versiegelt direkt an den Browser; nie im Core, Chat, RAG-Lite oder
+Log. Gaeste behalten nichts; Playwright aus heisst alles aus (Widerrufen geht).
+Neue Betreibereinstellung STU_EMBER_PWM_PRIVATE_HOSTS (leer) fuer lokale Adressen.
+Dritte von drei Versionen.
+Dokument: docs/UEBERGABEPROTOKOLL_0_8_57.txt.
+Naechster Schritt: Update einspielen, Preflight-Zeilen "Migration 062" und "Saved
+sign-ins" pruefen; eine Anmeldung mit "Angemeldet bleiben" und danach eine zweite
+Aufgabe auf derselben Seite.
+--- VORHERIGER STAND ---
 COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 03.12.2026
 Version main: 0.8.55 (nach PR #418), Branch in Arbeit: claude/bold-galileo-myoyi0 (0.8.56).
 ZIEL 0.8.56: Anmeldekarte und Uebernahme nach den Referenz-Screenshots. Braucht eine

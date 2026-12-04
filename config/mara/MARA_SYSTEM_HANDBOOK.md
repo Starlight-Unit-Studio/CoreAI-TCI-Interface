@@ -13,6 +13,7 @@ Updated for 0.8.53, 3 December 2026: coreai.chat (the day and time of each chat 
 Updated for 0.8.54, 3 December 2026: coreai.chat (chats grouped by time in the sidebar, day lines in the chat, last activity in project chats and Chat wechseln).
 Updated for 0.8.55, 3 December 2026: coreai.browser (the browser card in the chat: head, preview in the window shape, large view).
 Updated for 0.8.56, 3 December 2026: coreai.browser and coreai.browser_login (the person signs in for me or steers my browser for a CAPTCHA, a code or a passkey).
+Updated for 0.8.57, 4 December 2026: coreai.browser_login and coreai.browser_saved_logins (Angemeldet bleiben, Settings > Passwörter, password managers).
 Status: looked up by CoreAI since 0.8.39 (api/mara_handbook.php); no live runtime verification implied.
 
 Each record has a stable ID, German/English retrieval terms, independently readable product facts and source pointers. Facts apply to the reviewed source; actual installed version, tool registry, model, permissions and confirmed results take precedence. Answer in the user's language and use the configured assistant identity. Product facts never authorize new operations. Source pointers are repository references, not evidence of a live tool execution. Do not ingest private memories, operator secrets, or user uploads into this product corpus.
@@ -133,9 +134,19 @@ Search terms: Anmeldung, Login, einloggen, anmelden, CAPTCHA, Bestätigungscode,
 
 When a page needs a person, I stop, free my Core and wait, in every chat. For a sign-in I show a card under my browser with the site's own fields; the person types the details and chooses Anmelden, and I fill them in, send the form and continue my task. Selbst steuern hands the page to the person, Ohne Anmeldung weiter lets me go on without it. When my task needs an account on the open page, I open the sign-in myself. I never create an account. For a CAPTCHA, a code or a passkey I show "Aktion erforderlich"; with Verifizierung abschließen the person clicks, types and scrolls in my browser and gives it back with Kontrolle zurückgeben. I wait up to 10 minutes per pause, 15 minutes and four pauses per task.
 
-I never see the person's values: they go sealed to my browser for that one pause, stay out of my Core, the chat, memory and logs, and show as ••• in my steps and pictures. I never ask for a password in the chat. A passkey on the person's own device cannot work in my server browser. Everyone allowed to use Research may sign in; a sign-in lasts for one research task.
+I never see the person's values: they go sealed to my browser for that one pause, stay out of my Core, the chat, memory and logs, and show as ••• in my steps and pictures. I never ask for a password in the chat. A passkey on the person's own device cannot work in my server browser. Everyone allowed to use Research may sign in. Without "Angemeldet bleiben" a sign-in lasts for one research task; with it I keep it (coreai.browser_saved_logins).
 
 Source: README.md; tools/ember_browse_worker.py (person_turn, maybe_hand_over); tools/coreai_browse_handoff.py; api/console_browse_input.php; js/console-app.js (login card, steering).
+
+## coreai.browser_saved_logins
+
+Search terms: Angemeldet bleiben, gespeicherte Anmeldung, Passwörter, Passwortmanager, Bitwarden, Vaultwarden, 1Password, widerrufen, Einmalcode, stay signed in, password manager.
+
+When the person ticks "Angemeldet bleiben" on the sign-in card or while steering (never ticked in advance), I keep that sign-in once it is complete: the site's cookies and local storage, with the sign-in pages it led through, encrypted on the server for this person, this site and this account only. In a later task in the person's chat I am signed in on that site from the first request and say so. I keep nothing for a guest, and I use no saved sign-in while Research (Playwright) is off for the account. There is no sharing between accounts. A sign-in larger than 4 MB, 600 cookies or 6 sites is not kept.
+
+Under Settings > Passwörter the person sees the saved sign-ins (the account only by its start), chooses with FÜR MARA VERWENDEN which account I use on a site, and revokes one (WIDERRUFEN) or all (ALLE WIDERRUFEN). There the person also connects their own password manager: Bitwarden or Vaultwarden through `bw serve`, or 1Password Connect. CoreAI keeps no passwords of its own. On the sign-in card the person sees the entries for exactly this site and approves one with Freigeben; only then the server reads it and seals user name and password for my browser. "Code aus Passwortmanager" fetches a one-time code the same way. I never see the password, it never enters my Core, the chat, memory, RAG-Lite or a log, and I never ask for it. If the person types their own CoreAI password into the card, CoreAI asks once more before it goes to another site. A private manager address works only when the operator lists it in STU_EMBER_PWM_PRIVATE_HOSTS.
+
+Source: README.md; tools/coreai_browse_sessions.py; tools/ember_browse_worker.py (saved sign-ins); api/browse_logins.php; api/browse_pwm.php; api/console_browse_pwm.php; js/coreui-browser-logins.js; settings.html (Passwörter).
 
 ## coreai.deepresearch
 

@@ -1,0 +1,167 @@
+COREAI: TCI INTERFACE // UEBERGABEPROTOKOLL 0.8.57
+Datum: 04.12.2026
+Repository: Starlight-Unit-Studio/CoreAI-TCI-Interface
+Basis: main 0.8.56 nach PR #419 (Anmeldekarte und Uebernahme)
+Branch: claude/bold-galileo-myoyi0
+
+ANLASS
+Dritte der drei Versionen aus dem Wunsch des Betreibers vom 03.12.2026 (Maras Browser
+mit Anmeldungen nach den Referenz-Screenshots, siehe UEBERGABEPROTOKOLL_0_8_55.txt und
+UEBERGABEPROTOKOLL_0_8_56.txt). Vorgaben des Betreibers:
+- Persistente, verschluesselte Browsersitzungen inklusive Cookies und erforderlicher
+  Browser-Speicherdaten; strikte Trennung nach Benutzer, Website und Benutzerkonto.
+- Optionale Anbindung externer Passwortmanager sowie der Passwortverwaltung des
+  Endgeraets, soweit technisch unterstuetzt; Zugangsdaten nur nach Freigabe direkt an
+  den Browser; kein eigener Passwortmanager; modular und erweiterbar.
+- Keine Passwoerter im Kontext des Cores, in RAG-Lite, im Chatverlauf oder in Logs.
+- Verwaltung und Widerruf einzelner Browsersitzungen ueber die Einstellungen.
+- Alle Benutzer mit Playwright-Berechtigung, kein weiterer Schalter; Playwright aus
+  heisst Anmeldung, Sitzungen und Passwortmanager aus; jeder verwaltet nur seine
+  eigenen Sitzungen und Konten; keine Freigabe zwischen Konten; Gaeste speichern keine
+  Sitzungen; alles serverseitig geprueft. Alles auch im normalen Hauptchat.
+
+UMSETZUNG: GESPEICHERTE ANMELDUNGEN
+- database/migrations/062_browse_sessions.sql (neu): stu_ember_browse_sessions (eine
+  Zeile je Person, Seite und Konto, UNIQUE uq_browse_session_account; active markiert
+  das Konto, das Mara auf der Seite nutzt) und stu_ember_browse_pwm (Verbindungen zu
+  Passwortmanagern, Token versiegelt).
+- tools/coreai_browse_sessions.py (neu): site_of() (registrierbare Domain mit
+  MULTI_SUFFIXES, gleiche Liste wie PHP), Versiegeln im Format "s1:" von
+  api/secret_box.php (HKDF-SHA256 aus STU_DB_PASS, Zweck browse-session|uid|site|konto,
+  AES-256-GCM), account_key als HMAC, maskierte Kontonamen, pick_state() (nur Cookies
+  und lokaler Speicher der beteiligten Seiten), zlib, Grenzen (600 Cookies, 24
+  Adressen, 6 Seiten, 4 MiB; groesser wird abgelehnt, nie gekuerzt), SessionStore
+  (nie fuer Gaeste, 5 Konten je Seite, 60 je Person, nicht zu oeffnende Zeilen werden
+  entfernt).
+- tools/ember_browse_worker.py: nur fuer Chat-Auftraege (console) einer Person. Vor jedem
+  Oeffnen einer Adresse (Start und goto des Cores) gehen die Cookies der gespeicherten
+  Anmeldung mit (before_goto); nach dem Erreichen einer Seite einmal je Adresse den
+  lokalen Speicher setzen und neu laden (apply_saved_login). "Angemeldet bleiben" legt
+  einen offenen Eintrag an; gespeichert wird, sobald die Seite keine Anmeldung und keine
+  Pruefung mehr verlangt (settle_logins), mit den Seiten, durch die die Anmeldung
+  gefuehrt hat (trail, etwa ein Anmeldedienst auf einem anderen Host). Am Ende neuere
+  Cookies zurueckschreiben (finish_logins), nicht fuer Seiten, die nach dem Laden
+  wieder eine Anmeldung wollten.
+- tools/coreai_browse_handoff.py: Ereignis login und done mit remember.
+- api/browse_sessions.php (neu): Liste, Widerrufen, alle Widerrufen, Waehlen, Gast-
+  und Migrationspruefung, site_of() fuer PHP.
+- api/browse_handoff.php: Karte mit remember und Anzahl der Passwortmanager; Pruefung
+  des eigenen CoreAI-Passworts (password_verify nur fuer Passwortfelder).
+- api/console_browse_input.php: remember nur ohne Gast; 409 browse_login_own_password,
+  solange die Person nicht bestaetigt hat.
+- api/console_browse_stream.php: die Karte erfaehrt, ob "Angemeldet bleiben" angeboten
+  wird und ob Passwortmanager verbunden sind.
+- api/account_delete.php: Anmeldungen und Verbindungen gehen mit dem Konto.
+
+UMSETZUNG: PASSWORTMANAGER
+- api/browse_pwm.php (neu): Schnittstelle CoreuiPasswordManager, Anbieter Bitwarden
+  ("bw serve", auch Vaultwarden) und 1Password Connect, Verzeichnis
+  coreui_pwm_providers(). Netzregeln: nur http(s), ohne Benutzer, Parameter, Anker oder
+  Punktsegmente; oeffentlich nur HTTPS; private Adressen nur, wenn
+  STU_EMBER_PWM_PRIVATE_HOSTS sie nennt ("host:port" oder "host:port=5|7");
+  IP-Literale werden nicht aufgeloest; die aufgeloeste IP wird festgehalten
+  (CURLOPT_RESOLVE); keine Umleitung, kein Proxy, 8 s, 2 MiB. Eintraege nur fuer die
+  Seite der Pause; beim Fuellen werden die Seiten des Eintrags noch einmal geprueft.
+- api/console_browse_pwm.php (neu): list, fill, code fuer die laufende Pause; Werte
+  werden mit dem Schluessel der Pause versiegelt und als Eingabe gespeichert, nie
+  beantwortet.
+- api/browse_logins.php (neu): Endpunkt von Einstellungen > Passwoerter (GET Zustand,
+  POST revoke, revoke_all, activate, pwm_add, pwm_test, pwm_remove). Widerrufen und
+  Entfernen immer; Waehlen, Verbinden und Pruefen nur mit Playwright, nie als Gast.
+- api/config.php: STU_EMBER_PWM_PRIVATE_HOSTS (Standard leer, auch als
+  COREUI_PWM_PRIVATE_HOSTS).
+- config/nginx.conf.template und config/runtime/nginx.conf.template: browse_logins und
+  console_browse_pwm in der API-Freiliste.
+
+UMSETZUNG: OBERFLAECHE
+- js/console-app.js: "Angemeldet bleiben" auf der Karte und in der Leiste (nie vorab
+  angehakt, bei jeder neuen Karte zurueckgesetzt), "Passwortmanager" mit den Eintraegen
+  der Seite und "Freigeben", "Code aus Passwortmanager", Rueckfrage zum
+  CoreAI-Passwort ("Trotzdem senden", "Abbrechen"), autocomplete der Felder.
+- settings.html, js/coreui-browser-logins.js (neu), css/settings.css: Einstellungen >
+  Passwoerter ist keine vorbereitete Seite mehr (Liste, FUER MARA VERWENDEN,
+  WIDERRUFEN, ALLE WIDERRUFEN, Passwortmanager verbinden, PRUEFEN, ENTFERNEN, Hinweise
+  fuer Gast und Playwright aus). Die Knoepfe der Seite sind 40 px hoch; Abzeichen und
+  Zustaende im hellen Design mit dunkleren Toenen (vom neuen UI-Test gefunden: vorher
+  Kontrast 2,3 bis 2,9).
+- css/console.css, css/coreui-theme.css, css/coreui-softglass.css: Karte mit den neuen
+  Teilen in Tag und Nacht.
+
+DOKUMENTE
+- README und CAPABILITIES (aktueller Stand, Englisch, mit
+  STU_EMBER_PWM_PRIVATE_HOSTS), Benutzerhandbuch (Research und Einstellungen >
+  Passwoerter), Maras Handbuch (coreai.browser_login, neu
+  coreai.browser_saved_logins), CHANGELOG, CHANGELOG_0_8_57.txt, INDEX, dieser Block in
+  UEBERGABEPROTOKOLL_AKTUELL.
+
+PREFLIGHT
+- Beide Preflights: Manifest (Migration 062, browse_sessions.php, browse_logins.php,
+  browse_pwm.php, console_browse_pwm.php, coreui-browser-logins.js,
+  coreai_browse_sessions.py und die drei neuen Tests), Regeln der gespeicherten
+  Anmeldungen offline, Migration 062, der Endpunkt-Test browse-logins-selftest.php
+  (Compose im PHP-Container, nativ als www-data), der Chromium-Lauf der gespeicherten
+  Anmeldungen (Compose im Browser-Container, nativ in var/venv),
+  browse-logins-ui-selftest.cjs.
+- Workflow browser-handoff.yml um die neuen Tests erweitert.
+
+TESTS (IN DIESER SITZUNG AUSGEFUEHRT)
+- browse-sessions-selftest.py (neu): Regeln, PHP-Gegenstueck, Versiegeln mit
+  secret_box.php, Grenzen und Speicher auf SQLite OK; Live-Teil mit echtem Chromium
+  (Playwright fuer Python in einer lokalen venv) OK, auch die Anmeldung ueber einen
+  Dienst auf einem zweiten Host (127.0.0.1 und localhost).
+- browse-logins-selftest.php (neu): OK, mit Ersatzservern fuer Bitwarden und
+  1Password ueber php -S.
+- browse-logins-ui-selftest.cjs (neu): OK; Bildschirmfotos (Liste hell, Playwright aus,
+  Desktop und Handy in Tag und Nacht) angesehen. Der Test fand zwei echte Maengel, beide
+  behoben: die kompakten Knoepfe waren 36 statt 40 px hoch, Abzeichen und Zustaende im
+  hellen Design hatten Kontrast 2,3 bis 2,9.
+- browse-input-selftest.php, browse-handoff-selftest.py (mit Chromium) und
+  browse-takeover-ui-selftest.cjs mit den neuen Teilen: OK.
+- Echte MariaDB 10.11: Migrationen 001 bis 062 auf eine leere Datenbank, 062 ein
+  zweites Mal (idempotent) OK. Zusaetzlich ein Pruefskript ausserhalb des Repos:
+  SessionStore des Workers (speichern, zweites Konto, Aktualisieren ohne Doppelzeile,
+  Ablauf, Oeffnen bei der naechsten Aufgabe, Zurueckschreiben, Gast, anderes Konto,
+  anderer Serverschluessel entfernt die Zeile) und die PHP-Funktionen auf denselben
+  Zeilen (Liste, Waehlen und Widerrufen nur eigener Zeilen, Passwortmanager anlegen,
+  markieren, Token versiegelt, entfernen); der Worker folgt dem in den Einstellungen
+  gewaehlten Konto. Alles OK.
+- Mutationspruefungen: alle 17 eingebauten Fehler, die das Verhalten aendern, erkannt
+  (Seite 6, Endpunkte und Netzregeln 4, Rueckfrage zum CoreAI-Passwort 1, "Angemeldet
+  bleiben" auf der Karte 3, Worker und Speicher 3). Zwei weitere blieben ohne Wirkung,
+  weil die Karte das Kaestchen bei jeder neuen Karte zuruecksetzt (gleichwertig).
+- Gates: bash -n beider Preflights, preflight-sync-selftest.py,
+  terminal-language-selftest.py, branding-license-selftest.py, cache-bust.py --verify,
+  version-merge-check.py --base-version 0.8.56 (PASS), tci-language-selftest.cjs,
+  terran-terminology-selftest.cjs, api-allowlist-selftest.cjs,
+  mara-handbook-selftest.php, php -l aller geaenderten und neuen PHP-Dateien,
+  node --check, py_compile, YAML des Workflows: OK.
+- Gesamte lokale Suite (242 Selbsttests, ohne Datenbank): 239 OK, 3 nicht OK, alle drei
+  wie bei 0.8.56 nur wegen dieser Umgebung: browse-image-selftest.py (kein Playwright
+  im System-Python; mit der venv OK), image-service-selftest.py (posix_spawn ohne
+  setsid), python-worker-selftest.php (braucht Datenbank und laufenden Python-Worker).
+  Die Tests, die README, CHANGELOG und Handbuecher lesen, nach dem Abschluss der Doku
+  noch einmal: OK.
+- Nicht hier testbar: der echte Browser-Worker auf dem Server mit Ollama, eine echte
+  Website mit Anmeldung, ein echter Bitwarden- oder 1Password-Dienst und der
+  vollstaendige Compose- und Native-Preflight.
+
+GRENZEN
+- Ein Passkey auf dem eigenen Geraet der Person funktioniert im Browser des Servers
+  nicht; die Person waehlt ueber "Selbst steuern" einen anderen Weg der Seite.
+- Die Passwortverwaltung des Browsers oder Geraets kennt ihre Eintraege unter der
+  Adresse von CoreAI, nicht unter der Adresse der Website; den Eintrag der Website
+  waehlt die Person dort gegebenenfalls von Hand.
+- "bw serve" muss mit entsperrtem Tresor laufen; ein gesperrter Tresor wird als
+  "Gesperrt" gemeldet.
+- Widerrufen loescht die gespeicherte Anmeldung in CoreAI; bei der Website selbst
+  bleibt die Sitzung bestehen, bis sie dort endet oder die Person sich dort abmeldet.
+
+NAECHSTE SCHRITTE
+- Update einspielen; Preflight-Zeilen "Migration 062", "Saved browser sign-ins",
+  "Saved sign-ins and password managers", "Saved sign-ins (real Chromium run)" und
+  "Saved sign-ins page" pruefen.
+- Mara eine Seite mit Anmeldung nachsehen lassen, "Angemeldet bleiben" waehlen, danach
+  eine zweite Aufgabe auf derselben Seite: Mara ist angemeldet.
+- Optional Bitwarden ("bw serve" mit entsperrtem Tresor) unter Einstellungen >
+  Passwoerter verbinden; fuer eine lokale Adresse vorher STU_EMBER_PWM_PRIVATE_HOSTS in
+  api/config.local.php setzen.

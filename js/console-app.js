@@ -4070,6 +4070,16 @@
     'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'];
   var BROWSE_TEXT_MAX = 200;
   var BROWSE_SCROLL_MAX = 2400;
+  // 0.8.57: Auswahl aus dem Passwortmanager (Anmeldekarte und Leiste beim Steuern).
+  var BROWSE_PWM_BOX = '<div class="browse-pwm" role="group" aria-label="Passwortmanager" hidden>'
+    + '<p class="browse-pwm-head"><strong>Aus deinem Passwortmanager</strong>'
+    + '<button type="button" class="browse-pwm-close">Schließen</button></p>'
+    + '<ul class="browse-pwm-list"></ul>'
+    + '<p class="browse-pwm-state" role="status" hidden></p>'
+    + '<div class="browse-pwm-confirm" hidden><p class="browse-pwm-question"></p>'
+    + '<button type="button" class="browse-pwm-yes">Freigeben</button>'
+    + '<button type="button" class="browse-pwm-no">Abbrechen</button></div>'
+    + '</div>';
 
   function browseWaitLabel(seconds) {
     var s = Math.max(0, Math.floor(Number(seconds) || 0));
@@ -4099,7 +4109,48 @@
     if (code === 'browse_not_waiting' || code === 'browse_job_not_found') return 'Die Pause ist schon vorbei.';
     if (code === 'browse_not_allowed') return 'Der Browser ist für dein Konto nicht freigegeben.';
     if (code === 'browse_input_backlog') return 'Zu viele Eingaben auf einmal. Einen Moment, bitte.';
+    if (code === 'browse_remember_not_allowed') return 'Gäste können keine Anmeldung speichern.';
     return 'Das kam nicht an. Bitte versuche es noch einmal.';
+  }
+
+  // 0.8.57: Antworten des Passwortmanagers auf der Anmeldekarte.
+  function browsePwmError(error, host) {
+    var code = String((error && error.message) || '');
+    var known = {
+      pwm_locked: 'Der Passwortmanager ist gesperrt. Entsperre ihn und versuche es noch einmal.',
+      pwm_unreachable: 'Der Passwortmanager ist nicht erreichbar.',
+      pwm_auth: 'Der Passwortmanager hat den Zugang abgelehnt. Prüfe das Token unter Einstellungen, Passwörter.',
+      pwm_bad_answer: 'Der Passwortmanager hat unerwartet geantwortet.',
+      pwm_token_lost: 'Das Token des Passwortmanagers lässt sich nicht mehr öffnen. Verbinde ihn neu.',
+      pwm_entry_not_found: 'Diesen Eintrag gibt es nicht mehr.',
+      pwm_entry_wrong_site: 'Dieser Eintrag gehört nicht zu ' + (host || 'dieser Seite') + '.',
+      pwm_entry_empty: 'Der Eintrag hat keine passenden Angaben für diese Felder.',
+      pwm_no_code: 'Dieser Eintrag hat keinen Einmalcode.',
+      pwm_no_site: 'Für diese Seite gibt es keine Einträge.',
+      pwm_endpoint_private: 'Die Adresse des Passwortmanagers ist für dein Konto nicht freigegeben.',
+      pwm_endpoint_insecure: 'Der Passwortmanager braucht eine HTTPS-Adresse.',
+      pwm_endpoint_unresolved: 'Die Adresse des Passwortmanagers ist unbekannt.',
+      pwm_not_found: 'Diese Verbindung gibt es nicht mehr.'
+    };
+    if (known[code]) return known[code];
+    return browseInputError(error);
+  }
+
+  function postBrowsePwm(jobId, sessionId, seq, body) {
+    var payload = {session_id: String(sessionId || ''), job_id: jobId | 0, seq: seq | 0};
+    Object.keys(body || {}).forEach(function (key) { payload[key] = body[key]; });
+    return fetch(API_BASE + '/console_browse_pwm.php', {
+      method: 'POST',
+      credentials: 'include',
+      cache: 'no-store',
+      headers: {'Content-Type': 'application/json', 'X-CoreUI-CSRF': state.csrfToken},
+      body: JSON.stringify(payload)
+    }).then(function (response) {
+      return response.json().catch(function () { return {}; }).then(function (data) {
+        if (!response.ok || !data || !data.ok) throw new Error((data && data.error) || ('HTTP ' + response.status));
+        return data;
+      });
+    });
   }
 
   function postBrowseInput(jobId, sessionId, seq, body) {
@@ -4139,6 +4190,7 @@
     var thinkText, thinkTime;
     var loginBox, loginForm, loginFields, loginSite, loginTitle, loginNote, loginState, loginGo, loginSelf, loginSkip;
     var veil, veilText, steerBar, steerForm, steerText, steerSkip, steerDone, steerState;
+    var loginKeep, loginRemember, loginPwm, loginOwn, loginOwnText, steerKeep, steerRemember, steerCode;
     // 0.5.79: kompakt im Chat, auf Wunsch gross. 0.8.55: gross heisst ueber dem Chat (wie in der
     // Vorlage). Die Karte selbst wandert in die Ebene und danach an ihren Platz zurueck, so bleiben
     // Stream, Bilder und Cursor dieselben.
@@ -4243,6 +4295,14 @@
       steerSkip       = panel.querySelector('.browse-steer-skip');
       steerDone       = panel.querySelector('.browse-steer-done');
       steerState      = panel.querySelector('.browse-steer-state');
+      loginKeep       = panel.querySelector('.browse-login-keep');
+      loginRemember   = panel.querySelector('.browse-login-remember');
+      loginPwm        = panel.querySelector('.browse-login-pwm');
+      loginOwn        = panel.querySelector('.browse-login-own');
+      loginOwnText    = panel.querySelector('.browse-login-own-text');
+      steerKeep       = panel.querySelector('.browse-steer-keep');
+      steerRemember   = panel.querySelector('.browse-steer-remember');
+      steerCode       = panel.querySelector('.browse-steer-code');
       if (sizeButton) sizeButton.addEventListener('click', function (event) {
         if (event && event.stopPropagation) event.stopPropagation();
         setExpanded(!panel.classList.contains('expanded'));
@@ -4304,7 +4364,29 @@
       });
       if (steerDone) steerDone.addEventListener('click', function () {
         flushTyped();
-        sendPerson({kind: 'done'}, 'Du gibst die Kontrolle zurück …');
+        var keep = !!(waitNow && waitNow.remember && steerRemember && steerRemember.checked);
+        sendPerson(keep ? {kind: 'done', remember: true} : {kind: 'done'}, 'Du gibst die Kontrolle zurück …');
+      });
+      // 0.8.57: Passwortmanager (Anmeldung fuellen, Einmalcode) und die Rueckfrage zum CoreAI-Passwort.
+      if (loginPwm) loginPwm.addEventListener('click', function () { openPwm('fill'); });
+      if (steerCode) steerCode.addEventListener('click', function () { flushTyped(); openPwm('code'); });
+      Array.prototype.forEach.call(panel.querySelectorAll('.browse-pwm-close'), function (button) {
+        button.addEventListener('click', closePwm);
+      });
+      Array.prototype.forEach.call(panel.querySelectorAll('.browse-pwm-no'), function (button) {
+        button.addEventListener('click', function () { pwmChoice = null; renderPwm(); });
+      });
+      Array.prototype.forEach.call(panel.querySelectorAll('.browse-pwm-yes'), function (button) {
+        button.addEventListener('click', approvePwm);
+      });
+      var ownYes = panel.querySelector('.browse-login-own-yes');
+      var ownNo = panel.querySelector('.browse-login-own-no');
+      if (ownYes) ownYes.addEventListener('click', function () { submitLogin(true); });
+      if (ownNo) ownNo.addEventListener('click', function () {
+        pendingLogin = null;
+        if (loginOwn) loginOwn.hidden = true;
+        setPersonBusy(false);
+        showPersonState('Nicht gesendet.', false);
       });
     }
 
@@ -4322,6 +4404,10 @@
     var wheelTimer = null;
     var frameW = 1280;
     var latestOnly = false;   // nach dem Einblenden: nur das neueste Bild, nicht den ganzen Verlauf
+    var pendingLogin = null;  // 0.8.57: nur bis zur Antwort, falls die Person ihr CoreAI-Passwort bestaetigen soll
+    var pwmMode = '';         // 'fill' (Anmeldekarte) oder 'code' (waehrend die Person steuert)
+    var pwmEntries = [];
+    var pwmChoice = null;
 
     function tickWait() {
       var left = Math.max(0, Math.round((waitUntil - Date.now()) / 1000));
@@ -4391,10 +4477,16 @@
         loginNote.hidden = d.note !== 'again';
         loginNote.textContent = d.note === 'again' ? 'Die letzte Anmeldung hat nicht geklappt. Prüfe deine Angaben.' : '';
       }
+      var named = false;
       (Array.isArray(d.fields) ? d.fields : []).forEach(function (field) {
         var n = String((field && field.n) || '');
         if (!/^[1-9]$/.test(n) || !loginFields) return;
         var type = String(field.type || 'text');
+        // 0.8.57: das Geraet darf die Karte ausfuellen (Benutzername, Passwort).
+        var fill = 'off';
+        if (type === 'password') fill = 'current-password';
+        else if (!named && (type === 'email' || type === 'username' || type === 'text')) { fill = 'username'; named = true; }
+        else if (type === 'tel') fill = 'tel';
         var row = document.createElement('label');
         row.className = 'browse-login-field';
         var caption = document.createElement('span');
@@ -4402,7 +4494,8 @@
         var input = document.createElement('input');
         input.type = type === 'password' ? 'password' : type === 'email' ? 'email' : type === 'tel' ? 'tel' : 'text';
         input.setAttribute('data-browse-field', n);
-        input.setAttribute('autocomplete', 'off');
+        input.setAttribute('autocomplete', fill);
+        if (fill === 'username' || fill === 'current-password') input.name = fill === 'username' ? 'username' : 'password';
         input.setAttribute('autocapitalize', 'off');
         input.setAttribute('autocorrect', 'off');
         input.spellcheck = false;
@@ -4412,6 +4505,12 @@
         loginFields.appendChild(row);
       });
       if (loginGo) loginGo.hidden = !(loginFields && loginFields.children.length);
+      if (loginKeep) loginKeep.hidden = !d.remember;
+      if (loginRemember) loginRemember.checked = false;
+      if (loginPwm) loginPwm.hidden = !(Number(d.managers) > 0 && loginFields && loginFields.children.length);
+      if (loginOwn) loginOwn.hidden = true;
+      pendingLogin = null;
+      closePwm();
     }
 
     function sendLogin(event) {
@@ -4428,10 +4527,150 @@
         if (inputs.length) inputs[0].focus();
         return;
       }
-      // Die Werte bleiben nicht in der Seite: gleich leeren, gesendet wird nur dieses eine Mal.
+      // Die Werte bleiben nicht in der Seite: gleich leeren, gesendet wird nur dieses eine Mal (0.8.57:
+      // bis zur Antwort im Speicher, falls die Person ihr CoreAI-Passwort erst bestaetigen soll).
       Array.prototype.forEach.call(inputs, function (input) { input.value = ''; });
-      sendPerson({kind: 'login', fields: fields}, 'Übergebe die Anmeldung an den Browser …');
+      pendingLogin = {fields: fields, remember: !!(waitNow.remember && loginRemember && loginRemember.checked)};
       fields = null;
+      submitLogin(false);
+    }
+
+    function submitLogin(ownPasswordOk) {
+      if (!waitNow || !pendingLogin) return;
+      var body = {kind: 'login', fields: pendingLogin.fields};
+      if (pendingLogin.remember) body.remember = true;
+      if (ownPasswordOk) body.own_password_ok = true;
+      if (loginOwn) loginOwn.hidden = true;
+      setPersonBusy(true);
+      showPersonState('Übergebe die Anmeldung an den Browser …', false);
+      send(body).then(function () {
+        pendingLogin = null;
+      }, function (error) {
+        var code = String((error && error.message) || '');
+        setPersonBusy(false);
+        if (code === 'browse_login_own_password' && !ownPasswordOk && loginOwn) {
+          if (loginOwnText) loginOwnText.textContent = 'Das ist dein CoreAI-Passwort. Soll es wirklich an '
+            + (String(waitNow && waitNow.host || '') || 'diese Seite') + ' gehen?';
+          loginOwn.hidden = false;
+          showPersonState('', false);
+          var yes = panel.querySelector('.browse-login-own-yes');
+          if (yes) yes.focus();
+          return;
+        }
+        pendingLogin = null;
+        showPersonState(browseInputError(error), true);
+      });
+      body = null;
+    }
+
+    // 0.8.57: Eintraege des Passwortmanagers fuer die Seite dieser Pause; gelesen wird ein Eintrag erst,
+    // wenn die Person ihn freigibt, und er geht verschluesselt direkt an den Browser.
+    function pwmBox() {
+      return panel.querySelector(pwmMode === 'code' ? '.browse-live-steer .browse-pwm' : '.browse-live-login .browse-pwm');
+    }
+
+    function closePwm() {
+      pwmMode = '';
+      pwmEntries = [];
+      pwmChoice = null;
+      Array.prototype.forEach.call(panel.querySelectorAll('.browse-pwm'), function (box) {
+        box.hidden = true;
+        var list = box.querySelector('.browse-pwm-list');
+        if (list) list.textContent = '';
+      });
+    }
+
+    function pwmState(text, warn) {
+      var box = pwmBox();
+      var el = box && box.querySelector('.browse-pwm-state');
+      if (!el) return;
+      el.textContent = text || '';
+      el.hidden = !text;
+      el.classList.toggle('warn', !!warn);
+    }
+
+    function renderPwm() {
+      var box = pwmBox();
+      if (!box) return;
+      var list = box.querySelector('.browse-pwm-list');
+      var confirmBox = box.querySelector('.browse-pwm-confirm');
+      var question = box.querySelector('.browse-pwm-question');
+      if (list) {
+        list.textContent = '';
+        pwmEntries.forEach(function (entry, index) {
+          var item = document.createElement('li');
+          var button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'browse-pwm-entry';
+          var title = document.createElement('strong');
+          title.textContent = String(entry.title || '');
+          var meta = document.createElement('small');
+          meta.textContent = [String(entry.account || ''), String(entry.manager_name || '')].filter(Boolean).join(' · ');
+          button.appendChild(title);
+          button.appendChild(meta);
+          button.setAttribute('aria-pressed', pwmChoice === index ? 'true' : 'false');
+          button.addEventListener('click', function () { pwmChoice = index; renderPwm(); });
+          item.appendChild(button);
+          list.appendChild(item);
+        });
+      }
+      var chosen = pwmChoice !== null ? pwmEntries[pwmChoice] : null;
+      if (confirmBox) confirmBox.hidden = !chosen;
+      if (question && chosen) {
+        var host = String(waitNow && waitNow.host || '') || 'diese Seite';
+        question.textContent = pwmMode === 'code'
+          ? 'Den aktuellen Code von „' + chosen.title + '“ in die Seite tippen? Klicke vorher in das Code-Feld.'
+          : 'Anmeldung bei ' + host + ' mit „' + chosen.title + '“ ausfüllen? Die Werte gehen verschlüsselt direkt an den Browser.';
+        var yes = confirmBox.querySelector('.browse-pwm-yes');
+        if (yes) yes.focus();
+      }
+    }
+
+    function openPwm(mode) {
+      if (!waitNow || personBusy) return;
+      closePwm();
+      pwmMode = mode;
+      var box = pwmBox();
+      if (!box) return;
+      box.hidden = false;
+      var host = String(waitNow.host || '') || 'diese Seite';
+      pwmState('Suche Einträge für ' + host + ' …', false);
+      var seq = Number(waitNow.seq) || 0;
+      postBrowsePwm(jobId, sessionId, seq, {action: 'list'}).then(function (data) {
+        if (pwmMode !== mode || !waitNow || Number(waitNow.seq) !== seq) return;
+        pwmEntries = Array.isArray(data.entries) ? data.entries : [];
+        var problems = (Array.isArray(data.problems) ? data.problems : []).map(function (problem) {
+          return String(problem.manager_name || 'Passwortmanager') + ': ' + browsePwmError(new Error(String(problem.error || '')), host);
+        });
+        renderPwm();
+        var text = pwmEntries.length ? '' : 'Keine Einträge für ' + host + '.';
+        pwmState([text].concat(problems).filter(Boolean).join(' '), problems.length > 0 && !pwmEntries.length);
+      }, function (error) {
+        if (pwmMode === mode) pwmState(browsePwmError(error, host), true);
+      });
+    }
+
+    function approvePwm() {
+      var chosen = pwmChoice !== null ? pwmEntries[pwmChoice] : null;
+      if (!waitNow || !chosen || personBusy) return;
+      var mode = pwmMode;
+      var host = String(waitNow.host || '');
+      var body = {action: mode === 'code' ? 'code' : 'fill', manager: Number(chosen.manager) || 0, ref: String(chosen.ref || '')};
+      if (mode !== 'code' && waitNow.remember && loginRemember && loginRemember.checked) body.remember = true;
+      var seq = Number(waitNow.seq) || 0;
+      if (mode !== 'code') {
+        setPersonBusy(true);
+        showPersonState('Übergebe die Anmeldung an den Browser …', false);
+      }
+      closePwm();
+      var job = inputChain.then(function () { return postBrowsePwm(jobId, sessionId, seq, body); });
+      inputChain = job.catch(function () {});
+      job.then(function () {
+        if (mode === 'code') showPersonState('Code an die Seite übergeben.', false);
+      }, function (error) {
+        if (mode !== 'code') setPersonBusy(false);
+        showPersonState(browsePwmError(error, host), true);
+      });
     }
 
     function startSteering(event) {
@@ -4468,6 +4707,10 @@
       }
       if (steerBar) steerBar.hidden = !steering;
       if (steerSkip) steerSkip.textContent = d.kind === 'verify' ? 'Ohne Prüfung weiter' : 'Ohne Anmeldung weiter';
+      if (steerKeep) steerKeep.hidden = !(steering && d.remember);
+      if (steerRemember && fresh) steerRemember.checked = false;
+      if (steerCode) steerCode.hidden = !(steering && Number(d.managers) > 0);
+      if (!login && pwmMode === 'fill') closePwm();
       showPersonState('', false);
       stageRole();
       scrollToBottom();
@@ -4510,6 +4753,9 @@
       setPersonBusy(false);
       showPersonState('', false);
       clearLogin();
+      pendingLogin = null;
+      closePwm();
+      if (loginOwn) loginOwn.hidden = true;
       if (loginBox) loginBox.hidden = true;
       if (veil) veil.hidden = true;
       if (steerBar) steerBar.hidden = true;
@@ -4952,14 +5198,23 @@
       +     '<span class="browse-wait-time"></span>'
       +   '</div>'
       +   '<p class="browse-login-note" hidden></p>'
-      +   '<form class="browse-login-form" autocomplete="off" novalidate>'
+      +   '<form class="browse-login-form" autocomplete="on" novalidate>'
       +     '<div class="browse-login-fields"></div>'
+      +     '<label class="browse-login-keep" hidden><input type="checkbox" class="browse-login-remember">'
+      +       '<span>Angemeldet bleiben</span></label>'
       +     '<div class="browse-login-actions">'
       +       '<button type="submit" class="browse-login-go">Anmelden</button>'
+      +       '<button type="button" class="browse-login-pwm" hidden>Passwortmanager</button>'
       +       '<button type="button" class="browse-login-self">Selbst steuern</button>'
       +       '<button type="button" class="browse-login-skip">Ohne Anmeldung weiter</button>'
       +     '</div>'
       +   '</form>'
+      +   '<div class="browse-login-own" role="alertdialog" aria-label="CoreAI-Passwort" hidden>'
+      +     '<p class="browse-login-own-text"></p>'
+      +     '<button type="button" class="browse-login-own-yes">Trotzdem senden</button>'
+      +     '<button type="button" class="browse-login-own-no">Abbrechen</button>'
+      +   '</div>'
+      +   BROWSE_PWM_BOX
       +   '<p class="browse-person-state browse-login-state" role="status" hidden></p>'
       + '</section>'
       + '<section class="browse-live-steer" aria-label="Browser steuern" hidden>'
@@ -4978,9 +5233,13 @@
       +   '</div>'
       +   '<div class="browse-steer-actions">'
       +     '<span class="browse-wait-time"></span>'
+      +     '<button type="button" class="browse-steer-code" hidden>Code aus Passwortmanager</button>'
+      +     '<label class="browse-steer-keep" hidden><input type="checkbox" class="browse-steer-remember">'
+      +       '<span>Angemeldet bleiben</span></label>'
       +     '<button type="button" class="browse-steer-skip">Ohne Anmeldung weiter</button>'
       +     '<button type="button" class="browse-steer-done">Kontrolle zurückgeben</button>'
       +   '</div>'
+      +   BROWSE_PWM_BOX
       +   '<p class="browse-person-state browse-steer-state" role="status" hidden></p>'
       + '</section>'
       + '<div class="browse-live-footer"><span class="browse-live-pulse"></span>'

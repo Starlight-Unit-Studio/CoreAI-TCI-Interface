@@ -21,6 +21,7 @@ declare(strict_types=1);
 define('STU_CHAT_LIB', 1);
 require __DIR__ . '/chat.php';
 require_once __DIR__ . '/browse_handoff.php';
+require_once __DIR__ . '/browse_sessions.php';
 
 @ini_set('zlib.output_compression', '0');
 @ini_set('output_buffering', '0');
@@ -188,6 +189,21 @@ $lastStatus  = '';
 $lastWait    = '';
 $lastWaitSent = 0;
 $withWait    = true;
+// 0.8.57: whether the card offers "Angemeldet bleiben" (no guest, migration 062) and the person's
+// password managers. Counted once; the card asks the managers itself.
+$canRemember = false;
+$managerCount = 0;
+try {
+  if (coreui_browse_sessions_ready($pdo) && !coreui_browse_account_is_guest($pdo, (int)$uid)) {
+    $canRemember = true;
+    $mc = $pdo->prepare('SELECT COUNT(*) FROM stu_ember_browse_pwm WHERE user_id = ?');
+    $mc->execute([(int)$uid]);
+    $managerCount = (int)$mc->fetchColumn();
+  }
+} catch (Throwable $e) {
+  $canRemember = false;
+  $managerCount = 0;
+}
 $startTs    = time();
 $MAX_SECS   = 900;   // Sicherheits-Cap passend zu Nginx und PHP-FPM
 
@@ -223,7 +239,7 @@ while (!connection_aborted() && (time() - $startTs) < $MAX_SECS) {
     if ($status === 'running' && $withWait) {
       $kind = isset($row['wait_kind']) ? (string)$row['wait_kind'] : '';
       $public = $kind !== '' ? coreui_browse_handoff_public($kind, (string)($row['wait_info'] ?? ''),
-        (int)($row['wait_seq'] ?? 0), (int)($row['wait_left'] ?? 0)) : null;
+        (int)($row['wait_seq'] ?? 0), (int)($row['wait_left'] ?? 0), $canRemember, $managerCount) : null;
       $waitKind = $public['kind'] ?? null;
       $signature = $public ? $public['kind'] . '|' . $public['seq'] : '';
       // Bei jeder Aenderung und alle 15 s (Restzeit, haelt die Karte am Leben).

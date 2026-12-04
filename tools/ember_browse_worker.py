@@ -560,6 +560,7 @@ import coreai_research_documents as research_documents  # noqa: E402
 import coreai_research_mcp as research_mcp  # noqa: E402
 import coreai_research_search as research_search  # noqa: E402
 import coreai_browse_handoff as handoff  # noqa: E402
+import coreai_browse_sessions as saved_logins  # noqa: E402
 
 FETCH_MAX_BYTES = 2_000_000
 
@@ -1766,6 +1767,16 @@ MARK_FIELDS_JS = r"""
 }
 """
 SECRET_MASK_SELECTOR = '[data-coreai-secret="1"], input[type="password"]'
+
+# 0.8.57: der lokale Speicher einer gespeicherten Anmeldung, nur fuer die Adresse, die geladen ist.
+SET_STORAGE_JS = r"""
+(items) => {
+  for (const [key, value] of items) {
+    try { window.localStorage.setItem(String(key), String(value)); } catch (e) {}
+  }
+  return true;
+}
+"""
 SECRET_MASK_COLOR = "#14213a"
 
 # 0.8.55: the browser window in the shape of the card's preview (16:10, after the reference
@@ -2465,6 +2476,10 @@ def do_action(page, act, env):
         if reason:
             raise BrowseBlocked(reason)
         say(f"Öffne {urlsplit(url).hostname}")
+        # 0.8.57: eine gespeicherte Anmeldung der Zielseite geht schon mit der ersten Anfrage mit.
+        before_goto = env.get("before_goto")
+        if callable(before_goto):
+            before_goto(url)
         # Steht die Adresse als Link auf der Seite (z. B. ein Suchtreffer), klickt Mara ihn
         # sichtbar an: der Cursor faehrt hin, statt dass die Seite einfach wechselt.
         try:
@@ -2712,11 +2727,15 @@ def wait_label(seconds):
     return f"{seconds} Sekunden"
 
 
-def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handoff_io=None, vault=None):
+def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handoff_io=None, vault=None,
+               sessions_io=None):
     """Ein Browse-Auftrag. Gibt (befund, schritte, screenshot, quellen) zurueck.
     say(text, kind) meldet menschlich lesbare Zwischenstaende an die Live-Ansicht.
     0.8.56: handoff_io (DbHandoff oder ein Testersatz) laesst die Person uebernehmen; vault schwaerzt
-    ihre Werte in allem, was den Browser verlaesst (Core, Status, Log, Bilder, Ergebnis)."""
+    ihre Werte in allem, was den Browser verlaesst (Core, Status, Log, Bilder, Ergebnis).
+    0.8.57: sessions_io (saved_logins.SessionStore oder ein Testersatz) laedt die gespeicherte
+    Anmeldung einer Seite, sobald Mara sie erreicht, und speichert eine Anmeldung, die die Person
+    behalten wollte."""
     vault = vault if vault is not None else handoff.SecretVault()
     raw_say = say if callable(say) else (lambda text, kind="step": None)
     raw_log = log
@@ -2732,6 +2751,14 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handof
         can_handoff = bool(handoff_io is not None and handoff_io.available())
     except Exception:
         can_handoff = False
+    sess_on = False
+    try:
+        sess_on = bool(can_handoff and sessions_io is not None and sessions_io.available())
+        if sess_on:
+            sessions_io.load_index()
+    except Exception as exc:
+        raw_log(f"  gespeicherte anmeldungen nicht verfuegbar ({type(exc).__name__})")
+        sess_on = False
     # Wie lange Mara auf die Person wartet (je Pause, je Auftrag; der Auftrag im Chat lebt 30 Minuten),
     # wie oft das Bild waehrend einer Uebernahme kommt und wie lange eine Pruefseite sich selbst loesen darf.
     takeover_timeout = cfg_int(cfg, "STU_EMBER_BROWSE_TAKEOVER_TIMEOUT", 600, 10, 900)
@@ -2771,6 +2798,30 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handof
         )
         install_network_guard(ctx, cfg, log)
         page = ctx.new_page()
+        # 0.8.57: gespeicherte Anmeldungen dieses Auftrags. applied: Seiten, deren Anmeldung geprueft
+        # wurde; states: was davon geladen ist; origins: wo der lokale Speicher schon steht; pending:
+        # Anmeldungen, die die Person behalten will, bis sie abgeschlossen sind; used: zum
+        # Auffrischen am Ende; out: Seiten, die nach dem Laden wieder eine Anmeldung wollten.
+        # trail: die Seiten, durch die die Hauptseite seit Beginn einer Pause gefuehrt hat (etwa
+        # Anmeldedienst und zurueck), damit eine behaltene Anmeldung deren Cookies mitnimmt.
+        logins = {"applied": set(), "states": {}, "origins": set(), "pending": {}, "used": set(), "out": set(),
+                  "trail": None}
+
+        def on_navigated(frame):
+            if frame != page.main_frame or (not logins["pending"] and logins["trail"] is None):
+                return
+            site = saved_logins.site_of_url(frame.url)
+            if not site:
+                return
+            if logins["trail"] is not None and site not in logins["trail"] \
+                    and len(logins["trail"]) < saved_logins.MAX_SITES:
+                logins["trail"].append(site)
+            for entry in logins["pending"].values():
+                if site not in entry["sites"] and len(entry["sites"]) < saved_logins.MAX_SITES:
+                    entry["sites"].append(site)
+
+        if sess_on:
+            page.on("framenavigated", on_navigated)
         # Der Cursor bleibt zwischen Frames an seiner letzten echten Position sichtbar.
         # Erst ein tatsaechlicher Playwright-Klick setzt cursor_click fuer genau einen Frame.
         cursor_state = {
@@ -2860,6 +2911,143 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handof
                     page.wait_for_timeout(frame_interval_ms)
                 grab_frame(step, label, url_override=url_override, only_if_changed=frame_index > 0)
 
+        # ---- 0.8.57: gespeicherte Anmeldungen -------------------------------------------------
+        def origin_of(url):
+            parts = urlsplit(url)
+            return f"{parts.scheme}://{parts.netloc}"
+
+        def load_login(site, step):
+            """Setzt die Cookies der gespeicherten Anmeldung einer Seite (einmal je Seite und Auftrag).
+            Gibt True zurueck, wenn Cookies gesetzt wurden. Auch die Anmeldeseiten, durch die die Seite
+            beim Speichern fuehrte, bekommen ihre Cookies (etwa ein Anmeldedienst mit Umleitung)."""
+            if not sess_on or not site or site in logins["applied"]:
+                return False
+            logins["applied"].add(site)
+            if any(site in entry["sites"] for entry in logins["pending"].values()):
+                return False  # eine frische Anmeldung der Person nicht ueberschreiben
+            if site not in sessions_io.active:
+                return False
+            try:
+                state = sessions_io.open_for(site)
+            except Exception as exc:
+                log(f"  gespeicherte anmeldung {site}: {type(exc).__name__}")
+                state = None
+            if state == "broken":
+                tell(f"Die gespeicherte Anmeldung bei {site} ließ sich nicht öffnen und ist entfernt", "warn")
+                return False
+            if not state:
+                return False
+            added = 0
+            for cookie in state["cookies"]:
+                try:
+                    ctx.add_cookies([cookie])
+                    added += 1
+                except Exception:
+                    pass
+            logins["states"][site] = state
+            logins["used"].add(site)
+            tell(f"{name} nutzt deine gespeicherte Anmeldung bei {site}")
+            steps.append(f"step{step}: gespeicherte anmeldung {site} geladen")
+            return added > 0
+
+        def before_goto(url, step):
+            """Vor dem Oeffnen einer Adresse: deren gespeicherte Anmeldung schon mitschicken."""
+            if sess_on:
+                load_login(saved_logins.site_of_url(url), step)
+
+        def apply_saved_login(step):
+            """Fuer die Seite, die Mara gerade erreicht hat (etwa nach einem Klick): die gespeicherte
+            Anmeldung laden, den lokalen Speicher einmal je Adresse setzen, dann die Seite neu laden."""
+            if not sess_on or not page.url.startswith(("http://", "https://")):
+                return False
+            site = saved_logins.site_of_url(page.url)
+            if not site:
+                return False
+            changed = load_login(site, step)
+            state = logins["states"].get(site)
+            origin = origin_of(page.url)
+            if state and origin not in logins["origins"]:
+                logins["origins"].add(origin)
+                items = saved_logins.local_storage_for(state, origin)
+                if items:
+                    try:
+                        page.evaluate(SET_STORAGE_JS, items)
+                        changed = True
+                    except Exception as exc:
+                        log(f"  lokaler speicher {site}: {short_error(exc)}")
+            if changed:
+                try:
+                    page.goto(page.url, wait_until="domcontentloaded", timeout=30000)
+                except Exception as exc:
+                    log(f"  neu laden nach anmeldung: {short_error(exc)}")
+                grab_burst(step, f"Angemeldet bei {site}", count=min(2, frame_burst))
+            return changed
+
+        def keep_login(site, account):
+            """Die Person will diese Anmeldung behalten; gespeichert wird, sobald sie abgeschlossen ist.
+            Die Seiten, durch die die Anmeldung schon gefuehrt hat, kommen mit."""
+            trail, logins["trail"] = list(logins["trail"] or []), None
+            if sess_on and site:
+                sites = [s for s in dict.fromkeys([site, *trail]) if s][:saved_logins.MAX_SITES]
+                logins["pending"][site] = {"account": account, "sites": sites}
+
+        def store_login(step, entry, primary):
+            try:
+                result = sessions_io.save(primary, entry["account"], ctx.storage_state(), entry["sites"])
+            except Exception as exc:
+                log(f"  anmeldung speichern {primary}: {type(exc).__name__}")
+                result = "failed"
+            steps.append(f"step{step}: anmeldung {primary} speichern -> {result}")
+            if result == "saved":
+                logins["applied"].add(primary)
+                logins["used"].add(primary)
+                logins["out"].discard(primary)
+                tell(f"Deine Anmeldung bei {primary} ist gespeichert ✓")
+            elif result == "too_large":
+                tell(f"Die Anmeldung bei {primary} ist zu groß zum Speichern", "warn")
+            elif result == "full":
+                tell("Es sind schon zu viele Anmeldungen gespeichert. Entferne alte unter Einstellungen, Passwörter.", "warn")
+            elif result != "guest":
+                tell(f"Die Anmeldung bei {primary} konnte nicht gespeichert werden", "warn")
+
+        def settle_logins(step):
+            """Speichert eine Anmeldung, die die Person behalten wollte, sobald die Seite keine Anmeldung
+            und keine Pruefung mehr verlangt. Gespeichert wird fuer die Seite, auf der Mara dann ist."""
+            if not logins["pending"] or not page.url.startswith(("http://", "https://")):
+                return
+            found = detect_person_need(True)
+            if found and found.get("kind") in ("login", "verify"):
+                return
+            primary = saved_logins.site_of_url(page.url)
+            if not primary:
+                return
+            for site, entry in list(logins["pending"].items()):
+                if primary != site and primary not in entry["sites"]:
+                    continue
+                logins["pending"].pop(site, None)
+                if primary not in entry["sites"]:
+                    entry["sites"].insert(0, primary)
+                store_login(step, entry, primary)
+
+        def finish_logins():
+            """Am Ende: neuere Cookies der genutzten Anmeldungen zurueckschreiben."""
+            if not sess_on:
+                return
+            for site in logins["pending"]:
+                tell(f"Die Anmeldung bei {site} war nicht abgeschlossen und ist nicht gespeichert", "warn")
+            if not (logins["used"] - logins["out"]):
+                return
+            try:
+                state = ctx.storage_state()
+            except Exception as exc:
+                log(f"  anmeldungen auffrischen: {short_error(exc)}")
+                return
+            for site in sorted(logins["used"] - logins["out"]):
+                try:
+                    sessions_io.refresh(site, state)
+                except Exception as exc:
+                    log(f"  anmeldung {site} auffrischen: {type(exc).__name__}")
+
         # Suchschritt = lokale SearXNG-JSON (stabil, kein CAPTCHA). Die Treffer bekommt der Agent
         # mitgegeben; er kann sofort done (Snippet reicht) oder eine Treffer-URL oeffnen und lesen.
         tell(f"{name} sucht nach „{str(goal)[:80]}“")
@@ -2909,11 +3097,14 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handof
                 continue
             try:
                 tell(f"Öffne {urlsplit(target).hostname}")
+                before_goto(target, 0)
                 response = page.goto(target, wait_until="domcontentloaded", timeout=30000)
                 if response is not None and not response.ok:
                     steps.append(f"start-goto fehler: HTTP {response.status}")
                     continue
                 dismiss_consent(page, log)
+                if sess_on:
+                    apply_saved_login(0)
                 if page.url not in sources:
                     sources.append(page.url)
                 if companion_urls:
@@ -3031,6 +3222,9 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handof
             limit = int(min(takeover_timeout, max(10, takeover_total - pauses["waited"])))
             started = time.monotonic()
             mode, result, last_shot = kind, None, 0.0
+            keep = {"wanted": False, "account": None}
+            if sess_on:
+                logins["trail"] = [saved_logins.site_of(host)] if saved_logins.site_of(host) else []
             handoff_io.begin(kind, info, limit)
             try:
                 while result is None:
@@ -3042,12 +3236,17 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handof
                             handoff_io.switch("takeover", dict(info, reason="person"))
                             tell(f"Du steuerst jetzt den Browser, {name} wartet")
                         elif mode == "login" and ev["kind"] == "login":
+                            keep["wanted"] = bool(ev.get("remember"))
+                            keep["account"] = next((ev["fields"].get(str(f.get("n"))) for f in shown
+                                                    if f.get("type") in ("email", "username", "text")
+                                                    and ev["fields"].get(str(f.get("n")))), None)
                             try:
                                 result = submit_login(ev["fields"], shown)
                             except Exception as exc:
                                 log(f"  anmeldung ging nicht: {short_error(exc)}")
                                 result = "failed"
                         elif mode != "login" and ev["kind"] == "done":
+                            keep.update(wanted=bool(ev.get("remember")), account=None)
                             result = "done"
                         elif mode != "login":
                             apply_input(ev)
@@ -3074,6 +3273,9 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handof
             steps.append(f"step{step}: person {kind}/{reason} -> {result}")
             if result == "stopped":
                 raise RuntimeError("worker_stopping")
+            if result in ("submitted", "done") and keep["wanted"]:
+                keep_login(saved_logins.site_of(host), keep["account"])
+            logins["trail"] = None
             if result == "submitted":
                 tell("Anmeldeformular übermittelt ✓")
                 want.update(login=False, followup=True, last_login=host)
@@ -3147,6 +3349,8 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handof
                     steps.append(f"step{step}: login -> keine anmeldung gefunden")
                 want.update(login=False, followup=False)
                 return False
+            if found.get("kind") == "login" and saved_logins.site_of(host) in logins["used"]:
+                logins["out"].add(saved_logins.site_of(host))
             if found.get("kind") == "login" and host in pauses["skipped"]:
                 want.update(login=False, followup=False)
                 return False
@@ -3173,11 +3377,15 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handof
             # Cookie-Banner erscheinen oft erst nach dem Laden: vor jedem Schritt pruefen.
             if page.url.startswith(("http://", "https://")) and dismiss_consent(page, log):
                 grab_frame(step, "Cookie-Hinweis abgelehnt")
+            if sess_on:
+                apply_saved_login(step)
             if can_handoff and maybe_hand_over(step):
                 # Eine Pause belegt keinen Schritt der Recherche (hoechstens HANDOFF_MAX_PAUSES).
                 if steps and " person " in steps[-1]:
                     max_steps += 1
                 continue
+            if sess_on:
+                settle_logins(step)
             try:
                 title = page.title()
             except Exception:
@@ -3267,6 +3475,7 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handof
                 "search": new_search,
                 "handoff": can_handoff,
                 "login_wanted": login_wanted,
+                "before_goto": lambda url, _step=step: before_goto(url, _step),
             }
             url_before = page.url
             try:
@@ -3343,6 +3552,7 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handof
                 ).strip() or "(kein klarer Befund)"
             else:
                 summary = "(kein klarer Befund)"
+        finish_logins()
         try:
             if vault.active:
                 if not mark_secret_fields():
@@ -3435,11 +3645,15 @@ def process_job(conn, cfg, job, log):
     # und werden in allem geschwaerzt, was den Browser verlaesst.
     vault = handoff.SecretVault()
     person = DbHandoff(conn, cfg, job, log)
+    # 0.8.57: gespeicherte Anmeldungen nur fuer den privaten Chat einer Person (wie die Pause).
+    logins = None
+    if (job.get("channel") or "global") == "console" and int(job.get("recipient_uid") or 0) > 0:
+        logins = saved_logins.SessionStore(conn, cfg.get("STU_DB_PASS", ""), int(job.get("recipient_uid") or 0), log)
     try:
         original_user_message = browse_original_user_message(conn, job)
         summary, steps, shot, sources, notes = run_browse(
             job_cfg, job, log, push_frame=jframe, say=say, user_message=original_user_message,
-            handoff_io=person, vault=vault,
+            handoff_io=person, vault=vault, sessions_io=logins,
         )
         say(f"{name} formuliert die Antwort", "think")
         # Ergebnis in Maras Stimme. Kein eigener System-Text: ihr Modelfile bestimmt die Persona.

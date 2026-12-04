@@ -4,10 +4,13 @@ declare(strict_types=1);
 // takeover). Only the account whose chat the job belongs to, only while Playwright is allowed for
 // it, only while the worker waits for exactly this pause. Values are sealed for the worker's key
 // of the pause before they are stored; nothing of the request is ever logged.
+// 0.8.57: "Angemeldet bleiben" (never for a guest) and a confirmation before the person's own
+// CoreAI password goes to another site.
 
 define('STU_CHAT_LIB', 1);
 require __DIR__ . '/chat.php';
 require_once __DIR__ . '/browse_handoff.php';
+require_once __DIR__ . '/browse_sessions.php';
 
 $pdo = stu_pdo();
 $uid = (int)stu_require_user_id();
@@ -41,6 +44,15 @@ try {
   if ((int)$job['wait_seq'] !== $seq || empty($job['wait_open']) || (string)$job['wait_key'] === ''
       || !coreui_browse_handoff_accepts((string)$job['wait_kind'], (string)$event['kind'])) {
     stu_json(['ok'=>false, 'error'=>'browse_not_waiting'], 409);
+  }
+  // 0.8.57: only a person who may keep sign-ins (no guest, migration 062) can ask for it.
+  if (!empty($event['remember']) && (!coreui_browse_sessions_ready($pdo) || coreui_browse_account_is_guest($pdo, $uid))) {
+    stu_json(['ok'=>false, 'error'=>'browse_remember_not_allowed'], 403);
+  }
+  // 0.8.57: the person's own CoreAI password goes to another site only after they confirmed it.
+  if ($event['kind'] === 'login' && ($body['own_password_ok'] ?? false) !== true
+      && coreui_browse_handoff_own_password($pdo, $uid, $job, (array)($event['fields'] ?? []))) {
+    stu_json(['ok'=>false, 'error'=>'browse_login_own_password'], 409);
   }
   coreui_browse_handoff_store($pdo, $job, $uid, $event);
   stu_json(['ok'=>true], 202);

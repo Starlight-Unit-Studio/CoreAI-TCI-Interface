@@ -110,6 +110,10 @@ coreui_define('STU_EMBER_BROWSE_FRAME_BURST', (int)coreui_env('COREUI_BROWSE_FRA
 coreui_define('STU_EMBER_BROWSE_FRAME_INTERVAL_MS', (int)coreui_env('COREUI_BROWSE_FRAME_INTERVAL_MS', '240'));
 coreui_define('STU_EMBER_BROWSE_FRAME_RETENTION_HOURS', (int)coreui_env('COREUI_BROWSE_FRAME_RETENTION_HOURS', '24'));
 coreui_define('STU_EMBER_BROWSE_SCREENSHOT_DIR', dirname(__DIR__) . '/uploads/ember_browse');
+// 0.8.57: password managers at a private address (bw serve, a manager in the LAN) for Mara's sign-in
+// card, listed by the operator: "host:port" for every account, "host:port=5|7" for these accounts only.
+// Empty: only public HTTPS addresses. Set it in api/config.local.php or as COREUI_PWM_PRIVATE_HOSTS.
+coreui_define('STU_EMBER_PWM_PRIVATE_HOSTS', coreui_env('COREUI_PWM_PRIVATE_HOSTS', ''));
 
 coreui_define('STU_EMBER_PY_ENABLED', coreui_env_bool('COREUI_PY_ENABLED', true));
 coreui_define('STU_EMBER_PY_WAIT', (int)coreui_env('COREUI_PY_WAIT', '90'));

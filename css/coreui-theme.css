@@ -214,6 +214,22 @@ html[data-coreui-theme="dark"] .browse-login-safe,
 html[data-coreui-theme="dark"] .browse-login-field span,
 html[data-coreui-theme="dark"] .browse-steer-note,
 html[data-coreui-theme="dark"] .browse-person-state { color: #a9b6cc; }
+/* 0.8.57: password manager, "Angemeldet bleiben" and the question about the CoreAI password at night. */
+html[data-coreui-theme="dark"] .browse-pwm,
+html[data-coreui-theme="dark"] .browse-login-own,
+html[data-coreui-theme="dark"] .browse-login-pwm,
+html[data-coreui-theme="dark"] .browse-steer-code,
+html[data-coreui-theme="dark"] .browse-pwm button,
+html[data-coreui-theme="dark"] .browse-login-own button { background: rgba(14, 24, 41, .92); color: var(--txt); border-color: var(--line-strong); }
+html[data-coreui-theme="dark"] .browse-login-own { border-color: rgba(226, 155, 57, .7); }
+html[data-coreui-theme="dark"] .browse-pwm .browse-pwm-yes,
+html[data-coreui-theme="dark"] .browse-login-own .browse-login-own-yes { background: var(--amb); border-color: var(--amb); color: #10131a; }
+html[data-coreui-theme="dark"] .browse-pwm-entry small { color: #a9b6cc; }
+html[data-coreui-theme="dark"] .browse-pwm-state.warn { color: var(--amb); }
+html[data-coreui-theme="dark"] .browse-login-keep,
+html[data-coreui-theme="dark"] .browse-steer-keep,
+html[data-coreui-theme="dark"] .browse-pwm p,
+html[data-coreui-theme="dark"] .browse-login-own p { color: var(--txt); }
 /* Do not alter webpage screenshots, uploaded images, or embedded content. */
 
 /* Settings / admin, including panels that hardcoded white gradients. */
