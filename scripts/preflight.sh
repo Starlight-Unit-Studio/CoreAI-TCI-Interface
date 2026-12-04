@@ -575,6 +575,10 @@ UI_FILES=(
   scripts/browse-logins-selftest.php
   scripts/web-search-selftest.php
   scripts/progressive-web-search-selftest.php
+  scripts/web-search-fallback-selftest.php
+  scripts/web-search-layer-selftest.py
+  api/console_web_search.php
+  tools/coreai_web_search.py
   tools/ember_browse_worker.py
   tools/coreai_browse_handoff.py
   tools/coreai_browse_sessions.py
@@ -826,6 +830,14 @@ else
   fail 'Deep Research worker self-test failed.'
 fi
 
+# 0.8.59: the search layer of the browser worker and Deep Research (offline, no request leaves the test).
+web_layer_test=''
+if web_layer_test="$(python3 "$PROJECT_ROOT/scripts/web-search-layer-selftest.py" 2>&1)"; then
+  ok 'Browser search: blocked engines named, request distance, memory and Wikipedia as a direct source verified.'
+else
+  fail "Browser search layer self-test: $(printf '%s\n' "$web_layer_test" | tail -n 3)"
+fi
+
 # 0.7.42: hybrid Lead/Worker/Citation agent, checkpoints and secure document tools.
 hybrid_research_test=''
 if hybrid_research_test="$(python3 "$PROJECT_ROOT/scripts/deep-research-hybrid-selftest.py" 2>&1)"; then
@@ -1066,6 +1078,16 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
       ok 'The configured SearXNG endpoint returned usable links to the browser worker.'
     else
       warn "${browse_search:-The browser worker could not check its configured SearXNG endpoint.}"
+    fi
+    # 0.8.59: Wikipedia's public search, the free direct source when SearXNG finds nothing.
+    wiki_code=0
+    wiki_search="$(compose exec -T browse python3 /var/www/coreui/tools/ember_browse_worker.py --check-wikipedia 2>&1)" || wiki_code=$?
+    if [[ "$wiki_code" == 0 ]]; then
+      ok "Wikipedia's public search answers the browser worker as a free direct source."
+    elif [[ "$wiki_code" == 3 ]]; then
+      ok 'Wikipedia as a direct search source is switched off in api/config.local.php.'
+    else
+      warn "${wiki_search:-The public Wikipedia search did not answer the browser worker.}"
     fi
   fi
 
@@ -2046,6 +2068,15 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     ok 'Web search: progressive results without duplicates, paging and source citations verified.'
   else
     fail 'Web search: progressive results / paging regression test failed.'
+  fi
+
+  # 0.8.59: engines that refuse a search are named, Wikipedia answers directly, repeat requests
+  # come from the cache in var/cache/websearch and SearXNG requests keep a minimum distance.
+  web_fallback_test=''
+  if web_fallback_test="$(compose exec -T php php scripts/web-search-fallback-selftest.php 2>&1)"; then
+    ok 'Web search: blocked engines named, Wikipedia as a direct source, cache and request distance verified.'
+  else
+    fail "Web search fallback self-test: ${web_fallback_test:-Unknown error}"
   fi
 
   weather_test=''

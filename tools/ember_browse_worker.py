@@ -559,6 +559,7 @@ import coreai_research_browser as research_browser  # noqa: E402
 import coreai_research_documents as research_documents  # noqa: E402
 import coreai_research_mcp as research_mcp  # noqa: E402
 import coreai_research_search as research_search  # noqa: E402
+import coreai_web_search as web_search  # noqa: E402  (0.8.59: blocked engines, pacing, Wikipedia)
 import coreai_browse_handoff as handoff  # noqa: E402
 import coreai_browse_sessions as saved_logins  # noqa: E402
 
@@ -828,6 +829,17 @@ class DbResearchIO:
             with self._research_search_lock:
                 self._research_primary_failures += 1
             self.log("research: SearXNG unavailable (" + primary_error + ")")
+        if not matches and primary_error and web_search.wikipedia_enabled(self.cfg):
+            # 0.8.59: SearXNG not reachable: Wikipedia's public search directly (free, no key).
+            # A valid empty SearXNG page already asked Wikipedia inside searxng_search().
+            variants = web_query_variants(query)
+            matches = web_search.wikipedia_search(
+                self.cfg, variants[-1] if variants else query,
+                deep_research.budget_from(self.cfg)["results_per_query"],
+                cfg_int(self.cfg, "STU_EMBER_WEB_TIMEOUT", 12, 3, 20), requests.get,
+                version=coreai_version(), log=self.log)
+            if matches:
+                self.log(f"research: Wikipedia answered directly with {len(matches)} candidates")
         if not matches and cfg_bool(self.cfg, "STU_DEEP_RESEARCH_BACKUP_SEARCH", True):
             # Avoid 24 parallel fallback attempts on a downed search service.
             maximum = cfg_int(self.cfg, "STU_DEEP_RESEARCH_BACKUP_SEARCHES", 4, 0, 12)
@@ -2156,9 +2168,28 @@ def searxng_url(cfg):
     return (cfg.get("STU_EMBER_WEB_URL") or DEFAULTS["STU_EMBER_WEB_URL"]).strip()
 
 
-def searxng_search(cfg, query, log=None, raise_errors=False):
+def coreai_version():
+    """The installed CoreAI version for the client name Wikipedia asks for (VERSION file)."""
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "VERSION"), encoding="utf-8") as fh:
+            version = fh.read().strip()
+    except OSError:
+        return "1"
+    return version if re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}", version) else "1"
+
+
+def searxng_search(cfg, query, log=None, raise_errors=False, meta=None, wikipedia=True):
     """Lokale SearXNG-JSON-Suche (dieselbe Instanz wie chat.php, Key STU_EMBER_WEB_URL).
-    Laeuft serverseitig gegen 127.0.0.1 -> kein Bot-CAPTCHA. Gibt Liste [{title,url,content}] zurueck."""
+    Gibt Liste [{title,url,content}] zurueck.
+
+    0.8.59 (tools/coreai_web_search.py): requests keep a minimum distance and repeat requests
+    come from memory; ``meta`` (a dict) receives the engines that refused the search
+    ("blocked"), whether SearXNG answered ("backend_available") and the source asked last
+    ("search_provider"). When SearXNG finds nothing, or cannot be reached and raise_errors is
+    off, Wikipedia is asked directly (``wikipedia=False`` checks SearXNG alone)."""
+    if meta is None:
+        meta = {}
+    meta.update({"blocked": [], "backend_available": None, "search_provider": ""})
     base = searxng_url(cfg)
     try:
         limit = max(1, min(10, int(cfg.get("STU_EMBER_WEB_LIMIT") or 5)))
@@ -2168,29 +2199,42 @@ def searxng_search(cfg, query, log=None, raise_errors=False):
         timeout = max(3, min(20, int(cfg.get("STU_EMBER_WEB_TIMEOUT") or 12)))
     except (TypeError, ValueError):
         timeout = 12
-    for variant in web_query_variants(query):
-        params = {"q": variant, "format": "json", "language": "de", "safesearch": "1"}
+    variants = web_query_variants(query)
+    for variant in variants:
+        meta["search_provider"] = "searxng"
         try:
-            resp = requests.get(base, params=params, timeout=timeout,
-                                headers={"User-Agent": "STU-Ember/1.0 (+browse-worker)"})
-            resp.raise_for_status()
-            data = resp.json()
+            data = web_search.searxng_fetch(cfg, base, variant, timeout, requests.get,
+                                            "STU-Ember/1.0 (+browse-worker)")
         except Exception as exc:
             if log:
                 log(f"  searxng-fehler: {exc}")
             if raise_errors:
                 raise
-            return []
+            meta["backend_available"] = bool(meta["backend_available"])
+            break
         results = data.get("results") if isinstance(data, dict) else None
         if not isinstance(results, list):
             if raise_errors:
                 raise ValueError("SearXNG returned invalid JSON results")
-            return []
+            meta["backend_available"] = bool(meta["backend_available"])
+            break
+        meta["backend_available"] = True
+        meta["blocked"] = web_search.merge_blocked(meta["blocked"], web_search.blocked_engines(data))
         out = clean_results(results, limit)
         if out:
             if variant != query and log:
                 log(f"  searxng: stichworte {variant!r} statt der ganzen frage")
             return out
+    if meta["blocked"] and log:
+        log("  searxng: abgewiesen von " + web_search.blocked_text(meta["blocked"]))
+    if wikipedia and variants and web_search.wikipedia_enabled(cfg):
+        meta["search_provider"] = "wikipedia"
+        rows = web_search.wikipedia_search(cfg, variants[-1], limit, timeout, requests.get,
+                                           version=coreai_version(), log=log)
+        if rows:
+            if log:
+                log(f"  wikipedia: {len(rows)} artikel direkt nachgeschlagen")
+            return clean_results(rows, limit)
     return []
 
 
@@ -2208,16 +2252,53 @@ def searxng_preflight(cfg):
     except ValueError:
         return 1, "The configured SearXNG URL is invalid."
 
+    meta = {}
+    # A live check: no cached page, no waiting for the request distance.
+    probe_cfg = dict(cfg, STU_EMBER_WEB_CACHE_TTL="0", STU_EMBER_WEB_MIN_INTERVAL_MS="0")
     try:
-        results = searxng_search(cfg, "Wikipedia", raise_errors=True)
+        # SearXNG alone: the Wikipedia fallback must not hide a blocked or empty search.
+        results = searxng_search(probe_cfg, "Wikipedia", raise_errors=True, meta=meta, wikipedia=False)
     except Exception as exc:
         status = getattr(getattr(exc, "response", None), "status_code", None)
         detail = f"HTTP {status}" if isinstance(status, int) else type(exc).__name__
         return 1, f"SearXNG at {endpoint} failed the browser worker search ({detail})."
     if not any(row["url"] for row in results):
+        blocked = web_search.blocked_text(meta.get("blocked"), english=True)
+        if blocked:
+            return 1, (f"SearXNG at {endpoint} returned no usable links for the browser worker search; "
+                       f"engines that refused it: {blocked}. CoreAI answers such searches from Wikipedia "
+                       "until the engines respond again.")
         return 1, f"SearXNG at {endpoint} returned no usable links for the browser worker search."
     return 0, ""
 
+
+def wikipedia_preflight(cfg):
+    """0.8.59: Wikipedia's public search, the free direct source when SearXNG finds nothing."""
+    if not web_search.wikipedia_enabled(cfg):
+        return 3, ""  # switched off by the operator (STU_EMBER_WEB_WIKIPEDIA): nothing to check
+    rows = web_search.wikipedia_search(cfg, "Wikipedia", 1, 10, requests.get, version=coreai_version(),
+                                       memory=web_search.SearchMemory())
+    if not any(row.get("url") for row in rows):
+        return 1, "Wikipedia's public search did not answer the browser worker; searches without SearXNG hits stay empty."
+    return 0, ""
+
+
+def search_tell(name, results, meta):
+    """0.8.59: the line on the browser card after a search: blocked engines and Wikipedia by name (pure)."""
+    blocked = web_search.blocked_text((meta or {}).get("blocked"))
+    wiki = (meta or {}).get("search_provider") == "wikipedia"
+    unreachable = (meta or {}).get("backend_available") is False
+    if results and wiki:
+        why = ("Die Suche ist gerade nicht erreichbar" if unreachable
+               else f"Die Suchmaschinen haben abgewiesen ({blocked})" if blocked else "Die Suche fand nichts")
+        return f"{why}; {len(results)} Artikel direkt aus Wikipedia"
+    if results:
+        return f"{len(results)} Treffer gefunden"
+    if unreachable:
+        return f"Die Suche ist gerade nicht erreichbar, {name} schaut direkt auf Webseiten"
+    if blocked:
+        return f"Die Suchmaschinen haben abgewiesen ({blocked}), {name} schaut direkt auf Webseiten"
+    return f"Keine Suchtreffer, {name} schaut direkt auf Webseiten"
 
 
 def render_results(results):
@@ -3051,10 +3132,10 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handof
         # Suchschritt = lokale SearXNG-JSON (stabil, kein CAPTCHA). Die Treffer bekommt der Agent
         # mitgegeben; er kann sofort done (Snippet reicht) oder eine Treffer-URL oeffnen und lesen.
         tell(f"{name} sucht nach „{str(goal)[:80]}“")
-        results = searxng_search(cfg, goal, log=log)
+        search_meta = {}
+        results = searxng_search(cfg, goal, log=log, meta=search_meta)
         log(f"  searxng: {len(results)} treffer fuer {goal!r}")
-        tell(f"{len(results)} Treffer gefunden" if results
-             else f"Keine Suchtreffer, {name} schaut direkt auf Webseiten")
+        tell(search_tell(name, results, search_meta))
         srch = {"query": goal, "results": results, "count": 1}
 
         def restore_search():
@@ -3732,6 +3813,7 @@ def main():
     ap.add_argument("--config", default=os.environ.get(
         "STU_CONFIG", os.path.join(here, "..", "api", "config.local.php")))
     ap.add_argument("--check-search", action="store_true", help="check the configured SearXNG endpoint")
+    ap.add_argument("--check-wikipedia", action="store_true", help="check Wikipedia's public search")
     ap.add_argument("--once", action="store_true", help="genau einen Job abarbeiten, dann beenden")
     ap.add_argument("--poll", type=float, default=4.0, help="Poll-Intervall in Sekunden")
     args = ap.parse_args()
@@ -3740,8 +3822,8 @@ def main():
     signal.signal(signal.SIGINT, _stop)
 
     cfg = parse_php_config(os.path.abspath(args.config))
-    if args.check_search:
-        code, diagnostic = searxng_preflight(cfg)
+    if args.check_search or args.check_wikipedia:
+        code, diagnostic = (searxng_preflight if args.check_search else wikipedia_preflight)(cfg)
         if diagnostic:
             print(diagnostic, file=sys.stderr)
         return code

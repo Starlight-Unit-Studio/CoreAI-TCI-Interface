@@ -7,7 +7,11 @@ $root = dirname(__DIR__);
 $chat = (string)file_get_contents($root . '/api/chat.php');
 require_once $root . '/api/console_web_research.php';
 
-function ember_cfg(string $key, $fallback = null) { return $fallback; }
+// This test scripts SearXNG answer by answer; the 0.8.59 cache, pacing and Wikipedia
+// fallback have their own test (scripts/web-search-fallback-selftest.php).
+function ember_cfg(string $key, $fallback = null) {
+  return ['STU_EMBER_WEB_CACHE_TTL'=>0, 'STU_EMBER_WEB_MIN_INTERVAL_MS'=>0, 'STU_EMBER_WEB_WIKIPEDIA'=>false][$key] ?? $fallback;
+}
 function ember_web_enabled(): bool { return true; }
 function ember_weather_live_sources(string $query): array { return []; }
 $calls = [];

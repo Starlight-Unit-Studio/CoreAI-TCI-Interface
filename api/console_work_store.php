@@ -36,7 +36,9 @@ function coreui_work_safe_meta(array $raw): array {
     'steps','image_px','reference_count','time_limit_s','elapsed_s','peak_rss_mb',
     // 0.8.34: where a Core call spent its time (Ollama's load, prompt reading and writing), in ms.
     'load_ms','prompt_eval_ms','eval_ms'];
-  $allowedStrings = ['model','error_type','file_name','reason','source','done_reason','image_phase','image_encoder','provider'];
+  $allowedStrings = ['model','error_type','file_name','reason','source','done_reason','image_phase','image_encoder','provider',
+    // 0.8.59: engines that refused a web search ("brave:captcha/duckduckgo:too_many_requests") and the source asked last.
+    'blocked_engines','search_provider'];
   $safe = [];
   $page = is_string($raw['page_url'] ?? null) ? coreui_work_page_url($raw['page_url']) : null;
   if ($page !== null) {
@@ -58,6 +60,11 @@ function coreui_work_safe_meta(array $raw): array {
     if (preg_match('/^[a-zA-Z0-9._:\/-]{1,110}$/D', $value)) $safe[$key] = $value;
   }
   if (isset($safe['provider']) && !in_array($safe['provider'], ['external','ollama','unknown'], true)) unset($safe['provider']);
+  if (isset($safe['search_provider']) && !in_array($safe['search_provider'], ['searxng','wikipedia'], true)) unset($safe['search_provider']);
+  if (isset($safe['blocked_engines']) && preg_match('~^[a-z0-9_]{1,30}:(?:captcha|too_many_requests|access_denied|timeout|suspended|error)'
+      . '(?:/[a-z0-9_]{1,30}:(?:captcha|too_many_requests|access_denied|timeout|suspended|error))*$~D', $safe['blocked_engines']) !== 1) {
+    unset($safe['blocked_engines']);
+  }
   // Phase and encoder are diagnostic enums, not arbitrary image prompt or worker output.
   if (isset($safe['image_phase']) && !in_array($safe['image_phase'],
       ['load','text','sampling','decode','done'], true)) unset($safe['image_phase']);

@@ -1,4 +1,19 @@
 COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 04.12.2026
+Version main: 0.8.58 (nach PR #421), Branch in Arbeit: claude/bold-galileo-myoyi0
+(0.8.59).
+ZIEL 0.8.59: Die Websuche bleibt kostenlos und wird verlaesslicher. Suchmaschinen, die
+eine Suche abweisen (CAPTCHA, zu viele Anfragen), werden genannt statt "keine Treffer";
+findet SearXNG nichts oder ist es nicht erreichbar, fragt CoreAI Wikipedia direkt
+(Chat, Browser-Recherche, Deep Research). Cache 10 Minuten, 1,5 s Abstand zwischen
+SearXNG-Anfragen. Das SearXNG von CoreAI nutzt nach der Messung des Betreibers nur
+Google, Bing, Mwmbl und Seznam; der Installer startet es bei geaenderten Einstellungen
+neu. Der Schrittfehler einer Websuche ohne Treffer steht nicht mehr als rote Zeile.
+Dokument: docs/UEBERGABEPROTOKOLL_0_8_59.txt.
+Naechster Schritt: STU_EMBER_WEB_URL auf Port 18889 stellen, Update einspielen,
+Preflight-Zeilen zur Suche und zu Wikipedia pruefen; danach 0.8.60 (Tavily und
+Ollama-Websuche kostenlos mit harter Grenze).
+--- VORHERIGER STAND ---
+COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 04.12.2026
 Version main: 0.8.57 (nach PR #420), Branch in Arbeit: claude/bold-galileo-myoyi0
 (0.8.58).
 ZIEL 0.8.58: Die schwebenden Hinweise ("Chat geloescht.", "Link kopiert.", Hinweise der

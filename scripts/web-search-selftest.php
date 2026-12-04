@@ -10,7 +10,12 @@ $chat = (string)file_get_contents($root . '/api/chat.php');
 
 $calls = [];
 $answers = [];
-function ember_cfg(string $key, $default = null) { return $default; }
+// This test scripts SearXNG answer by answer; the 0.8.59 cache, pacing and Wikipedia
+// fallback have their own test (scripts/web-search-fallback-selftest.php).
+function ember_cfg(string $key, $default = null) {
+  return ['STU_EMBER_WEB_CACHE_TTL'=>0, 'STU_EMBER_WEB_MIN_INTERVAL_MS'=>0, 'STU_EMBER_WEB_WIKIPEDIA'=>false][$key] ?? $default;
+}
+require_once $root . '/api/console_web_search.php';
 function ember_web_enabled(): bool { return true; }
 function ember_http_get_json(string $url, int $timeout = 6): ?array {
   global $calls, $answers;

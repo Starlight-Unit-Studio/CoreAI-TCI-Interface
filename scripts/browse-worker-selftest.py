@@ -449,7 +449,7 @@ def run(script, cfg_over=None, start=None, model_delay=0.0, search=None, user_me
         return json.dumps(step(user_msg))
 
     w.browse_action_call = fake_action
-    w.searxng_search = search or (lambda cfg_, q, log=None: [{"title": "Spieleladen", "url": BASE + "/shop", "content": "Brettspiele"}])
+    w.searxng_search = search or (lambda cfg_, q, log=None, **_kw: [{"title": "Spieleladen", "url": BASE + "/shop", "content": "Brettspiele"}])
     run_cfg = dict(w.DEFAULTS, STU_EMBER_BROWSE_ALLOW_PRIVATE="1", STU_EMBER_BROWSE_HEARTBEAT_SEC="2",
                    STU_EMBER_BROWSE_MIN_SOURCES="1",
                    STU_EMBER_BROWSE_SCREENSHOT_DIR=str(Path(os.environ.get("TMPDIR", "/tmp")) / "coreai-browse-selftest"))
@@ -538,7 +538,7 @@ PAGES["/preise"] = """<!doctype html><html lang="de"><head><meta charset="utf-8"
 <body><main><h1>Preisvergleich Nebelfalke</h1><p>Der Nebelfalke kostet bei drei Haendlern zwischen 41 und 43 Euro.</p></main></body></html>"""
 
 
-def two_searches(cfg_, query, log=None):
+def two_searches(cfg_, query, log=None, **_kw):
     if "Preisvergleich" in query:
         return [{"title": "Preisvergleich", "url": BASE2 + "/preise", "content": "41 bis 43 Euro"}]
     return [{"title": "Spieleladen", "url": BASE + "/shop", "content": "Brettspiele"}]

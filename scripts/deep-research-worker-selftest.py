@@ -369,7 +369,11 @@ research_io._research_primary_failures = 0
 research_io._research_backup_hits = 0
 orig_searx = w.searxng_search
 orig_public = w.research_search.public_search
+orig_wiki = w.web_search.wikipedia_search
+wiki_calls = []
 try:
+    # 0.8.59: Wikipedia is scripted here; a real request never leaves the test.
+    w.web_search.wikipedia_search = lambda cfg, words, *a, **kw: wiki_calls.append(words) or []
     w.searxng_search = lambda cfg, query, log=None, raise_errors=False: []
     w.research_search.public_search = lambda query, *args, **kwargs: (
         backup_calls.append(query) or
@@ -390,9 +394,28 @@ try:
     except RuntimeError as exc:
         check("research_search_backend_unavailable" in str(exc),
               "backend failure remains distinguishable from valid empty results")
+    check(wiki_calls == ["Mira Solberg"], f"SearXNG down: Wikipedia is asked directly once: {wiki_calls}")
+    # 0.8.59: Wikipedia's articles are candidates when SearXNG is down; nothing else is asked.
+    w.web_search.wikipedia_search = lambda cfg, words, *a, **kw: [
+        {"title": "Mira Solberg (Wikipedia)", "url": "https://de.wikipedia.org/wiki/Mira_Solberg",
+         "content": "Schriftstellerin"}]
+    backup_calls.clear()
+    research_io._research_backup_uses = 0
+    found = research_io.search("Mira Solberg")
+    check([m["url"] for m in found] == ["https://de.wikipedia.org/wiki/Mira_Solberg"] and backup_calls == []
+          and any("Wikipedia answered directly" in e for e in backup_events),
+          f"Wikipedia candidates replace the public backup search: {found}")
+    research_io.cfg = dict(research_io.cfg, STU_EMBER_WEB_WIKIPEDIA="0")
+    research_io._research_backup_uses = 0
+    try:
+        research_io.search("Mira Solberg")
+        check(False, "Wikipedia switched off: the outage stays an outage")
+    except RuntimeError as exc:
+        check("research_search_backend_unavailable" in str(exc), "switched off Wikipedia is not asked")
 finally:
     w.searxng_search = orig_searx
     w.research_search.public_search = orig_public
+    w.web_search.wikipedia_search = orig_wiki
 
 class Resp:
     def __init__(self, status=200, headers=None, body=b"", encoding="utf-8"):

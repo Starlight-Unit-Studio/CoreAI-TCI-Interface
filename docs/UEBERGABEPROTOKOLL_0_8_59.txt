@@ -1,0 +1,174 @@
+COREAI: TCI INTERFACE // UEBERGABEPROTOKOLL 0.8.59
+Datum: 04.12.2026
+Repository: Starlight-Unit-Studio/CoreAI-TCI-Interface
+Basis: main 0.8.58 nach PR #421 (schwebende Hinweise lesbar)
+Branch: claude/bold-galileo-myoyi0
+
+ANLASS
+- Meldung des Betreibers vom 04.12.2026 mit Bildschirmfotos: Die Websuche und die
+  Browser-Recherche liefern ploetzlich nichts mehr, im Chat stehen rote Zeilen
+  "Schritt 1 von 6: Websuche ist fehlgeschlagen".
+- Messung des Betreibers auf dem Server (Suche "stargate sg1 daniel jackson"):
+  Port 8888 (eigenes SearXNG, in api/config.local.php eingetragen): 0 Treffer,
+  abgewiesen von brave (too many requests), duckduckgo (CAPTCHA), google cse
+  (too many requests), startpage (Suspended: CAPTCHA).
+  Port 18889 (SearXNG von CoreAI): 20 Treffer, abgewiesen von brave, duckduckgo,
+  startpage.
+- Messung je Suchmaschine auf 18889: google 20 Treffer, bing 10, mwmbl 2, seznam 7;
+  duckduckgo CAPTCHA, brave Suspended: too many requests, startpage Suspended:
+  CAPTCHA, qwant access denied, yahoo HTTP protocol error, yep HTTP error; mojeek und
+  wiby 0 Treffer ohne Fehler; wikipedia und wikidata 0 Treffer (sie liefern in SearXNG
+  nur Infoboxen). Bei "google" und "presearch" kamen dieselben Ausfaelle wie ohne
+  Auswahl zurueck; dort stammen die 20 Treffer wohl vom normalen Satz, in dem Google
+  antwortet.
+- Auftrag: Die Suche soll zuverlaessiger werden und kostenlos bleiben. Freigabe des
+  Betreibers ("ich sag zu beiden punkten ja") fuer 0.8.59 und fuer die Aenderung des
+  SearXNG-Templates im Installer nach der Messung.
+
+URSACHE
+- Die oeffentlichen Suchmaschinen weisen Anfragen von Server-Adressen zunehmend ab
+  (CAPTCHA, Ratenbegrenzung). SearXNG meldet das in "unresponsive_engines"; CoreAI
+  wertete nur "results" aus und meldete eine blockierte Suche als "keine Treffer",
+  dazu eine rote Fehlerzeile je Webschritt.
+- Neuere SearXNG-Versionen schalten Google, Bing, Mwmbl und Seznam ab Werk ab; das
+  Template uebernahm die Standardauswahl, in der vor allem blockierte Suchmaschinen
+  aktiv sind.
+- Es gab keinen Ausweg ohne SearXNG: Websuche und Browser-Recherche hatten keine
+  zweite Quelle; Deep Research nur die DuckDuckGo-HTML-Suche, die ebenfalls ein
+  CAPTCHA zeigt.
+
+UMSETZUNG
+- api/console_web_search.php (neu, geladen ueber api/console_web_research.php):
+  - coreui_web_blocked_engines() liest unresponsive_engines als Liste
+    [engine, code] mit code captcha, too_many_requests, access_denied, timeout,
+    suspended oder error; coreui_web_blocked_meta() fuer Arbeitsereignisse
+    ("brave:too_many_requests/duckduckgo:captcha", hoechstens 110 Zeichen, nur ganze
+    Eintraege), coreui_web_blocked_text() fuer Maras Werkzeugergebnis.
+  - coreui_web_searxng_fetch(): Cache in var/cache/websearch (nur Seiten mit
+    Treffern, Dateiname = SHA-1 der Anfrage, nie der Fragetext, alte Seiten werden
+    gelegentlich geloescht; STU_EMBER_WEB_CACHE_TTL, Standard 600 s, 0 = aus) und
+    Abstand zwischen zwei SearXNG-Anfragen ueber alle PHP-Prozesse per flock
+    (STU_EMBER_WEB_MIN_INTERVAL_MS, Standard 1500 ms, 0 = aus; gewartet wird
+    hoechstens ein Abstand).
+  - coreui_wikipedia_search(): oeffentliche Suche von Wikipedia (action=query,
+    generator=search, prop=extracts, exintro, 4 Saetze), zuerst de, dann en, mit den
+    Stichworten der Frage; Client-Name "CoreAI-TCI-Interface/<VERSION>
+    (+Repository-Adresse)", keine Nutzerdaten. Links nur auf den Artikel bei
+    Wikipedia selbst; Titel mit "(Wikipedia)". STU_EMBER_WEB_WIKIPEDIA schaltet ab.
+- api/console_web_research.php: Der Webschritt sammelt blockierte Suchmaschinen und
+  fragt Wikipedia einmal je Anfrage, wenn die erste SearXNG-Seite (mit
+  Stichwort-Variante) leer ist oder SearXNG nicht antwortet. Ein Ausfall erschoepft
+  die Anfrage weiterhin nicht. coreui_web_research_reason() und
+  coreui_web_research_miss_text(): neuer Grund research_search_engines_blocked und ein
+  ehrlicher Text fuer den Core (Suchmaschinen mit Grund, Wikipedia ohne Artikel,
+  "statt Fakten zu raten").
+- api/chat.php: ember_http_get_json() mit optionalem User-Agent; ember_web_search()
+  mit Cache, Abstand, $meta und Wikipedia (der Nachrichten-Check ruft sie ohne
+  Wikipedia auf, ein Artikel ist keine Nachricht); der Webschritt in
+  ember_agent_run_tool schreibt blocked_engines und search_provider in "Websuche
+  beendet".
+- api/console_work_store.php: blocked_engines und search_provider in der Freigabeliste,
+  mit fester Form (Suchmaschinen-Name:Code, Quelle searxng oder wikipedia).
+- api/console_agent_loop.php: Nach einem Webschritt ohne Treffer keine zweite
+  Fehlermeldung "Der Werkzeugschritt ist fehlgeschlagen"; das sagt "Websuche beendet".
+- js/coreui-work-events.js: Hinweis zu "Websuche beendet" nennt abweisende
+  Suchmaschinen und Grund, Ausfall, Wikipedia mit oder ohne Artikel; dieser Hinweis
+  steht im Chat, sobald er etwas zu sagen hat. Der Schrittfehler eines Webschritts mit
+  research_no_search_results, research_search_engines_blocked oder
+  research_search_backend_unavailable wird in die technischen Schritte eingeklappt
+  (dort gezaehlt). normalize() laesst die beiden neuen Felder nur in fester Form zu.
+- tools/coreai_web_search.py (neu): dieselben Regeln fuer Browser-Worker und Deep
+  Research; Cache und Abstand im Prozess (der Browser-Container hat das Projekt nur
+  lesend), Wikipedia wie in PHP.
+- tools/ember_browse_worker.py: searxng_search() mit meta, Abstand, Cache und
+  Wikipedia (wikipedia=False fuer die Pruefung); die Browserkarte nennt nach der Suche
+  abweisende Suchmaschinen oder Wikipedia (search_tell); Deep Research fragt bei
+  SearXNG-Ausfall zuerst Wikipedia, dann die DuckDuckGo-Reserve; --check-search
+  prueft live ohne Cache und nennt abweisende Suchmaschinen; neu --check-wikipedia
+  (Code 3, wenn abgeschaltet).
+- config/runtime/searxng-settings.yml.template und config/searxng-settings.yml.template:
+  use_default_settings.engines.keep_only google, bing, mwmbl, seznam und je
+  "disabled: false". Nachweis: der Ladecode von SearXNG (searx/settings_loader.py,
+  update_settings) filtert keep_only nach Namen und uebernimmt danach die Werte der
+  engines-Liste; alle vier Namen stehen in der Standardliste von SearXNG.
+- scripts/install.sh: startet SearXNG mit --force-recreate neu, wenn sich
+  var/searxng/config/settings.yml aendert (SearXNG liest seine Einstellungen nur beim
+  Start). install-native.sh startet den Container schon bisher neu.
+- api/config.local.php.example: die drei neuen Schluessel mit Standardwerten.
+
+PREFLIGHT
+- Beide Preflights: neue Selbsttests web-search-fallback-selftest.php (PHP) und
+  web-search-layer-selftest.py (Python, ohne Netz), beide in der Liste der
+  Pflichtdateien zusammen mit den neuen Quelldateien.
+- Die Suchpruefung des Browser-Workers nennt bei 0 Treffern die abweisenden
+  Suchmaschinen ("engines that refused it: Brave (too many requests), ...").
+- Neue Pruefung der Wikipedia-Suche ueber den Browser-Worker: OK, abgeschaltet (OK
+  mit eigenem Text) oder Warnung.
+- .github/workflows/web-research-regression.yml fuehrt beide Tests aus.
+
+TESTS (IN DIESER SITZUNG AUSGEFUEHRT)
+- Neue Tests: web-search-fallback-selftest.php (blockierte Suchmaschinen mit der Messung
+  des Betreibers, Freigabeliste, Wikipedia-Zeilen, Wikipedia nach blockierter und nach
+  ausgefallener Suche, abschaltbar, Einzelsuche und Nachrichten-Check, Cache mit
+  Ablauf, nie leere Seiten, nur Hash-Schluessel, Abstand gemessen 300 ms) und
+  web-search-layer-selftest.py (dasselbe fuer Python, Browserkarte, Preflight-Texte,
+  Wikipedia-Pruefung, Templates und Neustart im Installer): OK, ohne Netzwerkzugriff.
+- Angepasst: progressive-web-search-selftest.php und web-search-selftest.php stellen
+  Cache, Abstand und Wikipedia aus (sie spielen SearXNG Antwort fuer Antwort vor; die
+  neuen Tests decken diese Teile ab), work-events-ui-selftest.js (Hinweise zur
+  blockierten Suche, eingeklappter Schrittfehler, gefaelschte Felder werden
+  ignoriert, andere Fehler bleiben sichtbar), agent-loop-selftest.php (keine zweite
+  Fehlermeldung nach einer Websuche), deep-research-worker-selftest.py (Wikipedia
+  bei SearXNG-Ausfall, abschaltbar, kein echter Netzaufruf), Platzhalter der Suche in
+  browse-worker-, browse-handoff- und browse-sessions-selftest.py nehmen weitere
+  Schluesselwoerter an. Keine Pruefung entfernt oder abgeschwaecht.
+- Mutationsproben: 26 absichtlich eingebaute Fehler (PHP, JavaScript, Python,
+  Templates, Installer), alle 26 von den Tests erkannt. Zwei rutschten zunaechst
+  durch (leere Seiten in den Cache schreiben, Cache-Schluessel als Pfad); die Tests
+  pruefen seitdem auch diese Schicht einzeln.
+- Gates: php -l aller geaenderten PHP-Dateien, bash -n beider Preflights und
+  install.sh, preflight-sync-selftest.py, terminal-language-selftest.py,
+  branding-license-selftest.py, cache-bust.py --verify, version-merge-check.py
+  --base-version 0.8.58 (PASS), tci-language-selftest.cjs,
+  terran-terminology-selftest.cjs, mara-handbook-selftest.php, YAML des Workflows und
+  der gerenderten Templates: OK.
+- Gesamte lokale Suite (244 Selbsttests, sechs parallel, ohne Datenbank): 240 OK,
+  4 nicht OK. Drei wie bei 0.8.56 bis 0.8.58 nur wegen dieser Umgebung:
+  browse-image-selftest.py (kein Playwright im System-Python; mit der venv OK),
+  image-service-selftest.py (posix_spawn ohne setsid), python-worker-selftest.php
+  (braucht Datenbank und laufenden Python-Worker). Der vierte, time-ui-selftest.cjs,
+  misst eine Scrollposition nach einer Animation und war unter der Parallellast zu
+  langsam; allein dreimal hintereinander OK. Er teilt keinen Code mit dieser
+  Aenderung.
+- Danach erneut: alle 62 PHP-Selbsttests, die api/chat.php lesen: OK.
+- Nicht hier testbar: SearXNG mit dem neuen Template (das Installieren von SearXNG zum
+  Testen wurde in dieser Sitzung von der Rechtepruefung abgelehnt; Nachweis ueber den
+  gelesenen Ladecode, siehe oben), eine echte Anfrage an Wikipedia vom Server, der
+  vollstaendige Compose- und Native-Preflight auf dem Server.
+
+HANDBUECHER
+- docs/USER_HANDBOOK.md, Abschnitt Web Search: blockierte Suchmaschinen, Wikipedia,
+  Cache, kostenlos.
+- config/mara/MARA_SYSTEM_HANDBOOK.md, coreai.search: was Mara bei einer blockierten
+  Suche sagt, Wikipedia-Treffer, Cache, die vier Suchmaschinen, kein bezahlter Anbieter.
+- README: Abschnitt "Web search and source providers" mit dem aktuellen Stand.
+
+Keine Migration. Modelfile, SYSTEM-Prompt und Ollama unveraendert. Installer geaendert
+(SearXNG-Template, Neustart bei geaenderten Einstellungen) mit Freigabe des Betreibers.
+
+HINWEIS FUER DEN BETREIBER
+- api/config.local.php zeigt seit dem 21.11. auf das eigene SearXNG auf Port 8888, bei
+  dem alle Suchmaschinen abweisen. Das neue Template gilt nur fuer das SearXNG von
+  CoreAI (Port 18889). Empfehlung: STU_EMBER_WEB_URL auf
+  http://127.0.0.1:18889/search stellen (Befehl im Chat), dann Update einspielen.
+  Ohne Umstellung nennt CoreAI die blockierten Suchmaschinen und nutzt Wikipedia.
+
+NAECHSTE SCHRITTE
+- Update einspielen; im Preflight die Zeilen zur Suche ("The configured SearXNG
+  endpoint returned usable links ..." oder die Warnung mit den abweisenden
+  Suchmaschinen) und "Wikipedia's public search answers ..." pruefen.
+- Eine Websuche im Chat: bei Treffern wie bisher; bei blockierter Suche nennt der
+  Verlauf die Suchmaschinen, Treffer aus Wikipedia tragen "(Wikipedia)".
+- 0.8.60: Tavily (kostenloser Plan) und Ollama-Websuche als kostenlose Reserve mit
+  harter Grenze, Schluessel nur vom Betreiber in Admin Core. Danach der Browser-Plan
+  (Issue #25) als 0.8.61 bis 0.8.63.
