@@ -23,6 +23,8 @@ on:
       - 'scripts/chat-lock-selftest.cjs'
       - 'js/coreui-chat-lock.js'
       - 'js/coreui-chat-menu.js'
+      - 'js/coreui-shortcuts-app.js'
+      - 'scripts/chat-menu-ui-selftest.cjs'
       - 'api/console_media.php'
       - 'api/console_chat_lock_store.php'
       - 'docs/changelogs-txt/**'
@@ -77,3 +79,12 @@ jobs:
           php scripts/session-selftest.php
           php scripts/reply-pipeline-selftest.php
           php scripts/frontend-regression-selftest.php
+      # 0.8.58: the chat menu in Chromium, with the floating notice readable in the day and night theme.
+      - name: Install the UI browser test
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Chat menu and its floating notice in Chromium
+        run: |
+          node --check scripts/chat-menu-ui-selftest.cjs
+          node scripts/chat-menu-ui-selftest.cjs

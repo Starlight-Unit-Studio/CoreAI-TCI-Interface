@@ -1,0 +1,24 @@
+COREAI: TCI INTERFACE // CHANGELOG 0.8.58
+Datum: 04.12.2026
+
+SCHWEBENDE HINWEISE WIEDER LESBAR
+- Der Hinweis, der nach Loeschen, Archivieren, Anpinnen, Teilen oder Link
+  kopieren ueber dem Chat schwebt ("Chat geloescht.", "Link kopiert."), und
+  die Hinweise der Tastenkuerzel waren seit 0.7.99 nur ein dunkler (im
+  Nachtdesign ein heller) Balken ohne sichtbaren Text.
+- Ursache: Der Hinweis nimmt die Textfarbe als Hintergrund
+  (css/console.css), und das CoreAI-Design (css/coreui-project-theme.css)
+  gab seinem Text dieselbe Farbe.
+- Der Hinweis hat dort jetzt eine eigene Regel: Der Text nimmt die
+  Panelfarbe, im Tagdesign hell auf dunkel, im Nachtdesign dunkel auf hell,
+  mit und ohne Softglass (Kontrast etwa 18:1 und 14:1).
+
+TESTS
+- chat-menu-ui-selftest.cjs prueft nach "Chat geloescht.", dass der Hinweis
+  ueber dem Chat schwebt, Hintergrund und Text deckend sind und der Kontrast
+  mindestens 4,5:1 betraegt, im Tag- und Nachtdesign, jeweils mit und ohne
+  Softglass. Mit dem CSS von 0.8.57 schlaegt er mit 1:1 fehl.
+- Beide Preflights nennen die Pruefung; der Workflow sidebar-coreai-theme.yml
+  fuehrt den Test jetzt in Chromium aus.
+
+Keine Migration. Installer, Modelfile, SYSTEM-Prompt und Ollama unveraendert.

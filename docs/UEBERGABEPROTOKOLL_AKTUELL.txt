@@ -1,4 +1,15 @@
 COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 04.12.2026
+Version main: 0.8.57 (nach PR #420), Branch in Arbeit: claude/bold-galileo-myoyi0
+(0.8.58).
+ZIEL 0.8.58: Die schwebenden Hinweise ("Chat geloescht.", "Link kopiert.", Hinweise der
+Tastenkuerzel) sind wieder lesbar. Seit 0.7.99 gab css/coreui-project-theme.css ihrem
+Text die Farbe ihres Hintergrunds (ein einfarbiger Balken); jetzt nimmt der Text die
+Panelfarbe. chat-menu-ui-selftest.cjs prueft den Kontrast im Tag- und Nachtdesign, mit
+und ohne Softglass; der Workflow sidebar-coreai-theme.yml fuehrt ihn in Chromium aus.
+Dokument: docs/UEBERGABEPROTOKOLL_0_8_58.txt.
+Naechster Schritt: Update einspielen, einen Chat loeschen: Der Hinweis zeigt Text.
+--- VORHERIGER STAND ---
+COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 04.12.2026
 Version main: 0.8.56 (nach PR #419), Branch in Arbeit: claude/bold-galileo-myoyi0
 (0.8.57).
 ZIEL 0.8.57: Mara bleibt angemeldet. "Angemeldet bleiben" auf der Anmeldekarte und
