@@ -117,6 +117,9 @@ function coreui_account_delete_tx(PDO $pdo, int $uid): array {
   }
   coreui_account_delete_rows($pdo, 'DELETE FROM stu_ember_browse_inputs WHERE user_id = ?', [$uid]);
   coreui_account_delete_rows($pdo, 'DELETE FROM stu_ember_browse_jobs WHERE recipient_uid = ?', [$uid]);
+  // 0.8.57: saved sign-ins of Mara's browser and password manager connections.
+  coreui_account_delete_rows($pdo, 'DELETE FROM stu_ember_browse_sessions WHERE user_id = ?', [$uid]);
+  coreui_account_delete_rows($pdo, 'DELETE FROM stu_ember_browse_pwm WHERE user_id = ?', [$uid]);
   $artifactKeys = array_merge($artifactKeys, coreui_account_delete_column($pdo,
     'SELECT storage_key FROM stu_console_artifacts WHERE user_id = ?', [$uid]));
   coreui_account_delete_rows($pdo, 'DELETE FROM stu_ember_py_jobs WHERE recipient_uid = ?', [$uid]);

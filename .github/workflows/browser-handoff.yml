@@ -11,6 +11,19 @@ on:
       - 'config/nginx.conf.template'
       - 'config/runtime/nginx.conf.template'
       - 'database/migrations/061_browse_handoff.sql'
+      - 'database/migrations/062_browse_sessions.sql'
+      - 'api/browse_sessions.php'
+      - 'api/browse_logins.php'
+      - 'api/browse_pwm.php'
+      - 'api/console_browse_pwm.php'
+      - 'api/config.php'
+      - 'tools/coreai_browse_sessions.py'
+      - 'js/coreui-browser-logins.js'
+      - 'settings.html'
+      - 'css/settings.css'
+      - 'scripts/browse-sessions-selftest.py'
+      - 'scripts/browse-logins-selftest.php'
+      - 'scripts/browse-logins-ui-selftest.cjs'
       - 'tools/coreai_browse_handoff.py'
       - 'tools/ember_browse_worker.py'
       - 'tools/requirements-browse.txt'
@@ -32,8 +45,13 @@ on:
       - 'api/browse_handoff.php'
       - 'api/console_browse_input.php'
       - 'tools/coreai_browse_handoff.py'
+      - 'tools/coreai_browse_sessions.py'
       - 'tools/ember_browse_worker.py'
+      - 'api/browse_logins.php'
+      - 'api/browse_pwm.php'
+      - 'api/console_browse_pwm.php'
       - 'js/console-app.js'
+      - 'js/coreui-browser-logins.js'
 
 permissions:
   contents: read
@@ -47,7 +65,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
-          extensions: mbstring, openssl, sodium, pdo_sqlite
+          extensions: mbstring, openssl, sodium, pdo_sqlite, curl
           coverage: none
       - uses: actions/setup-python@v5
         with:
@@ -63,12 +81,22 @@ jobs:
           php -l api/console_session_store.php
           php -l api/account_delete.php
           php -l scripts/browse-input-selftest.php
-          python3 -m py_compile tools/coreai_browse_handoff.py tools/ember_browse_worker.py scripts/browse-handoff-selftest.py
+          php -l api/browse_sessions.php
+          php -l api/browse_logins.php
+          php -l api/browse_pwm.php
+          php -l api/console_browse_pwm.php
+          php -l api/config.php
+          php -l scripts/browse-logins-selftest.php
+          python3 -m py_compile tools/coreai_browse_handoff.py tools/coreai_browse_sessions.py tools/ember_browse_worker.py scripts/browse-handoff-selftest.py scripts/browse-sessions-selftest.py
           node --check js/console-app.js
+          node --check js/coreui-browser-logins.js
           node --check scripts/browse-takeover-ui-selftest.cjs
+          node --check scripts/browse-logins-ui-selftest.cjs
           bash -n scripts/preflight.sh scripts/preflight-native.sh
       - name: Inputs of the person through the real endpoint
         run: php scripts/browse-input-selftest.php
+      - name: Saved sign-ins and password managers through the real endpoints
+        run: php scripts/browse-logins-selftest.php
       - name: nginx lets the interface reach the endpoint
         run: node scripts/api-allowlist-selftest.cjs
       - name: Install the browser worker's packages
@@ -79,6 +107,10 @@ jobs:
         run: COREAI_BROWSE_LIVE=0 python3 scripts/browse-handoff-selftest.py
       - name: Handoff in Chromium (login card, CAPTCHA, code, timeout)
         run: COREAI_BROWSE_LIVE=1 python3 scripts/browse-handoff-selftest.py
+      - name: Saved sign-ins (rules, sealing, store)
+        run: COREAI_BROWSE_LIVE=0 python3 scripts/browse-sessions-selftest.py
+      - name: Saved sign-ins in Chromium (kept, loaded, revoked, sign-in service)
+        run: COREAI_BROWSE_LIVE=1 python3 scripts/browse-sessions-selftest.py
       - name: Browser worker in Chromium
         run: COREAI_BROWSE_LIVE=1 python3 scripts/browse-worker-selftest.py
       - name: Install the UI browser test
@@ -90,5 +122,7 @@ jobs:
           node scripts/browse-live-ui-selftest.cjs
           node scripts/browse-card-ui-selftest.cjs
           node scripts/browse-takeover-ui-selftest.cjs
+      - name: Settings > Passwörter
+        run: node scripts/browse-logins-ui-selftest.cjs
       - name: Preflight sync gate
         run: python3 scripts/preflight-sync-selftest.py

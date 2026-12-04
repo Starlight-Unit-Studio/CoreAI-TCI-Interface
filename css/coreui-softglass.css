@@ -322,3 +322,6 @@ html[data-coreui-skin="softglass"] .browse-live-login,html[data-coreui-skin="sof
 html[data-coreui-skin="softglass"] .browse-veil-go,html[data-coreui-skin="softglass"] .browse-login-go,html[data-coreui-skin="softglass"] .browse-steer-done,html[data-coreui-skin="softglass"] .browse-login-self,html[data-coreui-skin="softglass"] .browse-steer-send,html[data-coreui-skin="softglass"] .browse-steer-keys button{clip-path:none;border-radius:999px}
 html[data-coreui-skin="softglass"] .browse-login-field input,html[data-coreui-skin="softglass"] .browse-steer-text{border-radius:12px}
 html[data-coreui-skin="softglass"] .browse-login-site{clip-path:none;border-radius:50%}
+html[data-coreui-skin="softglass"] .browse-login-pwm,html[data-coreui-skin="softglass"] .browse-steer-code,html[data-coreui-skin="softglass"] .browse-pwm button,html[data-coreui-skin="softglass"] .browse-login-own button{clip-path:none;border-radius:999px}
+html[data-coreui-skin="softglass"] .browse-pwm,html[data-coreui-skin="softglass"] .browse-login-own{border-radius:14px}
+html[data-coreui-skin="softglass"] .browse-pwm .browse-pwm-entry{border-radius:12px}

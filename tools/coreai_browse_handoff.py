@@ -158,13 +158,21 @@ def parse_event(kind, payload, key):
     key    {"key": one of ALLOWED_KEYS}
     text   sealed {"text": up to 200 characters}
     login  sealed {"fields": {"1": value, ...}} up to 6 fields of 512 characters
-    takeover, done, skip: no payload
+    takeover, skip: no payload
+    done   {} or {"remember": true}       0.8.57: keep the sign-in the person made
+    login  may carry "remember": true     0.8.57: "Angemeldet bleiben" on the card
     """
     kind = str(kind or "")
     if kind not in EVENT_KINDS:
         return None
-    if kind in ("takeover", "done", "skip"):
+    if kind in ("takeover", "skip"):
         return {"kind": kind}
+    if kind == "done":
+        try:
+            data = json.loads(payload) if isinstance(payload, str) and payload else {}
+        except ValueError:
+            data = {}
+        return {"kind": "done", "remember": isinstance(data, dict) and data.get("remember") is True}
     if kind in SEALED_KINDS:
         plain = key.open(payload) if key is not None else None
         if plain is None:
@@ -202,4 +210,4 @@ def parse_event(kind, payload, key):
         if not re.fullmatch(r"[1-9]", str(name)) or not isinstance(value, str) or len(value) > MAX_FIELD:
             return None
         clean[str(name)] = value
-    return {"kind": "login", "fields": clean}
+    return {"kind": "login", "fields": clean, "remember": data.get("remember") is True}

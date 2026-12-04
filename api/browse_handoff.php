@@ -25,6 +25,7 @@ const COREUI_BROWSE_MAX_FIELD = 512;
 const COREUI_BROWSE_MAX_FIELDS = 6;
 const COREUI_BROWSE_MAX_SCROLL = 2400;
 const COREUI_BROWSE_MAX_BACKLOG = 120;
+const COREUI_PWM_MAX_CONNECTIONS_PUBLIC = 5;
 
 function coreui_browse_handoff_crypto_ready(): bool {
   return function_exists('sodium_crypto_scalarmult') && function_exists('sodium_crypto_scalarmult_base')
@@ -82,30 +83,33 @@ function coreui_browse_handoff_share($value): ?float {
 function coreui_browse_handoff_event(array $body): ?array {
   $kind = (string)($body['kind'] ?? '');
   if (!in_array($kind, COREUI_BROWSE_EVENT_KINDS, true)) return null;
-  if (in_array($kind, ['takeover', 'done', 'skip'], true)) return ['kind'=>$kind, 'payload'=>'{}'];
+  // 0.8.57: "Angemeldet bleiben" travels with the login and with the end of a takeover.
+  $remember = ($body['remember'] ?? false) === true;
+  if ($kind === 'done') return ['kind'=>'done', 'payload'=>$remember ? '{"remember":true}' : '{}', 'remember'=>$remember];
+  if (in_array($kind, ['takeover', 'skip'], true)) return ['kind'=>$kind, 'payload'=>'{}', 'remember'=>false];
   if ($kind === 'click') {
     $x = coreui_browse_handoff_share($body['x'] ?? null);
     $y = coreui_browse_handoff_share($body['y'] ?? null);
     if ($x === null || $y === null) return null;
-    return ['kind'=>'click', 'payload'=>json_encode(['x'=>round($x, 5), 'y'=>round($y, 5)])];
+    return ['kind'=>'click', 'payload'=>json_encode(['x'=>round($x, 5), 'y'=>round($y, 5)]), 'remember'=>false];
   }
   if ($kind === 'scroll') {
     $dy = $body['dy'] ?? null;
     if (!is_int($dy) && !(is_float($dy) && floor($dy) === $dy)) return null;
     $dy = (int)$dy;
     if ($dy === 0 || abs($dy) > COREUI_BROWSE_MAX_SCROLL) return null;
-    return ['kind'=>'scroll', 'payload'=>json_encode(['dy'=>$dy])];
+    return ['kind'=>'scroll', 'payload'=>json_encode(['dy'=>$dy]), 'remember'=>false];
   }
   if ($kind === 'key') {
     $key = (string)($body['key'] ?? '');
     if (!in_array($key, COREUI_BROWSE_KEYS, true)) return null;
-    return ['kind'=>'key', 'payload'=>json_encode(['key'=>$key])];
+    return ['kind'=>'key', 'payload'=>json_encode(['key'=>$key]), 'remember'=>false];
   }
   if ($kind === 'text') {
     $text = $body['text'] ?? null;
     if (!is_string($text) || $text === '' || !mb_check_encoding($text, 'UTF-8')
         || mb_strlen($text, 'UTF-8') > COREUI_BROWSE_MAX_TEXT) return null;
-    return ['kind'=>'text', 'payload'=>json_encode(['text'=>$text], JSON_UNESCAPED_UNICODE)];
+    return ['kind'=>'text', 'payload'=>json_encode(['text'=>$text], JSON_UNESCAPED_UNICODE), 'remember'=>false];
   }
   $fields = $body['fields'] ?? null;
   if (!is_array($fields) || $fields === [] || count($fields) > COREUI_BROWSE_MAX_FIELDS) return null;
@@ -118,7 +122,31 @@ function coreui_browse_handoff_event(array $body): ?array {
     if ($value !== '') $filled = true;
   }
   if (!$filled) return null;
-  return ['kind'=>'login', 'payload'=>json_encode(['fields'=>$clean], JSON_UNESCAPED_UNICODE | JSON_FORCE_OBJECT)];
+  $data = $remember ? ['fields'=>(object)$clean, 'remember'=>true] : ['fields'=>(object)$clean];
+  return ['kind'=>'login', 'payload'=>json_encode($data, JSON_UNESCAPED_UNICODE), 'remember'=>$remember, 'fields'=>$clean];
+}
+
+/**
+ * 0.8.57: true when a field the card shows as a password holds the person's own CoreAI password
+ * (a device password manager may fill it into the card, which lives at CoreAI's address). The
+ * person has to confirm before it goes to another site.
+ */
+function coreui_browse_handoff_own_password(PDO $pdo, int $uid, array $job, array $fields): bool {
+  $info = json_decode((string)($job['wait_info'] ?? ''), true);
+  $passwordFields = [];
+  foreach (is_array($info['fields'] ?? null) ? $info['fields'] : [] as $field) {
+    if (is_array($field) && (string)($field['type'] ?? '') === 'password') $passwordFields[] = (string)($field['n'] ?? '');
+  }
+  if ($passwordFields === []) return false;
+  $st = $pdo->prepare('SELECT password_hash FROM stu_users WHERE id=? LIMIT 1');
+  $st->execute([$uid]);
+  $hash = (string)($st->fetchColumn() ?: '');
+  if ($hash === '') return false;
+  foreach ($passwordFields as $n) {
+    $value = (string)($fields[$n] ?? '');
+    if ($value !== '' && password_verify($value, $hash)) return true;
+  }
+  return false;
 }
 
 /** Columns of the pause and the input table (migration 061). */
@@ -149,7 +177,7 @@ function coreui_browse_handoff_permitted(PDO $pdo, int $uid): bool {
 function coreui_browse_handoff_job(PDO $pdo, int $uid, int $jobId, string $sessionId): ?array {
   if ($jobId <= 0 || $sessionId === '') return null;
   $st = $pdo->prepare(
-    "SELECT id, status, channel, recipient_uid, session_id, wait_kind, wait_key, wait_seq,
+    "SELECT id, status, channel, recipient_uid, session_id, wait_kind, wait_info, wait_key, wait_seq,
             (wait_until IS NOT NULL AND wait_until >= NOW()) AS wait_open
        FROM stu_ember_browse_jobs WHERE id=? LIMIT 1"
   );
@@ -173,8 +201,13 @@ function coreui_browse_handoff_store(PDO $pdo, array $job, int $uid, array $even
     ->execute([(int)$job['id'], $uid, (int)$job['wait_seq'], (string)$event['kind'], $payload]);
 }
 
-/** What the live view shows of a pause (pure): kind, site, fields, reason, seconds left. No key. */
-function coreui_browse_handoff_public(?string $kind, ?string $info, int $seq, int $secondsLeft): ?array {
+/**
+ * What the live view shows of a pause (pure): kind, site, fields, reason, seconds left, and since
+ * 0.8.57 whether the person may keep the sign-in and how many password managers they connected.
+ * No key.
+ */
+function coreui_browse_handoff_public(?string $kind, ?string $info, int $seq, int $secondsLeft,
+                                      bool $canRemember = false, int $managers = 0): ?array {
   if ($kind === null || !in_array($kind, COREUI_BROWSE_WAIT_KINDS, true)) return null;
   $data = json_decode((string)$info, true);
   if (!is_array($data)) $data = [];
@@ -200,5 +233,7 @@ function coreui_browse_handoff_public(?string $kind, ?string $info, int $seq, in
     'note' => mb_substr((string)($data['note'] ?? ''), 0, 200, 'UTF-8'),
     'fields' => $fields,
     'seconds_left' => max(0, $secondsLeft),
+    'remember' => $canRemember,
+    'managers' => max(0, min(COREUI_PWM_MAX_CONNECTIONS_PUBLIC, $managers)),
   ];
 }

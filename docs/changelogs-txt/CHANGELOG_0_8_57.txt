@@ -1,0 +1,147 @@
+COREAI: TCI INTERFACE // CHANGELOG 0.8.57
+Datum: 04.12.2026
+
+MARA BLEIBT ANGEMELDET
+- Die Anmeldekarte und die Leiste beim Steuern bieten "Angemeldet bleiben".
+  Das Kaestchen ist nie vorab angehakt.
+- Ist die Anmeldung abgeschlossen (die Seite verlangt keine Anmeldung und
+  keine Pruefung mehr), behaelt Mara die Cookies und den lokalen Speicher
+  dieser Seite, zusammen mit den Anmeldeseiten, durch die sie gefuehrt hat
+  (etwa ein Anmeldedienst unter einer anderen Adresse), und sagt "Deine
+  Anmeldung bei ... ist gespeichert ✓".
+- Oeffnet eine ihrer naechsten Aufgaben im Chat der Person diese Seite,
+  gehen die Cookies schon mit der ersten Anfrage mit, der lokale Speicher
+  wird einmal je Adresse gesetzt: Mara ist angemeldet, ohne zu fragen.
+- Am Ende einer Aufgabe schreibt sie neuere Cookies der genutzten
+  Anmeldungen zurueck. Eine Anmeldung, die die Seite nicht mehr annimmt,
+  wird nicht zurueckgeschrieben; die Anmeldekarte erscheint wie bisher.
+
+VERSCHLUESSELT UND GETRENNT
+- Jede gespeicherte Anmeldung ist eine Zeile je Person, Seite und Konto
+  (Migration 062, stu_ember_browse_sessions).
+- Der Inhalt wird komprimiert und wie api/secret_box.php versiegelt
+  (AES-256-GCM, Schluessel per HKDF aus der Serverkonfiguration, mit Person,
+  Seite und Konto als Zweck). Eine Zeile oeffnet sich nur fuer genau diese
+  Person, Seite und dieses Konto.
+- Der Kontoname wird nur als HMAC gespeichert; die Liste zeigt nur seinen
+  Anfang ("ma•••@example.org").
+- Grenzen je Anmeldung: 600 Cookies, 24 Adressen mit lokalem Speicher,
+  6 Seiten, 4 MiB. Eine groessere Anmeldung wird abgelehnt und nicht
+  gespeichert, nie gekuerzt. Hoechstens 5 Konten je Seite und 60
+  Anmeldungen je Person.
+- Eine Zeile, die sich nicht mehr oeffnen laesst (anderer Serverschluessel,
+  Beschaedigung), wird entfernt und gemeldet.
+
+EINSTELLUNGEN > PASSWOERTER (NEU, KEINE VORBEREITETE SEITE MEHR)
+- Zeigt die gespeicherten Anmeldungen mit Seite, Konto (oder "Selbst
+  angemeldet"), gespeichert, zuletzt genutzt und gueltig bis, sowie den
+  anderen Seiten, die mitkamen.
+- "FUER MARA VERWENDEN" waehlt, welches Konto Mara auf einer Seite nutzt.
+- "WIDERRUFEN" loescht eine Anmeldung, "ALLE WIDERRUFEN" nach einer
+  Rueckfrage alle.
+- Nichts Geheimes geht an die Seite: keine Cookies, kein Zustand, kein
+  Token.
+
+PASSWORTMANAGER, MODULAR
+- CoreAI speichert keine eigenen Passwoerter.
+- Unter Einstellungen > Passwoerter verbindet die Person ihren eigenen
+  Passwortmanager:
+  - Bitwarden oder Vaultwarden ueber "bw serve" der Bitwarden-CLI,
+  - 1Password Connect mit einem Zugangstoken.
+- Jeder Dienst ist eine Klasse hinter der Schnittstelle
+  CoreuiPasswordManager in api/browse_pwm.php (Verzeichnis
+  coreui_pwm_providers()); weitere Dienste lassen sich ergaenzen.
+- "PRUEFEN" prueft die Verbindung (erreichbar, entsperrt), "ENTFERNEN"
+  loescht sie. Hoechstens fuenf Verbindungen je Person.
+- Ein Token wird wie api/secret_box.php versiegelt und nie zurueckgegeben.
+
+VOM PASSWORTMANAGER IN DEN BROWSER, NUR NACH FREIGABE
+- Auf der Anmeldekarte zeigt "Passwortmanager" die Eintraege, die fuer
+  genau diese Seite gespeichert sind (Titel und Benutzername, nichts
+  Geheimes).
+- Nach "Freigeben" liest der Server diesen einen Eintrag, prueft noch
+  einmal, dass er zur Seite gehoert, und versiegelt Benutzername und
+  Passwort fuer die laufende Pause direkt an Maras Browser.
+- Ein Eintrag fuer eine aehnlich aussehende Adresse wird nie angeboten und
+  nie eingefuellt.
+- Beim Steuern einer Code-Seite holt "Code aus Passwortmanager" den
+  aktuellen Einmalcode (TOTP) des Eintrags auf demselben Weg.
+- Das Passwort erreicht nie den Core, den Chat, das Gedaechtnis, RAG-Lite,
+  die Schritte oder ein Log.
+
+PASSWORTVERWALTUNG DES GERAETS
+- Die Felder der Anmeldekarte tragen die passenden autocomplete-Namen
+  (Benutzername, aktuelles Passwort, Einmalcode); die Passwortverwaltung
+  des Browsers oder Geraets kann sie fuellen. Die Eintraege dort gehoeren
+  zur Adresse von CoreAI.
+
+DEIN COREAI-PASSWORT BLEIBT HIER
+- Ist ein Passwort in der Karte das eigene CoreAI-Passwort der Person,
+  lehnt der Server es einmal ab, und die Karte fragt "Das ist dein
+  CoreAI-Passwort. Soll es wirklich an ... gehen?" mit "Trotzdem senden"
+  und "Abbrechen".
+
+RECHTE AUF DEM SERVER
+- Wer Research (Playwright) nutzen darf, darf Anmeldungen behalten und
+  Passwortmanager verbinden; es gibt keinen weiteren Schalter.
+- Ist Playwright fuer das Konto aus, werden gespeicherte Anmeldungen nicht
+  geladen, die Karte bietet weder Behalten noch Passwortmanager, und
+  Waehlen, Verbinden und Pruefen werden abgelehnt. Widerrufen und Entfernen
+  gehen weiterhin.
+- Ein Gast behaelt nie eine Anmeldung und verbindet nie einen
+  Passwortmanager.
+- Jede Abfrage ist auf die eigenen Zeilen der angemeldeten Person
+  begrenzt; es gibt keine Freigabe zwischen Konten.
+- Das Loeschen des Kontos loescht seine Anmeldungen und Verbindungen.
+
+NETZREGELN FUER PASSWORTMANAGER
+- Eine Adresse muss http(s) sein, ohne Benutzer, Parameter oder Anker; eine
+  oeffentliche Adresse braucht HTTPS.
+- Eine private oder lokale Adresse (etwa "bw serve" auf demselben Server)
+  geht nur, wenn der Betreiber sie in STU_EMBER_PWM_PRIVATE_HOSTS in
+  api/config.local.php (oder COREUI_PWM_PRIVATE_HOSTS) eintraegt:
+  "host:port" fuer alle Konten, "host:port=5|7" nur fuer diese Konto-IDs.
+- Die aufgeloeste Adresse wird fuer die Anfrage festgehalten; keine
+  Umleitungen, kein Proxy, hoechstens 8 Sekunden und 2 MiB.
+
+HANDBUECHER
+- Benutzerhandbuch (Research, Einstellungen > Passwoerter) und Maras
+  Handbuch (coreai.browser_login, neu coreai.browser_saved_logins)
+  beschreiben das Behalten einer Anmeldung, die Seite und die
+  Passwortmanager.
+
+TESTS
+- browse-sessions-selftest.py (neu): Seitenregeln und ihr PHP-Gegenstueck,
+  Versiegeln zwischen Python und secret_box.php, die Grenzen, der Speicher
+  auf SQLite und echte Chromium-Laeufe gegen lokale Testseiten (behalten
+  mit "Angemeldet bleiben" und bei der naechsten Aufgabe angemeldet mit
+  Cookies und lokalem Speicher, nichts ohne die Wahl oder fuer einen Gast,
+  ein zweites Konto, widerrufen, beschaedigt, Anmeldung ueber einen Dienst
+  auf einem anderen Host, behalten nach dem Steuern, nichts geladen ohne
+  Person).
+- browse-logins-selftest.php (neu): die Netzregeln mit fester
+  Namensaufloesung, die Felder, die ein Eintrag fuellt, Ersatzserver fuer
+  Bitwarden und 1Password, der Endpunkt der Einstellungen und der Endpunkt
+  der Karte in eigenen PHP-Prozessen (nur die eigenen Zeilen, Gast und
+  Playwright aus, Versiegeln, aehnlich aussehende Eintraege, Tokens und
+  Passwoerter nie in Antworten oder Logs).
+- browse-logins-ui-selftest.cjs (neu): Einstellungen > Passwoerter in
+  Chromium (erst beim Oeffnen geladen, Namen als Text, Waehlen, Widerrufen,
+  alle Widerrufen nach Rueckfrage, Verbinden ohne das Token zu behalten,
+  Pruefen, Entfernen, Hinweise fuer Playwright aus und Gaeste, Tag und Nacht
+  auf Desktop und Handy mit 40-px-Zielen und lesbarem Text).
+- browse-input-selftest.php, browse-handoff-selftest.py und
+  browse-takeover-ui-selftest.cjs pruefen "Angemeldet bleiben", die
+  Rueckfrage zum CoreAI-Passwort und den Passwortmanager auf der Karte.
+- Alle in beiden Preflights (mit Migration 062 und dem Chromium-Lauf) und
+  im Workflow browser-handoff.yml.
+- Alle 17 eingebauten Fehler, die das Verhalten aendern, werden erkannt
+  (6 in der Seite, 4 in den Endpunkten und Netzregeln, 1 in der Rueckfrage
+  zum CoreAI-Passwort, 3 bei "Angemeldet bleiben" auf der Karte, 3 im
+  Worker und im Speicher); zwei weitere blieben ohne Wirkung, weil die Karte
+  das Kaestchen bei jeder neuen Karte zuruecksetzt.
+
+Migration 062 (stu_ember_browse_sessions, stu_ember_browse_pwm); die
+nginx-Vorlagen lassen browse_logins.php und console_browse_pwm.php zu. Die
+neue Betreibereinstellung STU_EMBER_PWM_PRIVATE_HOSTS ist standardmaessig
+leer. Installer, Modelfile, SYSTEM-Prompt und Ollama unveraendert.

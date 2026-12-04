@@ -89,7 +89,7 @@ if php_ok:
     check(out.returncode == 0 and out.stdout.startswith("h1:"), f"PHP seals: {out.stderr[-300:]}")
     check(key.open(out.stdout) == plain, "PHP seals with sodium and OpenSSL, the worker opens with cryptography")
     event = h.parse_event("login", out.stdout, key)
-    check(event == {"kind": "login", "fields": {"1": "max@example.org", "2": "Pässwört ✓ 42"}}, f"login event: {event}")
+    check(event == {"kind": "login", "fields": {"1": "max@example.org", "2": "Pässwört ✓ 42"}, "remember": False}, f"login event: {event}")
     check(h.parse_event("login", out.stdout, h.PauseKey(7, 3)) is None, "PHP value for pause 2 is useless in pause 3")
     bad = subprocess.run([php, "-r", code, str(ROOT / "api" / "browse_handoff.php"), "x", "AAAA"],
                          capture_output=True, text=True, timeout=30)
@@ -114,14 +114,23 @@ check(h.parse_event("text", seal({"text": "123456"}), key) == {"kind": "text", "
 check(h.parse_event("text", '{"text":"123456"}', key) is None, "text that is not sealed is refused")
 check(h.parse_event("text", seal({"text": "x" * 201}), key) is None and h.parse_event("text", seal({"text": ""}), key) is None,
       "text length")
-check(h.parse_event("login", seal({"fields": {"1": "a", "2": "b"}}), key) == {"kind": "login", "fields": {"1": "a", "2": "b"}},
+check(h.parse_event("login", seal({"fields": {"1": "a", "2": "b"}}), key) == {"kind": "login", "fields": {"1": "a", "2": "b"}, "remember": False},
       "sealed login")
+# 0.8.57: "Angemeldet bleiben" travels inside the sealed login and plainly with the end of a takeover; only true counts.
+check(h.parse_event("login", seal({"fields": {"1": "a"}, "remember": True}), key) == {"kind": "login", "fields": {"1": "a"}, "remember": True}
+      and h.parse_event("login", seal({"fields": {"1": "a"}, "remember": "true"}), key)["remember"] is False
+      and h.parse_event("login", seal({"fields": {"1": "a"}, "remember": 1}), key)["remember"] is False, "keeping a login")
 check(h.parse_event("login", seal({"fields": {"0": "a"}}), key) is None
       and h.parse_event("login", seal({"fields": {str(i): "a" for i in range(1, 8)}}), key) is None
       and h.parse_event("login", seal({"fields": {"1": "x" * 513}}), key) is None
       and h.parse_event("login", seal({"fields": {"1": 5}}), key) is None, "login field names, count, length, type")
-check(h.parse_event("done", "", key) == {"kind": "done"} and h.parse_event("skip", None, key) == {"kind": "skip"}
+check(h.parse_event("done", "", key) == {"kind": "done", "remember": False} and h.parse_event("skip", None, key) == {"kind": "skip"}
       and h.parse_event("takeover", "{}", key) == {"kind": "takeover"}, "done, skip, takeover")
+check(h.parse_event("done", '{"remember":true}', key) == {"kind": "done", "remember": True}
+      and h.parse_event("done", '{"remember":"yes"}', key) == {"kind": "done", "remember": False}
+      and h.parse_event("done", "not json", key) == {"kind": "done", "remember": False}
+      and h.parse_event("done", "[true]", key) == {"kind": "done", "remember": False}
+      and h.parse_event("takeover", '{"remember":true}', key) == {"kind": "takeover"}, "keeping the end of a takeover")
 check(h.parse_event("eval", "{}", key) is None and h.parse_event("", "{}", key) is None, "unknown kinds")
 
 # The vault.
@@ -265,7 +274,7 @@ put(5, 1, "login", h.seal_for_test(io.key.public, json.dumps({"fields": {"1": "x
 put(5, 1, "text", '{"text":"plain"}')
 put(5, 1, "click", '{"x":0.5,"y":0.5}')
 events = io.poll()
-check(events == [{"kind": "login", "fields": {"1": "max@example.org"}}, {"kind": "click", "x": 0.5, "y": 0.5}],
+check(events == [{"kind": "login", "fields": {"1": "max@example.org"}, "remember": False}, {"kind": "click", "x": 0.5, "y": 0.5}],
       "only this person's inputs of this pause, sealed where needed: " + repr(events))
 check(db.count("SELECT COUNT(*) FROM stu_ember_browse_inputs") == 0, "every row read is deleted at once")
 io.switch("takeover", {"host": "konto.example", "reason": "person"})

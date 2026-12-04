@@ -268,10 +268,15 @@ const smallText = page => page.evaluate(() => {
     assert.equal(await page.locator('body').evaluate(node => node.classList.contains('cfg-nav-collapsed')),
       false, 'desktop sidebar expands without navigating away');
     // Planned categories are reachable without pretending to save settings.
-    // 0.6.81: Benachrichtigungen is real now; 0.7.1: Pets too; 0.7.28: Speicher; 0.7.30: Nutzung, Passwörter stays a planned example.
+    // 0.6.81: Benachrichtigungen is real now; 0.7.1: Pets too; 0.7.28: Speicher; 0.7.30: Nutzung; 0.8.57: Passwörter,
+    // Cloud-Computer stays a planned example.
+    await page.click('#tab-cloud-computer');
+    assert.deepEqual(await visibleViews(page), ['view-cloud-computer']);
+    assert.match(await page.textContent('#view-cloud-computer'), /IN VORBEREITUNG/);
     await page.click('#tab-passwoerter');
     assert.deepEqual(await visibleViews(page), ['view-passwoerter']);
-    assert.match(await page.textContent('#view-passwoerter'), /IN VORBEREITUNG/);
+    assert.doesNotMatch(await page.textContent('#view-passwoerter'), /IN VORBEREITUNG/);
+    assert.match(await page.textContent('#view-passwoerter'), /Gespeicherte Anmeldungen/);
     await page.fill('#settingsNavSearch', 'Cloud-Computer');
     assert.equal(await page.locator('#tab-cloud-computer').isHidden(), false, 'search finds planned categories');
     assert.equal(await page.locator('#tab-benachrichtigungen').isHidden(), true, 'search filters unrelated entries');
