@@ -1,5 +1,9 @@
 # CoreAI: TCI Interface
 
+## 0.8.60 - 04.12.2026
+
+- **Live examples and test instance:** The English README now links to the presentation created by Mara at https://beispiel.starlight-unit.de and the Quantum CoreAI test deployment at https://coreui.starlight-unit.de. This documentation update does not change application behaviour or access permissions.
+
 ## 0.8.59 - 04.12.2026
 
 - **Blocked search engines are named:** SearXNG lists the engines that refused a query (`unresponsive_engines`: CAPTCHA, too many requests, a suspended engine). A search that ends without hits while such engines are listed is no longer "no hits": the work timeline says which engines refused it and why ("Die Suchmaschinen haben die Suche abgewiesen: Brave (zu viele Anfragen), DuckDuckGo (CAPTCHA) …"), and Mara reads the same with the instruction to say that the search is blocked instead of guessing. The step error of such a web step folds into the technical steps instead of a red line ("Schritt 1 von 6: Websuche ist fehlgeschlagen"), and its "Websuche beendet" note is shown in the chat. New reason `research_search_engines_blocked`; work events carry `blocked_engines` and `search_provider`, both checked against a fixed shape on the server and in the browser.

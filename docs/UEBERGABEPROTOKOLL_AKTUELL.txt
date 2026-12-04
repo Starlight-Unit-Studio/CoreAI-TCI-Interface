@@ -1,4 +1,10 @@
 COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 04.12.2026
+Version main: 0.8.59 (nach PR #422), vorgeschlagener Stand: 0.8.60.
+ZIEL: README mit Mara-Praesentation und CoreAI-Testinstanz ergaenzen.
+Dokument: docs/UEBERGABEPROTOKOLL_0_8_60.txt.
+Naechster Schritt: Versions-Guard und Preflight-Gates vor Merge ausfuehren.
+--- VORHERIGER STAND ---
+COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 04.12.2026
 Version main: 0.8.58 (nach PR #421), Branch in Arbeit: claude/bold-galileo-myoyi0
 (0.8.59).
 ZIEL 0.8.59: Die Websuche bleibt kostenlos und wird verlaesslicher. Suchmaschinen, die

@@ -628,6 +628,8 @@ UI_FILES=(
   api/personalization.php
   database/migrations/022_user_personalization.sql
   scripts/branding-license-selftest.py
+  docs/changelogs-txt/CHANGELOG_0_8_60.txt
+  docs/UEBERGABEPROTOKOLL_0_8_60.txt
   scripts/cache-bust.py
   docs/changelogs-txt/CHANGELOG_0_5_43.txt
   docs/changelogs-txt/CHANGELOG_0_5_44.txt
