@@ -535,6 +535,7 @@ UI_FILES=(
   scripts/task-journal-selftest.php
   api/console_agent_loop.php
   scripts/browse-worker-selftest.py
+  scripts/worker-provider-selftest.py
   scripts/browse-live-ui-selftest.cjs
   scripts/browse-card-ui-selftest.cjs
   scripts/browse-takeover-ui-selftest.cjs
@@ -550,6 +551,8 @@ UI_FILES=(
   api/console_web_search.php
   tools/coreai_web_search.py
   tools/ember_browse_worker.py
+  tools/coreai_worker_provider.py
+  tools/coreai_worker_provider.php
   tools/coreai_browse_handoff.py
   tools/coreai_browse_sessions.py
   api/console_browse_stream.php
@@ -632,6 +635,8 @@ UI_FILES=(
   docs/UEBERGABEPROTOKOLL_0_8_60.txt
   docs/changelogs-txt/CHANGELOG_0_8_61.txt
   docs/UEBERGABEPROTOKOLL_0_8_61.txt
+  docs/changelogs-txt/CHANGELOG_0_8_62.txt
+  docs/UEBERGABEPROTOKOLL_0_8_62.txt
   scripts/cache-bust.py
   docs/changelogs-txt/CHANGELOG_0_5_43.txt
   docs/changelogs-txt/CHANGELOG_0_5_44.txt
@@ -721,6 +726,12 @@ if python3 "$PROJECT_ROOT/tests/update-auto-selftest.py" >/dev/null 2>&1; then
   ok 'Auto-update: opt-in, one-hour pause, advance notice, once per commit and preflight failure detection verified.'
 else
   fail 'Auto-update / preflight retry self-test failed.'
+fi
+
+if worker_provider_test="$(python3 "$PROJECT_ROOT/scripts/worker-provider-selftest.py" 2>&1)"; then
+  ok 'Research provider: job binding, private transport and fail-closed errors verified.'
+else
+  fail "Research provider self-test: ${worker_provider_test:-Unknown error}"
 fi
 
 if COREAI_BROWSE_LIVE=0 python3 "$PROJECT_ROOT/scripts/browse-worker-selftest.py" >/dev/null 2>&1; then
@@ -2833,6 +2844,12 @@ if command -v php >/dev/null 2>&1; then
         fail 'Private live-browser frame table missing. Restart the browser worker.'
       fi
       if [[ -x "$PROJECT_ROOT/var/venv/bin/python" ]]; then
+        if runuser -u www-data -- php -r 'exit(extension_loaded("curl") && extension_loaded("pdo_mysql") && extension_loaded("mbstring") && extension_loaded("openssl") ? 0 : 1);' >/dev/null 2>&1 \
+            && runuser -u www-data -- php -l "$PROJECT_ROOT/tools/coreai_worker_provider.php" >/dev/null 2>&1; then
+          ok 'Browser worker: private provider bridge and required PHP extensions available.'
+        else
+          fail 'Browser worker: private provider bridge or required PHP extensions missing.'
+        fi
         browse_live=''
         if browse_live="$(runuser -u www-data -- env COREAI_BROWSE_LIVE=1 TMPDIR=/tmp \
             PLAYWRIGHT_BROWSERS_PATH="$PROJECT_ROOT/var/playwright" HOME="$PROJECT_ROOT/var/worker-home" \

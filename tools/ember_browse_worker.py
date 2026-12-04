@@ -208,7 +208,9 @@ def job_model(cfg, job):
     """Der Core des Jobs: den hat chat.php beim Einreihen festgehalten (der Core, mit dem der
     Nutzer gerade chattet). Alte Jobs ohne Spalte nutzen STU_EMBER_MODEL."""
     model = str((job or {}).get("model") or "").strip()
-    if model and MODEL_NAME_RE.match(model):
+    # Keep even an invalid external choice on the external path: PHP rejects it,
+    # rather than silently loading the default Ollama Core.
+    if worker_provider.is_external_choice(model) or (model and MODEL_NAME_RE.match(model)):
         return model
     return str(cfg.get("STU_EMBER_MODEL") or "ember-coreui:latest").strip() or "ember-coreui:latest"
 
@@ -563,6 +565,7 @@ import coreai_research_search as research_search  # noqa: E402
 import coreai_web_search as web_search  # noqa: E402  (0.8.59: blocked engines, pacing, Wikipedia)
 import coreai_browse_handoff as handoff  # noqa: E402
 import coreai_browse_sessions as saved_logins  # noqa: E402
+import coreai_worker_provider as worker_provider  # noqa: E402
 
 FETCH_MAX_BYTES = 2_000_000
 
@@ -905,8 +908,8 @@ class DbResearchIO:
                 raise RuntimeError("core_busy")
         try:
             chosen_cfg = dict(self.cfg)
-            if model_override:
-                # Only an explicit admin setting changes the model. Do not
+            if model_override and not worker_provider.is_external_choice(chosen_cfg["STU_EMBER_MODEL"]):
+                # Only an explicit admin setting changes the model on the local route. Do not
                 # create Ollama accounts or silently enable cloud providers.
                 chosen_cfg["STU_EMBER_MODEL"] = str(model_override)[:160]
             return call_with_heartbeat(
@@ -956,6 +959,7 @@ def process_research(conn, cfg, run, log):
     log(f"[research {run['id']}] {payload['title']!r}: {len(plan)} Schritte, Core={job_cfg['STU_EMBER_MODEL']}")
     research_io = DbResearchIO(conn, job_cfg, run, log)
     try:
+        worker_provider.bind_job(job_cfg, run, "research", conn)
         result = deep_research.run_deep_research(
             payload, research_io, deep_research.budget_from(cfg), log=log)
         log(f"[research {run['id']}] {result}")
@@ -1399,6 +1403,8 @@ def ollama_payload(cfg, system, user, want_json, think=None, images=None):
 
 def ollama_chat(cfg, system, user, want_json, think=None, timeout=120, images=None):
     payload = ollama_payload(cfg, system, user, want_json, think=think, images=images)
+    if worker_provider.is_external_choice(payload["model"]):
+        return worker_provider.infer(cfg, payload, timeout)
     # Kurze, getrennte Verbindungsfrist plus konfigurierbare Lesefrist. So ist ein
     # nicht erreichbarer Dienst schnell erkennbar, waehrend laufende Inferenz nicht
     # faelschlich als Browserfehler abgebrochen wird.
@@ -3732,6 +3738,7 @@ def process_job(conn, cfg, job, log):
     if (job.get("channel") or "global") == "console" and int(job.get("recipient_uid") or 0) > 0:
         logins = saved_logins.SessionStore(conn, cfg.get("STU_DB_PASS", ""), int(job.get("recipient_uid") or 0), log)
     try:
+        worker_provider.bind_job(job_cfg, job, "browse", conn)
         original_user_message = browse_original_user_message(conn, job)
         summary, steps, shot, sources, notes = run_browse(
             job_cfg, job, log, push_frame=jframe, say=say, user_message=original_user_message,

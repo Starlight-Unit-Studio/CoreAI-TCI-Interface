@@ -345,6 +345,10 @@ function coreui_dr_reply(PDO $pdo, int $uid, string $sessionId, string $userMsg,
   if ($plan === null) $plan = $previous !== null ? ['title' => $previous['title'], 'steps' => $previous['steps']] : coreui_dr_fallback_plan($query);
   $model = function_exists('ember_model') ? ember_model() : null;
   $numCtx = ($model !== null && function_exists('ember_profile_num_ctx')) ? ember_profile_num_ctx($model) : null;
+  if (function_exists('coreui_provider_job_choice')) {
+    $model = coreui_provider_job_choice($model);
+    if ($model !== null && coreui_provider_is_choice($model)) $numCtx = null;
+  }
   $id = coreui_dr_create($pdo, $uid, $sessionId, $previous !== null ? (string)$previous['query'] : $query, $plan, $model, $numCtx);
   if ($previous !== null) coreui_dr_replace($pdo, $uid, $editId);
   return coreui_dr_reply_text($id, (string)$plan['title']);

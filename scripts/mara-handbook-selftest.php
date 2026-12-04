@@ -32,6 +32,10 @@ $file = $root . '/config/mara/MARA_SYSTEM_HANDBOOK.md';
 hb_test(is_file($file) && coreui_handbook_file() === $file, 'the handbook ships at config/mara/MARA_SYSTEM_HANDBOOK.md');
 $records = coreui_handbook_records();
 hb_test(count($records) >= 60, 'the handbook has its records: ' . count($records));
+hb_test(str_contains($records['coreai.external']['text'], 'Browser Research and Deep Research')
+  && str_contains($records['coreai.external']['text'], 'selected authorized external Core')
+  && str_contains($records['coreai.external']['text'], 'does not silently select a local Core'),
+  'external research documentation preserves routing, authorization and fail-closed behavior');
 foreach (COREUI_HANDBOOK_SHAPES as $shape => $ids) {
   foreach ($ids as $id) {
     hb_test(str_starts_with($id, 'protocol.') && trim((string)($records[$id]['text'] ?? '')) !== '', "{$shape} points to the record {$id}");
