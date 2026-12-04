@@ -181,8 +181,48 @@ function context(model, extra) {
   assert(settingsApi.includes("$keepModel = !array_key_exists('model_override', $body);")
     && settingsApi.includes("if ($requestedModel !== '' && !$keepModel) {"), 'the server keeps the Core chosen in the chat');
   const css = fs.readFileSync(path.join(__dirname, '../css/console.css'), 'utf8');
-  // Operator decision (17.11.2026, since e7506f74): two columns on phones, so six stops make three rows.
-  assert(/@media \(max-width: 720px\)[\s\S]{0,80}\.ctx-stops[\s\S]{0,60}repeat\(2/.test(css), 'three rows of two stops on phones');
+  // Operator decision (17.11.2026, since e7506f74): two columns on phones, so every stop keeps room
+  // for its guide value (0.8.61: thirteen stops make seven rows).
+  assert(/@media \(max-width: 720px\)[\s\S]{0,80}\.ctx-stops[\s\S]{0,60}repeat\(2/.test(css), 'two stops per row on phones');
+  // 0.8.61: on wider screens the thirteen stops wrap evenly instead of a fixed row of six.
+  assert(/\.ctx-stops \{[\s\S]{0,160}grid-template-columns: repeat\(auto-fill, minmax\(112px, 1fr\)\)/.test(css),
+    'stops wrap on wide screens');
+  assert(/id="aiNumCtx" type="range" min="0" max="12"/.test(html), 'markup range covers thirteen stops');
 
-  console.log('CoreAI KI-Profil slider: six stops, guide values, default, cloud, model switch OK');
+  // 0.8.61: thirteen stops from 4K to 10M, labelled in whole millions above 512K.
+  const STOPS_10M = [4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288,
+    1048576, 2097152, 4194304, 8388608, 10485760];
+  const LABELS_10M = ['4K', '8K', '16K', '32K', '64K', '128K', '256K', '512K', '1M', '2M', '4M', '8M', '10M'];
+  STOPS_10M.forEach((tokens, i) => assert.equal(api.shortTokens(tokens), LABELS_10M[i], 'label ' + LABELS_10M[i]));
+  assert.equal(api.shortTokens(1572864), '1536K', 'only whole millions read as M');
+  const wide = {root:new Element('div'), range:new Element('input'), output:new Element('output'),
+    useDefault:new Element('input'), stops:new Element('ol'), estimate:new Element('p'),
+    warning:new Element('p'), status:new Element('p')};
+  let wideAnswer = null;
+  const big = api.create(Object.assign({}, wide, {fetchJson: () => new Promise(resolve => { wideAnswer = resolve; })}));
+  // Without a list from the server the slider offers its own thirteen stops.
+  big.apply(null, null, true);
+  assert.deepEqual(Array.from(wide.stops.all('ctx-stop'), item => item.children[0].children[0].textContent), LABELS_10M,
+    'built-in stops 4K to 10M');
+  assert.equal(wide.range.max, '12');
+  big.apply(10485760, STOPS_10M, true);
+  assert.equal(big.value(), 10485760, 'a saved 10M window comes back identical');
+  assert.equal(wide.output.textContent, '10M');
+  assert(wide.status.textContent.includes('gewählt: 10M · für Anfragen verwendet: 10.485.760 Tokens'), '10M in full');
+  const bigLoad = big.load('llama4:scout');
+  wideAnswer({ok:true, context:context('llama4:scout', {default_context:10485760, stops:STOPS_10M.map(tokens =>
+    ({tokens, low_gb:tokens / 65536, high_gb:tokens / 65536, warn:tokens > 4194304}))})});
+  await bigLoad;
+  const wideItems = wide.stops.all('ctx-stop');
+  assert.equal(wideItems.length, 13, 'thirteen stops with guide values');
+  assert(wideItems[12].textContent.startsWith('10M') && wideItems[12].textContent.includes('ca. 160 GB RAM')
+    && wideItems[12].className.includes('warn'), 'the 10M stop shows its own guide value and warning');
+  assert.equal(wide.warning.hidden, false, 'too little RAM for 10M is said, nothing is locked');
+  assert.equal(wide.range.disabled, false);
+  wide.range.value = '8';
+  wide.range.handlers.input();
+  assert.equal(big.value(), 1048576, '1M selectable');
+  assert.equal(wide.output.textContent, '1M');
+
+  console.log('CoreAI KI-Profil slider: stops 4K to 10M, guide values, default, cloud, model switch OK');
 })().catch(error => { console.error(error); process.exit(1); });

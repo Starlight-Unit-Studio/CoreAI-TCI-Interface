@@ -660,6 +660,8 @@ UI_FILES=(
   scripts/branding-license-selftest.py
   docs/changelogs-txt/CHANGELOG_0_8_60.txt
   docs/UEBERGABEPROTOKOLL_0_8_60.txt
+  docs/changelogs-txt/CHANGELOG_0_8_61.txt
+  docs/UEBERGABEPROTOKOLL_0_8_61.txt
   scripts/cache-bust.py
   docs/changelogs-txt/CHANGELOG_0_5_43.txt
   docs/changelogs-txt/CHANGELOG_0_5_44.txt
@@ -1411,7 +1413,7 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
 
   ai_context_test=''
   if ai_context_test="$(compose exec -T php php scripts/ai-context-selftest.php 2>&1)"; then
-    ok 'AI profile: context window by choice only, never cloud, pinned per run, RAM guidance verified.'
+    ok 'AI profile: context window by choice only (4K to 10M), never cloud, pinned per run, RAM guidance verified.'
   else
     fail "AI profile-Context window-self-test: ${ai_context_test:-Unknown error}"
   fi
@@ -2211,7 +2213,7 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
       fail 'Info panels: JavaScript-self-test failed.'
     fi
     if node "$PROJECT_ROOT/scripts/context-slider-ui-selftest.cjs" >/dev/null 2>&1; then
-      ok 'AI profile: context-window control with guidance at each step verified.'
+      ok 'AI profile: context-window control with thirteen steps from 4K to 10M and guidance at each step verified.'
     else
       fail 'AI profile: Context window-Regler-self-test failed.'
     fi

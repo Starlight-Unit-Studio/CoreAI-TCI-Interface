@@ -1,0 +1,25 @@
+COREAI: TCI INTERFACE // CHANGELOG 0.8.61
+Datum: 04.12.2026
+
+KONTEXTFENSTER BIS 10M
+- Einstellungen > KI-Profil > Kontextfenster bietet dreizehn Stufen: 4K, 8K, 16K, 32K,
+  64K, 128K, 256K, 512K, 1M, 2M, 4M, 8M und 10M Tokens (10.485.760, das groesste
+  Fenster, mit dem heute ein Core mit offenen Gewichten veroeffentlicht ist), dazu
+  "Core-Standard uebernehmen".
+- Jede Stufe zeigt weiter ihren Speicher-Richtwert fuer den gewaehlten Core, warnt bei
+  zu wenig Speicher und markiert Stufen ueber dem Trainingsfenster. Gesperrt wird nichts.
+- Ganze Millionen heissen "1M" und "10M" (Regler, Admin Core, Plankarten); die
+  Kontext-Box zeigt grosse Fenster in Millionen ("1M / 10,5M").
+- Breite Bildschirme: Stufen brechen gleichmaessig um. Handy: weiter zwei Stufen pro
+  Zeile (Betreiberentscheidung vom 17.11.2026), damit jeder Richtwert Platz hat.
+
+KEIN STILLER RUECKFALL UEBER 1M
+- Server-Liste, Pruefung des gespeicherten Werts und das Lesen von num_ctx aus dem
+  Modelfile nehmen achtstellige Fenster an (bisher hoechstens sieben Stellen).
+- Die Browser-Recherche behaelt Fenster ueber 1M, statt auf den Core-Standard zu fallen.
+- Nichts ausserhalb der Liste erreicht Ollama. STU_EMBER_NUM_CTX_MAX in
+  api/config.local.php senkt die Obergrenze fuer den Server (Standard jetzt 10M, vorher
+  128K), Admin Core je Konto. Free, Go und Plus behalten 8K, 16K und 64K; Pro bietet das
+  groesste Fenster des Servers. Cloud-Cores behalten das Fenster des Anbieters.
+
+Keine Migration: die Spalten fassen den Wert bereits (INT).

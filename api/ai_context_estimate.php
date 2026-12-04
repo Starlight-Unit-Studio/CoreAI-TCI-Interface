@@ -162,7 +162,7 @@ function coreui_ai_context_estimate_calc(array $in): array {
   $loadedVram = $loaded ? max(0, (int)($loaded['size_vram'] ?? 0)) : 0;
   $loadedCtx = $loaded ? max(0, (int)($loaded['context_length'] ?? 0)) : 0;
   $modelfileCtx = null;
-  if (preg_match('~(?m)^\s*num_ctx\s+(\d{3,7})\s*$~', (string)($in['parameters'] ?? ''), $m) === 1) {
+  if (preg_match('~(?m)^\s*num_ctx\s+(\d{3,8})\s*$~', (string)($in['parameters'] ?? ''), $m) === 1) {
     $modelfileCtx = (int)$m[1];
   }
 

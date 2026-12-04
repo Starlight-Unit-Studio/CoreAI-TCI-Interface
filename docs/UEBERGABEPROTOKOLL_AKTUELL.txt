@@ -1,4 +1,16 @@
 COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 04.12.2026
+Version main: 0.8.60 (nach PR #423), Branch in Arbeit: claude/bold-galileo-myoyi0
+(0.8.61).
+ZIEL 0.8.61: Das Kontextfenster in Einstellungen > KI-Profil reicht von 4K bis 10M
+(dreizehn Stufen nach dem Entwurf des Betreibers). Jede Stufe zeigt ihren
+Speicher-Richtwert und warnt, gesperrt wird nichts. Achtstellige Fenster werden ueberall
+angenommen (Server, Modelfile, Browser-Recherche); Beschriftung "1M", "10M".
+STU_EMBER_NUM_CTX_MAX senkt die Obergrenze fuer den Server. Keine Migration.
+Dokument: docs/UEBERGABEPROTOKOLL_0_8_61.txt.
+Naechster Schritt: Update einspielen, Stufen im KI-Profil pruefen; danach 0.8.62
+(Tavily und Ollama-Websuche kostenlos mit harter Grenze).
+--- VORHERIGER STAND ---
+COREAI: TCI INTERFACE // AKTUELLER ARBEITSSTAND 04.12.2026
 Version main: 0.8.59 (nach PR #422), vorgeschlagener Stand: 0.8.60.
 ZIEL: README mit Mara-Praesentation und CoreAI-Testinstanz ergaenzen.
 Dokument: docs/UEBERGABEPROTOKOLL_0_8_60.txt.

@@ -1,5 +1,10 @@
 # CoreAI: TCI Interface
 
+## 0.8.61 - 04.12.2026
+
+- **Context window up to 10M:** The context window in **Settings > AI profile** now offers thirteen steps: 4K, 8K, 16K, 32K, 64K, 128K, 256K, 512K, 1M, 2M, 4M, 8M and 10M tokens (10,485,760, the largest window an open-weight Core is published with today), next to **Use Core default**. Each step keeps its memory guide value for the selected Core, warns when it may not fit and marks steps above the window the Core was trained for; nothing is locked. Windows in whole millions read as "1M" and "10M" on the slider, in Admin Core and on the plan cards ("Größtes Kontextfenster dieses Servers (10M)"), and the Kontext box shows large windows in millions ("1M / 10,5M"). On wide screens the steps wrap evenly; phones keep two per row so every step has room for its guide value.
+- **No silent fallback above 1M:** The server list, the stored value check and the Modelfile reader accept eight-digit windows (they stopped at seven digits), and a browser research job keeps a window above 1M instead of falling back to the Core default. Nothing outside the list reaches Ollama. The owner can lower the top for the whole server with `STU_EMBER_NUM_CTX_MAX` in `api/config.local.php` (default now 10M, before 128K) or per account in Admin Core; the plans Free, Go and Plus keep 8K, 16K and 64K, Pro offers the largest window of the server. Cloud Cores keep the provider's window. No migration: the columns already hold the value.
+
 ## 0.8.60 - 04.12.2026
 
 - **Live examples and test instance:** The English README now links to the presentation created by Mara at https://beispiel.starlight-unit.de and the Quantum CoreAI test deployment at https://coreui.starlight-unit.de. This documentation update does not change application behaviour or access permissions.

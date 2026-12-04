@@ -154,6 +154,11 @@ vm.runInNewContext(source, sandbox);
   insights.observe({meta:{prompt_eval_count:'60000', eval_count:'5536', context_tokens:'131072',
     model:'ember-coreui:latest'}});
   assert(aside.textContent.includes('50 % genutzt'), 'live usage replaces the saved snapshot');
+  // 0.8.61: windows up to 10M read in millions, not "10485,8k".
+  insights.observe({meta:{prompt_eval_count:'1000000', eval_count:'48576', context_tokens:'10485760',
+    model:'ember-coreui:latest'}});
+  assert(aside.textContent.includes('10 % genutzt') && aside.textContent.includes('1M / 10,5M')
+    && !aside.textContent.includes('10485,8k'), 'a 10M window in millions');
 
   // Cloud models: the provider owns the window, no invented percentage.
   insights.observe({meta:{model:'gpt-oss:120b-cloud', prompt_eval_count:'900', eval_count:'100'}});

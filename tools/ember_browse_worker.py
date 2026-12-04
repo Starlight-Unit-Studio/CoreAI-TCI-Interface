@@ -219,7 +219,8 @@ def job_num_ctx(job):
         value = int((job or {}).get("num_ctx") or 0)
     except (TypeError, ValueError):
         return None
-    return value if 1024 <= value <= 1048576 else None
+    # 0.8.61: up to 10M like the KI-Profil (api/ai_settings.php COREUI_AI_NUM_CTX_STOPS).
+    return value if 1024 <= value <= 10485760 else None
 
 
 def config_for_job(cfg, job):

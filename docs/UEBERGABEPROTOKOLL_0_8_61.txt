@@ -1,0 +1,119 @@
+COREAI: TCI INTERFACE // UEBERGABEPROTOKOLL 0.8.61
+Datum: 04.12.2026
+Repository: Starlight-Unit-Studio/CoreAI-TCI-Interface
+Basis: main 0.8.60 nach PR #423 (README: Live-Beispiele)
+Branch: claude/bold-galileo-myoyi0
+
+ANLASS
+- Wunsch des Betreibers vom 04.12.2026: Der Regler fuer das Kontextfenster in den
+  Einstellungen soll mindestens bis 1M reichen, "oder wir machen direkt das aktuelle
+  maximum das existiert fuer open weights". Cores wie die grossen Qwen-Varianten nutzen
+  so grosse Fenster; die Person soll selbst bestimmen, wie viel sie freigibt.
+- Entwurf des Betreibers mit den Stufen 4K, 8K, 16K, 32K, 64K, 128K, 256K, 512K, 1M,
+  2M, 4M, 8M und 10M.
+
+AUSGANGSLAGE
+- Der Regler (js/coreui-context-slider.js) und die Freigabeliste des Servers
+  (api/ai_settings.php, coreui_ai_num_ctx_choices) endeten bei 128K
+  (STU_EMBER_NUM_CTX_MAX, Standard 131072).
+- Weitere Grenzen, die ein groesseres Fenster stillschweigend verworfen haetten:
+  - coreui_ai_num_ctx_normalise() las hoechstens sieben Ziffern (10M hat acht).
+  - ember_ollama_parameters_num_ctx() (api/chat.php) und die Speicherschaetzung
+    (api/ai_context_estimate.php) lasen num_ctx aus dem Modelfile nur bis sieben
+    Ziffern.
+  - tools/ember_browse_worker.py job_num_ctx() nahm hoechstens 1M an; darueber fiel
+    die Browser-Recherche auf den Core-Standard zurueck.
+  - Beschriftungen rechneten nur in K ("1024K", "10240K"), die Kontext-Box zeigte
+    "10485,8k".
+- Datenbank: num_ctx (stu_user_ai_settings), max_num_ctx (stu_user_policies) und
+  num_ctx der Deep-Research- und Browser-Auftraege sind INT; 10.485.760 passt. Keine
+  Migration noetig.
+
+UMSETZUNG
+- api/ai_settings.php: COREUI_AI_NUM_CTX_STOPS mit dreizehn Stufen von 4096 bis
+  10485760; STU_EMBER_NUM_CTX_MAX Standard 10485760; die Pruefung liest bis acht
+  Ziffern. Werte zwischen den Stufen, ueber 10M und mit neun Ziffern bleiben
+  abgelehnt; nichts ausserhalb der Liste geht an Ollama.
+- api/chat.php und api/ai_context_estimate.php: num_ctx im Modelfile bis acht Ziffern.
+- api/account_page_store.php: coreui_plan_ctx_label() schreibt ganze Millionen als M
+  ("1M", "10M"). Free, Go und Plus behalten 8K, 16K und 64K; Pro bekommt das groesste
+  Fenster des Servers.
+- tools/ember_browse_worker.py: job_num_ctx() bis 10485760.
+- js/coreui-context-slider.js: dreizehn Stufen, Beschriftung in M fuer ganze
+  Millionen. js/admin.js: dieselbe Beschriftung in der Kontoverwaltung.
+  js/coreui-insights.js: Kontext-Box ab einer Million in M ("1M / 10,5M").
+- settings.html: Bereich des Reglers 0 bis 12. css/console.css: auf breiten
+  Bildschirmen brechen die Stufen gleichmaessig um (auto-fill, mindestens 112 px);
+  auf dem Handy bleiben zwei Stufen pro Zeile (Betreiberentscheidung vom 17.11.2026,
+  damit jeder Speicher-Richtwert Platz hat). Der Entwurf des Betreibers zeigt drei
+  Spalten ohne Richtwerte; diese Abweichung steht in der Antwort an den Betreiber.
+- Die Speicherschaetzung selbst ist unveraendert; sie rechnet fuer jede Stufe. Beispiel
+  aus dem Test: Llama 4 Scout (48 Schichten, 8 KV-Koepfe) bei 10M etwa 1,8 bis 2,3 TB,
+  bei 1M etwa 230 bis 290 GB.
+- api/config.local.php.example: STU_EMBER_NUM_CTX_MAX als Beispiel (auskommentiert).
+- README (aktueller Stand, Abschnitt 7 und Hardware), docs/USER_HANDBOOK.md
+  (Context and performance), config/mara/MARA_SYSTEM_HANDBOOK.md (coreai.residency).
+- Beide Preflights: Meldungen der Kontextfenster-Tests nennen 4K bis 10M; Changelog
+  und Uebergabe 0.8.61 in der Dateiliste.
+
+TESTS (IN DIESER SITZUNG AUSGEFUEHRT)
+- Erweitert, ohne Pruefung zu entfernen oder abzuschwaechen:
+  - ai-context-selftest.php: dreizehn Stufen 4K bis 10M, eine Liste fuer Regler und
+    Server, jede Stufe auch als Text mit Leerzeichen angenommen; abgelehnt bleiben
+    Werte zwischen den Stufen (262143, 1000000), ueber 10M (10485761, 16777216,
+    20971520), neun Ziffern und "10485760.0". Die Rechnung der Speicherschaetzung wird
+    weiter an den sechs Stufen bis 128K geprueft; neu: alle dreizehn Stufen mit
+    endlicher, wachsender Schaetzung, Markierung ueber dem Trainingsfenster, Warnung
+    bei 10M und 96 GB, Llama 4 Scout mit num_ctx 10485760 im Modelfile (Terabytes,
+    nicht markiert, Core-Standard 10M).
+  - context-budget-selftest.php: num_ctx 10485760 aus dem Modelfile, neun Ziffern nicht.
+  - account-page-selftest.php: Beschriftung 8K, 128K, 512K, 1M, 10M; Pro nennt 10M,
+    Free, Go und Plus behalten ihre Fenster.
+  - browse-worker-selftest.py: Browser-Auftrag behaelt 1M, 2M und 10M, 10485761 nicht.
+  - context-slider-ui-selftest.cjs: dreizehn eingebaute Stufen mit Beschriftung,
+    gespeicherte 10M kommen gleich zurueck, Richtwert und Warnung an der 10M-Stufe,
+    1M waehlbar, Umbruch auf breiten Bildschirmen, zwei Stufen pro Zeile auf dem Handy
+    (Betreiberentscheidung), Bereich 0 bis 12 im Markup.
+  - insights-ui-selftest.cjs: "10 % genutzt" und "1M / 10,5M" bei 10M.
+  - settings-tabs-ui-selftest.cjs (Chromium): Admin Core bietet "bis 256K" bis
+    "bis 10M".
+- Mutationsproben: 14 absichtlich eingebaute Fehler (Pruefung mit sieben Ziffern,
+  fehlende 10M-Stufe, alte Obergrenze 128K, Modelfile-Leser in chat.php und in der
+  Schaetzung, Beschriftung in PHP, Regler, Admin Core und Kontext-Box, Grenze im
+  Browser-Worker, alte Stufenliste im Regler, Raster mit sechs Spalten, Bereich 0 bis
+  5, drei Spalten auf dem Handy): alle 14 erkannt.
+- Sichtpruefung in Chromium (Einstellungsseite mit nachgestellter Schnittstelle):
+  dreizehn Stufen, breit sieben plus sechs, auf 390 px zwei pro Zeile, keine
+  waagerechte Bildlaufleiste, keine Skriptfehler.
+- Gates: php -l aller geaenderten PHP-Dateien, py_compile, bash -n beider Preflights,
+  preflight-sync-selftest.py, terminal-language-selftest.py,
+  branding-license-selftest.py, cache-bust.py --verify, version-merge-check.py
+  --base-version 0.8.60 (PASS), tci-language-selftest.cjs,
+  terran-terminology-selftest.cjs, mara-handbook-selftest.php: OK.
+- Gesamte lokale Suite (244 Selbsttests, sechs parallel, ohne Datenbank): 240 OK,
+  4 nicht OK. Drei wie bei 0.8.56 bis 0.8.59 nur wegen dieser Umgebung:
+  browse-image-selftest.py (kein Playwright im System-Python; mit der venv OK),
+  image-service-selftest.py (posix_spawn ohne setsid), python-worker-selftest.php
+  (braucht Datenbank und laufenden Python-Worker). Der vierte,
+  skill-sharing-ui-selftest.cjs, liest einen Statustext direkt nach einem Klick und
+  war unter der Parallellast zu langsam; allein dreimal hintereinander OK.
+- Nicht hier testbar: ein echter Core mit 1M oder mehr Tokens auf dem Server (Speicher),
+  das Verhalten von Ollama bei Fenstern ueber dem Trainingsfenster, der vollstaendige
+  Compose- und Native-Preflight.
+
+BETRIEB
+- Keine Migration, kein Installer-, Modelfile- oder Ollama-Eingriff.
+- Wer die Obergrenze fuer alle Konten niedriger halten will:
+  define('STU_EMBER_NUM_CTX_MAX', 131072); in api/config.local.php (oder eine andere
+  Stufe). Je Konto geht es in Admin Core.
+- Wie Ollama mit einem Fenster ueber dem Trainingsfenster des Cores umgeht, entscheidet
+  Ollama selbst; das wurde hier nicht gemessen. Ein Fenster, das nicht in den Speicher
+  passt, laesst den Core nicht laden oder macht ihn sehr langsam. Die
+  Einstellungsseite warnt davor und markiert Stufen ueber dem Trainingsfenster, sperrt
+  aber nichts.
+
+NAECHSTER SCHRITT
+- Nach dem Merge: Update einspielen, Einstellungen > KI-Profil oeffnen und die Stufen
+  pruefen; Preflight-Zeilen "AI profile: ... 4K to 10M" kontrollieren.
+- Danach 0.8.62: Tavily (kostenloser Plan) und Ollama-Websuche als kostenlose
+  Ausweichquellen mit harter Grenze, Schluessel in Admin Core.

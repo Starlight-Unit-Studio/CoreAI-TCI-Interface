@@ -7881,7 +7881,8 @@ a.core-install-btn {
 
 .ctx-stops {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  /* 0.8.61: thirteen stops (4K to 10M) wrap evenly instead of a fixed row of six. */
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
   gap: 6px;
   margin: 0;
   padding: 0;

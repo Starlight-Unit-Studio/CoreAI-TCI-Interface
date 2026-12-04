@@ -1,5 +1,5 @@
 /* CoreAI 0.5.70 (#113): context window slider in the KI-Profil.
- * Discrete stops (4K to 128K) plus "Core-Standard übernehmen". Every stop
+ * Discrete stops (0.8.61: 4K to 10M) plus "Core-Standard übernehmen". Every stop
  * shows a rounded memory guide value for the selected Core; nothing here
  * changes the Modelfile or Ollama. Text only, never injected HTML. */
 (function () {
@@ -14,6 +14,8 @@
 
   function shortTokens(n) {
     n = Number(n) || 0;
+    // 0.8.61: whole millions of tokens as M ("1M", "10M"), not "1024K".
+    if (n >= 1048576 && n % 1048576 === 0) return (n / 1048576) + 'M';
     return n >= 1024 ? Math.round(n / 1024) + 'K' : String(n);
   }
 
@@ -44,7 +46,8 @@
     var warning = opts.warning;
     var status = opts.status;
     var fetchJson = opts.fetchJson;
-    var choices = [4096, 8192, 16384, 32768, 65536, 131072];
+    var choices = [4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288,
+      1048576, 2097152, 4194304, 8388608, 10485760];
     var saved = null;
     var available = true;
     var info = null;

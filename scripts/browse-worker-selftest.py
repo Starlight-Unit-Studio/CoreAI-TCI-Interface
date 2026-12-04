@@ -199,6 +199,10 @@ check("keep_alive" not in plain and "options" not in plain and plain["model"] ==
 check(w.keep_alive_value({"STU_EMBER_KEEP_ALIVE": "1h30m"}) == "1h30m" and w.keep_alive_value({"STU_EMBER_KEEP_ALIVE": "bald"}) is None,
       "durations")
 check(w.job_num_ctx({"num_ctx": 100}) is None and w.job_num_ctx({"num_ctx": "8192"}) == 8192, "num_ctx bounds")
+# 0.8.61: the KI-Profil offers up to 10M; a browser job keeps it instead of falling back to the Core default.
+check(w.job_num_ctx({"num_ctx": 1048576}) == 1048576 and w.job_num_ctx({"num_ctx": 2097152}) == 2097152
+      and w.job_num_ctx({"num_ctx": 10485760}) == 10485760 and w.job_num_ctx({"num_ctx": 10485761}) is None,
+      "num_ctx up to 10M")
 check(w.character_name({"STU_EMBER_CHARACTER_NAME": "Ember"}) == "Mara" and w.character_name({}) == "Mara"
       and w.character_name({"STU_EMBER_CHARACTER_NAME": "Nova"}) == "Nova", "public name")
 check(w.DEFAULTS["STU_EMBER_CHARACTER_NAME"] == "Mara", "default name")

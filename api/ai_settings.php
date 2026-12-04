@@ -59,13 +59,17 @@ function coreui_ai_language_normalise($value): string {
 }
 
 /**
- * Context windows the KI-Profil slider offers (4K to 128K). An operator may
- * lower the top with STU_EMBER_NUM_CTX_MAX; nothing outside this list is
- * ever sent to Ollama.
+ * Context windows the KI-Profil slider offers. 0.8.61: 4K to 10M, the largest window an
+ * open-weight Core is published with today (10,485,760 tokens). An operator may lower the
+ * top with STU_EMBER_NUM_CTX_MAX, and Admin Core per account; nothing outside this list is
+ * ever sent to Ollama. Whether a window fits is the memory guide's job, not this list's.
  */
+const COREUI_AI_NUM_CTX_STOPS = [4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288,
+  1048576, 2097152, 4194304, 8388608, 10485760];
+
 function coreui_ai_num_ctx_choices(): array {
-  $all = [4096, 8192, 16384, 32768, 65536, 131072];
-  $max = defined('STU_EMBER_NUM_CTX_MAX') ? (int)STU_EMBER_NUM_CTX_MAX : 131072;
+  $all = COREUI_AI_NUM_CTX_STOPS;
+  $max = defined('STU_EMBER_NUM_CTX_MAX') ? (int)STU_EMBER_NUM_CTX_MAX : 10485760;
   $allowed = array_values(array_filter($all, static fn(int $n): bool => $n <= $max));
   return $allowed !== [] ? $allowed : [4096];
 }
@@ -73,7 +77,7 @@ function coreui_ai_num_ctx_choices(): array {
 /** A whitelisted window, or null: no override, the Core keeps its default. */
 function coreui_ai_num_ctx_normalise($value): ?int {
   if ($value === null || $value === '' || $value === false || is_array($value)) return null;
-  if (is_string($value) && preg_match('~^\s*\d{1,7}\s*$~', $value) !== 1) return null;
+  if (is_string($value) && preg_match('~^\s*\d{1,8}\s*$~', $value) !== 1) return null;
   if (is_float($value) && floor($value) !== $value) return null;
   if (!is_int($value) && !is_string($value) && !is_float($value)) return null;
   $n = (int)$value;
