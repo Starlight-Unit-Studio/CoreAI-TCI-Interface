@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.72: durable verification goals and typed execution receipts.
+# CoreAI: TCI Interface 0.8.73: shared browser and research job receipts and lifecycle.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -402,11 +402,17 @@ UI_FILES=(
   database/migrations/062_browse_sessions.sql
   database/migrations/063_context_snapshots.sql
   database/migrations/064_task_goals.sql
+  database/migrations/065_task_jobs.sql
   api/console_task_journal.php
   scripts/task-journal-selftest.php
   scripts/task-goals-selftest.php
   api/console_task_goals.php
   api/console_task_goals_store.php
+  api/console_task_jobs.php
+  tools/coreai_task_jobs.php
+  tools/coreai_task_jobs.py
+  scripts/task-jobs-selftest.php
+  scripts/task-jobs-worker-selftest.py
   api/tool_receipts.php
   scripts/task-journal-crash-selftest.php
   scripts/task-journal-crash-preflight.sh
@@ -594,6 +600,11 @@ UI_FILES=(
   scripts/task-goals-selftest.php
   api/console_task_goals.php
   api/console_task_goals_store.php
+  api/console_task_jobs.php
+  tools/coreai_task_jobs.php
+  tools/coreai_task_jobs.py
+  scripts/task-jobs-selftest.php
+  scripts/task-jobs-worker-selftest.py
   api/tool_receipts.php
   api/console_agent_loop.php
   scripts/browse-worker-selftest.py
@@ -784,6 +795,12 @@ if python3 "$PROJECT_ROOT/tests/update-auto-selftest.py" >/dev/null 2>&1; then
   ok 'Auto-update: opt-in, one-hour pause, advance notice, once per commit and preflight failure detection verified.'
 else
   fail 'Auto-update / preflight retry self-test failed.'
+fi
+
+if task_jobs_worker_test="$(python3 "$PROJECT_ROOT/scripts/task-jobs-worker-selftest.py" 2>&1)"; then
+  ok 'Async worker journal: observed reads, private digests, restart and source fencing verified.'
+else
+  fail "Async worker journal self-test: ${task_jobs_worker_test:-Unknown error}"
 fi
 
 if worker_provider_test="$(python3 "$PROJECT_ROOT/scripts/worker-provider-selftest.py" 2>&1)"; then
@@ -1300,6 +1317,12 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     fail 'Migration 063 missing: queued jobs cannot retain their context facts. Run scripts/stack.sh migrate.'
   fi
 
+  if compose exec -T php php -r 'require "api/db.php"; require "api/console_task_jobs.php"; exit(coreui_task_jobs_ready(stu_pdo()) ? 0 : 1);' >/dev/null 2>&1; then
+    ok 'Migration 065: shared browser and research task journal bindings ready.'
+  else
+    fail 'Migration 065 missing: background jobs cannot retain their task receipts. Run scripts/stack.sh migrate.'
+  fi
+
   if compose exec -T php php -r 'require "api/db.php"; require "api/console_task_goals_store.php"; exit(coreui_task_goals_schema_ready(stu_pdo()) ? 0 : 1);' >/dev/null 2>&1; then
     ok 'Migration 064: owner-scoped task verification goals ready.'
   else
@@ -1464,6 +1487,13 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     ok 'Info panels: Core, context, tools and project are read-only and session-scoped.'
   else
     fail "Info panels-self-test: ${insights_test:-Unknown error}"
+  fi
+
+  task_jobs_test=''
+  if task_jobs_test="$(compose exec -T php php scripts/task-jobs-selftest.php 2>&1)"; then
+    ok 'Async task journal: atomic claims, owned artifacts, typed reads, cancellation and result recovery verified.'
+  else
+    fail "Async task journal self-test failed: ${task_jobs_test:-Unknown error}"
   fi
 
   task_goals_test=''

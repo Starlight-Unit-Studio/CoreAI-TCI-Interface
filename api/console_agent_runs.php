@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/console_task_journal.php';
+require_once __DIR__ . '/console_task_jobs.php';
 require_once __DIR__ . '/console_composer_intent.php';
 
 /**
@@ -187,6 +188,7 @@ function coreui_agent_run_active_snapshot(PDO $pdo, int $uid, string $sessionId)
     FROM stu_console_agent_runs
     WHERE user_id=? AND session_id=?
       AND status IN ('queued','running','waiting_tool')
+      AND NOT (status='waiting_tool' AND response_message_id IS NOT NULL)
       AND updated_at >= DATE_SUB(NOW(), INTERVAL 45 MINUTE)
     ORDER BY updated_at DESC, created_at DESC LIMIT 1");
   $stmt->execute([$uid,$sessionId]);
@@ -231,11 +233,47 @@ function coreui_agent_run_transition(
   PDO $pdo, int $uid, string $sessionId, string $runId,
   string $from, string $to, ?string $errorCode = null
 ): bool {
+  $tracked=$to==='completed' && coreui_task_jobs_has_binding($pdo,$uid,$sessionId,$runId);
+  $ready=$tracked && coreui_task_jobs_ready($pdo);
+  if ($ready) {
+    // Keep the parent fence until both evidence validation and status commit
+    // finish, including a concurrent owner cancellation or worker callback.
+    return coreui_task_jobs_atomic($pdo,static function()use($pdo,$uid,$sessionId,$runId,$from,$to,$errorCode):bool {
+      coreui_task_jobs_parent($pdo,$uid,$sessionId,$runId,true);
+      return coreui_agent_run_transition_commit($pdo,$uid,$sessionId,$runId,$from,$to,$errorCode,true,true);
+    });
+  }
+  return coreui_agent_run_transition_commit($pdo,$uid,$sessionId,$runId,$from,$to,$errorCode,$tracked,false);
+}
+
+/** Internal CAS, called with the async parent fence held when completing. */
+function coreui_agent_run_transition_commit(
+  PDO $pdo, int $uid, string $sessionId, string $runId,
+  string $from, string $to, ?string $errorCode = null,
+  bool $asyncTracked = false, bool $asyncReady = false
+): bool {
   if (!coreui_agent_run_allowed_transition($from,$to)) {
     throw new InvalidArgumentException('invalid_agent_transition');
   }
   if ($errorCode !== null && !preg_match('/^[a-z0-9_]{1,64}$/D', $errorCode)) {
     throw new InvalidArgumentException('invalid_agent_error');
+  }
+  if ($to==='completed' && $asyncTracked && !$asyncReady) { $to='interrupted'; $errorCode='async_schema_missing'; }
+  // A plan message acknowledges the request; it cannot complete its live worker.
+  // Reuse the same action evidence/goal validator for synchronous and async exits.
+  if ($to==='completed' && $asyncTracked && $asyncReady) {
+    try {
+      $next=coreui_task_jobs_atomic($pdo,static function()use($pdo,$uid,$sessionId,$runId):?array {
+        $parent=coreui_task_jobs_parent($pdo,$uid,$sessionId,$runId,true);
+        if ($parent===null || !in_array($parent['status'],['running','waiting_tool'],true))
+          return coreui_task_jobs_has_binding($pdo,$uid,$sessionId,$runId)
+            ?['status'=>'interrupted','reason'=>'async_source_missing']:null;
+        $outcomes=coreui_task_jobs_collect($pdo,$uid,$sessionId,$runId,$parent);
+        if ($outcomes!==[] && !empty($parent['cancel_requested_at'])) return ['status'=>'cancelled','reason'=>'async_cancelled'];
+        return coreui_task_jobs_status($pdo,$uid,$sessionId,$runId,$outcomes);
+      });
+      if ($next!==null) { $to=$next['status']; $errorCode=$next['reason']; }
+    } catch (Throwable $e) { $to='interrupted'; $errorCode='async_reconcile_failed'; }
   }
   $stmt = $pdo->prepare(
     "UPDATE stu_console_agent_runs SET status=?,error_code=?,updated_at=NOW(3),"
@@ -253,6 +291,7 @@ function coreui_agent_run_transition(
       error_log('[CoreAI] task run projection: ' . get_class($e));
     }
   }
+  if ($changed && $to==='waiting_tool') coreui_task_jobs_reconcile_run($pdo,$uid,$sessionId,$runId);
   return $changed;
 }
 
@@ -365,6 +404,7 @@ function coreui_agent_run_request_cancel(
       WHERE run_id=? AND user_id=? AND session_id=? AND status IN ('running','waiting_tool')"
   );
   $active->execute([$runId,$uid,$sessionId]);
+  if (coreui_task_jobs_ready($pdo)) coreui_task_jobs_cancel($pdo,$uid,$sessionId,$runId);
   $run = coreui_agent_run_get($pdo,$uid,$sessionId,$runId);
   if ($run === null) throw new RuntimeException('agent_run_not_found');
   return [
@@ -408,6 +448,10 @@ function coreui_agent_run_reconcile_waiting_tool(
 ): ?array {
   $run = coreui_agent_run_get($pdo,$uid,$sessionId,$runId);
   if ($run === null || (string)$run['status'] !== 'waiting_tool') return $run;
+  if (coreui_task_jobs_has_binding($pdo,$uid,$sessionId,$runId)) {
+    coreui_task_jobs_reconcile_run($pdo,$uid,$sessionId,$runId);
+    return coreui_agent_run_get($pdo,$uid,$sessionId,$runId);
+  }
   $jobId = (int)($run['browse_job_id'] ?? 0);
   if ($jobId <= 0) return $run;
   $job = $pdo->prepare(

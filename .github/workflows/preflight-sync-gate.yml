@@ -63,6 +63,10 @@ jobs:
           php -l api/console_task_goals.php
           php -l api/console_task_goals_store.php
           php -l api/tool_receipts.php
+          php -l api/console_task_jobs.php
+          php -l tools/coreai_task_jobs.php
+          php scripts/task-jobs-selftest.php
+          python3 scripts/task-jobs-worker-selftest.py
           php scripts/task-goals-selftest.php
           php scripts/context-capabilities-selftest.php
           php scripts/ai-context-selftest.php

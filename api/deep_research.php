@@ -7,6 +7,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/helpers.php';
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/deep_research_store.php';
+require_once __DIR__ . '/console_agent_runs.php';
 
 header('Cache-Control: private, no-store');
 header('X-Content-Type-Options: nosniff');
@@ -21,6 +22,7 @@ if ($method === 'GET') {
   $id = (int)($_GET['id'] ?? 0);
   $row = $id > 0 ? coreui_dr_row($pdo, $uid, $id) : null;
   if ($row === null) stu_json(['ok' => false, 'error' => 'not_found'], 404);
+  coreui_task_jobs_reconcile_job($pdo,$uid,'research',$id);
   if ($action === 'download') {
     $public = coreui_dr_public($pdo, $row, true);
     if (!$public['has_report']) stu_json(['ok' => false, 'error' => 'no_report'], 409);
@@ -51,5 +53,6 @@ $ok = match ($action) {
   default => null,
 };
 if ($ok === null) stu_json(['ok' => false, 'error' => 'unknown_action'], 400);
+coreui_task_jobs_reconcile_job($pdo,$uid,'research',$id);
 $row = coreui_dr_row($pdo, $uid, $id);
 stu_json(['ok' => $ok, 'error' => $ok ? null : 'wrong_state', 'run' => coreui_dr_public($pdo, $row)], $ok ? 200 : 409);

@@ -2925,13 +2925,17 @@ function ember_browse_enqueue(
   if ($ch === 'console' && $triggerMessageId !== null && $triggerMessageId > 0) {
     try {
       $stExisting = $pdo->prepare(
-        "SELECT COUNT(*) FROM stu_ember_browse_jobs
+        "SELECT id FROM stu_ember_browse_jobs
          WHERE status IN ('queued','running') AND channel='console'
            AND recipient_uid=? AND session_id=? AND trigger_message_id=?"
       );
       $stExisting->execute([$recipientUid, $sessionId, $triggerMessageId]);
-      if ((int)$stExisting->fetchColumn() > 0) return true;
-    } catch (Throwable $e) {}
+      $existingJob=(int)$stExisting->fetchColumn();
+      if ($existingJob>0) {
+        coreui_task_jobs_created($pdo,(int)$recipientUid,$sessionId,'browse',$existingJob);
+        return true;
+      }
+    } catch (Throwable $e) { return false; }
   }
   // 0.5.77: the Core of this turn and its KI-Profil window travel with the job,
   // so the worker never loads a second Core next to the one in use.
@@ -2944,12 +2948,15 @@ function ember_browse_enqueue(
   $startUrl = coreui_browse_goal_start_url($goal);
   try {
     try {
+      coreui_task_jobs_atomic($pdo,static function()use($pdo,$goal,$startUrl,$ch,$recipientUid,$sessionId,$triggerMessageId,$triggerUid,$model,$numCtx,$contextJson):void {
       $st = $pdo->prepare(
         "INSERT INTO stu_ember_browse_jobs
            (status, goal, start_url, channel, recipient_uid, session_id, trigger_message_id, trigger_user_id, max_steps, model, num_ctx, context_json)
          VALUES ('queued', ?, ?, ?, ?, ?, ?, ?, 12, ?, ?, ?)"
       );
       $st->execute([$goal, $startUrl, $ch, $recipientUid, $sessionId, $triggerMessageId, $triggerUid, $model, $numCtx, $contextJson]);
+      coreui_task_jobs_created($pdo,(int)$recipientUid,$sessionId,'browse',(int)$pdo->lastInsertId());
+      });
     } catch (Throwable $eColumns) {
       // Do not queue a job that silently loses its selected Core or context snapshot.
       throw $eColumns;

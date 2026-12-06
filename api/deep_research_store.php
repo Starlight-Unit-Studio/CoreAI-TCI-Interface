@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/console_task_jobs.php';
 
 /*
  * CoreAI 0.7.38: Deep Research (roadmap P15), after the operator's reference screenshots.
@@ -150,13 +151,17 @@ function coreui_dr_steps(array $row): array {
 
 function coreui_dr_create(PDO $pdo, int $uid, string $sessionId, string $query, array $plan,
                           ?string $model = null, ?int $numCtx = null, int $autostart = COREUI_DR_AUTOSTART_SECONDS, ?array $context = null): int {
+  return coreui_task_jobs_atomic($pdo,static function()use($pdo,$uid,$sessionId,$query,$plan,$model,$numCtx,$autostart,$context):int {
   $st = $pdo->prepare(
     "INSERT INTO stu_deep_research_runs (user_id, session_id, status, query, title, plan_json, model, num_ctx, autostart_at, context_json)
      VALUES (?, ?, 'planned', ?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? SECOND), ?)"
   );
   $st->execute([$uid, $sessionId, $query, (string)$plan['title'],
     json_encode(array_values($plan['steps']), JSON_UNESCAPED_UNICODE), $model, $numCtx, max(5, $autostart), $context !== null ? json_encode($context, JSON_UNESCAPED_SLASHES) : null]);
-  return (int)$pdo->lastInsertId();
+  $id=(int)$pdo->lastInsertId();
+  coreui_task_jobs_created($pdo,$uid,$sessionId,'research',$id);
+  return $id;
+  });
 }
 
 function coreui_dr_row(PDO $pdo, int $uid, int $id): ?array {
