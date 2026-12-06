@@ -1,5 +1,13 @@
 # CoreAI: TCI Interface
 
+## 0.8.71 - Model-specific context capabilities
+
+- Share trained, configured, loaded, selected and effective context facts across settings, prompts, attachments, skills, compaction, info panels and research jobs; unknown capacity stays unknown.
+- Preserve the accepted thirteen context choices and add exact model maxima without a 10M product ceiling or automatic maximum selection; retain operator/account bounds and guest protection.
+- External/provider capacities use serving metadata or explicit owner declarations. Never send local num_ctx to remote providers or borrow a local Core's capacity for them.
+- Bind usage to the actual call; freeze queued research facts in migration 063 and reject a changed external provider identity. A new Core starts at its default while active runs retain their selection.
+- Extend PHP, worker and real-browser acceptance tests and both release preflights.
+
 ## 0.8.70 - 06.12.2026
 
 - **Upstream references belong to the roadmap:** Move the permanent reference register from issue #96 into ROADMAP.md, preserving all six organization families, starting repositories, the original reference date, the research/acceptance process and runtime/privacy/license constraints. A current issue-delivery section separates actionable remaining work from permanent references and dated milestone history.

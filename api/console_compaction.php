@@ -284,7 +284,7 @@ function coreui_compact_with_core(PDO $pdo, int $uid, string $sessionId, bool $f
   return coreui_compact_run($pdo, $uid, $sessionId, static function (string $prompt) use ($model): ?string {
     $text = ember_call_ollama($model, '', $prompt, max(120, ember_timeout_for_model($model)), [], null, false, false);
     return is_string($text) && !ember_last_call_was_truncated() ? $text : null;
-  }, $force, coreui_compact_budget(ember_ollama_context_window($model)));
+  }, $force, coreui_compact_budget(ember_context_budget_window($model)));
 }
 
 function coreui_extract_archive_marker(string $s): ?string {

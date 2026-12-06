@@ -1,0 +1,27 @@
+COREAI: TCI INTERFACE // HANDOVER 06.12.2026
+Source version: 0.8.71; base main: 0.8.70 (PR #441).
+Scope: #425 model-specific context capabilities and consistent provider budgets.
+
+New shared contract: api/context_capabilities.php, api/context_runtime.php,
+api/ollama_metadata.php and config/context-windows.json; Python worker adapter
+uses the same numeric storage bounds. The accepted thirteen slider defaults
+remain. Exact trained/configured sizes can add choices, not select them.
+Context capacity is distinct from a conservative planning fallback. Prompt,
+skill, RAG, native audio/document and compaction budgets use the actual provider.
+Explicit owner declarations for external offered Cores are editable in Admin Core;
+cloud declarations may use STU_EMBER_PROVIDER_CONTEXTS. Neither path sends num_ctx.
+
+Migration 063 adds context_json to browser jobs and Deep Research runs. New jobs
+must retain their metadata; no fallback queue insert may silently lose the model
+or its context snapshot. Legacy rows remain readable with honest unknown capacity.
+A changed external adapter origin rejects a frozen job before inference.
+A menu Core switch resets num_ctx for the next turn. Active run identity and its
+window stay pinned. Original Markdown archive writing/retrieval is unchanged.
+
+Validation evidence belongs in the PR and CI. Passing source checks is not a
+production-host preflight or a claim that the owner installed this version.
+Live: run the installed Compose/Native preflight, confirm Migration 063, then test
+Core default/explicit exact size, model switching, external unknown/declared
+capacity, last-call usage after switching, queued research and archive download.
+Remaining backlog: #374 durable orchestration, #25 browser writes, #389 legal.
+Permanent upstream register: ROADMAP.md, former issue #96 is closed.

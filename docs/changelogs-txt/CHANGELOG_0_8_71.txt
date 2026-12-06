@@ -1,0 +1,16 @@
+CoreAI: TCI Interface 0.8.71
+Date: 2026-12-06
+
+Shared model-specific context capabilities (#425): separate trained, configured,
+loaded, chosen and effective windows; preserve unknown capacity as unknown.
+Keep the accepted thirteen choices and add exact verified model sizes, including
+non-power-of-two and larger windows. No automatic maximum, unchanged guest and
+account protection, deliberate server limits and safe signed INT storage bounds.
+External adapter: owner-declared provider windows per offered Core; no local
+num_ctx or local default capacity for remote inference. Last-answer usage stays
+with its actual call. Migration 063 freezes browser/research context facts and
+external provider identities. Core changes restore that Core's default; active
+turns keep their model/window. Original Markdown archives are not shortened.
+Tests: exact metadata, invalid/overflow values, operator/account controls, model
+switching, provider isolation, frozen jobs, compaction and real browser/phone UI.
+The full target-host preflight and operator live acceptance remain deployment steps.

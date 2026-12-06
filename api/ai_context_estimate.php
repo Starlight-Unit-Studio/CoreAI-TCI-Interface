@@ -10,50 +10,9 @@ declare(strict_types=1);
  * the model metadata is not sufficient the stop says "not estimable".
  */
 
-require_once __DIR__ . '/model_catalog.php';
+require_once __DIR__ . '/context_runtime.php';
 
 const COREUI_GIB = 1073741824;
-
-/** Ollama URL next to the operator's chat URL, e.g. /api/show or /api/ps. */
-function coreui_ollama_api_url(string $endpoint): string {
-  $tags = coreui_ollama_tags_url();
-  return (string)preg_replace('~/api/tags$~', '/api/' . $endpoint, $tags);
-}
-
-function coreui_ollama_read_json(string $endpoint, ?array $post = null): ?array {
-  if (!function_exists('curl_init')) return null;
-  try {
-    $ch = curl_init(coreui_ollama_api_url($endpoint));
-  } catch (Throwable $e) {
-    return null;
-  }
-  if (!$ch) return null;
-  $opts = [
-    CURLOPT_RETURNTRANSFER => true,
-    CURLOPT_FOLLOWLOCATION => false,
-    CURLOPT_CONNECTTIMEOUT => 2,
-    CURLOPT_TIMEOUT => 5,
-    CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
-    CURLOPT_HTTPHEADER => ['Accept: application/json', 'Content-Type: application/json'],
-  ];
-  if ($post !== null) {
-    $opts[CURLOPT_POST] = true;
-    $opts[CURLOPT_POSTFIELDS] = json_encode($post, JSON_UNESCAPED_SLASHES);
-  }
-  curl_setopt_array($ch, $opts);
-  $raw = curl_exec($ch);
-  $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-  curl_close($ch);
-  if (!is_string($raw) || $status < 200 || $status >= 300) return null;
-  $json = json_decode($raw, true);
-  return is_array($json) ? $json : null;
-}
-
-/** Model name as /api/ps reports it: lower case, ":latest" when no tag is given. */
-function coreui_ollama_model_key(string $name): string {
-  $name = strtolower(trim($name));
-  return ($name !== '' && !str_contains($name, ':')) ? $name . ':latest' : $name;
-}
 
 /** 0.5.75: Cores Ollama holds in memory right now (/api/ps), as model keys. */
 function coreui_ollama_loaded_names(): array {
@@ -161,10 +120,8 @@ function coreui_ai_context_estimate_calc(array $in): array {
   $loadedSize = $loaded ? max(0, (int)($loaded['size'] ?? 0)) : 0;
   $loadedVram = $loaded ? max(0, (int)($loaded['size_vram'] ?? 0)) : 0;
   $loadedCtx = $loaded ? max(0, (int)($loaded['context_length'] ?? 0)) : 0;
-  $modelfileCtx = null;
-  if (preg_match('~(?m)^\s*num_ctx\s+(\d{3,8})\s*$~', (string)($in['parameters'] ?? ''), $m) === 1) {
-    $modelfileCtx = (int)$m[1];
-  }
+  $modelfileCtx = coreui_context_parameter((string)($in['parameters'] ?? ''));
+  $trainedContext = coreui_context_trained((array)($in['model_info'] ?? []));
 
   $processor = null;
   if ($loadedSize > 0) {
@@ -193,7 +150,7 @@ function coreui_ai_context_estimate_calc(array $in): array {
     $perToken = ($loadedSize - $weights - $overhead) / $loadedCtx;
   }
 
-  $stop = static function (int $ctx) use ($method, $weights, $layout, $overhead, $scale, $perToken, $budget): array {
+  $stop = static function (int $ctx) use ($method, $weights, $layout, $overhead, $scale, $perToken, $budget, $trainedContext): array {
     $row = ['tokens'=>$ctx, 'low_gb'=>null, 'high_gb'=>null, 'warn'=>false];
     if ($method === 'metadata') {
       $mid = $weights + (coreui_ai_kv_bytes($layout, $ctx) + $overhead) * $scale;
@@ -210,7 +167,7 @@ function coreui_ai_context_estimate_calc(array $in): array {
     $row['high_gb'] = max($row['low_gb'], coreui_ai_gb($high, true));
     // Only a clear excess warns; an uncertain estimate never blocks.
     $row['warn'] = $budget !== null && $low > $budget * 1.1;
-    if ($layout !== null && !empty($layout['trained_context']) && $ctx > (int)$layout['trained_context']) {
+    if ($trainedContext !== null && $ctx > $trainedContext) {
       $row['beyond_model'] = true;
     }
     return $row;
@@ -229,7 +186,7 @@ function coreui_ai_context_estimate_calc(array $in): array {
     'processor'=>$processor,
     'loaded_context'=>$loadedCtx > 0 ? $loadedCtx : null,
     'default_context'=>$defaultCtx,
-    'trained_context'=>$layout['trained_context'] ?? null,
+    'trained_context'=>$trainedContext,
     'available_gb'=>$budget !== null ? coreui_ai_gb((float)$budget, false) : null,
     'stops'=>array_map($stop, $choices),
     'default'=>$defaultCtx !== null ? $stop($defaultCtx) : null,
@@ -238,8 +195,10 @@ function coreui_ai_context_estimate_calc(array $in): array {
 
 /** Live estimate for one installed model; never throws. */
 function coreui_ai_context_estimate(string $model, array $choices, ?int $chosen = null): array {
-  $cloud = preg_match('~(?:^|[:._-])cloud(?:$|[:._-])~i', $model) === 1;
-  if ($cloud) return coreui_ai_context_estimate_calc(['model'=>$model, 'cloud'=>true, 'choices'=>$choices]);
+  $capabilities = coreui_context_runtime($model, $chosen);
+  $cloud = $capabilities['runtime'] !== 'local';
+  if ($cloud) return coreui_ai_context_estimate_calc(['model'=>$model, 'cloud'=>true, 'choices'=>$choices])
+    + ['capabilities'=>$capabilities, 'choices'=>[]];
   $weights = 0;
   try {
     foreach (coreui_ollama_models() as $row) {
@@ -248,7 +207,8 @@ function coreui_ai_context_estimate(string $model, array $choices, ?int $chosen 
   } catch (Throwable $e) {
     $weights = 0;
   }
-  $show = coreui_ollama_read_json('show', ['model'=>$model]) ?? [];
+  $facts = coreui_context_model_facts($model);
+  $show = $facts['show'];
   $ps = coreui_ollama_read_json('ps') ?? [];
   $wanted = str_contains($model, ':') ? strtolower($model) : strtolower($model) . ':latest';
   $loaded = null;
@@ -270,5 +230,5 @@ function coreui_ai_context_estimate(string $model, array $choices, ?int $chosen 
     'mem_available'=>coreui_mem_available_bytes(),
     'choices'=>$choices,
     'chosen'=>$chosen,
-  ]);
+  ]) + ['capabilities'=>$capabilities, 'choices'=>$choices];
 }

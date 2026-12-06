@@ -172,6 +172,19 @@ function coreui_provider_key_delete(PDO $pdo): void {
  * switched on and everything is there; 'connection_ready' already with base URL and key, so the
  * connection can be checked and the provider's Cores read before it is switched on.
  */
+/** Explicit owner declarations, not a guessed provider/model limit table. */
+function coreui_provider_contexts(mixed $raw, array $models): array {
+  if (is_string($raw)) $raw = json_decode($raw, true);
+  if (!is_array($raw)) return [];
+  require_once __DIR__ . '/context_capabilities.php';
+  $out = [];
+  foreach ($models as $model) {
+    $tokens = coreui_context_tokens($raw[$model] ?? null);
+    if ($tokens !== null) $out[$model] = $tokens;
+  }
+  return $out;
+}
+
 function coreui_provider_capability(array $settings, bool $keyConfigured, string $keySource = '', bool $keyUnreadable = false): array {
   $enabled = (string)($settings['external_api_enabled'] ?? '0') === '1';
   $label = trim((string)($settings['external_api_label'] ?? ''));
@@ -191,6 +204,7 @@ function coreui_provider_capability(array $settings, bool $keyConfigured, string
     'label' => $label !== '' ? mb_substr($label, 0, 160, 'UTF-8') : COREUI_PROVIDER_LABEL_DEFAULT,
     'base_url' => $baseUrl !== '' ? $baseUrl : $rawUrl,
     'models' => $models,
+    'contexts' => coreui_provider_contexts($settings['external_api_contexts'] ?? [], $models),
     'key_configured' => $keyConfigured,
     'key_source' => $keyConfigured ? ($keySource !== '' ? $keySource : 'server') : '',
     'missing' => $missing,
@@ -210,7 +224,8 @@ function coreui_provider_offered(array $capability, string $model): bool {
  */
 function coreui_provider_account_external(array $capability, string $model, bool $allowed): ?array {
   if (!$allowed || empty($capability['configured']) || !coreui_provider_offered($capability, $model)) return null;
-  return ['label'=>(string)$capability['label'], 'base_url'=>(string)$capability['base_url'], 'model'=>$model];
+  return ['label'=>(string)$capability['label'], 'base_url'=>(string)$capability['base_url'], 'model'=>$model,
+    'context_tokens'=>$capability['contexts'][$model] ?? null];
 }
 
 /** The external provider of this turn, or null for local Ollama (set by coreui_ai_runtime_apply). */

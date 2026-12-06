@@ -10,12 +10,12 @@ function insights_test(bool $ok, string $why): void {
 }
 
 // Runtime stubs: the store only reads what the server would really use.
-function ember_model_is_cloud(string $model): bool { return str_ends_with($model, '-cloud'); }
-function ember_ollama_context_window(string $model): ?int {
-  $GLOBALS['COREUI_OLLAMA_CONTEXT_SOURCE'][$model] = 'modelfile';
-  return 131072;
+require_once $root . '/api/context_capabilities.php';
+function ember_context_capabilities(string $model): array {
+  return coreui_context_capabilities(['model'=>$model,
+    'provider'=>str_ends_with($model, '-cloud') ? 'cloud' : 'local',
+    'show'=>['parameters'=>'num_ctx 131072'], 'loaded'=>['context_length'=>$GLOBALS['TEST_PS'] ?? 8192]]);
 }
-function ember_ollama_ps_context(string $model): ?int { return $GLOBALS['TEST_PS'] ?? 8192; }
 function ember_thinking_enabled(): bool { return false; }
 function ember_memory_enabled(): bool { return true; }
 function ember_web_enabled(): bool { return true; }
@@ -25,7 +25,7 @@ require_once $root . '/api/console_insights_store.php';
 
 $local = coreui_insights_core('ember-coreui:latest');
 insights_test($local === ['model'=>'ember-coreui:latest','runtime'=>'local','context_tokens'=>131072,
-  'context_source'=>'modelfile','context_loaded'=>8192,'thinking'=>false], 'local Core snapshot');
+  'context_source'=>'modelfile','context_loaded'=>8192,'capabilities'=>ember_context_capabilities('ember-coreui:latest'),'thinking'=>false], 'local Core snapshot');
 // #113: used and loaded windows are reported separately.
 $GLOBALS['TEST_PS'] = 131072;
 insights_test(coreui_insights_core('ember-coreui:latest')['context_loaded'] === 131072, 'loaded window from /api/ps');

@@ -1036,7 +1036,7 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
   $promptView = [];
   // Review 0.8.34: the result marks of the project prompt follow the Core's context window (num_ctx).
   [$resultHigh, $resultLow] = coreui_agent_project_result_marks(
-    function_exists('ember_ollama_context_window') && function_exists('ember_model') ? ember_ollama_context_window(ember_model()) : null);
+    function_exists('ember_ollama_context_window') && function_exists('ember_model') ? ember_context_budget_window(ember_model()) : null);
   // Review 0.8.34: research first, then a file: the six-step research bound must not drop the first
   // project tool; it switches the run into project mode below, as on any earlier step.
   while ($tool !== null && ($projectWorkflow || $used - $documentSteps < COREUI_AGENT_MAX_STEPS || $tool['tool'] === 'document'

@@ -1030,7 +1030,7 @@ try {
       $repairTried = true;
       coreui_work_record($pdo,'model','running','Werkzeugantwort wird einmal korrigiert',
         ['reason'=>$shape,'model'=>$model]);
-      $window = ember_ollama_context_window($model);
+      $window = ember_context_budget_window($model);
       $fix = console_stream_ollama($model,$sys,
         $u . coreui_native_tool_repair_prompt($shape,$reply,$window !== null && $window <= 8192),
         false,null,false,false);
@@ -1389,6 +1389,7 @@ function console_stream_ollama(string $model, string $systemPrompt, string $user
   $userPrompt = ember_with_today($userPrompt);
   // Keep SSE and synchronous generation on the same validated option policy.
   $options = ember_ollama_known_good_options($model);
+  $callContext = coreui_context_call_meta(ember_context_capabilities($model, $options));
 
   $messages = [];
   if (trim($systemPrompt) !== '') $messages[] = ['role' => 'system', 'content' => $systemPrompt];
@@ -1613,7 +1614,7 @@ function console_stream_ollama(string $model, string $systemPrompt, string $user
         'context_tokens'=>$contextTokens,
         'curl_errno'=>$curlErrno,
         'thinking_chars'=>strlen($thinkingAcc),
-        'content_chars'=>strlen($contentAcc)] + $timing);
+        'content_chars'=>strlen($contentAcc)] + $callContext + $timing);
   }
   return [
     'thinking' => $thinkingAcc,
@@ -1629,7 +1630,7 @@ function console_stream_ollama(string $model, string $systemPrompt, string $user
     'failure' => $failure,
     'http_code' => $httpCode,
     'external' => (bool)$wire['external'],
-  ] + $timing;
+  ] + $callContext + $timing;
 }
 
 function console_stream_continue_truncated(

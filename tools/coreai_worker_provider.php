@@ -10,8 +10,8 @@ function coreui_worker_provider_for_job(PDO $pdo, string $kind, int $id, string 
     throw new RuntimeException('external_job_invalid');
   }
   $sql = match ($kind) {
-    'browse' => "SELECT recipient_uid AS user_id, model FROM stu_ember_browse_jobs WHERE id=? AND channel='console' AND status='running'",
-    'research' => "SELECT user_id, model FROM stu_deep_research_runs WHERE id=? AND status IN ('running','writing') AND cancel_requested=0",
+    'browse' => "SELECT recipient_uid AS user_id, model, context_json FROM stu_ember_browse_jobs WHERE id=? AND channel='console' AND status='running'",
+    'research' => "SELECT user_id, model, context_json FROM stu_deep_research_runs WHERE id=? AND status IN ('running','writing') AND cancel_requested=0",
     default => throw new RuntimeException('external_job_invalid'),
   };
   $st = $pdo->prepare($sql);
@@ -24,7 +24,7 @@ function coreui_worker_provider_for_job(PDO $pdo, string $kind, int $id, string 
   $cap = coreui_ai_external_capability($pdo);
   $provider = coreui_provider_account_external($cap, $model, coreui_ai_external_usable($pdo, $uid, $model, $cap));
   if ($provider === null) throw new RuntimeException('external_job_not_allowed');
-  return $provider;
+  return coreui_context_snapshot_provider($job['context_json'] ?? null, $provider);
 }
 
 function coreui_worker_provider_lock_owned(PDO $pdo, int $owner): bool {

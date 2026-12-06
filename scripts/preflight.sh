@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.70: upstream references maintained in the roadmap.
+# CoreAI: TCI Interface 0.8.71: shared model context facts and frozen research budgets.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -400,6 +400,7 @@ UI_FILES=(
   database/migrations/060_memory_origin.sql
   database/migrations/061_browse_handoff.sql
   database/migrations/062_browse_sessions.sql
+  database/migrations/063_context_snapshots.sql
   api/console_task_journal.php
   scripts/task-journal-selftest.php
   scripts/task-journal-crash-selftest.php
@@ -417,6 +418,12 @@ UI_FILES=(
   scripts/insights-ui-selftest.cjs
   scripts/insights-chat-visibility-ui-selftest.cjs
   scripts/ai-context-selftest.php
+  scripts/context-capabilities-selftest.php
+  api/context_capabilities.php
+  api/context_runtime.php
+  api/ollama_metadata.php
+  config/context-windows.json
+  tools/coreai_context.py
   scripts/context-slider-ui-selftest.cjs
   api/ai_context_estimate.php
   js/coreui-context-slider.js
@@ -1278,6 +1285,12 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     fail 'Migration 062 missing: Mara cannot keep sign-ins or reach password managers. Run scripts/stack.sh migrate.'
   fi
 
+  if compose exec -T php php -r 'require "api/db.php"; require "api/context_runtime.php"; exit(coreui_context_snapshots_ready(stu_pdo()) ? 0 : 1);' >/dev/null 2>&1; then
+    ok 'Migration 063: browser and research context snapshots ready.'
+  else
+    fail 'Migration 063 missing: queued jobs cannot retain their context facts. Run scripts/stack.sh migrate.'
+  fi
+
   if compose exec -T php php -r \
       'require "/var/www/coreui/api/browse_handoff.php"; exit(coreui_browse_handoff_crypto_ready() ? 0 : 1);' \
       >/dev/null 2>&1; then
@@ -1438,9 +1451,16 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     fail "Info panels-self-test: ${insights_test:-Unknown error}"
   fi
 
+  context_capabilities_test=''
+  if context_capabilities_test="$(compose exec -T php php scripts/context-capabilities-selftest.php 2>&1)"; then
+    ok 'Context capabilities: exact model metadata, large windows, provider isolation and per-call provenance verified.'
+  else
+    fail "Context capability self-test failed: ${context_capabilities_test:-Unknown error}"
+  fi
+
   ai_context_test=''
   if ai_context_test="$(compose exec -T php php scripts/ai-context-selftest.php 2>&1)"; then
-    ok 'AI profile: context window by choice only (4K to 10M), never cloud, pinned per run, RAM guidance verified.'
+    ok 'AI profile: context window by explicit choice (thirteen defaults plus exact model sizes), never cloud, pinned per run, RAM guidance verified.'
   else
     fail "AI profile-Context window-self-test: ${ai_context_test:-Unknown error}"
   fi

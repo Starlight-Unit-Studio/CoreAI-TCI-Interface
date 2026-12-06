@@ -14,6 +14,7 @@ require_once __DIR__ . '/user_policy.php';
 require_once __DIR__ . '/guest_access.php';
 require_once __DIR__ . '/core_tier_variants.php';
 require_once __DIR__ . '/model_provider.php';
+require_once __DIR__ . '/context_runtime.php';
 
 function coreui_ai_settings_schema_ready(PDO $pdo): bool {
   try {
@@ -58,30 +59,21 @@ function coreui_ai_language_normalise($value): string {
   return in_array($value, COREUI_AI_LANGUAGES, true) ? $value : 'de';
 }
 
-/**
- * Context windows the KI-Profil slider offers. 0.8.61: 4K to 10M, the largest window an
- * open-weight Core is published with today (10,485,760 tokens). An operator may lower the
- * top with STU_EMBER_NUM_CTX_MAX, and Admin Core per account; nothing outside this list is
- * ever sent to Ollama. Whether a window fits is the memory guide's job, not this list's.
- */
+/** Accepted default choices; model metadata can add its exact (also larger) window. */
 const COREUI_AI_NUM_CTX_STOPS = [4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288,
   1048576, 2097152, 4194304, 8388608, 10485760];
 
-function coreui_ai_num_ctx_choices(): array {
-  $all = COREUI_AI_NUM_CTX_STOPS;
-  $max = defined('STU_EMBER_NUM_CTX_MAX') ? (int)STU_EMBER_NUM_CTX_MAX : 10485760;
-  $allowed = array_values(array_filter($all, static fn(int $n): bool => $n <= $max));
-  return $allowed !== [] ? $allowed : [4096];
+function coreui_ai_num_ctx_choices(?string $model = null): array {
+  $facts = $model !== null && $model !== '' ? coreui_context_capabilities(coreui_context_model_facts($model) + ['model'=>$model]) : [];
+  return coreui_context_choices($facts, coreui_context_operator_limit());
 }
 
-/** A whitelisted window, or null: no override, the Core keeps its default. */
-function coreui_ai_num_ctx_normalise($value): ?int {
-  if ($value === null || $value === '' || $value === false || is_array($value)) return null;
-  if (is_string($value) && preg_match('~^\s*\d{1,8}\s*$~', $value) !== 1) return null;
-  if (is_float($value) && floor($value) !== $value) return null;
-  if (!is_int($value) && !is_string($value) && !is_float($value)) return null;
-  $n = (int)$value;
-  return in_array($n, coreui_ai_num_ctx_choices(), true) ? $n : null;
+/** A server-offered exact window, or null. No rounding, overflow or auto-maximum. */
+function coreui_ai_num_ctx_normalise($value, ?string $model = null): ?int {
+  $n = coreui_context_tokens($value);
+  if ($n === null) return null;
+  if (in_array($n, coreui_ai_num_ctx_choices(), true)) return $n;
+  return $model !== null && in_array($n, coreui_ai_num_ctx_choices($model), true) ? $n : null;
 }
 
 function coreui_ai_prompt_limit(PDO $pdo): int {
@@ -123,7 +115,7 @@ function coreui_ai_settings_defaults(PDO $pdo): array {
 function coreui_ai_external_capability(PDO $pdo): array {
   $settings = [];
   foreach (['external_api_enabled'=>'0', 'external_api_label'=>COREUI_PROVIDER_LABEL_DEFAULT,
-      'external_api_base_url'=>'', 'external_api_models'=>'', 'external_api_model'=>''] as $key => $default) {
+      'external_api_base_url'=>'', 'external_api_models'=>'', 'external_api_model'=>'', 'external_api_contexts'=>''] as $key => $default) {
     $settings[$key] = function_exists('stu_app_setting_get') ? (string)stu_app_setting_get($pdo, $key, $default) : $default;
   }
   $keyState = coreui_provider_key_state($pdo);
@@ -184,6 +176,8 @@ function coreui_ai_settings_normalise(PDO $pdo, array $input): array {
     }
   }
   $provider = 'local';
+  $contextModel = coreui_provider_is_choice((string)$model) ? null
+    : coreui_tier_variant_effective($pdo, (string)$model ?: (defined('STU_EMBER_MODEL') ? (string)STU_EMBER_MODEL : 'ember-coreui:latest'));
 
   return [
     'system_prompt' => trim((string)$prompt),
@@ -199,7 +193,7 @@ function coreui_ai_settings_normalise(PDO $pdo, array $input): array {
     ) ?? (bool)$defaults['thinking_enabled'],
     'memory_limit' => max(0, min(60, (int)($input['memory_limit'] ?? $defaults['memory_limit']))),
     'num_predict' => max(256, min(16384, (int)($input['num_predict'] ?? $defaults['num_predict']))),
-    'num_ctx' => coreui_ai_num_ctx_normalise($input['num_ctx'] ?? null),
+    'num_ctx' => coreui_ai_num_ctx_normalise($input['num_ctx'] ?? null, $contextModel),
     'main_language' => coreui_ai_language_normalise($input['main_language'] ?? $defaults['main_language']),
     'temperature' => max(0.1, min(1.5, (float)($input['temperature'] ?? $defaults['temperature']))),
     'provider' => $provider,
@@ -286,7 +280,13 @@ function coreui_ai_settings_patch(PDO $pdo, int $uid, array $patch): array {
   ];
   $updates = implode(', ', array_map(static fn(string $c): string => "{$c} = VALUES({$c})", array_keys($patch)));
   // 0.8.15: a Core chosen in the menu ends the "Externe API" Core-Pfad of 0.8.11 for good.
-  if (array_key_exists('model_override', $patch)) $updates .= ", provider = 'local'";
+  if (array_key_exists('model_override', $patch)) {
+    $updates .= ", provider = 'local'";
+    $current = coreui_ai_settings_load($pdo, $uid);
+    if ((string)$current['model_override'] !== $value['model_override'] && coreui_ai_num_ctx_schema_ready($pdo)) {
+      $updates .= ', num_ctx = NULL';
+    }
+  }
   $st = $pdo->prepare(
     'INSERT INTO stu_user_ai_settings '
     . '(user_id, system_prompt, memory_enabled, thinking_enabled, memory_limit, num_predict, temperature, provider, model_override, updated_at) '
@@ -374,7 +374,7 @@ function coreui_ai_runtime_apply(PDO $pdo, int $uid): array {
   }
   // 0.8.15: an external Core chosen in the Core menu, while the adapter offers it and the account
   // may use it (the Inhaber, or with his release; never a guest). Otherwise the account chats with
-  // the default Core. Everything local (prompt, context budget, queue) follows the default Core.
+  // the default Core. Context facts and budgets follow the actual selected provider.
   $settings['external'] = null;
   $settings['provider'] = 'local';
   if ($externalChoice !== '') {
@@ -383,6 +383,13 @@ function coreui_ai_runtime_apply(PDO $pdo, int $uid): array {
       coreui_ai_external_usable($pdo, $uid, $externalChoice, $capability));
     if ($settings['external'] !== null) $settings['provider'] = 'external';
   }
+  if (is_array($fixed) && (int)($fixed['uid'] ?? 0) === $uid && isset($fixed['identity'])) {
+    foreach ($fixed['identity'] as $key => $value) $settings[$key] = $value;
+  } else {
+    $GLOBALS['COREUI_AI_NUM_CTX_FIXED']['identity'] = array_intersect_key($settings,
+      array_flip(['model_override','external','provider']));
+  }
+  $settings['context_model'] = (string)($settings['model_override'] ?: $configuredModel);
   $GLOBALS['COREUI_AI_RUNTIME_SETTINGS'] = $settings;
   // 0.5.85: tools the Inhaber or an Admin blocked for this account are off
   // for it, everywhere (prompt, work loop, file tasks); global off stays off.
@@ -412,7 +419,9 @@ function coreui_ai_runtime_settings(): array {
 
 /** The window the account chose for this run, null for the Core default. */
 function coreui_ai_num_ctx_choice(): ?int {
-  return coreui_ai_num_ctx_normalise(coreui_ai_runtime_settings()['num_ctx'] ?? null);
+  $settings = coreui_ai_runtime_settings();
+  if (($settings['provider'] ?? '') === 'external') return null;
+  return coreui_ai_num_ctx_normalise($settings['num_ctx'] ?? null, $settings['context_model'] ?? null);
 }
 
 function coreui_runtime_tool_enabled(string $tool, bool $fallback): bool {

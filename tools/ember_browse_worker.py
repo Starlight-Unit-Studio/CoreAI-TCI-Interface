@@ -217,12 +217,9 @@ def job_model(cfg, job):
 
 def job_num_ctx(job):
     """num_ctx aus dem KI-Profil, festgehalten beim Einreihen; None = nichts senden."""
-    try:
-        value = int((job or {}).get("num_ctx") or 0)
-    except (TypeError, ValueError):
+    if coreai_context.remote((job or {}).get("model", "")):
         return None
-    # 0.8.61: up to 10M like the KI-Profil (api/ai_settings.php COREUI_AI_NUM_CTX_STOPS).
-    return value if 1024 <= value <= 10485760 else None
+    return coreai_context.tokens((job or {}).get("num_ctx"))
 
 
 def config_for_job(cfg, job):
@@ -230,6 +227,7 @@ def config_for_job(cfg, job):
     out = dict(cfg)
     out["STU_EMBER_MODEL"] = job_model(cfg, job)
     out["_JOB_NUM_CTX"] = job_num_ctx(job)
+    out["_CONTEXT"] = coreai_context.snapshot(job or {}, out["STU_EMBER_MODEL"])
     return out
 
 
@@ -297,6 +295,7 @@ def ensure_jobs_table(conn):
             # 0.5.77: der Core und das Kontextfenster des Nutzers zum Zeitpunkt des Auftrags.
             "ALTER TABLE stu_ember_browse_jobs ADD COLUMN IF NOT EXISTS model VARCHAR(160) NULL",
             "ALTER TABLE stu_ember_browse_jobs ADD COLUMN IF NOT EXISTS num_ctx INT NULL",
+            "ALTER TABLE stu_ember_browse_jobs ADD COLUMN IF NOT EXISTS context_json TEXT NULL",
             # 0.8.56 (Migration 061): Mara wartet auf die Person (Anmeldekarte, Verifizierung).
             "ALTER TABLE stu_ember_browse_jobs ADD COLUMN IF NOT EXISTS wait_kind VARCHAR(16) NULL",
             "ALTER TABLE stu_ember_browse_jobs ADD COLUMN IF NOT EXISTS wait_info TEXT NULL",
@@ -557,6 +556,7 @@ def finish_job(conn, job_id, status, result=None, steps=None, error=None, shot=N
 # The worker may be loaded from its path (the selftest does), so its own folder goes on the path.
 if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import coreai_context
 import coreai_deep_research as deep_research  # noqa: E402  (same folder)
 import coreai_research_browser as research_browser  # noqa: E402
 import coreai_research_documents as research_documents  # noqa: E402
@@ -955,7 +955,7 @@ def process_research(conn, cfg, run, log):
     job_cfg = config_for_job(cfg, run)
     plan = json.loads(run.get("plan_json") or "[]")
     payload = {"query": run.get("query") or "", "title": run.get("title") or "", "steps": plan,
-               "num_ctx": run.get("num_ctx")}
+               "num_ctx": job_cfg["_CONTEXT"]["planning_tokens"]}
     log(f"[research {run['id']}] {payload['title']!r}: {len(plan)} Schritte, Core={job_cfg['STU_EMBER_MODEL']}")
     research_io = DbResearchIO(conn, job_cfg, run, log)
     try:
@@ -1390,7 +1390,7 @@ def ollama_payload(cfg, system, user, want_json, think=None, images=None):
     if keep_alive is not None:
         payload["keep_alive"] = keep_alive
     num_ctx = cfg.get("_JOB_NUM_CTX")
-    if num_ctx:
+    if num_ctx and not coreai_context.remote(cfg["STU_EMBER_MODEL"]) and cfg.get("_CONTEXT", {}).get("runtime", "local") == "local":
         payload["options"] = {"num_ctx": int(num_ctx)}
     if want_json:
         payload["format"] = "json"  # erzwingt valides JSON

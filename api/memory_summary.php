@@ -48,7 +48,7 @@ try {
     if ($current['fresh']) stu_json(coreui_memory_summary_payload($pdo, $uid, $current));
     coreui_ai_runtime_apply($pdo, $uid);
     $model = ember_model();
-    $window = ember_ollama_context_window($model);
+    $window = ember_context_budget_window($model);
     $budget = ($window !== null && $window <= 8192) ? 4000 : 9000;
     $busy = false;
     $write = static function (string $prompt) use ($model, &$busy): ?string {

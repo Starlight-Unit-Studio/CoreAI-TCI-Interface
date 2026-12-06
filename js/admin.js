@@ -1049,6 +1049,7 @@
   function missingText(keys) {
     return (keys || []).map(function (key) { return EXTERNAL_MISSING[key] || key; }).join(', ');
   }
+  var externalContexts = {};
   function showExternal(external) {
     var status = document.getElementById('externalStatus');
     if (!status || !external) return;
@@ -1059,13 +1060,17 @@
       enabled: external.enabled === true,
       label: String(external.label || 'OpenAI-kompatibel'),
       base_url: String(external.base_url || ''),
-      models: Array.isArray(external.models) ? external.models.slice() : []
+      models: Array.isArray(external.models) ? external.models.slice() : [],
+      contexts: Object.keys(external.contexts || {}).reduce(function (out, name) {
+        out[name] = String(external.contexts[name]); return out;
+      }, {})
     };
     if (!keepForm) {
       document.getElementById('externalEnabled').checked = externalSaved.enabled;
       document.getElementById('externalLabel').value = externalSaved.label;
       document.getElementById('externalBaseUrl').value = externalSaved.base_url;
       externalModels = externalSaved.models.slice();
+      externalContexts = Object.assign({}, externalSaved.contexts);
     }
     renderExternalModels();
     var owner = adminLevel === 0;
@@ -1102,7 +1107,9 @@
     names.forEach(function (name) {
       var ticked = externalModels.indexOf(name) >= 0;
       if (!ticked && needle && name.toLowerCase().indexOf(needle) < 0) return;
+      var row = el('div', 'external-model-row');
       var label = el('label', 'model-access-choice external-model-choice');
+      row.appendChild(label);
       var box = document.createElement('input');
       box.type = 'checkbox';
       box.value = name;
@@ -1112,21 +1119,36 @@
         var at = externalModels.indexOf(name);
         if (box.checked && at < 0) externalModels.push(name);
         if (!box.checked && at >= 0) externalModels.splice(at, 1);
-        externalModelsHint();
+        renderExternalModels();
       });
       label.appendChild(box);
       label.appendChild(el('span', '', name));
       if (ticked && providerModels && providerModels.length && providerModels.indexOf(name) < 0) {
         label.appendChild(el('span', 'external-model-note', 'nicht in der Liste des Anbieters'));
       }
-      list.appendChild(label);
+      if (ticked) {
+        var context = document.createElement('input');
+        context.type = 'number'; context.min = '256'; context.max = '2147483647'; context.step = '1';
+        context.inputMode = 'numeric'; context.placeholder = 'Kontext unbekannt'; context.disabled = !owner;
+        context.value = externalContexts[name] == null ? '' : String(externalContexts[name]);
+        context.setAttribute('aria-label', 'Kontextfenster für ' + name + ' (Betreiberangabe)');
+        context.addEventListener('input', function () {
+          if (context.value.trim() === '') delete externalContexts[name];
+          else externalContexts[name] = context.value.trim();
+        });
+        var contextLabel = el('label', 'external-context-field');
+        contextLabel.appendChild(el('span', '', 'Kontextfenster (Tokens, laut Anbieter)'));
+        contextLabel.appendChild(context);
+        row.appendChild(contextLabel);
+      }
+      list.appendChild(row);
     });
     externalModelsHint();
   }
   function externalModelsHint() {
     var hint = document.getElementById('externalModelsHint');
     if (!hint) return;
-    var base = 'Welche Cores des Anbieters CoreAI anbietet (höchstens 50). ';
+    var base = 'Welche Cores des Anbieters CoreAI anbietet (höchstens 50). Kontextfenster optional nach Anbieterangabe eintragen; leer bleibt unbekannt. ';
     hint.textContent = base + (providerModels
       ? externalModels.length + ' angeboten, ' + providerModels.length + ' beim Anbieter. Ändern wirkt nach ADAPTER SPEICHERN.'
       : (externalModels.length ? externalModels.length + ' angeboten. ' : '')
@@ -1137,17 +1159,23 @@
       enabled: document.getElementById('externalEnabled').checked,
       label: document.getElementById('externalLabel').value.trim() || 'OpenAI-kompatibel',
       base_url: document.getElementById('externalBaseUrl').value.trim().replace(/\/+$/, ''),
-      models: externalModels.slice()
+      models: externalModels.slice(),
+      contexts: Object.keys(externalContexts).reduce(function (out, name) {
+        if (externalModels.indexOf(name) >= 0) out[name] = externalContexts[name];
+        return out;
+      }, {})
     };
   }
   function externalChanged() {
     if (!externalSaved || adminLevel !== 0) return false;
     var form = externalForm();
     return form.enabled !== externalSaved.enabled || form.label !== externalSaved.label
-      || form.base_url !== externalSaved.base_url.replace(/\/+$/, '') || JSON.stringify(form.models) !== JSON.stringify(externalSaved.models);
+      || form.base_url !== externalSaved.base_url.replace(/\/+$/, '') || JSON.stringify(form.models) !== JSON.stringify(externalSaved.models)
+      || JSON.stringify(form.contexts) !== JSON.stringify(externalSaved.contexts);
   }
   var EXTERNAL_SAVE_ERRORS = {
     external_url_requires_https: 'Die Base-URL braucht HTTPS (http nur zu 127.0.0.1 oder localhost).',
+    external_context_invalid: 'Das Kontextfenster braucht eine ganze Tokenzahl von 256 bis 2147483647. Leer bedeutet unbekannt.',
     external_model_invalid: 'Ein Core-Name darf nur Buchstaben, Ziffern und ._:/@+- enthalten (höchstens 153 Zeichen).',
     external_models_too_many: 'Höchstens 50 externe Cores.',
     owner_only: 'Einrichten kann den Adapter nur der Inhaber.'
@@ -1343,6 +1371,11 @@
     document.getElementById('searchLore').addEventListener('click', function () { loadLore(true); });
     document.getElementById('saveRuntime').addEventListener('click', saveRuntime);
     document.getElementById('externalTest').addEventListener('click', testExternal);
+    document.getElementById('externalBaseUrl').addEventListener('change', function () {
+      if (externalSaved && this.value.trim().replace(/\/+$/, '') !== externalSaved.base_url.replace(/\/+$/, '')) {
+        externalContexts = {}; renderExternalModels();
+      }
+    });
     document.getElementById('externalSave').addEventListener('click', function () { saveExternal(false); });
     document.getElementById('externalModelsLoad').addEventListener('click', loadExternalModels);
     document.getElementById('externalModelAdd').addEventListener('click', addExternalModel);

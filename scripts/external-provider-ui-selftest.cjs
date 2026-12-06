@@ -27,7 +27,7 @@ const MODEL = /^[A-Za-z0-9._:/@+-]{1,153}$/;
 
 function server(level, start) {
   const calls = [];
-  const box = {enabled: false, label: 'OpenAI-kompatibel', base_url: '', models: [], keySource: start.keySource || '', test: 'auto'};
+  const box = {enabled: false, label: 'OpenAI-kompatibel', base_url: '', models: [], contexts: {}, keySource: start.keySource || '', test: 'auto'};
   const capability = () => {
     const missing = [];
     if (!box.base_url) missing.push('base_url');
@@ -35,7 +35,7 @@ function server(level, start) {
     if (!box.models.length) missing.push('models');
     const configured = box.enabled && missing.length === 0;
     return {configured, enabled: box.enabled, connection_ready: !!box.base_url && !!box.keySource, label: box.label, base_url: box.base_url,
-      models: box.models.slice(), key_configured: !!box.keySource, key_source: box.keySource, missing,
+      models: box.models.slice(), contexts: Object.assign({}, box.contexts), key_configured: !!box.keySource, key_source: box.keySource, missing,
       status: !box.enabled ? 'disabled' : (configured ? 'ready' : 'incomplete')};
   };
   const api = {
@@ -61,7 +61,7 @@ function server(level, start) {
           if (level !== 0) return r.fulfill({status: 403, json: {ok: false, error: 'owner_only'}});
           if (body.base_url && !/^https:\/\//.test(body.base_url)) return r.fulfill({status: 400, json: {ok: false, error: 'external_url_requires_https'}});
           if (!Array.isArray(body.models) || body.models.some(m => !MODEL.test(m))) return r.fulfill({status: 400, json: {ok: false, error: 'external_model_invalid'}});
-          Object.assign(box, {enabled: body.enabled === true, label: body.label || 'OpenAI-kompatibel', base_url: body.base_url, models: body.models});
+          Object.assign(box, {enabled: body.enabled === true, label: body.label || 'OpenAI-kompatibel', base_url: body.base_url, models: body.models, contexts: body.contexts || {}});
           return r.fulfill({json: {ok: true, external: capability()}});
         }
         if (action === 'external_api_models') {
@@ -133,7 +133,7 @@ async function waitResult(page, pattern) {
   await page.waitForFunction(p => new RegExp(p).test(document.getElementById('externalTestResult').textContent), pattern.source);
   return page.textContent('#externalTestResult');
 }
-const ticked = page => page.$$eval('#externalModelList input', boxes => boxes.map(b => (b.checked ? '+' : '-') + b.value));
+const ticked = page => page.$$eval('#externalModelList input[type=checkbox]', boxes => boxes.map(b => (b.checked ? '+' : '-') + b.value));
 
 // --- The Core menu of the chat (js/coreui-core-mode.js) with a stand-in DOM -----------------------------------------
 class Element {
@@ -274,7 +274,7 @@ async function coreMenu() {
     assert.equal(before, 'Verbindung steht; der Anbieter listet 9 Cores. Noch kein externer Core angeboten. (HTTP 200, 12 ms) '
       + 'Der Adapter ist noch aus: zum Nutzen den Schalter einschalten und ADAPTER SPEICHERN.');
     const autoSave = srv.calls.filter(c => c.action === 'external_api_save').pop();
-    assert.deepEqual(autoSave.body, {enabled: false, label: 'OpenAI-kompatibel', base_url: 'https://api.example.test/v1', models: []});
+    assert.deepEqual(autoSave.body, {enabled: false, label: 'OpenAI-kompatibel', base_url: 'https://api.example.test/v1', models: [], contexts: {}});
     assert.equal(srv.box.base_url, 'https://api.example.test/v1');
 
     // The provider's Cores: loaded, filtered, ticked; one added by hand.
@@ -298,6 +298,7 @@ async function coreMenu() {
     assert.deepEqual((await ticked(page)).filter(t => t.startsWith('+')), ['+cloud-core-1', '+cloud-mini', '+eigener-core@2']);
     assert.equal(await page.textContent('#externalModelList label:has(input[value="eigener-core@2"]) .external-model-note'), 'nicht in der Liste des Anbieters');
 
+    await page.fill('input[aria-label="Kontextfenster für cloud-core-1 (Betreiberangabe)"]', '200000000');
     // Switching on and saving the card: ready, with the number of Cores.
     await page.click('label[for="externalEnabled"]');
     await page.click('#externalSave');
@@ -305,8 +306,9 @@ async function coreMenu() {
       + 'EXTERNE CORES (der Inhaber sieht alle, andere Konten ihre Freigaben).');
     assert.equal(await flash(page), 'Externer Adapter gespeichert.');
     assert.deepEqual(srv.calls.filter(c => c.action === 'external_api_save').pop().body,
-      {enabled: true, label: 'OpenAI-kompatibel', base_url: 'https://api.example.test/v1', models: ['cloud-core-1', 'cloud-mini', 'eigener-core@2']});
+      {enabled: true, label: 'OpenAI-kompatibel', base_url: 'https://api.example.test/v1', models: ['cloud-core-1', 'cloud-mini', 'eigener-core@2'], contexts: {'cloud-core-1':'200000000'}});
     assert.equal(srv.calls.filter(c => c.action === 'settings_save').length, 0, 'the general SPEICHERN is not needed');
+    assert.equal(await page.inputValue('input[aria-label="Kontextfenster für cloud-core-1 (Betreiberangabe)"]'), '200000000', 'owner declaration survives save exactly');
 
     // The check names the Core the provider does not list; a refused key.
     const saves = srv.calls.filter(c => c.action === 'external_api_save').length;
@@ -391,9 +393,7 @@ async function coreMenu() {
     assert.deepEqual(errors, []);
     await page.close();
 
-    console.log('CoreAI externe Cores UI: Core-Menue (EXTERNE CORES, Wahl ohne Laden, nicht mehr angeboten), Schluessel einfuegen (einmal, mit CSRF, '
-      + 'Feld geleert), ungueltiger Schluessel, Pruefen vor dem Einschalten, Cores vom Anbieter laden, filtern, anhaken, von Hand, ADAPTER SPEICHERN, '
-      + 'nicht gelistete Cores, abgelehnter Schluessel, Entfernen mit Rueckfrage, Freigaben, Serverkonfiguration, Admin ohne Einrichtungsrecht, Telefon OK');
+    console.log('CoreAI external Core UI: provider declarations, exact save, model grants, key isolation, owner-only settings and phone layout OK');
   } finally {
     await browser.close();
   }
