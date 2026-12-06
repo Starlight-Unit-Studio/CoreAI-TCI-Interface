@@ -168,15 +168,12 @@ function coreui_task_journal_seed_requirements(PDO $pdo,int $uid,string $session
 function coreui_task_journal_requirements_satisfied(PDO $pdo,int $uid,string $session,
     array $requirements): bool {
   if ($requirements===[])return true;
-  if (!function_exists('coreui_pftools_project') || !function_exists('coreui_pfiles_list'))
-    return false;
+  if (!function_exists('coreui_pfiles_task_files')) return false;
   try {
-    $projectId=coreui_pftools_project($pdo,$uid,$session);
-    if ($projectId==='') return false;
-    $listing=coreui_pfiles_list($pdo,$uid,$projectId);
+    $listing=coreui_pfiles_task_files($pdo,$uid,$session);
     $files=[];
     // Stabilize 0.8.33: "Index.html" in the request and a saved index.html are the same deliverable.
-    foreach (($listing['files']??[]) as $f) {
+    foreach ($listing as $f) {
       $files[strtolower((string)($f['path']??''))]=(string)($f['sha256']??'');
     }
     foreach ($requirements as $r) {

@@ -63,9 +63,8 @@ function coreui_task_goals_progress(PDO $pdo, int $uid, string $session, string 
     $receipts[] = $receipt;
   }
   $needsFiles=count(array_filter($manifest['goals'] ?? [],static fn(array $g): bool => in_array($g['kind'] ?? '', ['file','readback'],true))) > 0;
-  $project = $needsFiles ? coreui_pftools_project($pdo,$uid,$session) : '';
   $files=[];
-  if ($project !== '') foreach ((coreui_pfiles_list($pdo,$uid,$project)['files'] ?? []) as $file) {
+  foreach (($needsFiles ? coreui_pfiles_task_files($pdo,$uid,$session) : []) as $file) {
     $files[(string)$file['path']] = $file;
   }
   return ['present'=>true] + coreui_task_goals_evaluate($manifest,$receipts,$files);

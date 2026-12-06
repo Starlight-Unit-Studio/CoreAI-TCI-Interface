@@ -186,6 +186,9 @@ function coreui_task_jobs_status(PDO $pdo,int $uid,string $session,string $run,a
     foreach ($outcomes as $o) if ($o['status']===$state)
       return ['status'=>$state==='pending'?'waiting_tool':$state,'reason'=>$o['reason']??null];
   }
+  // The CLI/status entry points do not load chat.php. Load the read-only
+  // owner file store explicitly so fulfilled native goals are verifiable too.
+  if (!function_exists('coreui_pfiles_task_files')) require_once __DIR__.'/project_files_store.php';
   return coreui_task_journal_can_finish($pdo,$uid,$session,$run)
     ?['status'=>'completed','reason'=>null]:['status'=>'interrupted','reason'=>'async_obligations_open'];
 }

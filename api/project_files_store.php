@@ -24,6 +24,25 @@ function coreui_pfiles_schema_ready(PDO $pdo): bool {
   } catch (Throwable $e) { return false; }
 }
 
+/** Read-only task evidence for an existing owned project or chat workspace.
+ * Verification never creates a workspace or executes the file-tool dispatcher.
+ */
+function coreui_pfiles_task_files(PDO $pdo,int $uid,string $sessionId): array {
+  if ($uid<=0 || $sessionId==='' || !coreui_pfiles_schema_ready($pdo))
+    throw new RuntimeException('task_files_unavailable');
+  $scope=coreui_project_session_scope($pdo,$uid,$sessionId);
+  if (empty($scope['available'])) throw new RuntimeException('task_files_scope');
+  $project=(string)($scope['id']??'');
+  if ($project==='') $project=coreui_chat_workspace_id($pdo,$uid,$sessionId);
+  if ($project==='') return [];
+  $q=$pdo->prepare('SELECT f.path,f.sha256,f.revision FROM stu_console_project_files f '
+    .'JOIN stu_console_projects p ON p.id=f.project_id AND p.user_id=f.user_id '
+    .'WHERE f.project_id=? AND f.user_id=? ORDER BY f.path');
+  $q->execute([$project,$uid]);
+  return array_map(static fn(array $f):array=>['path'=>(string)$f['path'],
+    'sha256'=>(string)$f['sha256'],'revision'=>(int)$f['revision']],$q->fetchAll(PDO::FETCH_ASSOC)?:[]);
+}
+
 function coreui_pfiles_limits(): array {
   return ['file_bytes'=>COREUI_PFILES_FILE_BYTES, 'files'=>COREUI_PFILES_MAX_FILES,
     'project_bytes'=>COREUI_PFILES_PROJECT_BYTES, 'revisions'=>COREUI_PFILES_KEEP_REVISIONS];

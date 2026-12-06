@@ -158,6 +158,41 @@ coreui_agent_run_transition($pdo,7,$sid,$run,'running','waiting_tool'); jobs_don
 $pdo->prepare("UPDATE stu_chat_messages SET deleted_at='2026-12-06' WHERE id=?")->execute([$turn]);
 coreui_agent_run_reconcile_waiting_tool($pdo,7,$sid,$run);
 jobs_test(jobs_status($pdo,$run)==='interrupted','deleted source is never legacy success');
+// Real file proof in the lean worker/status context, without the chat/tool
+// dispatcher. Verify named projects and hidden normal-chat workspaces alike.
+$pdo->exec('CREATE TABLE stu_console_projects (id TEXT PRIMARY KEY,user_id INTEGER,name TEXT,context_mode TEXT,instructions_md TEXT,pinned_at TEXT,created_at TEXT,description TEXT,workspace_session_id TEXT)');
+$pdo->exec('CREATE TABLE stu_console_sessions (id TEXT PRIMARY KEY,user_id INTEGER,project_id TEXT)');
+$pdo->exec('CREATE TABLE stu_console_project_files (id TEXT PRIMARY KEY,project_id TEXT,user_id INTEGER,path TEXT,content TEXT,size_bytes INTEGER,sha256 TEXT,revision INTEGER,updated_at TEXT)');
+$pdo->exec('CREATE TABLE stu_console_project_file_revisions (file_id TEXT,revision INTEGER,path TEXT,content TEXT,size_bytes INTEGER,sha256 TEXT,source TEXT,session_id TEXT,message_id INTEGER,created_at TEXT)');
+$originalSid=$sid;
+foreach (['named','hidden','stale','foreign','missing'] as $i=>$mode) {
+  $sid='jobs-files-00'.$i; $run=jobs_run($pdo); $id=80+$i;
+  $pid=str_pad(dechex(800+$i),32,'0',STR_PAD_LEFT); $sha=hash('sha256','actual file content');
+  $pdo->prepare('INSERT INTO stu_console_sessions VALUES (?,7,?)')->execute([$sid,in_array($mode,['hidden','missing'],true)?null:$pid]);
+  if ($mode!=='missing') {
+    $owner=$mode==='foreign'?8:7;
+    $pdo->prepare("INSERT INTO stu_console_projects (id,user_id,name,context_mode,workspace_session_id) VALUES (?,?,'Owned project','open',?)")
+      ->execute([$pid,$owner,$mode==='hidden'?$sid:null]);
+    $pdo->prepare("INSERT INTO stu_console_project_files VALUES (?,?,?,'index.html','actual file content',19,?,1,'2026-12-06')")
+      ->execute(['file-'.$i,$pid,$owner,$sha]);
+  }
+  coreui_task_goals_save($pdo,7,$sid,$run,['version'=>1,'goals'=>[['id'=>'file','kind'=>'file','path'=>'index.html']]],['pfile_read','pfile_write']);
+  coreui_task_journal_seed_requirements($pdo,7,$sid,$run,[['kind'=>'file','path'=>'Index.html','origin'=>'user_turn']]);
+  $tool=['tool'=>'pfile_write','input'=>'index.html'];
+  jobs_test(coreui_task_journal_claim($pdo,7,$sid,$run,1,$tool)['status']==='claimed','native file action claimed');
+  jobs_test(coreui_task_journal_finish($pdo,7,$sid,$run,1,$tool,'success','Saved private file',
+    ['file_path'=>'index.html','file_sha256'=>$sha,'file_revision'=>1]),'native file receipt saved');
+  jobs_source($pdo,'research',$id,$run);
+  $pdo->prepare('UPDATE stu_console_agent_runs SET response_message_id=900 WHERE run_id=?')->execute([$run]);
+  coreui_agent_run_transition($pdo,7,$sid,$run,'running','completed'); jobs_done($pdo,'research',$id);
+  if ($mode==='stale') $pdo->prepare('UPDATE stu_console_project_files SET revision=2,sha256=? WHERE project_id=?')->execute([str_repeat('b',64),$pid]);
+  $before=(int)$pdo->query('SELECT COUNT(*) FROM stu_console_projects')->fetchColumn();
+  jobs_test(coreui_task_jobs_reconcile_job($pdo,7,'research',$id),'worker verifies native file obligations: '.$mode);
+  jobs_test(jobs_status($pdo,$run)===(in_array($mode,['named','hidden'],true)?'completed':'interrupted'),
+    'real owned current files complete; stale/foreign/missing files remain open: '.$mode);
+  jobs_test((int)$pdo->query('SELECT COUNT(*) FROM stu_console_projects')->fetchColumn()===$before,'verification never creates a workspace');
+}
+$sid=$originalSid;
 // Rollback all three writes if a binding cannot be registered.
 $run=jobs_run($pdo); $before=(int)$pdo->query('SELECT COUNT(*) FROM stu_deep_research_runs')->fetchColumn();
 try {

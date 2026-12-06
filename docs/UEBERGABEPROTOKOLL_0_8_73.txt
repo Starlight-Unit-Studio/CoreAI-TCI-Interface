@@ -14,8 +14,9 @@ A research plan acknowledgement now waits for its worker; it is not completion
 and does not occupy the foreground SSE slot. The common journal confirms actual
 read digests and the exact saved artifact, plus Deep Research citation records.
 Malformed/missing evidence, changed source/provider/model dispatch facts and
-foreign/missing artifacts interrupt the task. Native verification goals still
-have to pass; a completed research report cannot close an unfinished build.
+foreign/missing artifacts interrupt the task. The lean worker uses the same read-only owned file snapshot for named project
+and hidden normal-chat workspaces; verification never creates a workspace.
+Native verification goals still have to pass; a completed research report cannot close an unfinished build.
 
 The producer records only safe digests/counts. Research checkpoints retain read
 proof across worker restoration. Worker finish notifies tools/coreai_task_jobs.php
