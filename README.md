@@ -10,7 +10,7 @@
 
 **TCI Cores are defaults, not an exclusive model requirement.** CoreAI supports other compatible Ollama models, including **language models from Hugging Face that have been installed through Ollama**. The owner can select installed models and grant access to individual models for other accounts. Model format, capabilities and permissions still matter. No separate application framework needs to be installed.
 
-**Current source version: `0.8.75`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
+**Current source version: `0.8.76`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
 
 **Animated chat companion:** Mara's OpenPet v2 Pet uses distinct work, waiting, review, completion, failure and interaction animations; tap to wave, double tap to jump, drag for directional movement, and (on desktop) move the pointer nearby for idle gaze. Other compatible Pet formats remain supported.
 
@@ -152,7 +152,8 @@ This is an inventory of **implemented, user-facing functions**, not a claim that
 - Use a custom Mara portrait plus additional account-specific reference images for identity consistency when generating Mara-related scenes.
 - Crop user and assistant avatars on touch devices; manage the chosen images and portraits in profile/personalization settings.
 - Let a vision-capable Mara inspect the generated PNGs and comment in her own words, using the established private media path.
-- Keep generated-image provenance/watermark behavior and account isolation; owner controls can disable generation.
+- Embed machine-readable IPTC/XMP provenance in each exported PNG. A small, readable lower-left **AI GENERATED / AI MODIFIED** disclosure (currently rendered in German) is separate from the STU logo. The image editor and image-tool chip let you declare deceptive-realistic or evidently creative depictions; clear remove/replace/add requests with an owned image attached directly in chat also receive the modified disclosure. Ordinary identity/style references for new scenes do not automatically mean an edit. Creative edits retain modified provenance without a blanket visible label.
+- Visible disclosure defaults support publication decisions under [AI Act Article 50](https://ai-act-service-desk.ec.europa.eu/en/ai-act/article-50); they are not a complete automatic legal/deepfake classifier. The publisher must assess the final image, audience and context. PNG metadata is editable and not a signed C2PA credential. A requested visible label or mandatory provenance failure withholds the output. Account isolation remains enforced; owner controls can disable generation.
 
 ### 6. Voice, read-aloud and video
 
@@ -189,7 +190,7 @@ This is an inventory of **implemented, user-facing functions**, not a claim that
 - Give guests configurable tool permissions and a server-enforced image allowance (default **three images per server day** when enabled).
 - Sign in securely with supported **passkeys/security keys, authenticator codes, e-mail codes and recovery codes**; inspect security history. Wrong second-factor codes are limited per account (10 in 15 minutes), and password reset sends at most one code per minute and three per hour for an account.
 - Use Lockdown mode, controlled sessions, account-wide sign-out and role-protected endpoints; uploads and generated files are access checked.
-- Configure **Web Push and/or e-mail notifications** for eligible long tasks, security events and owner update alerts.
+- Configure **Web Push and/or e-mail notifications** for eligible long tasks, security events and owner update alerts. All system e-mails, including security codes, password recovery and the owner test mail, use the STU corporate layout in CoreAI blue/gold, with an embedded logo and a complete plain-text alternative. Message content is escaped, confirmation URLs and leading-zero codes are preserved, and the footer uses the configured sender. No remote images or private studio contact signature are required.
 - Manage accounts, roles, limits, audit and operator functions through the separate **Admin Core**.
 - The owner controls server-wide **Appearance and welcome** under **Admin Core > Operations**: choose the Terra-Net login stage or classic centered login, preview it, and save a plain-text greeting for the existing chat start page. Blank restores the time/name greeting. Both layouts share current password, guest, registration, CAPTCHA, MFA, passkey and recovery handlers. The four start cards vary locally on each welcome entry, honor tool grants and language, and do not request a model response or create a chat until clicked/sent. Admins cannot change these owner defaults.
 - In **Admin Core > Operations > Maintenance**, owners and admins publish an application-wide system ticker, optionally with a server-side expiry. It remains visible on sign-in and during maintenance. The background is 70% opaque; reduced-motion users get stationary text. **End all logins** requires confirmation and can retain the issuing session. For maintenance, enable and save the maintenance gate first. Logout preserves saved work; server jobs may continue, while revoked clients lose access to private streams. Counts cover active registered sessions; legacy tokenless sessions are invalidated as well. Announcement expiry does not sign anyone out. Changes are audited; notices use no model calls.

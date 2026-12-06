@@ -263,8 +263,22 @@ m_test(str_contains($seen, "From: \"CoreAI: TCI Interface\" <coreai@example.test
 m_test(str_contains($seen, 'Subject: =?UTF-8?B?' . base64_encode('Mara hat geantwortet ✓') . "?=\r\n"), 'subject encoded (RFC 2047)');
 m_test((bool)preg_match('~\r\nDate: [A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} \+0000\r\n~', $seen)
   && (bool)preg_match('~\r\nMessage-ID: <[0-9a-f]{24}@example\.test>\r\n~', $seen), 'Date and Message-ID');
-m_test(str_contains($seen, "\r\n\r\nErste Zeile\r\n..Zeile mit Punkt\r\nLetzte Zeile\r\n.\r\nQUIT\r\n"), 'CRLF, dot-stuffing, end of data');
+m_test(str_contains($seen, "\r\n\r\nErste Zeile\r\n..Zeile mit Punkt\r\nLetzte Zeile\r\n--coreai_alt_")
+  && str_ends_with($seen, ".\r\nQUIT\r\n"), 'plain alternative: CRLF, dot-stuffing, end of data');
+m_test(str_contains($seen, 'Content-Type: multipart/related; type="multipart/alternative";')
+  && str_contains($seen, 'Content-Type: text/plain; charset=utf-8')
+  && str_contains($seen, 'Content-Type: text/html; charset=utf-8')
+  && str_contains($seen, 'Content-ID: <coreai-stu-logo>'), 'real SMTP delivers HTML, plain text and inline logo together');
 m_test(!preg_match("~[^\r]\n~", $seen), 'only CRLF line endings');
+$safeHtml = coreui_mail_html('<script>Title</script>', "Code: 001234\n\nhttps://coreai.example.test/reset?token=a%2Bb&next=%2Fapp\n<img src=x onerror=alert(1)>", 'Local Operator', 'support@example.test');
+m_test(!str_contains($safeHtml, '<script>') && !str_contains($safeHtml, '<img src=x')
+  && str_contains($safeHtml, '&lt;script&gt;Title&lt;/script&gt;')
+  && str_contains($safeHtml, 'Code: 001234')
+  && str_contains($safeHtml, 'href="https://coreai.example.test/reset?token=a%2Bb&amp;next=%2Fapp"'),
+  'HTML escapes message content and title, preserving exact security codes and confirmation URL');
+m_test(str_contains($safeHtml, 'Local Operator') && str_contains($safeHtml, 'mailto:support@example.test')
+  && !str_contains($safeHtml, 'kontakt@starlight-unit.de') && !str_contains($safeHtml, 'Stuttgarter Str.'),
+  'mail uses configured sender, not private or unrelated company contact data');
 
 $server = m_smtp_server('reject_rcpt', $log);
 m_test(m_code(static fn() => stu_send_mail('nobody@example.test', 'x', 'x', ['port' => $server[2]] + $cfg)) === 'smtp_unexpected_550', '550 becomes a code');

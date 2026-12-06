@@ -5730,6 +5730,7 @@ function ember_build_chat_prompt(
   // Idempotent: ist der Marker schon entfernt, liefert die Funktion '' zurueck.
   // 0.6.43: a tool chosen in the + menu ([[bild]], [[websuche]], [[recherche]]) leaves the text.
   $composerIntent = $channel === 'console' ? coreui_composer_intent_take($userMsg) : null;
+  $GLOBALS['COREUI_TURN_IMAGE_INTENT'] = $composerIntent;
   $attachBlock = ember_attachment_block($pdo, $userMsg, (int)($senderChar['user_id'] ?? 0));
 
   // Erst NACH dem Entfernen pruefen, sonst landet der Hex-String als Lore-Suchbegriff.
@@ -6111,6 +6112,12 @@ function ember_image_run_tool_reserved(PDO $pdo, int $uid, string $input, bool &
   $references = $GLOBALS['COREUI_TURN_IMAGE_REFERENCES'] ?? [];
   if (!is_array($references)) $references = [];
   $references = array_slice(array_values(array_unique($references)), 0, COREUI_IMAGE_MAX_REFERENCES);
+  $hasOwnedTurnReference = $references !== [];
+  $imageIntent = $GLOBALS['COREUI_TURN_IMAGE_INTENT'] ?? null;
+  if (in_array((string)($imageIntent['image_mode'] ?? ''), ['edit','edit-kreativ'], true)
+      && !$hasOwnedTurnReference) {
+    return ['ok'=>false, 'error'=>'reference_unavailable', 'detail'=>''];
+  }
   if ($references !== []) {
     // No file names, public URLs, account IDs or private UUIDs in the work view.
     coreui_work_record($pdo, 'tool', 'info', count($references) . ' Referenzbilder fuer die Generierung erkannt',
@@ -6133,12 +6140,12 @@ function ember_image_run_tool_reserved(PDO $pdo, int $uid, string $input, bool &
     coreui_work_record($pdo, 'tool', 'info', 'Portraet-Referenz ausgewaehlt',
       ['source'=>'image', 'reference_kind'=>$reference === 'default' ? 'canonical' : 'personal']);
   }
-  // Only the explicit image-editor workflow is classified as modification.
-  // Ordinary identity or style references still generate NEW images.
+  // The original turn, not FLUX's translated/paraphrased prompt, owns this
+  // choice. Only this turn's verified uploads can establish an actual edit;
+  // personalization and identity/style galleries still generate new images.
   $sourceRequest = (string)($GLOBALS['COREUI_TURN_USER_TEXT'] ?? '');
-  $editorFlow = $references !== []
-    && str_contains($sourceRequest, 'Erzeuge eine bearbeitete Version von Referenzbild 1, kein neues unabhängiges Motiv.');
-  $disclosure = coreui_image_disclosure_for_request($sourceRequest, $editorFlow);
+  $imagePolicy = coreui_image_output_policy($sourceRequest, $imageIntent,
+    $hasOwnedTurnReference, !empty($GLOBALS['COREUI_TURN_IMAGE_STYLE_ONLY']));
   $lastImageProgress = [];
   $result = coreui_image_generate($pdo, $uid, ember_character_id(), $request['prompt'], $request['size'],
     'ember_image_lease', 'ember_image_unlease',
@@ -6154,7 +6161,8 @@ function ember_image_run_tool_reserved(PDO $pdo, int $uid, string $input, bool &
         sse_send('image_preview', ['image' => $image, 'step' => (int)($job['step'] ?? 0), 'steps' => (int)($job['steps'] ?? 0)]);
       }
     }, $reference, $references,
-    !empty($GLOBALS['COREUI_TURN_IMAGE_STYLE_ONLY']) ? 'style' : null, $disclosure);
+    !empty($GLOBALS['COREUI_TURN_IMAGE_STYLE_ONLY']) ? 'style' : null,
+    $imagePolicy['visible_disclosure'], $imagePolicy['content_kind']);
   if (!empty($result['ok'])) {
     // A persisted image consumes one daily image; failures/cancel refund it.
     $saved = true;
@@ -6304,6 +6312,7 @@ function ember_generate_reply(
   unset($GLOBALS['COREUI_TURN_IMAGE_STYLE_ONLY']);
   // 0.6.43: a tool chosen in the + menu ([[bild]], [[websuche]], [[recherche]]) leaves the text.
   $composerIntent = $channel === 'console' ? coreui_composer_intent_take($userMsg) : null;
+  $GLOBALS['COREUI_TURN_IMAGE_INTENT'] = $composerIntent;
   // 0.7.38: Deep Research answers with a plan (api/deep_research_store.php); the browse worker
   // does the research after the countdown or Starten. Nothing else is prepared for this turn.
   if ($composerIntent !== null && ($composerIntent['tool'] ?? '') === 'deep' && $consoleUid > 0) {

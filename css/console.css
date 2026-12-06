@@ -4147,8 +4147,20 @@ audio.msg-image {
 }
 
 .composer-intent[hidden],
-.composer-intent-size[hidden] {
+.composer-intent-size[hidden],
+.composer-intent-depiction[hidden] {
   display: none;
+}
+
+.composer-intent-depiction {
+  min-width: 0;
+  max-width: 100%;
+  padding: 3px 4px;
+  border: 1px solid var(--line-strong);
+  background: var(--panel-solid, #fff);
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
 }
 
 .composer-intent-label {

@@ -3064,7 +3064,7 @@
     },
     // 0.6.62: Sora-style image edit requests reuse the EXISTING user upload pipeline,
     // server side account checks and one-at-a-time FLUX image tool. No new queue.
-    sendImageEdit: function (files, instruction, size) {
+    sendImageEdit: function (files, instruction, size, depiction) {
       if (!Array.isArray(files) || files.length < 1 || files.length > 2
           || typeof instruction !== 'string' || instruction.trim().length < 3
           || instruction.length > 1100) return 'invalid';
@@ -3082,11 +3082,12 @@
       if (inputEl && String(inputEl.value || '').trim()) return 'draft';
       if (attachmentSlotsUsed() > 0) return 'full';
       if (window.CoreAIComposerMenu) window.CoreAIComposerMenu.set(
-        'image', size === 'large' ? 'large' : 'normal', 1
+        'image', size === 'large' ? 'large' : 'normal', 1, null, depiction === 'creative' ? 'edit-kreativ' : 'edit'
       );
       var text = instruction.trim();
       if (!window.CoreAIComposerMenu) {
-        text = (size === 'large' ? '[[bild:gross]] ' : '[[bild]] ') + text;
+        text = '[[bild' + (size === 'large' ? ':gross' : '')
+          + (depiction === 'creative' ? ':edit-kreativ]] ' : ':edit]] ') + text;
       }
       setComposerText(text);
       pendingSendAfterUpload = {text:text, sessionId:ses ? String(ses.id) : '__draft__'};

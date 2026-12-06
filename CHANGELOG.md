@@ -1,5 +1,13 @@
 # CoreAI: TCI Interface
 
+## 0.8.76 - Cover direct-chat image edits and style system e-mails
+
+- Recognize clear content-edit requests with an owned current-turn image in chat, including removing an object, alongside the image editor. Preserve structured edit/depiction intent through sending, history and message editing; identity/style references alone remain new-image generation.
+- Render compact, readable KI GENERIERT / KI BEARBEITET text at the lower left, separate from the existing lower-right STU logo. Add deceptive-realistic/creative depiction choices to the image tool and editor. Keep actual modified provenance even when a creative edit has no visible disclosure. These defaults are not automatic legal certification or a universal deepfake classifier.
+- Save the disclosure in actual PNG pixels and IPTC/XMP metadata for viewing and downloading. Withhold an output if required visible disclosure or provenance cannot be embedded; preserve account isolation and the existing serial generation queue.
+- Apply the STU corporate mail layout in CoreAI blue/gold centrally to system mail, including the owner test. Deliver HTML plus exact plain text and an embedded local logo; escape content and preserve security codes/URLs without remote image loading or copying private company contact details.
+- Exercise actual PNG exports at 512/1024 pixels, missing-renderer/provenance failures, editor and composer mobile interactions, real local SMTP delivery, TLS rejection and an independent MIME decoder. Both deployment preflights retain their real image/composer/mail tests; the independent MIME parser is an additional CI-only test, requiring no host PHP outside Compose.
+
 ## 0.8.75 - Keep installed preflight independent of repository CI metadata
 
 - Separate installed runtime verification from repository-only workflow checks. Ordinary Compose/Native preflights keep validating required runtime files and registrations without reading `.github`, which the installer intentionally excludes.

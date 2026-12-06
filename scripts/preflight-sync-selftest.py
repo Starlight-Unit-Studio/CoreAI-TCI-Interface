@@ -27,6 +27,9 @@ CONTEXT_CONSUMER_TESTS = (
 
 )
 REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
+    "scripts/image-gen-selftest.php",
+    "scripts/composer-intent-selftest.php",
+    "scripts/mail-settings-selftest.php",
     "scripts/task-jobs-selftest.php",
     "scripts/task-jobs-worker-selftest.py",
     "scripts/task-goals-selftest.php",

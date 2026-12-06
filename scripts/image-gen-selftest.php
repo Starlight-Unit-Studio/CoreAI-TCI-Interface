@@ -627,10 +627,48 @@ foreach ([512, 1024] as $n) {
   img_gen_test(is_string($disclosed) && $disclosed !== $marked
     && coreui_image_png_size($disclosed) === [$n, $n],
     "AI modified disclosure is visibly rendered at {$n}px");
+  $visible = imagecreatefromstring($disclosed);
+  $scale = max(1, (int)round($n / 512));
+  $labelW = (imagefontwidth(2) * strlen('KI BEARBEITET') + 8) * $scale;
+  $labelH = (imagefontheight(2) + 4) * $scale;
+  $textPixels = $changedLeft = $changedElsewhere = 0;
+  for ($y = 0; $y < $n; $y++) {
+    for ($x = 0; $x < $n; $x++) {
+      $pixel = imagecolorat($visible, $x, $y);
+      if ($pixel === imagecolorat($im, $x, $y)) continue;
+      if ($x >= $margin && $x < $margin + $labelW
+          && $y >= $n - $margin - $labelH && $y < $n - $margin) {
+        $changedLeft++;
+        if (($pixel & 0xffffff) === 0xffffff) $textPixels++;
+      } else $changedElsewhere++;
+    }
+  }
+  img_gen_test($changedLeft > 400 * $scale && $textPixels > 50 * $scale && $changedElsewhere === 0,
+    "AI disclosure {$n}: compact readable lower-left text, logo and other pixels unchanged");
+  img_gen_test($labelW / $n < 0.19 && $labelH / $n < 0.04,
+    "AI disclosure {$n}: small consistent image footprint at both resolutions");
+  imagedestroy($visible);
   imagedestroy($gray);
   imagedestroy($im);
 }
 img_gen_test(coreui_image_watermark('no png') === null, 'invalid PNG cannot receive logo');
+$withoutGdCode = 'require "api/image_gen.php"; echo json_encode(['
+  . 'coreui_image_prepare_export(base64_decode("' . base64_encode($png) . '"), ["visible_disclosure"=>"modified"], []),'
+  . 'coreui_image_prepare_export("invalid PNG", ["visible_disclosure"=>"none"], [])]);';
+$withoutGd = proc_open([PHP_BINARY, '-n', '-r', $withoutGdCode],
+  [0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']], $withoutGdPipes, $root);
+img_gen_test(is_resource($withoutGd), 'isolated renderer failure probe starts');
+fclose($withoutGdPipes[0]);
+$withheld = json_decode(stream_get_contents($withoutGdPipes[1]), true);
+$withheldLog = stream_get_contents($withoutGdPipes[2]);
+fclose($withoutGdPipes[1]); fclose($withoutGdPipes[2]);
+img_gen_test(proc_close($withoutGd) === 0 && is_array($withheld) && count($withheld) === 2,
+  'isolated missing-GD and invalid-provenance probes complete');
+foreach ($withheld as $failure) {
+  img_gen_test(($failure['ok'] ?? true) === false && ($failure['error'] ?? '') === 'image_failed'
+    && !isset($failure['png']) && !isset($failure['uuid']), 'failed disclosure/provenance produces no export or public UUID');
+}
+img_gen_test(str_contains($withheldLog, 'output withheld'), 'failed disclosure has an actionable operator log');
 $markSource = (string)file_get_contents($root . '/api/image_gen.php');
 img_gen_test(str_contains($markSource, "'/images/watermark_logo.png'")
   && !str_contains($markSource, 'imagettftext(')
@@ -644,6 +682,60 @@ img_gen_test(coreui_image_disclosure_for_request('same face in a new cafe') === 
   && coreui_image_disclosure_for_request('Deepfake video frame with a politician') === 'generated'
   && coreui_image_disclosure_for_request('Any message', true) === 'modified',
   'Visible disclosure is conditional on actual editor route or explicit deepfake label');
+
+$modified = ['content_kind'=>'modified','visible_disclosure'=>'modified'];
+$generated = ['content_kind'=>'generated','visible_disclosure'=>'none'];
+foreach ([
+  'Kannst du den Stuhl vor dem Tisch entfernen?',
+  'Entferne bitte den Stuhl aus diesem Foto.',
+  'Please remove the chair in front of the desk.',
+  'Ersetze das Auto im Foto durch ein Fahrrad.',
+  'Retuschiere den Mülleimer weg.',
+  'Füge dem Foto einen Stuhl hinzu.',
+] as $editRequest) {
+  img_gen_test(coreui_image_output_policy($editRequest, null, true) === $modified,
+    'Direct chat content edits receive modified provenance and visible disclosure');
+  img_gen_test(coreui_image_output_policy($editRequest, null, false) === $generated,
+    'Text without an owned current-turn reference cannot invent a modified source');
+}
+foreach (['Same face in a new cafe', 'Mara on a spaceship', 'Korrigiere nur die Helligkeit',
+    'Bitte nichts entfernen', 'Bitte den Stuhl nicht entfernen', 'remove nothing'] as $requestText) {
+  img_gen_test(coreui_image_output_policy($requestText, null, true) === $generated,
+    'No blanket visible label for new scenes, standard correction requests or negated edits');
+}
+img_gen_test(coreui_image_output_policy('Remove the chair', null, true, true) === $generated,
+  'A style-only attachment never becomes a photo-edit disclosure');
+img_gen_test(coreui_image_output_policy('Changed editor wording', ['tool'=>'image','image_mode'=>'edit'], true) === $modified,
+  'Structured editor intent works independently of its translated instruction');
+img_gen_test(coreui_image_output_policy('Changed editor wording', ['tool'=>'image','image_mode'=>'edit'], false) === $generated,
+  'Structured edit still requires the actual current-turn reference');
+img_gen_test(coreui_image_output_policy('Remove the chair', ['tool'=>'image','image_mode'=>'edit-kreativ'], true)
+    === ['content_kind'=>'modified','visible_disclosure'=>'none']
+  && coreui_image_output_policy('Remove the chair', ['tool'=>'image','image_mode'=>'kreativ'], true)
+    === ['content_kind'=>'modified','visible_disclosure'=>'none'],
+  'Creative depiction suppresses visible disclosure without falsifying modified provenance');
+img_gen_test(coreui_image_output_policy('A realistic scene', ['tool'=>'image','image_mode'=>'real'], false)
+    === ['content_kind'=>'generated','visible_disclosure'=>'generated'],
+  'A declared deceptive-realistic new image carries generated disclosure');
+
+// Store actual service outputs in both disclosure modes. Metadata and badge
+// must live in the exported PNG, not merely in a chat/viewer overlay.
+foreach (['modified','generated'] as $kind) {
+  $http = $fake([['GET','/health',$ready],
+    ['POST','/jobs',[202,['ok'=>true,'job'=>$job('done','done',4)[1]['job']],'']],
+    ['GET','/jobs/' . $jobId . '/image',[200,null,$png]]]);
+  $made = coreui_image_generate($pdo, 5, 'ember', 'A test scene', 'normal',
+    $lease, $unlease, static function (): void {}, $never, $http, null, null, [], null, $kind, $kind);
+  img_gen_test(!empty($made['ok']), 'Disclosed image is stored through the real generator');
+  $export = (string)file_get_contents($tmp . '/images/' . $made['uuid'] . '.png');
+  $exportPixels = imagecreatefromstring($export);
+  $expectedPixels = imagecreatefromstring((string)coreui_image_watermark($png, $kind));
+  img_gen_test(imagecolorat($exportPixels, 20, 490) === imagecolorat($expectedPixels, 20, 490)
+    && str_contains($export, '<coreai:VisibleDisclosure>' . $kind . '</coreai:VisibleDisclosure>')
+    && str_contains($export, $kind === 'modified' ? COREUI_IMAGE_AI_EDITED_SOURCE_TYPE : COREUI_IMAGE_AI_SOURCE_TYPE),
+    'Saved/exported pixels and IPTC/XMP match the visible disclosure');
+  imagedestroy($exportPixels); imagedestroy($expectedPixels);
+}
 
 $edited = coreui_image_provenance(['content_kind'=>'modified','visible_disclosure'=>'modified',
   'width'=>512, 'height'=>512], $registry);

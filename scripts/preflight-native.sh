@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.75: installed runtime contracts separated from repository-only CI checks.
+# CoreAI: TCI Interface 0.8.76: direct-chat image disclosure and branded HTML email regression checks.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -138,6 +138,7 @@ UI_FILES=(
   scripts/notifications-selftest.php
   scripts/notifications-ui-selftest.cjs
   api/mail_settings.php
+  api/mail_template.php
   js/coreui-admin-mail.js
   scripts/mail-settings-selftest.php
   scripts/admin-mail-ui-selftest.cjs
@@ -1463,7 +1464,7 @@ if command -v php >/dev/null 2>&1; then
   # 0.6.82: E-Mail-Versand (SMTP) in Admin Core: input checks, sealed password, a real SMTP session.
   mail_settings_test=''
   if mail_settings_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/mail-settings-selftest.php" 2>&1)"; then
-    ok 'Email delivery: inputs, encrypted password, server-configuration precedence and SMTP session verified.'
+    ok 'Email delivery: safe branded HTML, plain text, inline logo, exact codes, encrypted password and SMTP session verified.'
   else
     fail "Email delivery-self-test: ${mail_settings_test:-Unknown error}"
   fi

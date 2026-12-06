@@ -1,4 +1,15 @@
 COREAI: TCI INTERFACE // CURRENT WORK STATUS 06.12.2026
+Source version: 0.8.76; base main: 0.8.75 (PR #446).
+Direct-chat photo edits now receive actual PNG disclosure/provenance; compact
+lower-left labels and explicit creative/deceptive-realistic image intent.
+All system mail uses corporate layout in CoreAI colours, HTML/plain alternatives
+and an embedded logo, with existing SMTP security and configured sender.
+Record: docs/UEBERGABEPROTOKOLL_0_8_76.txt.
+The operator reports 0.8.75 runs. New .76 target-host preflight/image/mail live
+acceptance remains pending; local/CI tests are not production acceptance.
+#374 and #425 retain their documented remaining scope/acceptance.
+--- PREVIOUS STATE ---
+COREAI: TCI INTERFACE // CURRENT WORK STATUS 06.12.2026
 Source version: 0.8.75; base main: 0.8.74 (PR #445).
 Fix the host preflight requiring a .github workflow excluded by setup.sh.
 Default runtime verification and explicit CI verification are separate; an

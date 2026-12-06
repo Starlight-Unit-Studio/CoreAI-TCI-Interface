@@ -318,7 +318,7 @@ $app = $read('js/console-app.js');
 // single-line session assertion incorrectly rejected its valid voice route.
 // Verify BOTH existing and unsaved channels, including the auto-send handoff.
 $voiceStart = strpos($app, '    sendVoice: function (file) {');
-$voiceEnd = $voiceStart === false ? false : strpos($app, '    sendImageEdit: function (files, instruction, size) {', $voiceStart);
+$voiceEnd = $voiceStart === false ? false : strpos($app, '    sendImageEdit: function (', $voiceStart);
 $voicePath = ($voiceStart !== false && $voiceEnd !== false)
   ? substr($app, $voiceStart, $voiceEnd - $voiceStart) : '';
 $handoffStart = strpos($app, '  function sendAfterCompletedUpload() {');
