@@ -56,7 +56,8 @@ function coreui_context_runtime(string $model, ?int $selected = null): array {
 
 /** Safe numeric metadata for the exact call; never include prompts, paths or credentials. */
 function coreui_context_call_meta(array $caps): array {
-  return ['context_window'=>$caps['effective_tokens'] ?? 0,
+  return ['call_model'=>$caps['runtime'] === 'external' ? 'extern:' . $caps['model'] : (string)$caps['model'],
+    'context_window'=>$caps['effective_tokens'] ?? 0,
     'context_identity'=>(string)$caps['identity'], 'context_source'=>(string)($caps['effective_source'] ?? ''),
     'provider'=>(string)$caps['runtime']];
 }

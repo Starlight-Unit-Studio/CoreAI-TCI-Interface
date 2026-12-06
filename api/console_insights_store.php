@@ -38,7 +38,7 @@ function coreui_insights_usage(PDO $pdo, int $uid, string $sessionId): ?array {
       'context_tokens'=>(int)($meta['context_window'] ?? $meta['context_tokens'] ?? 0) ?: null,
       'context_identity'=>(string)($meta['context_identity'] ?? ''),
       'provider'=>(string)($meta['provider'] ?? ''),
-      'model'=>(string)($meta['model'] ?? ''),
+      'model'=>(string)($meta['call_model'] ?? $meta['model'] ?? ''),
       'time'=>(int)($row['unix_time'] ?? 0) > 0 ? gmdate('c', (int)$row['unix_time']) : '',
     ];
   }

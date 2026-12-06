@@ -224,9 +224,10 @@ vm.runInNewContext(source, sandbox);
   await switched.refresh('sessionEEEE5'); sandbox.window.fetch = realFetch;
   assert(switchedAside.textContent.includes('Externer API-Anbieter') && switchedAside.textContent.includes('Betreiberangabe'));
   assert(!switchedAside.textContent.includes('% genutzt'), 'no denominator borrowed from another Core');
-  switched.observe({meta:{model:'extern:known-core',provider:'external',context_window:130123,
+  switched.observe({meta:{model:'local-placeholder',call_model:'extern:known-core',provider:'external',context_window:130123,
     context_identity:'external:fixture:known-core',context_source:'owner',prompt_eval_count:65000,eval_count:61}});
   assert(switchedAside.textContent.includes('130.123 Tokens') && switchedAside.textContent.includes('% genutzt'), 'known external capacity belongs to its actual call');
+  assert(switchedAside.textContent.includes('extern:known-core') && !switchedAside.textContent.includes('local-placeholder'), 'synchronous call model wins over a local diagnostic placeholder');
   switched.observe({meta:{model:'extern:unknown-core',provider:'external',context_window:0,prompt_eval_count:1000,eval_count:100}});
   assert(switchedAside.textContent.includes('Kontextfensterunbekannt') && !switchedAside.textContent.includes('% genutzt'), 'unknown next call clears the previous capacity');
 

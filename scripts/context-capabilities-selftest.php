@@ -110,9 +110,9 @@ $GLOBALS['COREUI_AI_RUNTIME_SETTINGS']['external']['context_tokens'] = 200000000
 capability_test(ember_context_budget_window('fixture:latest') === 200000000
   && !isset(ember_ollama_known_good_options('fixture:latest')['num_ctx']), 'external declaration drives budgets without local tuning');
 $meta = coreui_work_safe_meta(coreui_context_call_meta(ember_context_capabilities('fixture:latest'))
-  + ['model'=>'extern:external@2026+test','prompt_eval_count'=>123456789]);
+  + ['model'=>'local-placeholder','prompt_eval_count'=>123456789]);
 capability_test($meta['context_window'] === 200000000 && $meta['prompt_eval_count'] === 123456789
-  && $meta['model'] === 'extern:external@2026+test' && str_starts_with($meta['context_identity'], 'external:'),
+  && $meta['call_model'] === 'extern:external@2026+test' && str_starts_with($meta['context_identity'], 'external:'),
   'recorded call identity and large usage remain exact and sanitized');
 $provider = ['model'=>'external@2026+test','base_url'=>'https://provider.example.test/v1'];
 $snapshot = json_encode(ember_context_capabilities('fixture:latest'));

@@ -371,7 +371,8 @@
     function observe(event) {
       if (!event || !event.meta) return;
       var meta = event.meta;
-      if (meta.model && state.live.model !== String(meta.model)) state.live = {model:String(meta.model)};
+      var callModel = meta.call_model || meta.model;
+      if (callModel && state.live.model !== String(callModel)) state.live = {model:String(callModel)};
       if (meta.provider) state.live.provider = String(meta.provider);
       if (Object.prototype.hasOwnProperty.call(meta, 'context_window')) state.live.context_window = Number(meta.context_window) || null;
       if (meta.context_source) state.live.context_source = String(meta.context_source);
@@ -380,7 +381,7 @@
           prompt_tokens:Number(meta.prompt_eval_count),
           output_tokens:Number(meta.eval_count) || 0,
           context_tokens:Number(meta.context_window || meta.context_tokens) || 0,
-          model:String(meta.model || ''), context_identity:String(meta.context_identity || '')
+          model:String(callModel || ''), context_identity:String(meta.context_identity || '')
         };
       }
       render();
