@@ -14,7 +14,7 @@ Diese Roadmap ordnet die Anforderungen in **30 abschließbare Arbeitspakete** un
 
 Source baseline: **0.8.69**. The dated milestone tables below retain their historical planning context; current implemented behavior is documented in [README.md](README.md) and [CHANGELOG.md](CHANGELOG.md).
 
-1. [#425: Context capabilities and budgets](https://github.com/Starlight-Unit-Studio/CoreAI-TCI-Interface/issues/425): keep the accepted 4K–10M selector; finish model/provider capacity, effective-budget and display consistency.
+1. [#425: Context capabilities and budgets](https://github.com/Starlight-Unit-Studio/CoreAI-TCI-Interface/issues/425): source implementation and automated acceptance delivered in 0.8.71. Preserve the accepted thirteen context choices and add exact model sizes; provider budgets, per-call usage and frozen research snapshots share the same facts. Target-host preflight and operator live acceptance remain separate.
 2. [#374: Durable task orchestration](https://github.com/Starlight-Unit-Studio/CoreAI-TCI-Interface/issues/374): common workflow adapters, verified goals and restart/cancellation/provider-failure acceptance.
 3. [#25: Browser write workflows](https://github.com/Starlight-Unit-Studio/CoreAI-TCI-Interface/issues/25): deterministic editing/upload/preview, authorized submissions and duplicate-effect protection. Sign-in, saved sessions and human handoff are existing foundations.
 4. [#389: Legal assistance](https://github.com/Starlight-Unit-Studio/CoreAI-TCI-Interface/issues/389): Germany/EU, USA and further jurisdictions, with official sources, document workflows and explicit quality acceptance.

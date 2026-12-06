@@ -224,5 +224,21 @@ function context(model, extra) {
   assert.equal(big.value(), 1048576, '1M selectable');
   assert.equal(wide.output.textContent, '1M');
 
+  // Server adds an exact non-power maximum and a synthetic size above 10M, without auto-selecting either.
+  big.apply(null, STOPS_10M, true);
+  const exactLoad = big.load('fixture:huge');
+  wideAnswer({ok:true, context:context('fixture:huge', {choices:STOPS_10M.concat([130123,200000000]).sort((a,b)=>a-b),
+    trained_context:200000000, default_context:8192, stops:[]})});
+  await exactLoad;
+  assert.equal(big.value(), null, 'metadata never selects the maximum');
+  const exactButton = wide.stops.all('ctx-stop-button').find(b => b.children[0].textContent === '130.123');
+  assert(exactButton, 'exact non-power choice is legible');
+  wide.useDefault.checked = false; wide.useDefault.handlers.change();
+  exactButton.handlers.click();
+  assert.equal(big.value(), 130123, 'exact maximum selectable without rounding');
+  const hugeButton = wide.stops.all('ctx-stop-button').find(b => b.children[0].textContent === '200.000.000');
+  hugeButton.handlers.click();
+  assert.equal(big.value(), 200000000, 'larger model metadata has no arbitrary 10M ceiling');
+
   console.log('CoreAI KI-Profil slider: stops 4K to 10M, guide values, default, cloud, model switch OK');
 })().catch(error => { console.error(error); process.exit(1); });

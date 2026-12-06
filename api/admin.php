@@ -780,6 +780,16 @@ if ($action === 'external_api_save') {
     if (!in_array($name, $clean, true)) $clean[] = $name;
   }
   if (count($clean) > COREUI_PROVIDER_MODELS_MAX) stu_json(['ok' => false, 'error' => 'external_models_too_many', 'max' => COREUI_PROVIDER_MODELS_MAX], 400);
+  $oldExternal = coreui_ai_external_capability($pdo);
+  $contexts = $body['contexts'] ?? ((string)$oldExternal['base_url'] === $baseUrl ? $oldExternal['contexts'] : []);
+  if (!is_array($contexts)) stu_json(['ok'=>false, 'error'=>'external_context_invalid'], 400);
+  foreach ($contexts as $contextModel => $tokens) {
+    if (!in_array($contextModel, $clean, true) || coreui_context_tokens($tokens) === null) {
+      stu_json(['ok'=>false, 'error'=>'external_context_invalid'], 400);
+    }
+  }
+  $contexts = coreui_provider_contexts($contexts, $clean);
+  stu_app_setting_set($pdo, 'external_api_contexts', (string)json_encode($contexts, JSON_UNESCAPED_SLASHES));
   stu_app_setting_set($pdo, 'external_api_enabled', $enabled);
   stu_app_setting_set($pdo, 'external_api_label', $label !== '' ? $label : COREUI_PROVIDER_LABEL_DEFAULT);
   stu_app_setting_set($pdo, 'external_api_base_url', $baseUrl);

@@ -149,13 +149,13 @@ function coreui_dr_steps(array $row): array {
 }
 
 function coreui_dr_create(PDO $pdo, int $uid, string $sessionId, string $query, array $plan,
-                          ?string $model = null, ?int $numCtx = null, int $autostart = COREUI_DR_AUTOSTART_SECONDS): int {
+                          ?string $model = null, ?int $numCtx = null, int $autostart = COREUI_DR_AUTOSTART_SECONDS, ?array $context = null): int {
   $st = $pdo->prepare(
-    "INSERT INTO stu_deep_research_runs (user_id, session_id, status, query, title, plan_json, model, num_ctx, autostart_at)
-     VALUES (?, ?, 'planned', ?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? SECOND))"
+    "INSERT INTO stu_deep_research_runs (user_id, session_id, status, query, title, plan_json, model, num_ctx, autostart_at, context_json)
+     VALUES (?, ?, 'planned', ?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? SECOND), ?)"
   );
   $st->execute([$uid, $sessionId, $query, (string)$plan['title'],
-    json_encode(array_values($plan['steps']), JSON_UNESCAPED_UNICODE), $model, $numCtx, max(5, $autostart)]);
+    json_encode(array_values($plan['steps']), JSON_UNESCAPED_UNICODE), $model, $numCtx, max(5, $autostart), $context !== null ? json_encode($context, JSON_UNESCAPED_SLASHES) : null]);
   return (int)$pdo->lastInsertId();
 }
 
@@ -345,11 +345,12 @@ function coreui_dr_reply(PDO $pdo, int $uid, string $sessionId, string $userMsg,
   if ($plan === null) $plan = $previous !== null ? ['title' => $previous['title'], 'steps' => $previous['steps']] : coreui_dr_fallback_plan($query);
   $model = function_exists('ember_model') ? ember_model() : null;
   $numCtx = ($model !== null && function_exists('ember_profile_num_ctx')) ? ember_profile_num_ctx($model) : null;
+  $context = $model !== null && function_exists('coreui_context_runtime') ? coreui_context_runtime($model, $numCtx) : null;
   if (function_exists('coreui_provider_job_choice')) {
     $model = coreui_provider_job_choice($model);
     if ($model !== null && coreui_provider_is_choice($model)) $numCtx = null;
   }
-  $id = coreui_dr_create($pdo, $uid, $sessionId, $previous !== null ? (string)$previous['query'] : $query, $plan, $model, $numCtx);
+  $id = coreui_dr_create($pdo, $uid, $sessionId, $previous !== null ? (string)$previous['query'] : $query, $plan, $model, $numCtx, COREUI_DR_AUTOSTART_SECONDS, $context);
   if ($previous !== null) coreui_dr_replace($pdo, $uid, $editId);
   return coreui_dr_reply_text($id, (string)$plan['title']);
 }

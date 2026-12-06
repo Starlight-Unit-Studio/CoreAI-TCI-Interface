@@ -60,6 +60,13 @@ jobs:
           php -l api/console_browse_stream.php
           php -l api/auth.php
           php -l api/appearance_store.php
+          php scripts/context-capabilities-selftest.php
+          php scripts/ai-context-selftest.php
+          php scripts/context-budget-selftest.php
+          php scripts/insights-selftest.php
+          php scripts/user-policy-selftest.php
+          node scripts/context-slider-ui-selftest.cjs
+          node scripts/insights-ui-selftest.cjs
           php scripts/appearance-selftest.php
           node scripts/welcome-composer-ui-selftest.cjs
           php -l api/console_document_tools.php

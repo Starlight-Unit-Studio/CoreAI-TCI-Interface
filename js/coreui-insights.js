@@ -10,9 +10,9 @@
     {id:'tools', label:'Werkzeuge', icon:'⌁'},
     {id:'project', label:'Projekt', icon:'▤'}
   ];
-  var SOURCES = {
+  var SOURCES = {owner:'Betreiberangabe', serving:'Ollama-Serving-Metadaten', request:'Anfrageeinstellung',
     loaded:'geladener Core', modelfile:'Modelfile', profile:'KI-Profil',
-    remembered:'zuletzt gemessen', 'default':'Ollama-Standard'
+    remembered:'zuletzt gemessen'
   };
   var STORAGE_KEY = 'coreai.insights.open';
 
@@ -85,30 +85,32 @@
     function core() {
       var data = state.data && state.data.core ? state.data.core : {};
       var model = state.live.model || data.model || '';
-      var cloud = /(?:^|[:._-])cloud(?:$|[:._-])/i.test(model) || data.runtime === 'cloud';
-      var windowSize = cloud ? null : (state.live.context_tokens || data.context_tokens || null);
-      var profile = data.context_source === 'profile';
-      return {model:model, cloud:cloud, windowSize:windowSize,
-        source:profile ? 'profile' : (state.live.context_tokens ? 'loaded' : data.context_source),
-        loaded:cloud ? null : (Number(data.context_loaded) || null),
-        thinking:data.thinking !== false};
+      var same = !state.live.model || state.live.model === data.model;
+      var runtime = state.live.provider || (same ? data.runtime : '') || (/^extern:/.test(model) ? 'external'
+        : /(?:^|[:._-])cloud(?:$|[:._-])/i.test(model) ? 'cloud' : 'local');
+      if (runtime === 'ollama') runtime = 'local';
+      var caps = same ? (data.capabilities || {}) : {};
+      var windowSize = Object.prototype.hasOwnProperty.call(state.live, 'context_window') ? state.live.context_window
+        : same ? data.context_tokens : null;
+      return {model:model, runtime:runtime, windowSize:windowSize, caps:caps,
+        source:state.live.context_source || (same ? data.context_source : null),
+        loaded:same ? (Number(data.context_loaded) || null) : null, thinking:data.thinking !== false};
     }
 
     function renderCore(body) {
       var info = core();
-      if (!info.model) {
-        body.appendChild(el('p', 'insight-empty', 'Lade Core-Status ...'));
-        return;
-      }
+      if (!info.model) { body.appendChild(el('p', 'insight-empty', 'Lade Core-Status ...')); return; }
       rows(body, [
-        // 0.5.76: TCI name like in the Core chip; technical names are in its legend.
         ['Core', root.CoreUICoreMode && typeof root.CoreUICoreMode.label === 'function'
           ? root.CoreUICoreMode.label(info.model) : info.model],
-        ['Ausführung', info.cloud ? 'Cloud über Ollama' : 'Lokal über Ollama'],
-        ['Kontextfenster', info.cloud ? 'vom Cloud-Anbieter'
-          : count(info.windowSize) + ' Tokens' + (SOURCES[info.source] ? ' · ' + SOURCES[info.source] : '')],
-        info.loaded && info.windowSize && info.loaded !== Number(info.windowSize)
-          ? ['Von Ollama geladen', count(info.loaded) + ' Tokens · wechselt mit der nächsten Anfrage'] : null,
+        ['Ausführung', info.runtime === 'external' ? 'Externer API-Anbieter'
+          : info.runtime === 'cloud' ? 'Cloud über Ollama' : 'Lokal über Ollama'],
+        ['Kontextfenster', info.windowSize ? count(info.windowSize) + ' Tokens'
+          + (SOURCES[info.source] ? ' · ' + SOURCES[info.source] : '') : 'unbekannt'],
+        info.caps.trained_tokens ? ['Trainingsfenster', count(info.caps.trained_tokens) + ' Tokens'] : null,
+        info.caps.configured_tokens ? ['Im Modelfile eingestellt', count(info.caps.configured_tokens) + ' Tokens'] : null,
+        info.loaded ? ['Von Ollama geladen', count(info.loaded) + ' Tokens'
+          + (info.windowSize && info.loaded !== Number(info.windowSize) ? ' · wechselt mit der nächsten Anfrage' : '')] : null,
         ['Denkmodus', info.thinking ? 'an' : 'aus'],
         state.data && state.data.session_title ? ['Sitzung', state.data.session_title] : null
       ]);
@@ -122,8 +124,8 @@
       }
       var prompt = Number(usage.prompt_tokens) || 0;
       var output = Number(usage.output_tokens) || 0;
-      var info = core();
-      var windowSize = info.cloud ? 0 : (Number(usage.context_tokens) || Number(info.windowSize) || 0);
+      // Capacity belongs to this recorded call, never to the currently selected Core.
+      var windowSize = Number(usage.context_tokens) || 0;
       if (windowSize > 0) {
         var used = Math.min(windowSize, prompt + output);
         var percent = Math.round(used / windowSize * 1000) / 10;
@@ -155,8 +157,8 @@
         });
       body.appendChild(legend);
       body.appendChild(el('p', 'insight-note', windowSize > 0
-        ? 'Stand der letzten Core-Antwort in dieser Sitzung.'
-        : 'Stand der letzten Core-Antwort. Das Fenster bestimmt der Cloud-Anbieter.'));
+        ? 'Stand der letzten Core-Antwort in dieser Sitzung.' + (usage.model ? ' Core: ' + usage.model : '')
+        : 'Stand der letzten Core-Antwort. Kontextfenster unbekannt.'));
     }
 
     function renderTools(body) {
@@ -369,13 +371,17 @@
     function observe(event) {
       if (!event || !event.meta) return;
       var meta = event.meta;
-      if (meta.model) state.live.model = String(meta.model);
-      if (Number(meta.context_tokens) > 0) state.live.context_tokens = Number(meta.context_tokens);
+      var callModel = meta.call_model || meta.model;
+      if (callModel && state.live.model !== String(callModel)) state.live = {model:String(callModel)};
+      if (meta.provider) state.live.provider = String(meta.provider);
+      if (Object.prototype.hasOwnProperty.call(meta, 'context_window')) state.live.context_window = Number(meta.context_window) || null;
+      if (meta.context_source) state.live.context_source = String(meta.context_source);
       if (Number(meta.prompt_eval_count) > 0) {
         state.live.usage = {
           prompt_tokens:Number(meta.prompt_eval_count),
           output_tokens:Number(meta.eval_count) || 0,
-          context_tokens:Number(meta.context_tokens) || 0
+          context_tokens:Number(meta.context_window || meta.context_tokens) || 0,
+          model:String(callModel || ''), context_identity:String(meta.context_identity || '')
         };
       }
       render();

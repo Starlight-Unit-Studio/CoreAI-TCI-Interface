@@ -162,7 +162,7 @@ vm.runInNewContext(source, sandbox);
 
   // Cloud models: the provider owns the window, no invented percentage.
   insights.observe({meta:{model:'gpt-oss:120b-cloud', prompt_eval_count:'900', eval_count:'100'}});
-  assert(aside.textContent.includes('Cloud über Ollama') && aside.textContent.includes('vom Cloud-Anbieter'));
+  assert(aside.textContent.includes('Cloud über Ollama') && aside.textContent.includes('unbekannt'));
   assert(!aside.textContent.includes('% genutzt'), 'no percentage for a cloud window');
 
   // Collapsing a box is remembered per viewer.
@@ -214,6 +214,22 @@ vm.runInNewContext(source, sandbox);
   profile.observe({meta:{model:'ember-coreui:latest', context_tokens:'32768', prompt_eval_count:'30000',
     eval_count:'2768'}});
   assert(profileAside.textContent.includes('32.768 Tokens · KI-Profil'), 'a full profile window keeps its source');
+
+  // The selected Core's capacity cannot be combined with a different previous response.
+  const switchedAside = new Element('aside');
+  sandbox.window.fetch = () => Promise.resolve({json: () => Promise.resolve({ok:true, session_id:'sessionEEEE5',
+    core:{model:'extern:new-core',runtime:'external',context_tokens:200000000,context_source:'owner'},
+    usage:{model:'old-core',prompt_tokens:1000,output_tokens:100,context_tokens:null},tools:[],files:[]})});
+  const switched = sandbox.window.CoreUIInsights.create({aside:switchedAside, apiBase:'/coreai/api'});
+  await switched.refresh('sessionEEEE5'); sandbox.window.fetch = realFetch;
+  assert(switchedAside.textContent.includes('Externer API-Anbieter') && switchedAside.textContent.includes('Betreiberangabe'));
+  assert(!switchedAside.textContent.includes('% genutzt'), 'no denominator borrowed from another Core');
+  switched.observe({meta:{model:'local-placeholder',call_model:'extern:known-core',provider:'external',context_window:130123,
+    context_identity:'external:fixture:known-core',context_source:'owner',prompt_eval_count:65000,eval_count:61}});
+  assert(switchedAside.textContent.includes('130.123 Tokens') && switchedAside.textContent.includes('% genutzt'), 'known external capacity belongs to its actual call');
+  assert(switchedAside.textContent.includes('extern:known-core') && !switchedAside.textContent.includes('local-placeholder'), 'synchronous call model wins over a local diagnostic placeholder');
+  switched.observe({meta:{model:'extern:unknown-core',provider:'external',context_window:0,prompt_eval_count:1000,eval_count:100}});
+  assert(switchedAside.textContent.includes('Kontextfensterunbekannt') && !switchedAside.textContent.includes('% genutzt'), 'unknown next call clears the previous capacity');
 
   console.log('CoreAI info boxes: Core, Kontext, Werkzeuge, Projekt, chips and live usage OK');
 })().catch(error => { console.error(error); process.exit(1); });

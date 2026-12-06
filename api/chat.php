@@ -634,21 +634,14 @@ function ember_num_predict_for_model(string $model): int {
 }
 
 function ember_num_ctx(): int {
-  // v1.1.1.93 BUGFIX: min(8192) klemmte die konfigurierten 16384 (Config UND Modelfile)
-  // auf die Haelfte. Folge: Prompt + Thinking + Antwort passten bei Anhaengen nicht mehr
-  // ins Fenster, die Generierung brach mitten in der Denkphase ab.
-  // Achtung: es gab einen ZWEITEN Deckel in ember_num_ctx_for_model() -- gleiches
-  // Doppelclamp-Muster wie beim num_predict-Bug aus v1.1.1.57. Beide sind geoeffnet.
-  // 32k bleibt der konservative CoreAI: TCI Interface-Standard fuer lokale Gemma-4-Varianten.
-  $n = (int)ember_cfg('STU_EMBER_NUM_CTX', 16384);
-  return max(512, min(65536, $n));
+  // Optional operator tuning keeps its explicit value, within shared storage bounds.
+  $n = coreui_context_tokens(ember_cfg('STU_EMBER_NUM_CTX', 16384)) ?? 16384;
+  $limit = coreui_context_operator_limit();
+  return $limit !== null ? min($n, $limit) : $n;
 }
 
 function ember_num_ctx_for_model(string $model): int {
-  // v1.1.1.93: zweiter Deckel entfernt (siehe ember_num_ctx). Gemma 4 traegt
-  // laut Modelfile 16384; der konfigurierte Wert entscheidet jetzt wirklich.
-  $n = ember_num_ctx();
-  return max(512, min(65536, $n));
+  return ember_num_ctx();
 }
 
 function ember_timeout(): int {
@@ -2879,6 +2872,7 @@ function ember_browse_ensure_schema(PDO $pdo): void {
       // 0.5.77: the worker browses with the Core (and window) the user chats with.
       "ALTER TABLE stu_ember_browse_jobs ADD COLUMN IF NOT EXISTS model VARCHAR(160) NULL",
       "ALTER TABLE stu_ember_browse_jobs ADD COLUMN IF NOT EXISTS num_ctx INT NULL",
+      "ALTER TABLE stu_ember_browse_jobs ADD COLUMN IF NOT EXISTS context_json TEXT NULL",
     ] as $ddl) {
       try { $pdo->exec($ddl); } catch (Throwable $e) {}
     }
@@ -2943,6 +2937,7 @@ function ember_browse_enqueue(
   // so the worker never loads a second Core next to the one in use.
   $model = ember_model();
   $numCtx = ember_profile_num_ctx($model);
+  $contextJson = json_encode(coreui_context_runtime($model, $numCtx), JSON_UNESCAPED_SLASHES);
   $model = coreui_provider_job_choice($model);
   if (coreui_provider_is_choice($model)) $numCtx = null;
   // 0.6.22: an https address in the goal is where the worker starts (it checks it again).
@@ -2951,20 +2946,13 @@ function ember_browse_enqueue(
     try {
       $st = $pdo->prepare(
         "INSERT INTO stu_ember_browse_jobs
-           (status, goal, start_url, channel, recipient_uid, session_id, trigger_message_id, trigger_user_id, max_steps, model, num_ctx)
-         VALUES ('queued', ?, ?, ?, ?, ?, ?, ?, 12, ?, ?)"
+           (status, goal, start_url, channel, recipient_uid, session_id, trigger_message_id, trigger_user_id, max_steps, model, num_ctx, context_json)
+         VALUES ('queued', ?, ?, ?, ?, ?, ?, ?, 12, ?, ?, ?)"
       );
-      $st->execute([$goal, $startUrl, $ch, $recipientUid, $sessionId, $triggerMessageId, $triggerUid, $model, $numCtx]);
+      $st->execute([$goal, $startUrl, $ch, $recipientUid, $sessionId, $triggerMessageId, $triggerUid, $model, $numCtx, $contextJson]);
     } catch (Throwable $eColumns) {
-      // Legacy local jobs may fall back; an external job must never lose its provider.
-      if (coreui_provider_is_choice($model)) throw $eColumns;
-      // Table without the 0.5.77 columns: the worker falls back to STU_EMBER_MODEL.
-      $st = $pdo->prepare(
-        "INSERT INTO stu_ember_browse_jobs
-           (status, goal, channel, recipient_uid, session_id, trigger_message_id, trigger_user_id, max_steps)
-         VALUES ('queued', ?, ?, ?, ?, ?, ?, 12)"
-      );
-      $st->execute([$goal, $ch, $recipientUid, $sessionId, $triggerMessageId, $triggerUid]);
+      // Do not queue a job that silently loses its selected Core or context snapshot.
+      throw $eColumns;
     }
     return true;
   } catch (Throwable $e) {
@@ -3842,6 +3830,9 @@ function ember_model_is_parameter_free_gemma(string $model): bool {
 function ember_profile_num_ctx(string $model): ?int {
   $model = trim($model);
   if ($model === '' || ember_model_is_cloud($model)) return null;
+  $runtime = coreui_ai_runtime_settings();
+  if (($runtime['provider'] ?? '') === 'external' || coreui_context_runtime($model)['runtime'] !== 'local') return null;
+  if (!empty($runtime['context_model']) && ember_core_key($model) !== ember_core_key((string)$runtime['context_model'])) return null;
   return function_exists('coreui_ai_num_ctx_choice') ? coreui_ai_num_ctx_choice() : null;
 }
 
@@ -3879,7 +3870,13 @@ function ember_ollama_known_good_options(string $model, array $optionOverrides =
   // The profile window wins over call specific values, so a short sub call
   // does not reload the runner with another size; a cloud Core never gets one.
   if ($profileCtx !== null) $options['num_ctx'] = $profileCtx;
-  if (ember_model_is_cloud($model)) unset($options['num_ctx']);
+  if (isset($options['num_ctx'])) {
+    $valid = coreui_context_tokens($options['num_ctx']);
+    $limit = coreui_context_operator_limit();
+    if ($valid === null || ($limit !== null && $limit < 256)) unset($options['num_ctx']);
+    else $options['num_ctx'] = $limit !== null ? min($valid, $limit) : $valid;
+  }
+  if (coreui_context_runtime($model)['runtime'] !== 'local') unset($options['num_ctx']);
   return $options;
 }
 function ember_call_ollama(string $model, string $systemPrompt, string $userPrompt, int $timeoutSec = 12, array $optionOverrides = [], $imageUrl = null, ?bool $thinkOverride = null, bool $augmentSkills = true): ?string {
@@ -3904,6 +3901,7 @@ function ember_call_ollama(string $model, string $systemPrompt, string $userProm
   $isChat = true;
 
   $options = ember_ollama_known_good_options($model, $optionOverrides);
+  $callContext = coreui_context_call_meta(ember_context_capabilities($model, $options));
 
   if ($isChat) {
     // User-Message aufbauen - bei Bildern als base64 einbetten (max 1024px, JPEG)
@@ -4241,6 +4239,7 @@ function ember_call_ollama(string $model, string $systemPrompt, string $userProm
     return null;
   }
 
+  $GLOBALS['STU_EMBER_LAST_CALL'] += $callContext;
   $GLOBALS['STU_EMBER_LAST_CALL']['done_seen'] = array_key_exists('done', $j);
   $GLOBALS['STU_EMBER_LAST_CALL']['done'] = array_key_exists('done', $j) ? (bool)$j['done'] : null;
   $GLOBALS['STU_EMBER_LAST_CALL']['done_reason'] = trim((string)($j['done_reason'] ?? ''));
@@ -4457,7 +4456,8 @@ function ember_last_call_timing(): array {
   if (!is_array($last)) return [];
   return ['eval_count'=>(int)($last['eval_count'] ?? 0), 'prompt_eval_count'=>(int)($last['prompt_eval_count'] ?? 0),
     'load_ms'=>(int)($last['load_ms'] ?? 0), 'prompt_eval_ms'=>(int)($last['prompt_eval_ms'] ?? 0),
-    'eval_ms'=>(int)($last['eval_ms'] ?? 0)];
+    'eval_ms'=>(int)($last['eval_ms'] ?? 0)]
+    + array_intersect_key($last, array_flip(['model','call_model','provider','context_window','context_identity','context_source']));
 }
 
 /** One model-call snapshot for the project agent, without URLs, secrets or model text. */
@@ -4682,9 +4682,7 @@ function ember_ollama_ps_context(string $model): ?int {
 
 /** "num_ctx 65536" from the parameters text that /api/show returns. */
 function ember_ollama_parameters_num_ctx(string $parameters): ?int {
-  if (preg_match('~(?m)^\s*num_ctx\s+(\d{3,8})\s*$~', $parameters, $m) !== 1) return null;
-  $ctx = (int)$m[1];
-  return $ctx >= 256 ? $ctx : null;
+  return coreui_context_parameter($parameters);
 }
 
 /** Read-only /api/show answer of a Core, null when Ollama does not answer. */
@@ -4755,48 +4753,32 @@ function ember_turn_persona_system(): string {
   return ember_persona_system_for(ember_model());
 }
 
-/**
- * Effective context window of a LOCAL Ollama model: the KI-Profil choice sent
- * with every request of this run, otherwise reported by /api/ps, otherwise
- * num_ctx from its Modelfile (/api/show), otherwise remembered from an
- * earlier /api/ps or full window (12 h), otherwise Ollama's CPU default.
- * null means the window is not limited by this server (cloud).
- */
+/** Shared per-provider facts for prompt planning and the exact call's public metadata. */
+function ember_context_capabilities(string $model, ?array $requestOptions = null): array {
+  $caps = coreui_context_runtime($model, ember_profile_num_ctx($model));
+  $requestOptions ??= ember_ollama_known_good_options($model);
+  $request = coreui_context_tokens($requestOptions['num_ctx'] ?? null);
+  if ($caps['runtime'] === 'local' && $request !== null) {
+    $caps['request_tokens'] = $request;
+    $caps['effective_tokens'] = $caps['planning_tokens'] = $request;
+    $caps['effective_source'] = $caps['planning_source'] = $caps['selected_tokens'] === $request ? 'profile' : 'request';
+  }
+  if ($caps['runtime'] === 'local' && $caps['selected_tokens'] === null && $caps['effective_tokens'] !== null) {
+    ember_ollama_context_store($model, $caps['effective_tokens']);
+  }
+  return $caps;
+}
+
+/** Actual serving/selected capacity, null when unknown. Never a planning assumption. */
 function ember_ollama_context_window(string $model): ?int {
-  $model = trim($model);
-  if ($model === '' || ember_model_is_cloud($model)) return null;
-  // Project budgets must follow the window Ollama really receives, even
-  // while /api/ps still reports the runner loaded with another size.
-  $profileCtx = ember_profile_num_ctx($model);
-  if ($profileCtx !== null) {
-    $GLOBALS['COREUI_OLLAMA_CONTEXT_SOURCE'][$model] = 'profile';
-    return $profileCtx;
-  }
-  $memo = $GLOBALS['COREUI_OLLAMA_CONTEXT_MEMO'] ?? [];
-  if (is_array($memo) && isset($memo[$model])) return (int)$memo[$model];
-  // The source is shown in the Core info box: loaded runner, Modelfile,
-  // a remembered value or Ollama's documented CPU default.
-  $source = 'loaded';
-  $ctx = ember_ollama_ps_context($model);
-  if ($ctx === null) {
-    $ctx = ember_ollama_show_context($model);
-    $source = 'modelfile';
-  }
-  if ($ctx !== null) ember_ollama_context_store($model, $ctx);
-  else {
-    $data = json_decode((string)@file_get_contents(ember_ollama_context_cache_file()), true);
-    $learned = is_array($data) ? ($data[$model] ?? null) : null;
-    if (is_array($learned) && (int)($learned['at'] ?? 0) >= time() - 43200
-        && (int)($learned['tokens'] ?? 0) >= 1024) $ctx = (int)$learned['tokens'];
-    $source = 'remembered';
-  }
-  if ($ctx === null) {
-    $ctx = max(1024, (int)ember_cfg('STU_EMBER_ASSUMED_CONTEXT', 4096));
-    $source = 'default';
-  }
-  $GLOBALS['COREUI_OLLAMA_CONTEXT_MEMO'][$model] = $ctx;
-  $GLOBALS['COREUI_OLLAMA_CONTEXT_SOURCE'][$model] = $source;
-  return $ctx;
+  $caps = ember_context_capabilities($model);
+  $GLOBALS['COREUI_OLLAMA_CONTEXT_SOURCE'][$model] = $caps['effective_source'];
+  return $caps['effective_tokens'];
+}
+
+/** Prompt planning remains bounded even with an unknown provider capacity. */
+function ember_context_budget_window(string $model): int {
+  return ember_context_capabilities($model)['planning_tokens'];
 }
 
 function ember_join_continuation(string $head, string $tail): string {
@@ -5782,7 +5764,7 @@ function ember_build_chat_prompt(
   if ($channel === 'console') $GLOBALS['COREUI_CONSOLE_DATE_AWARE'] = true;
   // The runtime model is known only after the account settings are applied.
   $profile = ember_console_prompt_profile($channel,
-    $channel === 'console' ? ember_ollama_context_window(ember_model()) : null);
+    $channel === 'console' ? ember_context_budget_window(ember_model()) : null);
   $ctxLimit = ($channel === 'console') ? ($useLore ? 6 : 12) : ($useLore ? 4 : 8);
   if ($profile['history'] > 0) $ctxLimit = min($ctxLimit, $profile['history']);
   $ctx = ember_build_context(
@@ -6371,7 +6353,7 @@ function ember_generate_reply(
   if ($channel === 'console') $GLOBALS['COREUI_CONSOLE_DATE_AWARE'] = true;
   // Same window-aware sizing as the streaming prompt builder.
   $promptProfile = ember_console_prompt_profile($channel,
-    $channel === 'console' ? ember_ollama_context_window(ember_model()) : null);
+    $channel === 'console' ? ember_context_budget_window(ember_model()) : null);
   $ctxLimit = ($channel === 'console') ? ($useLore ? 6 : 12) : ($useLore ? 4 : 8);
   if ($promptProfile['history'] > 0) $ctxLimit = min($ctxLimit, $promptProfile['history']);
   $ctx = ember_build_context(
@@ -6919,7 +6901,7 @@ AKTUELLER ABSENDER (WICHTIG): {$senderChar['name']} [{$senderChar['id']}]
     if (!is_array($sourceSpec)) return 'Ungueltiger Dateiauftrag.';
     // A local model shares one window between prompt, thinking and source.
     // Budget each file prompt for the real window instead of a fixed excerpt.
-    $sourceContext = ember_ollama_context_window($primaryModel);
+    $sourceContext = ember_context_budget_window($primaryModel);
     if ($sourceContext !== null) {
       coreui_work_record($pdo, 'tool', 'info', 'Kontextfenster ermittelt',
         ['context_tokens'=>$sourceContext, 'model'=>$primaryModel]);
@@ -7447,7 +7429,7 @@ AKTUELLER ABSENDER (WICHTIG): {$senderChar['name']} [{$senderChar['id']}]
 
       // A repair on a small local window must not resend the whole chat
       // prompt plus 20k characters of failed code: it would not fit either.
-      $repairContext = $needsFileRepair ? ember_ollama_context_window($primaryModel) : null;
+      $repairContext = $needsFileRepair ? ember_context_budget_window($primaryModel) : null;
       $compactRepair = $repairContext !== null && $repairContext <= 8192;
       $u2 = ($compactRepair
           ? "AUFTRAG DES NUTZERS:\n" . mb_substr($userMsg, 0, 3000, 'UTF-8')
@@ -7818,7 +7800,7 @@ AKTUELLER ABSENDER (WICHTIG): {$senderChar['name']} [{$senderChar['id']}]
       $repairTried = true;
       coreui_work_record($pdo,'model','running','Werkzeugantwort wird einmal korrigiert',
         ['reason'=>$shape,'model'=>$primaryModel]);
-      $window = ember_ollama_context_window($primaryModel);
+      $window = ember_context_budget_window($primaryModel);
       $fixRaw = ember_call_ollama($primaryModel,$sys,
         $finalPrompt . coreui_native_tool_repair_prompt($shape,$out,$window !== null && $window <= 8192),
         ember_timeout_for_model($primaryModel),['__skills'=>'none'],null,false,false);

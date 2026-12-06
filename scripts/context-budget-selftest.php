@@ -12,46 +12,17 @@ function context_test(bool $ok, string $why): void {
 
 $cacheDir = sys_get_temp_dir() . '/coreai-context-selftest-' . bin2hex(random_bytes(4));
 @mkdir($cacheDir, 0700, true);
-function ember_cfg(string $key, mixed $default = null): mixed {
-  global $cacheDir;
-  return match ($key) {
-    'STU_EMBER_CACHE_DIR' => $cacheDir,
-    // Nothing listens here: /api/ps is unavailable, like an unloaded model.
-    'STU_EMBER_OLLAMA_URL' => 'http://127.0.0.1:9/api/chat',
-    default => $default,
-  };
-}
-
-// Load only the pure production helpers from chat.php.
-$chat = (string)file_get_contents($root . '/api/chat.php');
-$wanted = ['ember_url','ember_cache_dir','ember_http_get_json','ember_model_is_cloud',
-  'ember_ollama_context_cache_file','ember_ollama_context_store','ember_ollama_context_observe',
-  'ember_ollama_ps_context','ember_ollama_parameters_num_ctx','ember_ollama_show_context','ember_ollama_show_json',
-  'ember_ollama_context_window','ember_profile_num_ctx'];
-$tokens = token_get_all($chat);
-for ($i = 0; $i < count($tokens); $i++) {
-  if (!is_array($tokens[$i]) || $tokens[$i][0] !== T_FUNCTION) continue;
-  $j = $i + 1;
-  while (is_array($tokens[$j]) && $tokens[$j][0] === T_WHITESPACE) $j++;
-  if (!is_array($tokens[$j]) || !in_array($tokens[$j][1], $wanted, true)) continue;
-  $code = ''; $depth = 0; $opened = false;
-  for (; $i < count($tokens); $i++) {
-    $token = $tokens[$i];
-    $code .= is_array($token) ? $token[1] : $token;
-    if ($token === '{') { $depth++; $opened = true; }
-    if ($token === '}') $depth--;
-    if ($opened && $depth === 0) break;
-  }
-  eval($code);
-}
-foreach ($wanted as $fn) context_test(function_exists($fn), 'missing helper ' . $fn);
+define('STU_CHAT_LIB', 1);
+define('STU_EMBER_CACHE_DIR', $cacheDir);
+define('STU_EMBER_OLLAMA_URL', 'http://127.0.0.1:9/api/chat');
+require $root . '/api/chat.php';
 
 // 1. Screenshot values: 3250 prompt + 846 output = 4096 with done_reason=length.
 context_test(ember_ollama_context_observe('ember-coreui:latest', 'length', 3250, 846, 0) === 4096,
   'a full 4096 window must be recognized');
-context_test(ember_ollama_context_window('ember-coreui:latest') === 4096, 'learned window not used');
+context_test(ember_ollama_context_window('ember-coreui:latest') === null && ember_context_budget_window('ember-coreui:latest') === 4096, 'learned window not used');
 unset($GLOBALS['COREUI_OLLAMA_CONTEXT_MEMO']);
-context_test(ember_ollama_context_window('ember-coreui:latest') === 4096, 'learned window not persisted');
+context_test(ember_ollama_context_window('ember-coreui:latest') === null && ember_context_budget_window('ember-coreui:latest') === 4096, 'learned window not persisted');
 context_test(ember_ollama_context_observe('gemma4:e4b', 'length', 900, 2048, 2048) === null,
   'an explicit num_predict cap is not the context window');
 context_test(ember_ollama_context_observe('gemma4:e4b', 'stop', 3250, 846, 0) === null,
@@ -62,12 +33,12 @@ context_test(ember_ollama_context_observe('gpt-oss:120b-cloud', 'length', 3250, 
   && ember_ollama_context_window('gpt-oss:120b-cloud') === null,
   'cloud models are never limited by the local window');
 unset($GLOBALS['COREUI_OLLAMA_CONTEXT_MEMO']);
-context_test(ember_ollama_context_window('qwen3:8b') === 4096,
-  'an unknown local model must assume Ollama\'s CPU default');
+context_test(ember_ollama_context_window('qwen3:8b') === null && ember_context_budget_window('qwen3:8b') === 4096,
+  'unknown capacity stays unknown; the internal planning fallback remains bounded');
 // A larger window once reported by /api/ps survives the model being unloaded.
 ember_ollama_context_store('gemma4:e4b', 65536);
 unset($GLOBALS['COREUI_OLLAMA_CONTEXT_MEMO']);
-context_test(ember_ollama_context_window('gemma4:e4b') === 65536,
+context_test(ember_ollama_context_window('gemma4:e4b') === null && ember_context_budget_window('gemma4:e4b') === 65536,
   'a stored /api/ps window must be reused while the model is unloaded');
 
 // 0.5.67: the owner's Modelfile line "PARAMETER num_ctx 65536" is read from
@@ -77,7 +48,8 @@ context_test(ember_ollama_parameters_num_ctx("temperature 1\ntop_k 64\nnum_ctx 6
   && ember_ollama_parameters_num_ctx("num_ctx -1") === null
   // 0.8.61: a Modelfile with an eight-digit window (10M) is read, nine digits are not a window.
   && ember_ollama_parameters_num_ctx("num_ctx 10485760") === 10485760
-  && ember_ollama_parameters_num_ctx("num_ctx 104857600") === null,
+  && ember_ollama_parameters_num_ctx("num_ctx 104857600") === 104857600
+  && ember_ollama_parameters_num_ctx("num_ctx 2147483648") === null,
   'num_ctx must be read from the Modelfile parameters only when it is a real size');
 
 // 2. Budget: generous for cloud, output room first for a small local window.

@@ -268,7 +268,7 @@ function ember_attach_audio_native(PDO $pdo, string $uuid, int $uid, string $pat
   if (!ember_attach_audio_allowed($pdo, $uid)) return $deaf('Der gewaehlte Core unterstuetzt keine Audioeingabe.');
 
   $max = $voice ? COREUI_VOICE_INPUT_MAX_SECONDS
-    : coreui_voice_native_budget(function_exists('ember_ollama_context_window') ? ember_ollama_context_window(ember_model()) : null);
+    : coreui_voice_native_budget(function_exists('ember_ollama_context_window') ? ember_context_budget_window(ember_model()) : null);
   $base = ember_video_frame_dir();
   if (!is_dir($base)) @mkdir($base, 0770, true);
   $dir = $base . '/audio_' . bin2hex(random_bytes(8));
@@ -321,7 +321,7 @@ function ember_attach_video_sound(PDO $pdo, string $uuid, int $uid, string $path
   if (!ember_attach_audio_allowed($pdo, $uid)) {
     return $none('Den Ton hoerst du nicht: Der gewaehlte Core unterstuetzt keine Audioeingabe. Sag das, wenn es um den Ton geht.');
   }
-  $max = coreui_voice_native_budget(function_exists('ember_ollama_context_window') ? ember_ollama_context_window(ember_model()) : null);
+  $max = coreui_voice_native_budget(function_exists('ember_ollama_context_window') ? ember_context_budget_window(ember_model()) : null);
   $base = ember_video_frame_dir();
   if (!is_dir($base)) @mkdir($base, 0770, true);
   $dir = $base . '/audio_' . bin2hex(random_bytes(8));

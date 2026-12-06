@@ -1,4 +1,12 @@
 COREAI: TCI INTERFACE // CURRENT WORK STATUS 06.12.2026
+Source version: 0.8.71; base main: 0.8.70 (PR #441).
+#425: shared model/provider context facts, exact choices, per-call usage, frozen job budgets.
+Migration 063: browser and Deep Research context snapshots.
+Record: docs/UEBERGABEPROTOKOLL_0_8_71.txt.
+Local/CI validation does not replace the target-host preflight or live acceptance.
+Next: #374, #25, #389. Upstream register moved to ROADMAP.md; #96 closed.
+--- PREVIOUS STATE ---
+COREAI: TCI INTERFACE // CURRENT WORK STATUS 06.12.2026
 Source version: 0.8.70; base main: 0.8.69 (PR #440).
 Permanent upstream references move from issue #96 to ROADMAP.md. Close the historical issue after merge.
 Next issue delivery order: #425, #374, #25, #389; each keeps its own acceptance criteria.

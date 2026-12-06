@@ -201,8 +201,8 @@ check(w.keep_alive_value({"STU_EMBER_KEEP_ALIVE": "1h30m"}) == "1h30m" and w.kee
 check(w.job_num_ctx({"num_ctx": 100}) is None and w.job_num_ctx({"num_ctx": "8192"}) == 8192, "num_ctx bounds")
 # 0.8.61: the KI-Profil offers up to 10M; a browser job keeps it instead of falling back to the Core default.
 check(w.job_num_ctx({"num_ctx": 1048576}) == 1048576 and w.job_num_ctx({"num_ctx": 2097152}) == 2097152
-      and w.job_num_ctx({"num_ctx": 10485760}) == 10485760 and w.job_num_ctx({"num_ctx": 10485761}) is None,
-      "num_ctx up to 10M")
+      and w.job_num_ctx({"num_ctx": 10485760}) == 10485760 and w.job_num_ctx({"num_ctx": 200000000}) == 200000000 and w.job_num_ctx({"num_ctx": 2147483648}) is None,
+      "num_ctx supports verified larger windows without integer overflow")
 # External choices survive the job snapshot, and never reach Ollama.
 external_cfg = w.config_for_job(cfg, {"model": "extern:model@2026+test", "num_ctx": None})
 check(external_cfg["STU_EMBER_MODEL"] == "extern:model@2026+test", "external model preserved")
@@ -219,6 +219,23 @@ with patch.object(w.worker_provider, "infer", return_value="external response") 
     except RuntimeError as exc:
         check(str(exc) == "external_provider_rate_limited", "external error retained")
     local_call.assert_not_called()
+# Same numeric storage contract as PHP, with frozen model/provider/budget facts.
+for value in [False, True, 8192.5, "1e6", "8192.0", -1, 2147483648, "999999999999999999"]:
+    check(w.job_num_ctx({"num_ctx": value}) is None, "invalid/overflow context is rejected")
+for model in ["gpt-oss:cloud", "extern:provider-model"]:
+    remote_cfg = w.config_for_job(cfg, {"model": model, "num_ctx": 8192})
+    check("options" not in w.ollama_payload(remote_cfg, "", "test", False), "remote payload never carries num_ctx")
+saved_caps = {"schema_version": 1, "model": "gemma4:12b", "runtime": "local", "planning_tokens": 130123,
+              "effective_tokens": 130123, "selected_tokens": 130123}
+saved_job = {"model": "gemma4:12b", "num_ctx": 130123, "context_json": json.dumps(saved_caps)}
+frozen = w.config_for_job(cfg, saved_job)
+check(frozen["_CONTEXT"]["planning_tokens"] == 130123 and frozen["_JOB_NUM_CTX"] == 130123, "exact queued budget and selection survive")
+saved_job["model"] = "gemma4:other"
+try:
+    w.config_for_job(cfg, saved_job)
+    check(False, "snapshot must not attach to another model")
+except ValueError as exc:
+    check(str(exc) == "context_snapshot_model_mismatch", "mismatching snapshot is rejected")
 check(w.character_name({"STU_EMBER_CHARACTER_NAME": "Ember"}) == "Mara" and w.character_name({}) == "Mara"
       and w.character_name({"STU_EMBER_CHARACTER_NAME": "Nova"}) == "Nova", "public name")
 check(w.DEFAULTS["STU_EMBER_CHARACTER_NAME"] == "Mara", "default name")
@@ -362,7 +379,7 @@ check(w.additional_browse_sources("https://other.example/", "https://one.example
       "no companion loading for unrelated jobs or URLs containing credentials")
 chat = (ROOT / "api" / "chat.php").read_text(encoding="utf-8")
 check("ADD COLUMN IF NOT EXISTS model VARCHAR(160) NULL" in chat and "$numCtx = ember_profile_num_ctx($model);" in chat
-      and "max_steps, model, num_ctx)" in chat and "$model = coreui_provider_job_choice($model);" in chat,
+      and "max_steps, model, num_ctx, context_json)" in chat and "$model = coreui_provider_job_choice($model);" in chat,
       "chat stores the effective Core with the job")
 check('if model_override and not worker_provider.is_external_choice(chosen_cfg["STU_EMBER_MODEL"]):' in src
       and 'worker_provider.bind_job(job_cfg, run, "research", conn)' in src
@@ -608,7 +625,7 @@ public = """<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Oe
 <button onclick="this.parentNode.remove();document.title='abgelehnt'">Ablehnen</button></div>
 <main><p>Inhalt</p><a id="weg" href="BASE/pixel.html">weiter</a></main></body></html>""".replace("BASE", BASE)
 with w.sync_playwright() as pw:
-    browser = pw.chromium.launch(headless=True, args=["--no-sandbox"])
+    browser = pw.chromium.launch(headless=True, executable_path=os.environ.get("PW_CHROMIUM_PATH") or None, args=["--no-sandbox"])
     ctx = browser.new_context()
     w.install_network_guard(ctx, dict(w.DEFAULTS))
     ctx.route("http://public.example/**", lambda route: route.fulfill(status=200, content_type="text/html", body=public))

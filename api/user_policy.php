@@ -194,7 +194,7 @@ function coreui_user_policy_ctx_choices(array $choices, array $policy): array {
   $max = $policy['max_num_ctx'] ?? null;
   if ($max === null) return array_values($choices);
   $allowed = array_values(array_filter($choices, static fn(int $n): bool => $n <= $max));
-  return $allowed !== [] ? $allowed : [min($choices)];
+  return $allowed;
 }
 
 /** An own choice above the limit is cut to it; no choice (the Core's default) stays. */

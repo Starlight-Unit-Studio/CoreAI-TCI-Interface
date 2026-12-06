@@ -28,10 +28,25 @@ if ($method === 'GET' && array_key_exists('context_model', $_GET)) {
   $settings = coreui_ai_settings_load($pdo, $uid);
   $model = trim((string)$_GET['context_model']);
   if ($model === '') $model = (string)($settings['model_override'] ?: (defined('STU_EMBER_MODEL') ? STU_EMBER_MODEL : 'ember-coreui:latest'));
+  $policy = coreui_user_policy_load($pdo, (int)$uid);
+  if (coreui_provider_is_choice($model)) {
+    $name = coreui_provider_choice($model);
+    $external = coreui_ai_external_capability($pdo);
+    if (!coreui_ai_external_usable($pdo, (int)$uid, $name, $external)) stu_json(['ok'=>false, 'error'=>'model_not_allowed'], 403);
+    $caps = coreui_context_capabilities(['provider'=>'external', 'model'=>$name,
+      'scope'=>substr(hash('sha256', (string)$external['base_url']), 0, 24),
+      'declared'=>$external['contexts'][$name] ?? null]);
+    stu_json(['ok'=>true, 'context'=>coreui_ai_context_estimate_calc(['model'=>$model, 'cloud'=>true])
+      + ['capabilities'=>$caps, 'choices'=>[]]]);
+  }
   $model = coreui_tier_variant_effective($pdo, $model);
   if (!coreui_model_name_valid($model)) stu_json(['ok'=>false, 'error'=>'invalid_model_name'], 400);
-  $policy = coreui_user_policy_load($pdo, (int)$uid);
-  stu_json(['ok'=>true, 'context'=>coreui_ai_context_estimate($model, coreui_user_policy_ctx_choices(coreui_ai_num_ctx_choices(), $policy),
+  $default = coreui_tier_variant_effective($pdo, defined('STU_EMBER_MODEL') ? (string)STU_EMBER_MODEL : 'ember-coreui:latest');
+  if (($isGuest && !coreui_core_same($model, $default)) || !coreui_model_access_allowed($pdo, $uid, $model)) {
+    stu_json(['ok'=>false, 'error'=>'model_not_allowed'], 403);
+  }
+  stu_json(['ok'=>true, 'context'=>coreui_ai_context_estimate($model,
+    coreui_user_policy_ctx_choices(coreui_ai_num_ctx_choices($model), $policy),
     coreui_user_policy_ctx_clamp($settings['num_ctx'], $policy))]);
 }
 
@@ -295,7 +310,7 @@ if ($method === 'GET') {
       'temperature_min' => 0.1,
       'temperature_max' => 1.5,
       // 0.5.85: up to the account's limit, if the Inhaber or an Admin set one.
-      'num_ctx_choices' => coreui_user_policy_ctx_choices(coreui_ai_num_ctx_choices(), coreui_user_policy_load($pdo, (int)$uid)),
+      'num_ctx_choices' => coreui_user_policy_ctx_choices(coreui_ai_num_ctx_choices((string)($settings['model_override'] ?: $defaultModel)), coreui_user_policy_load($pdo, (int)$uid)),
       'num_ctx_available' => coreui_ai_num_ctx_schema_ready($pdo),
       // 0.6.10: the main language can be stored (migration 024).
       'language_available' => coreui_ai_language_schema_ready($pdo),
@@ -804,13 +819,16 @@ if (array_key_exists('main_language', $body) && !in_array($body['main_language']
 if (!array_key_exists('main_language', $body)) {
   $body['main_language'] = coreui_ai_settings_load($pdo, $uid)['main_language'];
 }
-// Strict whitelist: an unknown window is refused, never rounded silently.
+// Exact server-offered choices, including verified model maxima; never round silently.
+$contextModel = (string)($body['model_override'] ?? coreui_ai_settings_load($pdo, $uid)['model_override']);
+if ($contextModel === '') $contextModel = defined('STU_EMBER_MODEL') ? (string)STU_EMBER_MODEL : 'ember-coreui:latest';
+if (!coreui_provider_is_choice($contextModel)) $contextModel = coreui_tier_variant_effective($pdo, $contextModel);
 $requestedCtx = $body['num_ctx'] ?? null;
-if ($requestedCtx !== null && $requestedCtx !== '' && coreui_ai_num_ctx_normalise($requestedCtx) === null) {
+if ($requestedCtx !== null && $requestedCtx !== '' && coreui_ai_num_ctx_normalise($requestedCtx, $contextModel) === null) {
   stu_json(['ok'=>false, 'error'=>'invalid_num_ctx'], 400);
 }
 // 0.5.85: a window above the account's limit is refused.
-$normalisedCtx = coreui_ai_num_ctx_normalise($requestedCtx);
+$normalisedCtx = coreui_ai_num_ctx_normalise($requestedCtx, $contextModel);
 if ($normalisedCtx !== null && coreui_user_policy_ctx_clamp($normalisedCtx, coreui_user_policy_load($pdo, (int)$uid)) !== $normalisedCtx) {
   stu_json(['ok'=>false, 'error'=>'num_ctx_not_allowed'], 403);
 }

@@ -31,12 +31,12 @@ function coreui_work_safe_meta(array $raw): array {
   $allowedNumbers = ['job_id','exit_code','duration_ms','file_count','attempt','http_code','elapsed_ms',
     'source_chars','eval_count','prompt_eval_count','curl_errno',
     'plan_version','step','content_chars','thinking_chars','continuation_segments',
-    'response_bytes','discarded_tool_body_bytes','context_tokens','knowledge_hits','knowledge_sources',
+    'response_bytes','discarded_tool_body_bytes','context_window','context_tokens','knowledge_hits','knowledge_sources',
     // 0.6.41 (P20.5): the image progress card (steps of the image, its width).
     'steps','image_px','reference_count','time_limit_s','elapsed_s','peak_rss_mb',
     // 0.8.34: where a Core call spent its time (Ollama's load, prompt reading and writing), in ms.
     'load_ms','prompt_eval_ms','eval_ms'];
-  $allowedStrings = ['model','error_type','file_name','reason','source','done_reason','image_phase','image_encoder','provider',
+  $allowedStrings = ['model','call_model','error_type','file_name','reason','source','done_reason','image_phase','image_encoder','provider','context_identity','context_source',
     // 0.8.59: engines that refused a web search ("brave:captcha/duckduckgo:too_many_requests") and the source asked last.
     'blocked_engines','search_provider'];
   $safe = [];
@@ -50,16 +50,19 @@ function coreui_work_safe_meta(array $raw): array {
   }
   foreach ($allowedNumbers as $key) {
     if (isset($raw[$key]) && (is_int($raw[$key]) || is_numeric($raw[$key]))) {
-      $safe[$key] = max(-1, min(100000000, (int)$raw[$key]));
+      $max = in_array($key, ['context_window','context_tokens','prompt_eval_count','eval_count'], true) ? 2147483647 : 100000000;
+      $safe[$key] = max(-1, min($max, (int)$raw[$key]));
     }
   }
   foreach ($allowedStrings as $key) {
     if (!isset($raw[$key]) || !is_string($raw[$key])) continue;
     $value = trim($raw[$key]);
     if ($key === 'file_name') $value = basename(str_replace('\\', '/', $value));
-    if (preg_match('/^[a-zA-Z0-9._:\/-]{1,110}$/D', $value)) $safe[$key] = $value;
+    $pattern = in_array($key, ['model','call_model','context_identity'], true)
+      ? '/^[a-zA-Z0-9._:@+\/-]{1,230}$/D' : '/^[a-zA-Z0-9._:\/-]{1,110}$/D';
+    if (preg_match($pattern, $value)) $safe[$key] = $value;
   }
-  if (isset($safe['provider']) && !in_array($safe['provider'], ['external','ollama','unknown'], true)) unset($safe['provider']);
+  if (isset($safe['provider']) && !in_array($safe['provider'], ['external','ollama','local','cloud','unknown'], true)) unset($safe['provider']);
   if (isset($safe['search_provider']) && !in_array($safe['search_provider'], ['searxng','wikipedia'], true)) unset($safe['search_provider']);
   if (isset($safe['blocked_engines']) && preg_match('~^[a-z0-9_]{1,30}:(?:captcha|too_many_requests|access_denied|timeout|suspended|error)'
       . '(?:/[a-z0-9_]{1,30}:(?:captcha|too_many_requests|access_denied|timeout|suspended|error))*$~D', $safe['blocked_engines']) !== 1) {

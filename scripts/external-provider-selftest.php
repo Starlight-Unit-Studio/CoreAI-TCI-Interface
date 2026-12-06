@@ -185,7 +185,7 @@ $noModels = coreui_provider_capability(['external_api_models'=>'[]'] + $full, tr
 ext_test(!$noModels['configured'] && $noModels['missing'] === ['models'] && $noModels['connection_ready'], 'no Core offered: not usable, but checkable');
 ext_test(coreui_provider_offered($cap, 'stub-model') && coreui_provider_offered($cap, 'other-model') && !coreui_provider_offered($cap, 'Stub-Model')
   && !coreui_provider_offered($cap, 'alt-model') && !coreui_provider_offered($cap, ''), 'which Cores are offered');
-ext_test(coreui_provider_account_external($cap, 'other-model', true) === ['label'=>'Testanbieter', 'base_url'=>$base, 'model'=>'other-model']
+ext_test(coreui_provider_account_external($cap, 'other-model', true) === ['label'=>'Testanbieter', 'base_url'=>$base, 'model'=>'other-model', 'context_tokens'=>null]
   && coreui_provider_account_external($cap, 'other-model', false) === null
   && coreui_provider_account_external($cap, 'gone-model', true) === null
   && coreui_provider_account_external($off, 'stub-model', true) === null
@@ -599,6 +599,8 @@ ext_test(coreui_provider_job_choice('local-placeholder') === 'extern:other-model
 $setChoice(1, 'gemma4:e4b');
 $turn(1);
 ext_test(coreui_provider_job_choice('gemma4:e4b') === 'gemma4:e4b', 'persist local choice');
+$db->exec('ALTER TABLE stu_ember_browse_jobs ADD COLUMN context_json TEXT NULL');
+$db->exec('ALTER TABLE stu_deep_research_runs ADD COLUMN context_json TEXT NULL');
 $pBrowse = coreui_worker_provider_for_job($db, 'browse', 1, 'extern:stub-model');
 $pResearch = coreui_worker_provider_for_job($db, 'research', 1, 'extern:other-model');
 ext_test($pBrowse['model'] === 'stub-model' && $pResearch['model'] === 'other-model'
@@ -707,7 +709,7 @@ ext_test(str_contains($chat, '  $sys = ember_turn_persona_system();') && str_con
   && substr_count($chat, 'ember_persona_system_for(ember_model())') === 1, 'both chat turns take the persona of this turn\'s Core');
 ext_test(str_contains($settings, "\$externalChoice = coreui_provider_choice((string)\$settings['model_override']);")
   && str_contains($settings, "coreui_ai_external_usable(\$pdo, \$uid, \$externalChoice, \$capability));")
-  && str_contains($settings, "if (array_key_exists('model_override', \$patch)) \$updates .= \", provider = 'local'\";"), 'each turn checks the account');
+  && str_contains($settings, "if (array_key_exists('model_override', \$patch)) {"), 'each turn checks the account');
 ext_test(str_contains($admin, "if (\$action === 'external_api_key_save' || \$action === 'external_api_key_delete') {\n  if (\$actorLevel !== 0) stu_json(['ok' => false, 'error' => 'owner_only'], 403);")
   && str_contains($admin, "if (coreui_provider_server_key() !== '') stu_json(['ok' => false, 'error' => 'external_key_in_server_config'], 409);")
   && str_contains($admin, "coreui_admin_audit(\$pdo, \$actorId, \$action, 'app_settings', 'external_api_key');"),

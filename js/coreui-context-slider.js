@@ -16,7 +16,7 @@
     n = Number(n) || 0;
     // 0.8.61: whole millions of tokens as M ("1M", "10M"), not "1024K".
     if (n >= 1048576 && n % 1048576 === 0) return (n / 1048576) + 'M';
-    return n >= 1024 ? Math.round(n / 1024) + 'K' : String(n);
+    return n >= 1024 && n % 1024 === 0 ? (n / 1024) + 'K' : n.toLocaleString('de-DE');
   }
 
   function fullTokens(n) {
@@ -150,6 +150,7 @@
         status.textContent = 'gewählt: ' + (saved === null ? 'Core-Standard' : shortTokens(saved))
           + ' · für Anfragen verwendet: ' + used
           + ' · von Ollama geladen: ' + (info && info.loaded_context ? fullTokens(info.loaded_context) : 'derzeit nicht geladen')
+          + (info && info.trained_context ? ' · Trainingsfenster: ' + fullTokens(info.trained_context) : ' · Trainingsfenster unbekannt')
           + (chosen !== saved ? ' · ungespeicherte Änderung' : '');
       }
     }
@@ -187,6 +188,13 @@
           .then(function (data) {
             if (mine !== token) return;
             info = data && data.context ? data.context : {stops: []};
+            if (Array.isArray(info.choices) && info.applicable !== false) {
+              var selected = value();
+              choices = info.choices.map(Number);
+              if (!choices.length) { available = false; useDefault.checked = true; }
+              else if (selected !== null && choices.indexOf(selected) >= 0) range.value = String(choices.indexOf(selected));
+              else if (selected !== null) useDefault.checked = true;
+            }
             if (useDefault.checked && info.default_context) range.value = String(nearest(info.default_context));
             render();
           })

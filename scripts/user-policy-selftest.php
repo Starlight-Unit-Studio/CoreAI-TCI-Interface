@@ -44,7 +44,7 @@ policy_test(str_contains($read('api/chat.php'), "  coreui_user_policy_reserve_tu
   && substr_count($read('api/console_actions.php'), "    coreui_user_policy_reserve_turn(\$pdo, (int)\$uid);") === 2,
   'the daily limit counts at send, regenerate and edit');
 $settingsApi = $read('api/user_settings.php');
-policy_test(str_contains($settingsApi, "'num_ctx_choices' => coreui_user_policy_ctx_choices(coreui_ai_num_ctx_choices(), coreui_user_policy_load(\$pdo, (int)\$uid)),")
+policy_test(str_contains($settingsApi, "'num_ctx_choices' => coreui_user_policy_ctx_choices(coreui_ai_num_ctx_choices((string)(\$settings['model_override'] ?: \$defaultModel)), coreui_user_policy_load(\$pdo, (int)\$uid)),")
   && str_contains($settingsApi, "stu_json(['ok'=>false, 'error'=>'num_ctx_not_allowed'], 403);"), 'KI-Profil: slider and saving respect the limit');
 policy_test(str_contains($read('api/ai_settings.php'), "\$settings['num_ctx'] = coreui_user_policy_ctx_clamp(\$settings['num_ctx'], \$policy);"), 'runtime cuts the window');
 policy_test(str_contains($read('js/console-app.js'), "daily_message_limit: 'Dein Tageslimit an Nachrichten ist erreicht.") , 'the chat explains the limit');

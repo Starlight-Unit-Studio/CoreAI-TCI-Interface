@@ -17,6 +17,7 @@ PREFLIGHTS = ("scripts/preflight.sh", "scripts/preflight-native.sh")
 # Safety-critical cross-mode contracts. The two plan tests caught the 0.7.94
 # release regression: obsolete 12k rejection assertions after lifting that cap.
 REQUIRED_TESTS = (
+    "scripts/context-capabilities-selftest.php",
     "scripts/appearance-selftest.php",
     "scripts/owner-appearance-ui-selftest.cjs",
     "scripts/operations-selftest.php",

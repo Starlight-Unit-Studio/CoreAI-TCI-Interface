@@ -9,21 +9,14 @@ require_once __DIR__ . '/skills.php';
 
 /** Model, where it runs and its context window (read-only towards Ollama). */
 function coreui_insights_core(string $model): array {
-  $cloud = function_exists('ember_model_is_cloud') && ember_model_is_cloud($model);
-  $window = (!$cloud && function_exists('ember_ollama_context_window'))
-    ? ember_ollama_context_window($model) : null;
-  $source = $window !== null
-    ? (string)($GLOBALS['COREUI_OLLAMA_CONTEXT_SOURCE'][$model] ?? 'default') : null;
-  // #113: "used for requests" and "loaded by Ollama" are different facts;
-  // a profile window applies from the next request on.
-  $loaded = $source === 'loaded' ? $window
-    : ((!$cloud && function_exists('ember_ollama_ps_context')) ? ember_ollama_ps_context($model) : null);
+  $caps = ember_context_capabilities($model);
   return [
-    'model'=>$model,
-    'runtime'=>$cloud ? 'cloud' : 'local',
-    'context_tokens'=>$window,
-    'context_source'=>$source,
-    'context_loaded'=>$loaded,
+    'model'=>$caps['runtime'] === 'external' ? 'extern:' . $caps['model'] : $caps['model'],
+    'runtime'=>$caps['runtime'],
+    'context_tokens'=>$caps['effective_tokens'],
+    'context_source'=>$caps['effective_source'],
+    'context_loaded'=>$caps['loaded_tokens'],
+    'capabilities'=>$caps,
     'thinking'=>function_exists('ember_thinking_enabled') ? ember_thinking_enabled() : true,
   ];
 }
@@ -42,8 +35,10 @@ function coreui_insights_usage(PDO $pdo, int $uid, string $sessionId): ?array {
     return [
       'prompt_tokens'=>(int)$meta['prompt_eval_count'],
       'output_tokens'=>(int)($meta['eval_count'] ?? 0),
-      'context_tokens'=>(int)($meta['context_tokens'] ?? 0) ?: null,
-      'model'=>(string)($meta['model'] ?? ''),
+      'context_tokens'=>(int)($meta['context_window'] ?? $meta['context_tokens'] ?? 0) ?: null,
+      'context_identity'=>(string)($meta['context_identity'] ?? ''),
+      'provider'=>(string)($meta['provider'] ?? ''),
+      'model'=>(string)($meta['call_model'] ?? $meta['model'] ?? ''),
       'time'=>(int)($row['unix_time'] ?? 0) > 0 ? gmdate('c', (int)$row['unix_time']) : '',
     ];
   }

@@ -95,6 +95,34 @@ ctx_test(coreui_ai_runtime_apply($pdo2, 7)['num_ctx'] === 8192
 unset($GLOBALS['COREUI_AI_NUM_CTX_FIXED']);
 ctx_test(coreui_ai_runtime_apply($pdo2, 7)['num_ctx'] === 32768, 'the next job uses the new window');
 
+// The Core identity is pinned with the window, not re-read half way through a run.
+$beforeSwitch = coreui_ai_runtime_settings()['model_override'];
+$pdo2->exec("UPDATE stu_user_ai_settings SET model_override='gemma4:e4b', num_ctx=65536 WHERE user_id=7");
+$pinned = coreui_ai_runtime_apply($pdo2, 7);
+ctx_test($pinned['model_override'] === $beforeSwitch && $pinned['num_ctx'] === 32768, 'model and context stay together for the active run');
+unset($GLOBALS['COREUI_AI_NUM_CTX_FIXED']);
+$next = coreui_ai_runtime_apply($pdo2, 7);
+ctx_test($next['model_override'] === 'gemma4:e4b' && $next['num_ctx'] === 65536, 'the next run receives the next model and window');
+
+// Execute the production narrow menu update against SQLite's equivalent upsert.
+class ContextProfileSqlite extends PDO {
+  public function prepare(string $query, array $options = []): PDOStatement|false {
+    $query = str_replace('ON DUPLICATE KEY UPDATE', 'ON CONFLICT(user_id) DO UPDATE SET', $query);
+    $query = preg_replace('~VALUES\(([a-z_]+)\)~', 'excluded.$1', $query);
+    return parent::prepare($query, $options);
+  }
+}
+$menuDb = new ContextProfileSqlite('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
+$menuDb->sqliteCreateFunction('NOW', static fn(): string => '2026-12-06 00:00:00');
+$menuDb->exec('CREATE TABLE stu_user_ai_settings (user_id INTEGER PRIMARY KEY, system_prompt TEXT,
+  memory_enabled INTEGER, thinking_enabled INTEGER, memory_limit INTEGER, num_predict INTEGER,
+  num_ctx INTEGER NULL, temperature REAL, provider TEXT, model_override TEXT, updated_at TEXT)');
+$menuDb->exec("INSERT INTO stu_user_ai_settings VALUES (7,'',1,1,16,6500,8192,1.0,'local','gemma4:e4b','now')");
+coreui_ai_settings_patch($menuDb, 7, ['model_override'=>'gemma4:e4b']);
+ctx_test(coreui_ai_settings_load($menuDb, 7)['num_ctx'] === 8192, 'saving the same Core keeps its explicit choice');
+coreui_ai_settings_patch($menuDb, 7, ['model_override'=>'gemma3:latest']);
+ctx_test(coreui_ai_settings_load($menuDb, 7)['num_ctx'] === null, 'a different Core starts at its own default');
+
 // --- Ollama options: only on explicit choice, never cloud ----------------
 $GLOBALS['COREUI_AI_RUNTIME_SETTINGS'] = ['num_ctx'=>8192];
 foreach (['ember-coreui:latest','gemma4:e4b','gemma3:latest'] as $gemma) {

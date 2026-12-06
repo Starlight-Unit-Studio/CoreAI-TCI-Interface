@@ -3414,3 +3414,10 @@ html[data-coreui-theme="dark"] .settings-body .bl-check.warn { color: var(--amb)
   .settings-body .image-ab-card .form-actions { flex-wrap: wrap; }
   .settings-body .image-ab-card .form-actions button { min-height: 42px; }
 }
+
+/* Provider context declarations remain usable on a phone. */
+.external-model-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(140px, 210px); gap: 8px; align-items: center; }
+.external-model-row .model-access-choice { min-width: 0; overflow-wrap: anywhere; }
+.external-context-field { display: flex; flex-direction: column; min-width: 0; gap: 4px; font-size: 11px; }
+.external-context-field input { width: 100%; min-width: 0; box-sizing: border-box; }
+@media (max-width: 600px) { .external-model-row { grid-template-columns: minmax(0, 1fr); } }

@@ -88,9 +88,9 @@ $read = static fn(string $f): string => (string)file_get_contents($root . '/' . 
 access_test(str_contains($read('api/models.php'), '$models = coreui_model_access_filter(stu_pdo(), $uid, $models);'), 'the list is filtered');
 $settings = $read('api/user_settings.php');
 // 0.8.15: the chat menu refuses a local and an external Core without release, the KI-Profil a local one.
-access_test(substr_count($settings, "stu_json(['ok'=>false, 'error'=>'model_not_allowed'], 403);") === 3
+access_test(substr_count($settings, "stu_json(['ok'=>false, 'error'=>'model_not_allowed'], 403);") === 5
   && str_contains($settings, "if (!coreui_ai_external_usable(\$pdo, (int)\$uid, \$external, \$capability)) stu_json(['ok'=>false, 'error'=>'model_not_allowed'], 403);"),
-  'chat menu (local and external Cores) and KI-Profil refuse');
+  'chat menu, KI-Profil and context metadata endpoints refuse unauthorized local/external Cores');
 access_test(str_contains($settings, "if (!coreui_model_access_allowed(\$pdo, \$uid, (string)\$settings['model_override'])) \$settings['model_override'] = '';"),
   'a withdrawn Core no longer shows as chosen');
 access_test(str_contains($read('api/ai_settings.php'), "if (!coreui_model_access_allowed(\$pdo, \$uid, (string)\$settings['model_override'])) \$settings['model_override'] = '';"),
