@@ -126,7 +126,7 @@ $chat = (string)file_get_contents($root . '/api/chat.php');
 pmg_test(str_contains($chat, "if (coreui_pvcs_ready(stu_pdo())) array_push(\$tools, 'pvcs_commit', 'pvcs_branch');")
   && str_contains($chat, "if (coreui_pvcs_merge_ready(stu_pdo())) \$tools[] = 'pvcs_merge';")
   && str_contains($chat, "in_array(\$tool['tool'], ['pfile_read', 'pfile_edit', 'pfile_write', 'prun', 'pvcs_commit', 'pvcs_branch', 'pvcs_merge'], true)")
-  && str_contains($chat, "['document', 'web', 'archive', 'skill', 'image', 'pfile_read', 'pfile_edit', 'pfile_write', 'prun', 'pvcs_commit', 'pvcs_branch', 'pvcs_merge']"),
+  && str_contains($chat, "['task_goals', 'document', 'web', 'archive', 'skill', 'image', 'pfile_read', 'pfile_edit', 'pfile_write', 'prun', 'pvcs_commit', 'pvcs_branch', 'pvcs_merge']"),
   'chat.php: offered with the migrations, first step, dispatch');
 pmg_test(ember_strip_stray_tool_markers_check($chat), 'chat.php: a version marker that did not run is no text');
 function ember_strip_stray_tool_markers_check(string $chat): bool {
@@ -140,7 +140,7 @@ pmg_test(str_contains($migration, 'ADD COLUMN IF NOT EXISTS merge_parent_id BIGI
   && str_contains($migration, "VALUES ('050_project_merges')"), 'migration 050');
 
 if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
-  echo "CoreAI Zusammenfuehren: Zeilen, Dreiwege-Merge, Dateien, gemeinsame Version, Marker, Verdrahtung OK; SQLite not installed, store tests skipped\n";
+  echo "CoreAI merges: lines, three-way merge, files, parent version, markers and wiring OK; SQLite not installed, store tests skipped\n";
   exit(0);
 }
 
@@ -293,7 +293,7 @@ pmg_test($file('level.js') === "const level = 3;\n", 'the change stays when chos
 // The Git export: a merge with two parents that git understands.
 $zip = coreui_pvcs_git_zip($pdo, 7, $p);
 $git = trim((string)shell_exec('command -v git 2>/dev/null'));
-$gitChecked = 'git nicht installiert';
+$gitChecked = 'git not installed';
 if ($git !== '') {
   $dir = sys_get_temp_dir() . '/coreai-merge-' . bin2hex(random_bytes(4));
   mkdir($dir);
@@ -318,7 +318,7 @@ if ($git !== '') {
   pmg_test($c6 === 0 && $status === '', 'git status is clean');
   pmg_test($c7 === 0 && $merges === "Zusammengeführt: level-zwei\nBonus und Endlevel\nZusammengeführt: level-zwei", 'git log --merges: ' . $merges);
   exec('rm -rf ' . escapeshellarg($dir));
-  $gitChecked = 'git fsck, rev-list, merge-base und branch --merged gepruefter Export';
+  $gitChecked = 'export verified with git fsck, rev-list, merge-base and branch --merged';
 }
 @unlink($zip['path']);
 
@@ -412,11 +412,10 @@ if (getenv('COREUI_SELFTEST_DB') === '1') {
     $left = $db->prepare('SELECT COUNT(*) FROM stu_console_project_commits WHERE project_id=?');
     $left->execute([$pid]);
     pmg_test((int)$left->fetchColumn() === 0, 'MariaDB: everything goes with the project');
-    $mariadb = ', MariaDB (Migrationen 049 und 050)';
+    $mariadb = ', MariaDB (migrations 049 and 050)';
   } finally {
     $db->prepare('DELETE FROM stu_users WHERE id=?')->execute([$uid]);
   }
 }
 
-echo "CoreAI Zusammenfuehren: Zeilen, Dreiwege-Merge, Dateien, gemeinsame Version, Marker, Vorschau, Zusammenfuehren mit zwei Eltern, Konflikte loesen, "
-  . "unveraenderter anderer Arbeitsstand, Mara mit Versionen, fehlende Migration OK; {$gitChecked} (SQLite{$mariadb})\n";
+echo "CoreAI merges: three-way merge, files, ancestry, preview, conflict resolution, isolated branches, version tools and missing migration verified; {$gitChecked} (SQLite{$mariadb})\n";
