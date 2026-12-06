@@ -14,8 +14,8 @@ jobs:
           php-version: '8.3'
           extensions: mbstring, pdo_sqlite, zip, curl, gd
           coverage: none
-      - name: Install PDF text extractor for real document fixtures
-        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - name: Install document and audio tools for real fixtures
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils ffmpeg
       - name: Verify both release preflight variants and test registration
         run: |
           set -eu
@@ -65,6 +65,16 @@ jobs:
           php -l api/tool_receipts.php
           php -l api/console_task_jobs.php
           php -l tools/coreai_task_jobs.php
+          php -l scripts/voice-input-selftest.php
+          php -l scripts/reread-after-compaction-selftest.php
+          php -l scripts/feedback-core-selftest.php
+          php -l scripts/stabilize-backend-selftest.php
+          php -l scripts/stabilize-loop-selftest.php
+          php -d display_errors=stderr scripts/voice-input-selftest.php
+          php -d display_errors=stderr scripts/reread-after-compaction-selftest.php
+          php -d display_errors=stderr scripts/feedback-core-selftest.php
+          php -d display_errors=stderr scripts/stabilize-backend-selftest.php
+          php -d display_errors=stderr scripts/stabilize-loop-selftest.php
           php scripts/task-jobs-selftest.php
           python3 scripts/task-jobs-worker-selftest.py
           php scripts/task-goals-selftest.php

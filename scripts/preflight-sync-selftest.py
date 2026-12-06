@@ -16,7 +16,15 @@ from unittest.mock import Mock
 PREFLIGHTS = ("scripts/preflight.sh", "scripts/preflight-native.sh")
 # Safety-critical cross-mode contracts. The two plan tests caught the 0.7.94
 # release regression: obsolete 12k rejection assertions after lifting that cap.
-REQUIRED_TESTS = (
+CONTEXT_CONSUMER_TESTS = (
+    "scripts/voice-input-selftest.php",
+    "scripts/reread-after-compaction-selftest.php",
+    "scripts/feedback-core-selftest.php",
+    "scripts/stabilize-backend-selftest.php",
+    "scripts/stabilize-loop-selftest.php",
+
+)
+REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     "scripts/task-jobs-selftest.php",
     "scripts/task-jobs-worker-selftest.py",
     "scripts/task-goals-selftest.php",
@@ -106,6 +114,14 @@ def verify(root: Path) -> list[str]:
             # One reference in the UI manifest and one real execution site.
             if body.count(test) < 2:
                 failures.append(f"{rel}: {test} not registered AND executed")
+    # These real host failures escaped earlier CI because only a subset of
+    # preflight consumers ran there. Keep all five executable, with real audio.
+    ci = (root / ".github/workflows/preflight-sync-gate.yml").read_text(encoding="utf-8")
+    for test in CONTEXT_CONSUMER_TESTS:
+        if not re.search(r"(?m)^\s+php(?:\s+-d\s+\S+)*\s+" + re.escape(test) + r"\s*$", ci):
+            failures.append(f"CI: context consumer regression is not executed: {test}")
+    if not re.search(r"apt-get install[^\n]*\bffmpeg\b", ci):
+        failures.append("CI: ffmpeg must be installed so voice/audio regression cannot skip")
     # A selected local Ollama Core must not be silently unloaded after 15m.
     # The common sync, SSE, and preload paths must share the numeric -1 policy.
     cfg = (root / "api/config.php").read_text(encoding="utf-8")

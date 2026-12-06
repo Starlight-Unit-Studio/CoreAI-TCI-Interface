@@ -29,7 +29,7 @@ function vi_test(bool $ok, string $why): void {
 // The model queue, cancel check and the bits of api/chat.php the attachments need, counted here.
 function vi_reset(): void {
   $GLOBALS['VI'] = ['acquire' => 0, 'release' => 0, 'depth' => 0, 'max_depth' => 0, 'waits' => [], 'refuse' => false, 'cancel' => false,
-    'hears' => ['completion', 'vision', 'audio'], 'url' => $GLOBALS['VI']['url'] ?? '', 'guest' => false, 'language' => 'de', 'ctx' => null];
+    'hears' => ['completion', 'vision', 'audio'], 'url' => $GLOBALS['VI']['url'] ?? '', 'guest' => false, 'language' => 'de', 'ctx' => 65536];
 }
 vi_reset();
 function ember_global_lock_acquire(int $timeoutSeconds = 90): mixed {
@@ -562,6 +562,11 @@ try {
   vi_test(str_contains($note, 'Das ist eine Audiodatei') && count($clips['paths'] ?? []) === 3 && empty($clips['truncated']) && $clips['voice'] === false,
     'an audio file of 2:30 is heard completely: ' . trim((string)preg_replace('~\s+~', ' ', $note)));
   ember_attach_audio_cleanup($clips['dir'] ?? null);
+  // The first file above deliberately ran with only the older metadata helper.
+  // The real chat now supplies a separate, bounded planning helper.
+  if (!function_exists('ember_context_budget_window')) {
+    function ember_context_budget_window(string $model): int { return $GLOBALS['VI']['ctx'] ?? 4096; }
+  }
   vi_reset();
   $GLOBALS['VI']['ctx'] = 4096;
   unset($GLOBALS['STU_EMBER_AUDIO_CLIPS']);
@@ -573,6 +578,16 @@ try {
   $clips = $GLOBALS['STU_EMBER_AUDIO_CLIPS'] ?? [];
   vi_test(count($clips['paths'] ?? []) === 2 && !empty($clips['truncated']) && str_contains($note, 'nur die ersten 01:05 Minuten'),
     'a small context window: the first 65 s, said openly: ' . trim((string)preg_replace('~\s+~', ' ', $note)));
+  ember_attach_audio_cleanup($clips['dir'] ?? null);
+  vi_reset();
+  $GLOBALS['VI']['ctx'] = null;
+  unset($GLOBALS['STU_EMBER_AUDIO_CLIPS']);
+  $replies(['Eins.', 'Zwei.']);
+  $note = ember_attachment_single_block($pdo, $fileId, 7, 4000);
+  $clips = $GLOBALS['STU_EMBER_AUDIO_CLIPS'] ?? [];
+  vi_test(ember_ollama_context_window(ember_model()) === null && count($requests()) === 2
+    && !empty($clips['truncated']) && str_contains($note, 'nur die ersten 01:05 Minuten'),
+    'unknown actual capacity stays unknown while the planning budget limits audio to 65 seconds');
   ember_attach_audio_cleanup($clips['dir'] ?? null);
 
   // 0.6.35 (P20.2): a video with sound: frames, then its sound track as WAV, transcribed first.

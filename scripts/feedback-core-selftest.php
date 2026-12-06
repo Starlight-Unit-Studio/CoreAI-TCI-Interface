@@ -74,6 +74,17 @@ $requests = static function () use ($tmp): array {
   return array_map(static fn(string $l): array => (array)json_decode($l, true), $lines ?: []);
 };
 
+// Capacity/persona probes are read-only metadata, not extra generations. Keep
+// every captured request auditable; unexpected routes and local-key leaks fail.
+$generations = static function(array $rows): array {
+  foreach ($rows as $r) {
+    fc_test(in_array($r['uri'] ?? '', ['/api/show','/api/ps','/api/chat','/v1/chat/completions'],true), 'unexpected stand-in request');
+    if (str_starts_with((string)($r['uri']??''),'/api/'))
+      fc_test(($r['auth']??'')==='', 'external key cannot reach a local metadata or generation request');
+  }
+  return array_values(array_filter($rows,static fn(array $r):bool=>in_array($r['uri']??'', ['/api/chat','/v1/chat/completions'],true)));
+};
+
 // The library: local Ollama is the stand-in (constants first, a real config.local.php only adds notices).
 putenv('COREUI_OLLAMA_URL=http://127.0.0.1:' . $port . '/api/chat');
 define('STU_EMBER_OLLAMA_URL', 'http://127.0.0.1:' . $port . '/api/chat');
@@ -110,12 +121,14 @@ $choose = static function (string $choice) use ($db): void {
     . 'provider, model_override, main_language) VALUES (1, \'\', 1, 1, 16, 6500, 1.0, \'local\', ?, \'de\')')->execute([$choice]);
 };
 $prompt = coreui_feedback_reply_prompt('Mara', 'Rick', 'Oeffne Einstellungen > System > CoreAI Update.', 'up', 'Wie update ich CoreAI?');
-$react = static function () use ($db, $prompt, $requests): array {
+$react = static function () use ($db, $prompt, $requests, $generations): array {
   unset($GLOBALS['COREUI_AI_NUM_CTX_FIXED']);
   coreui_ai_runtime_apply($db, 1); // what api/console_actions.php now does before the reaction
   $meta = coreui_feedback_core_meta();
   $reply = coreui_feedback_model_reply($prompt);
-  return [$reply, $requests(), $meta];
+  $sent=$requests();
+  $generations($sent); // audit every path while preserving raw requests for assertions
+  return [$reply, $sent, $meta];
 };
 
 // External Core chosen in the Core menu: the reaction goes to the external API, as Mara.
@@ -146,17 +159,18 @@ fc_test($meta === ['model'=>'gemma4:e4b', 'provider'=>'ollama'], 'the work view 
 $choose('');
 [$reply, $sent, $meta] = $react();
 $default = ember_model();
+$sent = $generations($sent);
 fc_test(count($sent) === 1 && ($sent[0]['body']['model'] ?? '') === $default && $meta['model'] === $default
   && ember_turn_persona_system() === ember_persona_system_for($default), 'without a choice the default Core answers');
 
 // A failed call gives no reaction (the event is marked failed, nothing is saved).
-fc_test(coreui_feedback_model_reply('MODE:fail') === null && count($requests()) === 1, 'a failed Core call gives no reaction');
+fc_test(coreui_feedback_model_reply('MODE:fail') === null && count($generations($requests())) === 1, 'a failed Core call gives no reaction');
 
 // --- Why it went wrong: without the account's settings the default Core answers -------------------------
 $GLOBALS['COREUI_AI_RUNTIME_SETTINGS'] = [];
 $choose('extern:gpt-6-luna');
 $reply = coreui_feedback_model_reply($prompt);
-$sent = $requests();
+$sent = $generations($requests());
 fc_test(count($sent) === 1 && $sent[0]['uri'] === '/api/chat' && ($sent[0]['body']['model'] ?? '') === $default,
   'without applying the account\'s settings the reaction reaches the default Core (the reported fault)');
 

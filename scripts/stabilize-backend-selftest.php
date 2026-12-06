@@ -143,6 +143,7 @@ define('STU_EMBER_CACHE_DIR', $tmp . '/cache');
 define('STU_EMBER_CORE_IN_USE_DIR', $tmp . '/cores-in-use');
 define('STU_EMBER_WEB_URL', 'http://127.0.0.1:' . $port . '/search');
 define('STU_EMBER_PY_ENABLED', false);
+define('STU_EMBER_NUM_CTX', 0); // isolated unknown-capacity fixture, independent of host tuning
 define('STU_EMBER_STREAM_FIRST_BYTE_SECONDS', 3);
 define('STU_EMBER_STREAM_STALL_SECONDS', 1);
 define('STU_CHAT_LIB', 1);
@@ -638,14 +639,16 @@ $requests();
 stab_test(ember_call_ollama('gemma4:e4b', '', 'Hallo', 30, ['__skills'=>'none']) === 'Antwort vom Stub'
   && ($GLOBALS['STU_EMBER_LAST_CALL']['prompt_eval_ms'] ?? null) === 61000 && ($GLOBALS['STU_EMBER_LAST_CALL']['load_ms'] ?? null) === 1500
   && ($GLOBALS['STU_EMBER_LAST_CALL']['eval_ms'] ?? null) === 2500
-  && ember_last_call_timing() === ['eval_count'=>12, 'prompt_eval_count'=>3400, 'load_ms'=>1500, 'prompt_eval_ms'=>61000, 'eval_ms'=>2500],
+  && ember_last_call_timing() === ['eval_count'=>12, 'prompt_eval_count'=>3400, 'load_ms'=>1500, 'prompt_eval_ms'=>61000, 'eval_ms'=>2500,
+    'model'=>'gemma4:e4b','provider'=>'ollama','call_model'=>'gemma4:e4b','context_window'=>0,
+    'context_identity'=>'local::gemma4:e4b','context_source'=>''],
   'the last call records Ollama\'s timing: ' . json_encode($GLOBALS['STU_EMBER_LAST_CALL'] ?? null));
 $safe = coreui_work_safe_meta(['load_ms'=>1500, 'prompt_eval_ms'=>61000, 'eval_ms'=>2500, 'eval_count'=>12, 'prompt'=>'geheim']);
 stab_test(($safe['load_ms'] ?? null) === 1500 && ($safe['prompt_eval_ms'] ?? null) === 61000 && ($safe['eval_ms'] ?? null) === 2500
   && ($safe['eval_count'] ?? null) === 12 && !isset($safe['prompt']), 'the work view keeps the timing, never text: ' . json_encode($safe));
 stab_test(str_contains($chatSource, "'Modellantwort erhalten', ['model'=>\$primaryModel] + ember_last_call_timing());")
   && str_contains($chatSource, "['model'=>\$primaryModel] + \$fileModelStatus + ember_last_call_timing());")
-  && str_contains($streamSource, "'content_chars'=>strlen(\$contentAcc)] + \$timing);"),
+  && str_contains($streamSource, "'content_chars'=>strlen(\$contentAcc)] + \$callContext + \$timing);"),
   'each loop step, the first reply and the stream record their timing in the work view');
 
 echo "Backend stabilisation OK: stream pauses and refusals, closed actions, queue wait, answer before memory, "

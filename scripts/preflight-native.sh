@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.73: shared browser and research job receipts and lifecycle.
+# CoreAI: TCI Interface 0.8.74: context-consumer dependency guards and required preflight regressions.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -1130,10 +1130,11 @@ if command -v php >/dev/null 2>&1; then
   fi
 
   voice_input_test=''
-  if voice_input_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/voice-input-selftest.php" 2>&1)"; then
+  if voice_input_test="$(runuser -u www-data -- php -d display_errors=stderr -d log_errors=1 "$PROJECT_ROOT/scripts/voice-input-selftest.php" 2>&1)"; then
     ok '0.6.17: voice messages (WAV chunks up to 60 s, thinking disabled, transcript after reply, history, audio WebM; 0.6.22 terms and tools) verified.'
   else
-    fail "Voice input-self-test: ${voice_input_test:-Unknown error}"
+    voice_input_test_exit=$?
+    fail "Voice input self-test (exit ${voice_input_test_exit}): ${voice_input_test:-No PHP output; inspect the PHP service logs}"
   fi
 
   if runuser -u www-data -- php "$PROJECT_ROOT/scripts/model-queue-selftest.php" >/dev/null 2>&1; then
