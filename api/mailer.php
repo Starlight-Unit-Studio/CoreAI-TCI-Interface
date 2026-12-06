@@ -13,6 +13,7 @@
 
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/mail_settings.php';
+require_once __DIR__ . '/mail_template.php';
 
 function stu_mail_enabled(?PDO $pdo = null): bool {
   try {
@@ -23,7 +24,7 @@ function stu_mail_enabled(?PDO $pdo = null): bool {
 }
 
 /**
- * Sends a plain-text mail. $cfg is the configuration to use (Admin Core's mail test passes
+ * Sends branded HTML with an intact plain-text alternative. $cfg is the configuration to use (Admin Core's mail test passes
  * the one it is checking); without it the effective configuration is used.
  * Throws Exception with a short code (smtp_connect_failed, smtp_tls_failed,
  * smtp_unexpected_NNN, smtp_no_response, mail_not_configured, mail_password_unreadable).
@@ -54,10 +55,10 @@ function stu_send_mail(string $to, string $subject, string $textBody, ?array $cf
   $headers[] = 'Date: ' . gmdate('D, d M Y H:i:s') . ' +0000';
   $headers[] = 'Message-ID: <' . bin2hex(random_bytes(12)) . '@' . (substr(strrchr($from, '@') ?: '@coreai.local', 1)) . '>';
   $headers[] = 'MIME-Version: 1.0';
-  $headers[] = 'Content-Type: text/plain; charset=utf-8';
-  $headers[] = 'Content-Transfer-Encoding: 8bit';
+  $message = coreui_mail_mime($subject, $textBody, $fromName, $from);
+  $headers[] = 'Content-Type: ' . $message['content_type'];
 
-  $data = implode("\r\n", $headers) . "\r\n\r\n" . $textBody . "\r\n";
+  $data = implode("\r\n", $headers) . "\r\n\r\n" . $message['body'];
 
   $ctx = stream_context_create([
     'ssl' => [

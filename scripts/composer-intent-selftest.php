@@ -36,6 +36,16 @@ intent_test($taken === ['tool' => 'image', 'size' => 'large'] && $m === 'ein Leu
 $m = 'nur Text';
 intent_test(coreui_composer_intent_take($m) === null && $m === 'nur Text', 'take without a mark');
 
+foreach (['edit','edit-kreativ','real','kreativ'] as $mode) {
+  $stored = '[[bild:gross:2:' . $mode . ']] text';
+  intent_test(coreui_composer_intent_peek($stored) === ['tool'=>'image','size'=>'large','count'=>2,'image_mode'=>$mode]
+    && coreui_composer_intent_strip($stored) === 'text', 'typed image depiction and operation survive storage');
+}
+intent_test(coreui_composer_intent_peek('[[bild:edit:real]] x') === null
+  && coreui_composer_intent_peek('[[bild:edit-kreativ:2]] x') === null, 'invalid image intent combinations remain text');
+intent_test(coreui_composer_intent_label(['tool'=>'image','size'=>'normal','image_mode'=>'edit']) === 'Bild bearbeiten',
+  'editor intent has an accurate visible action label');
+
 // --- Labels and readable form --------------------------------------------------------------
 intent_test(coreui_composer_intent_label(['tool' => 'image', 'size' => 'normal']) === 'Bild erstellen', 'label image');
 intent_test(coreui_composer_intent_label(['tool' => 'image', 'size' => 'large']) === 'Bild erstellen (groß)', 'label large');

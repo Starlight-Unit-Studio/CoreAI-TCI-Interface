@@ -346,20 +346,21 @@ function coreui_image_watermark(string $png, string $disclosure = 'none'): ?stri
     0, 0, $logoWidth, $logoHeight);
   if (in_array($disclosure, ['generated', 'modified'], true)) {
     $caption = $disclosure === 'modified' ? 'KI BEARBEITET' : 'KI GENERIERT';
-    // The built-in font is available without system fonts, on CPU-only hosts.
-    $font = $width >= 768 ? 4 : 3;
-    $padding = max(6, (int)round($width * 0.012));
-    $badgeWidth = imagefontwidth($font) * strlen($caption) + 2 * $padding;
-    $badgeHeight = imagefontheight($font) + 2 * $padding;
-    $right = $width - $margin;
-    $left = max($margin, $right - $badgeWidth);
-    $top = max($margin, $height - $logoHeight - $margin - $badgeHeight - $padding);
-    $bottom = $top + $badgeHeight;
-    $bg = imagecolorallocatealpha($base, 10, 16, 31, 10);
-    $fg = imagecolorallocate($base, 255, 255, 255);
-    imagefilledrectangle($base, $left + 5, $top, $right, $bottom - 5, $bg);
-    imagefilledrectangle($base, $left, $top + 5, $right - 5, $bottom, $bg);
-    imagestring($base, $font, $left + $padding, $top + $padding, $caption, $fg);
+    // Same readable size relative to 512/1024px output, with no system font
+    // dependency. A fixed 13px font on a 1024px image becomes illegible on phones.
+    $font = 2;
+    $scale = max(1, (int)round($width / 512));
+    $badgeWidth = imagefontwidth($font) * strlen($caption) + 8;
+    $badgeHeight = imagefontheight($font) + 4;
+    $badge = coreui_image_canvas($badgeWidth, $badgeHeight);
+    $bg = imagecolorallocatealpha($badge, 10, 16, 31, 8);
+    $fg = imagecolorallocate($badge, 255, 255, 255);
+    imagefilledrectangle($badge, 2, 0, $badgeWidth - 1, $badgeHeight - 3, $bg);
+    imagefilledrectangle($badge, 0, 2, $badgeWidth - 3, $badgeHeight - 1, $bg);
+    imagestring($badge, $font, 4, 2, $caption, $fg);
+    imagecopyresized($base, $badge, $margin, $height - $margin - $badgeHeight * $scale,
+      0, 0, $badgeWidth * $scale, $badgeHeight * $scale, $badgeWidth, $badgeHeight);
+    imagedestroy($badge);
   }
   imagesavealpha($base, false);
   ob_start();
@@ -467,7 +468,7 @@ function coreui_image_wait_seconds(array $job, array $registry, string $size): i
 function coreui_image_generate(PDO $pdo, int $uid, string $characterId, string $prompt, string $size,
     callable $lease, callable $unlease, callable $progress, callable $cancelled, ?callable $http = null,
     ?callable $preview = null, ?string $reference = null, array $references = [], ?string $userReferenceMode = null,
-    string $disclosure = 'none'): array {
+    string $disclosure = 'none', ?string $contentKind = null): array {
   $http = $http ?? 'coreui_image_http';
   // 0.7.28: a full storage (Settings > Speicher) starts no image.
   require_once __DIR__ . '/files_store.php';
@@ -602,11 +603,8 @@ function coreui_image_generate(PDO $pdo, int $uid, string $characterId, string $
     return ['ok' => false, 'error' => 'image_failed', 'detail' => 'kein gueltiges PNG'];
   }
   $disclosure = in_array($disclosure, ['none', 'generated', 'modified'], true) ? $disclosure : 'none';
-  $kind = $disclosure === 'modified' ? 'modified' : 'generated';
-  $marked = coreui_image_watermark($png, $disclosure);
-  if ($marked === null) error_log('[CoreAI] Image saved without logo (GD or logo asset unavailable)');
+  $kind = $contentKind === 'modified' || $disclosure === 'modified' ? 'modified' : 'generated';
   $meta = [
-    'watermark' => $marked !== null,
     'content_kind' => $kind, 'visible_disclosure' => $disclosure,
     'prompt' => $prompt, 'size' => $size, 'width' => $dims[0], 'height' => $dims[1],
     'seed' => (int)($job['seed'] ?? 0), 'seconds' => round((float)($job['seconds'] ?? 0), 1),
@@ -619,12 +617,29 @@ function coreui_image_generate(PDO $pdo, int $uid, string $characterId, string $
     'reference_count' => (int)($job['reference_count'] ?? (count($references) + ($reference !== null ? 1 : 0))),
     'created_at' => gmdate('Y-m-d\\TH:i:s+00:00'),
   ];
+  $export = coreui_image_prepare_export($png, $meta, $registry);
+  if (empty($export['ok'])) return $export;
+  return coreui_image_store($pdo, $uid, $characterId, $export['png'], $export['meta']);
+}
+
+/** Finalize pixels and provenance before a file/UUID is published. */
+function coreui_image_prepare_export(string $png, array $meta, array $registry): array {
+  $disclosure = (string)($meta['visible_disclosure'] ?? 'none');
+  $marked = coreui_image_watermark($png, $disclosure);
+  if ($marked === null && $disclosure !== 'none') {
+    error_log('[CoreAI] Image disclosure could not be rendered; output withheld');
+    return ['ok'=>false, 'error'=>'image_failed', 'detail'=>'KI-Kennzeichnung konnte nicht eingebettet werden'];
+  }
+  if ($marked === null) error_log('[CoreAI] Image saved without logo (GD or logo asset unavailable)');
+  $meta['watermark'] = $marked !== null;
   $image = $marked ?? $png;
   $embedded = coreui_image_png_embed_provenance($image, $meta, $registry);
-  if ($embedded === null) error_log('[CoreAI] PNG metadata embedding failed; the generated image is still usable');
-  else $image = $embedded;
-  $meta['metadata_embedded'] = $embedded !== null;
-  return coreui_image_store($pdo, $uid, $characterId, $image, $meta);
+  if ($embedded === null) {
+    error_log('[CoreAI] PNG provenance could not be embedded; output withheld');
+    return ['ok'=>false, 'error'=>'image_failed', 'detail'=>'Bildherkunft konnte nicht eingebettet werden'];
+  }
+  $meta['metadata_embedded'] = true;
+  return ['ok'=>true, 'png'=>$embedded, 'meta'=>$meta];
 }
 
 /** Keeps a made image as a media entry of the account (and its description next to it). */

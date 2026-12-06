@@ -1,0 +1,51 @@
+COREAI: TCI INTERFACE // HANDOVER 06.12.2026
+Source version: 0.8.76; base main: 0.8.75 (PR #446).
+Direct-chat image disclosure and shared branded transactional mail.
+
+The operator confirmed the 0.8.75 installation now runs. This is the operator's
+host report, not a local rerun of the production Compose preflight.
+The missing image label was observed after sending a photo/change request
+DIRECTLY IN CHAT, not through the viewer's editor. Previously only the exact
+editor sentence or an explicit disclosure/deepfake request triggered the badge.
+
+api/image_png_metadata.php now keeps actual operation and visible disclosure
+separate. Clear remove/replace/add instructions with this turn's verified image
+uploads are classified as edits. No uploads, personalization references alone
+or style-only references cannot establish that edit provenance. This is a
+bounded compatibility rule, not a universal semantic/legal classifier.
+The editor sends typed image intent, also stored/reloaded/edited by the shared
+composer. Deceptive-realistic versus creative depiction is an explicit product
+choice. Creative edits keep the modified IPTC category without a blanket badge.
+Legacy editor wording remains supported. The publisher still judges actual
+content, audience and publication context under Article 50. There is no official
+EU emblem or compliance seal and PNG XMP is editable, not signed C2PA.
+
+Disclosures are drawn SMALL AT THE LOWER LEFT, readable at 512 and 1024 pixels;
+the STU logo stays lower right. Required disclosure rendering or provenance
+failure withholds output before a public UUID/file is created. Direct-chat,
+creative/reference and negative tests cover actual saved pixels/IPTC/XMP as
+well as an isolated PHP process without GD. The download/viewer still serves
+the stored original PNG bytes through the existing account checks.
+
+api/mail_template.php is a shared presentation/MIME module, called by the
+existing stu_send_mail transport. The actual STU Emailstandard 1.2 and KeyHelp
+1.2 layouts were inspected as design references. CoreAI blue/gold replaces the
+corporate palette. A local CID logo plus persistent wordmark avoids remote
+image requests. The configured sender supplies footer contact data; private
+signature addresses/phone numbers are not copied. HTML escapes all message
+content; the plain alternative and exact codes/confirmation URLs are retained.
+SMTP authentication, encryption, recipients and permission checks are unchanged.
+No external test mail was sent. The stand-in SMTP test also exercises failure,
+dot-stuffing and rejection of an untrusted TLS certificate.
+
+Both shipping preflights require the template file and still execute the image,
+composer and expanded SMTP/HTML tests in their existing PHP execution context.
+scripts/mail-template-selftest.py uses Python's independent MIME/HTML parsers in
+CI only. Do not invoke it from the Compose host: PHP may exist only inside the
+container. The unconditional CI gate additionally runs those PHP tests and the
+composer/editor browser interactions. Actual validation results belong in the PR.
+
+No new migration, Modelfile/SYSTEM, ports, services or generator configuration.
+After update, rerun the real target preflight, make a NEW direct-chat photo edit,
+download its PNG and request the owner test mail. Existing saved PNGs are not
+rewritten. #374 and #425 keep their remaining documented scope/acceptance.

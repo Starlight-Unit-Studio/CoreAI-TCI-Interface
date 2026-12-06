@@ -43,6 +43,41 @@ function coreui_image_disclosure_for_request(string $userText, bool $editorFlow 
   return 'none';
 }
 
+/** Compatibility for direct chat edits, not a general legal/deepfake classifier.
+ * Only the account's original words are inspected, and only with a real,
+ * owned image attached to this turn. Identity/style galleries do not qualify.
+ */
+function coreui_image_chat_edit_requested(string $text): bool {
+  $verbs = '(?:entfern(?:e|en)?|lösch(?:e|en)?|loesch(?:e|en)?|retuschier(?:e|en)?'
+    . '|ersetz(?:e|en)?|austausch(?:e|en)?|wegmach(?:en)?|remove|erase|replace|swap|inpaint|outpaint)';
+  // Do not turn a negated instruction into a modification request.
+  $text = (string)preg_replace('~\b(?:nicht|nichts|not|never|nothing)\s+' . $verbs . '\b~iu', '', $text);
+  $text = (string)preg_replace('~\b' . $verbs . '\s+(?:nicht|nichts|keine?[nrms]?|nothing|no)\b~iu', '', $text);
+  return preg_match('~\b' . $verbs . '\b~iu', $text) === 1
+    || preg_match('~\b(?:füge|fuege)\b.{1,120}\bhinzu\b|\badd\b.{1,100}\b(?:to|into)\s+(?:this|the)\s+(?:photo|image)\b~iu', $text) === 1;
+}
+
+/** Keep actual operation and visible disclosure independent. These are product
+ * defaults plus the person's explicit depiction choice, not legal certification.
+ * Article 50(2) machine-readable provenance is present in every saved output.
+ */
+function coreui_image_output_policy(string $userText, ?array $intent, bool $hasOwnedTurnReference,
+    bool $styleOnly = false): array {
+  $mode = ($intent['tool'] ?? '') === 'image' ? (string)($intent['image_mode'] ?? '') : '';
+  $editing = $hasOwnedTurnReference && (
+    in_array($mode, ['edit','edit-kreativ'], true)
+    || (!$styleOnly && (
+      str_contains($userText, 'Erzeuge eine bearbeitete Version von Referenzbild 1, kein neues unabhängiges Motiv.')
+      || coreui_image_chat_edit_requested($userText)
+    ))
+  );
+  $kind = $editing ? 'modified' : 'generated';
+  $disclosure = in_array($mode, ['kreativ','edit-kreativ'], true) ? 'none'
+    : ($editing ? 'modified'
+      : ($mode === 'real' ? 'generated' : coreui_image_disclosure_for_request($userText)));
+  return ['content_kind'=>$kind, 'visible_disclosure'=>$disclosure];
+}
+
 function coreui_image_provenance_version(): string {
   $version = @file_get_contents(dirname(__DIR__) . '/VERSION');
   $version = is_string($version) ? trim($version) : '';

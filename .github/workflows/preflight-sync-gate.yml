@@ -52,6 +52,15 @@ jobs:
           set -eu
           COREUI_SELFTEST_DB=0 php scripts/external-provider-selftest.php
           COREUI_SELFTEST_DB=0 php scripts/deep-research-selftest.php
+          php -l api/mail_template.php
+          php -l api/mailer.php
+          php -l api/image_gen.php
+          php -l api/image_png_metadata.php
+          php -l api/console_composer_intent.php
+          php scripts/mail-settings-selftest.php
+          python3 scripts/mail-template-selftest.py
+          php scripts/image-gen-selftest.php
+          php scripts/composer-intent-selftest.php
           php -l api/operations_store.php
           php -l api/public_shell.php
           php -l api/auth_session_store.php
@@ -131,3 +140,5 @@ jobs:
       - run: node scripts/operations-ui-selftest.cjs --browser
       - run: node scripts/login-stage-selftest.cjs
       - run: node scripts/owner-appearance-ui-selftest.cjs
+      - run: node scripts/composer-menu-ui-selftest.cjs
+      - run: node scripts/image-editor-ui-selftest.cjs
