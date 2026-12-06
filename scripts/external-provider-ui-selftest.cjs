@@ -27,7 +27,7 @@ const MODEL = /^[A-Za-z0-9._:/@+-]{1,153}$/;
 
 function server(level, start) {
   const calls = [];
-  const box = {enabled: false, label: 'OpenAI-kompatibel', base_url: '', models: [], contexts: {}, keySource: start.keySource || '', test: 'auto'};
+  const box = {enabled: false, label: 'OpenAI-kompatibel', base_url: '', models: start.models || [], contexts: start.contexts || {}, keySource: start.keySource || '', test: 'auto'};
   const capability = () => {
     const missing = [];
     if (!box.base_url) missing.push('base_url');
@@ -362,7 +362,7 @@ async function coreMenu() {
     await page.close();
 
     // An Admin: sees the status and may check, but can neither set the key nor change the adapter.
-    ({page, srv, errors} = await open(browser, 1, {keySource: 'admin'}));
+    ({page, srv, errors} = await open(browser, 1, {keySource: 'admin', models:['cloud-core-1'], contexts:{'cloud-core-1':130123}}));
     assert.equal(await page.isDisabled('#externalKey'), true);
     assert.equal(await page.isDisabled('#externalKeySave'), true);
     assert.equal(await page.isVisible('#externalKeyDelete'), false);
@@ -372,6 +372,7 @@ async function coreMenu() {
     }
     assert.match(await page.textContent('#externalStatus'), / Einrichten kann den Adapter nur der Inhaber\.$/);
     assert.equal(await page.isDisabled('#externalTest'), false, 'an Admin may check the connection');
+    assert.equal(await page.isDisabled('#externalModelList input[type=number]'), true, 'an Admin cannot edit provider context declarations');
     await page.click('#externalTest');
     await waitResult(page, /fehlt noch/);
     assert.equal(srv.calls.filter(c => c.action === 'external_api_save').length, 0, 'an Admin\'s check saves nothing');
@@ -383,12 +384,16 @@ async function coreMenu() {
     await page.fill('#externalBaseUrl', 'https://api.example.test/v1');
     await page.click('#externalModelsLoad');
     await waitResult(page, /Cores beim Anbieter/);
+    await page.check('#externalModelList input[value="cloud-core-1"]');
+    await page.fill('input[aria-label="Kontextfenster für cloud-core-1 (Betreiberangabe)"]', '200000000');
     await page.locator('section[aria-labelledby="adminExternalTitle"]').scrollIntoViewIfNeeded();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scrolling');
     const card = await page.locator('section[aria-labelledby="adminExternalTitle"]').boundingBox();
     assert.ok(card.x >= 0 && card.x + card.width <= 390, 'card inside the screen');
     const box = await page.locator('#externalModelList input').first().boundingBox();
     assert.ok(box.width <= 20 && box.height <= 20, 'the check boxes keep their size');
+    const contextField = await page.locator('#externalModelList input[type=number]').boundingBox();
+    assert.ok(contextField.x >= 0 && contextField.x + contextField.width <= 390, 'populated context declaration fits the phone');
     if (shots) await page.locator('section[aria-labelledby="adminExternalTitle"]').screenshot({path: path.join(shots, 'admin-external-phone.png')});
     assert.deepEqual(errors, []);
     await page.close();
