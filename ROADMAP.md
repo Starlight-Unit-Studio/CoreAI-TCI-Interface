@@ -10,6 +10,53 @@ Stand: 28.10.2026. Planungsbasis: [`383bd28`](https://github.com/Starlight-Unit-
 
 Diese Roadmap ordnet die Anforderungen in **30 abschließbare Arbeitspakete** und nutzbare Lieferungen. Der [Masterplan](docs/COREUI_MASTERPLAN.md) hält Ziel und Architektur fest; die [Funktionsmatrix](docs/COREUI_FEATURE_MATRIX.md) führt Referenzen, bestehenden Teilbestand und Einzelabnahmen. Alle 82 derzeitigen Matrix-IDs sind einem Paket primär zugeordnet. Das bedeutet vollständige Zuordnung des erfassten Startbestands; die Tiefeninventur von **OpenClaw, Open WebUI, CrewAI, LangGraph und Microsoft AutoGen** läuft weiter.
 
+## Current issue delivery order (6 December 2026)
+
+Source baseline: **0.8.69**. The dated milestone tables below retain their historical planning context; current implemented behavior is documented in [README.md](README.md) and [CHANGELOG.md](CHANGELOG.md).
+
+1. [#425: Context capabilities and budgets](https://github.com/Starlight-Unit-Studio/CoreAI-TCI-Interface/issues/425): keep the accepted 4K–10M selector; finish model/provider capacity, effective-budget and display consistency.
+2. [#374: Durable task orchestration](https://github.com/Starlight-Unit-Studio/CoreAI-TCI-Interface/issues/374): common workflow adapters, verified goals and restart/cancellation/provider-failure acceptance.
+3. [#25: Browser write workflows](https://github.com/Starlight-Unit-Studio/CoreAI-TCI-Interface/issues/25): deterministic editing/upload/preview, authorized submissions and duplicate-effect protection. Sign-in, saved sessions and human handoff are existing foundations.
+4. [#389: Legal assistance](https://github.com/Starlight-Unit-Studio/CoreAI-TCI-Interface/issues/389): Germany/EU, USA and further jurisdictions, with official sources, document workflows and explicit quality acceptance.
+
+Each issue retains its own completion criteria. Passing a related UI test does not silently complete the broader architecture or domain work.
+
+## Permanent upstream reference register
+
+Moved from [historical issue #96](https://github.com/Starlight-Unit-Studio/CoreAI-TCI-Interface/issues/96) to this roadmap at the operator's request on **6 December 2026**. This is a maintained research/reference resource, not a feature waiting for implementation and not an instruction to copy third-party source code.
+
+### Reference families and starting repositories
+
+The names and starting links were recorded on **26 October 2026**. This migration preserves that dated reference set; availability, interfaces and licenses must be checked when a particular reference is used.
+
+| Organization | Focus for CoreAI | Starting repositories |
+|---|---|---|
+| [OpenAI](https://github.com/openai) | Agent/tool harnesses, execution control, guardrails, tracing and skills | [Codex](https://github.com/openai/codex), [Agents SDK for Python](https://github.com/openai/openai-agents-python), [Skills](https://github.com/openai/skills) |
+| [Anthropic](https://github.com/anthropics) | Agent SDK, tools, context/skills and controlled execution | [Claude Code](https://github.com/anthropics/claude-code), [Agent SDK for Python](https://github.com/anthropics/claude-agent-sdk-python), [Skills](https://github.com/anthropics/skills) |
+| [Open WebUI](https://github.com/open-webui) | Ollama, model catalogs, local/cloud Cores, chat, pipelines and extensions | [Open WebUI](https://github.com/open-webui/open-webui), [Pipelines](https://github.com/open-webui/pipelines), [MCP OpenAPI Proxy](https://github.com/open-webui/mcpo) |
+| [OpenClaw](https://github.com/openclaw) | Agent lifecycle, channel adapters, tool/job orchestration and sessions | [OpenClaw](https://github.com/openclaw/openclaw), [ClawHub](https://github.com/openclaw/clawhub), [MCPorter](https://github.com/openclaw/mcporter) |
+| [CrewAI](https://github.com/crewAIInc) | Task/flow planning, staged execution and observability | [CrewAI](https://github.com/crewAIInc/crewAI), [Quickstarts](https://github.com/crewAIInc/crewAI-quickstarts) |
+| [Comfy-Org](https://github.com/Comfy-Org) | Workflow graphs, node/job execution, frontend, extensions and artifacts | [ComfyUI](https://github.com/Comfy-Org/ComfyUI), [Frontend](https://github.com/Comfy-Org/ComfyUI_frontend), [Manager](https://github.com/Comfy-Org/ComfyUI-Manager) |
+
+### How to use this register
+
+1. Reproduce the concrete CoreAI problem and identify the first real failure using the selected Core, HTTP/stream/tool events and actual results. Keep hypotheses separate from confirmed causes.
+2. Select the relevant upstream family instead of surveying all six for every change: Open WebUI for model/chat/UI integration; OpenAI, Anthropic and OpenClaw for tool execution and lifecycle; CrewAI for verified task/flow transitions; ComfyUI for workflow graphs, artifacts and queues.
+3. Inspect the current upstream documentation, issues, PRs and relevant implementation. Record its URL and commit/tag, assumptions, license, trade-offs and transferable mechanism in the work item or design record.
+4. Implement the smallest suitable CoreAI change with a regression for the original failure and relevant counterexamples. Architecture references do not authorize copying code or importing whole frameworks.
+5. Run the actual acceptance checks and preserve before/after evidence. Follow the version, handover and preflight rules; an upstream reference or successful CI run is not a target-host deployment record.
+6. Link this roadmap section from relevant work. Record concrete findings alongside the implementation or design rather than keeping a permanent actionable issue open.
+
+### CoreAI constraints retained from the register
+
+- One active Core inference at a time through the existing global serial queue. Parallel-agent upstream designs are references, not permission to change that invariant.
+- Preserve the existing local/Ollama Cloud routes and explicitly authorized external-provider adapter. Do not silently replace the endpoint or change account/provider grants.
+- Preserve the operator's Modelfile, SYSTEM prompt, sampling and runtime settings unless the task explicitly authorizes a change.
+- Keep private plans/chats, account isolation, saved files, file permissions and Python/ZIP sandbox protections intact.
+- Do not solve project/tool problems by adding unnecessary restrictions or long replacement system prompts.
+- Check license and security implications before reusing source. Learning an architecture mechanism is separate from copying its implementation.
+- The original Netcup preflight and source-first homepage-build example using `projektplan-v3.md` remains a historical diagnostic case, not evidence that an unperformed live test or release succeeded.
+
 ## Aktueller Stand (0.5.71, 28.10.2026)
 
 | Bereich | Stand | Belege |

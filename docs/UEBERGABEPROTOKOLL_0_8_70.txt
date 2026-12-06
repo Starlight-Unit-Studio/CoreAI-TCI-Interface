@@ -1,0 +1,7 @@
+CoreAI: TCI Interface 0.8.70
+Date: 6 December 2026 (Europe/Berlin). Base main 0.8.69 (PR #440, fbac578dc56da1474f5ca18171b7b6da34032f05).
+Scope: operator explicitly moved the permanent reference register from issue #96 to the roadmap and authorized work through the remaining issues.
+
+ROADMAP.md contains the full six-family reference set, original reference date, starting repositories, research/verification workflow and CoreAI constraints. The old instruction to keep issue #96 open is superseded by this explicit operator decision. Keep the issue history and close it with the canonical roadmap link after merge. The four actionable issues remain separate and retain their acceptance criteria.
+
+Documentation-only: existing runtime, provider, queue, models, permissions, files and installer behavior remain unchanged. Version, six HTML surfaces, bootstrap, branding/preflight version labels, changelog archive and handover are synchronized; cache keys remain content-based. Check the existing preflight/doc contracts and mandatory version guard against fresh main before merge. Actual test/CI outcomes are recorded in the PR. No target-host preflight or live deployment claimed.

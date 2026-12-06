@@ -1,4 +1,10 @@
 COREAI: TCI INTERFACE // CURRENT WORK STATUS 06.12.2026
+Source version: 0.8.70; base main: 0.8.69 (PR #440).
+Permanent upstream references move from issue #96 to ROADMAP.md. Close the historical issue after merge.
+Next issue delivery order: #425, #374, #25, #389; each keeps its own acceptance criteria.
+Record: docs/UEBERGABEPROTOKOLL_0_8_70.txt.
+--- PREVIOUS STATE ---
+COREAI: TCI INTERFACE // CURRENT WORK STATUS 06.12.2026
 Source version: 0.8.69; base main: 0.8.68 (PR #439).
 Deep Research: bottom progress notice explains duration and continued background work when switching pages. Hidden while stopping and after completion.
 Record: docs/UEBERGABEPROTOKOLL_0_8_69.txt.
