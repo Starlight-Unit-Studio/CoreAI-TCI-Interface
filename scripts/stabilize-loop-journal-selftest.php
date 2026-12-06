@@ -18,10 +18,8 @@ function slj_test(bool $ok, string $why): void {
 
 // File-store stubs: a chat workspace that holds index.html and about.html.
 $GLOBALS['SLJ_FILES'] = ['index.html', 'about.html'];
-function coreui_pftools_project($pdo, $uid, $sid): string { return 'p1'; }
-function coreui_pfiles_list($pdo, $uid, $pid): array {
-  return ['files'=>array_map(static fn(string $p): array => ['path'=>$p, 'sha256'=>str_repeat('c', 64)], $GLOBALS['SLJ_FILES']),
-    'count'=>count($GLOBALS['SLJ_FILES'])];
+function coreui_pfiles_task_files($pdo, $uid, $sid): array {
+  return array_map(static fn(string $p): array => ['path'=>$p, 'sha256'=>str_repeat('c', 64)], $GLOBALS['SLJ_FILES']);
 }
 function coreui_pfiles_path($value): string {
   $path = trim(str_replace('\\', '/', (string)$value), '/');

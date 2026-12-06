@@ -603,7 +603,12 @@ fake_research_io.run = {"user_id": 8, "session_id": "session-8", "title": "Profi
 fake_research_io.conn = object()
 fake_research_io.cfg = {}
 fake_research_io.log = lambda *_: None
-fake_research_io._exec = lambda *_: types.SimpleNamespace(rowcount=1)
+finish_state = {}
+def research_finish_sql(sql, args=()):
+    if sql.startswith('UPDATE stu_deep_research_runs SET status='):
+        finish_state['status'] = args[0]
+    return types.SimpleNamespace(rowcount=1, fetchone=lambda: dict(finish_state))
+fake_research_io._exec = research_finish_sql
 original_insert = w.insert_ember_message
 w.insert_ember_message = lambda *args, **kwargs: sent.append((args, kwargs))
 try:
@@ -625,4 +630,4 @@ finally:
 check(callable(w.claim_next_research) and callable(w.process_research), "the worker claims and runs research")
 
 print("CoreAI deep research worker: page text, queries, notes, report citations, page choice, budget, a whole run, "
-      "Stopp, Core error, time budget, page fetch with the local-address guard OK")
+      "cancellation, Core error, time budget, page fetch with the local-address guard OK")

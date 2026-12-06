@@ -479,8 +479,9 @@ def ref_of(prompt, label):
     fail(f"element {label!r} missing in prompt:\n{prompt[:1500]}")
 
 
-def run(script, cfg_over=None, start=None, model_delay=0.0, search=None, user_message=""):
+def run(script, cfg_over=None, start=None, model_delay=0.0, search=None, user_message="", cancelled=None):
     """Ein Lauf mit nachgebautem Core: script ist eine Liste von Funktionen prompt -> Aktion."""
+    global last_read_receipt
     prompts, said, frames = [], [], []
 
     def fake_action(cfg_, user_msg, log=None, system=None):
@@ -497,10 +498,14 @@ def run(script, cfg_over=None, start=None, model_delay=0.0, search=None, user_me
                    STU_EMBER_BROWSE_SCREENSHOT_DIR=str(Path(os.environ.get("TMPDIR", "/tmp")) / "coreai-browse-selftest"))
     run_cfg.update(cfg_over or {})
     job = {"id": 1, "goal": "Was kostet der Nebelfalke (Brettspiel, auf Lager)?", "max_steps": len(script), "start_url": start}
+    reads = w.task_jobs.ReadEvidence()
     result = w.run_browse(run_cfg, job, lambda m: None,
                           push_frame=lambda *a: frames.append({"step": a[0], "image": bool(a[1]), "cx": a[2], "cy": a[3],
                                                                "url": a[6], "label": a[7], "click": a[8]}),
-                          say=lambda text, kind="step": said.append((kind, text)), user_message=user_message)
+                          say=lambda text, kind="step": said.append((kind, text)), user_message=user_message,
+                          observed=reads, cancelled=cancelled)
+    last_read_receipt = reads.receipt(result[0])
+    check(BASE not in json.dumps(last_read_receipt), "read receipt has no raw page URL")
     return result, prompts, said, frames
 
 
@@ -511,6 +516,26 @@ def run(script, cfg_over=None, start=None, model_delay=0.0, search=None, user_me
 check(sources[:2] == [BASE + "/shop", BASE + "/kontakt"]
       and [note["url"] for note in notes[:2]] == sources[:2]
       and len(prompts) == 1 and BASE + "/kontakt" in prompts[0], "both supplied pages reach the first model action")
+check(last_read_receipt["read_count"] >= 2, "real Playwright document reads produce typed evidence")
+
+# The model can finish inference after Stop. Its returned action must never
+# reach the actual executor, including during the same browser loop step.
+cancel_flag = {"stop": False}
+original_do_action = w.do_action
+def stopped_action(prompt):
+    cancel_flag["stop"] = True
+    return {"action": "goto", "url": BASE + "/shop"}
+def forbidden_late_dispatch(*args):
+    fail("action dispatched after cancellation during inference")
+w.do_action = forbidden_late_dispatch
+try:
+    try:
+        run([stopped_action], start=BASE + "/shop", cancelled=lambda: cancel_flag["stop"])
+        fail("cancelled browser returned success")
+    except RuntimeError as exc:
+        check(str(exc) == "async_cancelled", "cancelled browser exits with a typed task reason")
+finally:
+    w.do_action = original_do_action
 
 # Suchformular: tippen, auswaehlen, anhaken, abschicken, lesen.
 script = [

@@ -146,6 +146,10 @@ class CoreuiAgentFakePDO extends PDO {
     return new CoreuiAgentFakeStatement($this,$query);
   }
   public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): PDOStatement|false {
+    // This fake models the pre-journal lifecycle only. Returning a successful
+    // schema probe for tables it cannot execute would invent DB capability.
+    // Migration 065's real journal path is tested with SQLite separately.
+    if (str_contains($query,'stu_console_task_')) throw new PDOException('fixture_table_missing');
     return new CoreuiAgentFakeStatement($this,$query);
   }
 }

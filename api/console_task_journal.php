@@ -168,15 +168,12 @@ function coreui_task_journal_seed_requirements(PDO $pdo,int $uid,string $session
 function coreui_task_journal_requirements_satisfied(PDO $pdo,int $uid,string $session,
     array $requirements): bool {
   if ($requirements===[])return true;
-  if (!function_exists('coreui_pftools_project') || !function_exists('coreui_pfiles_list'))
-    return false;
+  if (!function_exists('coreui_pfiles_task_files')) return false;
   try {
-    $projectId=coreui_pftools_project($pdo,$uid,$session);
-    if ($projectId==='') return false;
-    $listing=coreui_pfiles_list($pdo,$uid,$projectId);
+    $listing=coreui_pfiles_task_files($pdo,$uid,$session);
     $files=[];
     // Stabilize 0.8.33: "Index.html" in the request and a saved index.html are the same deliverable.
-    foreach (($listing['files']??[]) as $f) {
+    foreach ($listing as $f) {
       $files[strtolower((string)($f['path']??''))]=(string)($f['sha256']??'');
     }
     foreach ($requirements as $r) {
@@ -248,6 +245,17 @@ function coreui_task_journal_proof(string $result, string $state,
     : (in_array($kind,['pvcs_commit','pvcs_branch','pvcs_merge'],true) ? 'version' : 'tool')));
   $proof = ['kind'=>$type,'result_bytes'=>strlen($result),
     'result_sha256'=>hash('sha256',$result)];
+  if (in_array($kind,['browse','research'],true) && ($actual['job_kind']??null)===$kind
+      && is_int($actual['job_id']??null) && $actual['job_id']>0) {
+    $proof['kind']='async_job';
+    $proof['job_kind']=$kind; $proof['job_id']=$actual['job_id'];
+    foreach (['read_count','artifact_bytes','citations','response_message_id'] as $key)
+      if (is_int($actual[$key]??null) && $actual[$key]>=0) $proof[$key]=$actual[$key];
+    foreach (['read_sha256','artifact_sha256'] as $key)
+      if (is_string($actual[$key]??null) && preg_match('/^[a-f0-9]{64}$/D',$actual[$key])) $proof[$key]=$actual[$key];
+    if (in_array($actual['job_outcome']??null,['completed','interrupted','failed','cancelled'],true))
+      $proof['job_outcome']=$actual['job_outcome'];
+  }
   if (isset($actual['file_path']) && is_string($actual['file_path']) && function_exists('coreui_pfiles_path')) {
     try { $proof['file_path'] = coreui_pfiles_path($actual['file_path']); } catch (Throwable $e) {}
   }
@@ -291,9 +299,12 @@ function coreui_task_journal_proof_state(array $tool, string $state, string $res
 
 function coreui_task_journal_finish(PDO $pdo, int $uid, string $session, string $run,
     int $step, array $tool, string $state, string $result,
-    array $actual = []): bool {
+    array $actual = [], string $expectedStatus = 'running'): bool {
   if (!coreui_task_journal_valid_ref($uid,$session,$run) || $step <= 0
       || !in_array($state,['success','error','info'],true)) return false;
+  if ($expectedStatus!=='running' && !($expectedStatus==='waiting_tool'
+      && in_array($tool['tool']??null,['browse','research'],true)
+      && ($actual['job_kind']??null)===($tool['tool']??null) && is_int($actual['job_id']??null))) return false;
   $proof=coreui_task_journal_proof($result,$state,$tool,$actual);
   $proofState=coreui_task_journal_proof_state($tool,$state,$result);
   $hash=coreui_task_journal_tool_sha($tool);
@@ -314,12 +325,12 @@ function coreui_task_journal_finish(PDO $pdo, int $uid, string $session, string 
       . 'last_verified_step=GREATEST(last_verified_step,?),'
       . 'checkpoint_version=checkpoint_version+1,'
       . 'evidence_json=?,updated_at=NOW(3) '
-      . "WHERE run_id=? AND user_id=? AND session_id=? AND status='running'");
+      . 'WHERE run_id=? AND user_id=? AND session_id=? AND status=?');
     // The checkpoint stores only a small receipt, not the raw source.
     $summary=json_encode(['step'=>$step,'tool'=>$tool['tool'],'proof'=>$proof],
       JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
     $journal->execute([$step,$state==='success' ? $step : 0,$summary,
-      $run,$uid,$session]);
+      $run,$uid,$session,$expectedStatus]);
     if ($journal->rowCount() !== 1) throw new RuntimeException('task_checkpoint_conflict');
     if ($outer) $pdo->exec('RELEASE SAVEPOINT coreui_task_journal_step');
     else $pdo->commit();
@@ -519,7 +530,7 @@ function coreui_task_journal_can_finish(PDO $pdo, int $uid, string $session, str
   $s=$pdo->prepare('SELECT COUNT(*) AS total,'
     . "COALESCE(SUM(state='verified'),0) AS verified,"
     . "COALESCE(SUM(state IN ('claimed','uncertain')),0) AS pending,"
-    . "COALESCE(SUM(tool_name IN ('web','archive','skill','browse','python','image')),0) AS research "
+    . "COALESCE(SUM(tool_name IN ('web','archive','skill','browse','research','python','image')),0) AS research "
     . 'FROM stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=?');
   $s->execute([$run,$uid,$session]);
   $row=$s->fetch(PDO::FETCH_ASSOC) ?: [];

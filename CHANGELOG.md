@@ -1,5 +1,13 @@
 # CoreAI: TCI Interface
 
+## 0.8.73 - Shared browser and research job receipts
+
+- Bind newly queued console Browser Research and Deep Research jobs to the original owned task, a unique action claim and immutable dispatch digests (migration 065). Producer job creation and journal registration commit together; the same intent cannot create another claim by changing its Core or job ID.
+- Keep a saved Deep Research plan in waiting state while the worker runs, with other chat work available. Confirm completion from actual document-read digests and the exact persisted report, including research citation records; model prose and a bare worker DONE are insufficient.
+- Reconcile worker completion through a CLI-only notification and the existing scoped return/status routes. A lost notification, duplicate callback or early worker result never replays a tool or advances a checkpoint twice.
+- Forward owner cancellation to its producer job, prevent late research success from overriding it, and reject changed source/dispatch scope, foreign artifacts, missing reads/citations and unfinished registered goals.
+- Extend real SQLite, production worker-method and Playwright regression tests, CI and both preflights. Full semantic coverage, autonomous continuation of remaining obligations, remaining adapters and host crash/provider acceptance in #374 remain open.
+
 ## 0.8.72 - Durable verification goals and typed receipts
 
 - Add an immutable, owner/session/run-scoped goal/dependency manifest for native project work, bound to the original user turn (migration 064).

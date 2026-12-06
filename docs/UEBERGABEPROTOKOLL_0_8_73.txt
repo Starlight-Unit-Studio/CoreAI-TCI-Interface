@@ -1,0 +1,51 @@
+COREAI: TCI INTERFACE // HANDOVER 06.12.2026
+Source version: 0.8.73; base main: 0.8.72 (PR #443).
+#374 staged subsystem: shared browser/research job bindings and typed receipts.
+
+api/console_task_jobs.php owns transactionally scoped job/action bindings,
+immutable original-turn and dispatch digests, duplicate-intent fencing and
+read-only result verification. Migration 065 adds stu_console_task_jobs and
+producer evidence fields; it adds no second queue/status machine. Existing
+worker claim/queue/lock ownership and frozen provider/context facts remain.
+New producer jobs and their journal claim/binding commit together. Older jobs
+without a binding retain their previous lifecycle, rather than inventing proof.
+
+A research plan acknowledgement now waits for its worker; it is not completion
+and does not occupy the foreground SSE slot. The common journal confirms actual
+read digests and the exact saved artifact, plus Deep Research citation records.
+Malformed/missing evidence, changed source/provider/model dispatch facts and
+foreign/missing artifacts interrupt the task. The lean worker uses the same read-only owned file snapshot for named project
+and hidden normal-chat workspaces; verification never creates a workspace.
+Native verification goals still have to pass; a completed research report cannot close an unfinished build.
+
+The producer records only safe digests/counts. Research checkpoints retain read
+proof across worker restoration. Worker finish notifies tools/coreai_task_jobs.php
+via a fixed CLI request containing kind/ID only. It never requests inference,
+queues/replays work or accepts model-owned status/proof fields. Scoped waiting-run
+and research status reconciliation repair a missed notification after restart.
+Duplicate callbacks produce no extra action, checkpoint or model call. An early
+callback records proof but lets the foreground save its real response first.
+
+Owner cancellation is forwarded to the existing producer source; a late research
+finish cannot overwrite its cancel flag/status. Browser work checks the task
+fence before its action loop and publication. Current worker inference/HTTP
+interruptibility and lease behavior remain subject to the existing boundaries;
+this release is not a claim that every crash/cancellation point is solved.
+
+Local validation: actual SQLite journal/binding/artifact transactions, worker
+method execution and real Playwright pages; exact commands/results are recorded
+in the PR. Both preflights require migration 065 and run the new tests. The full
+matching preflight on the target MariaDB/Native/Compose host remains necessary;
+no deployment or host crash success is inferred from CI.
+
+Live acceptance after updating: confirm Migration 065; start Deep Research,
+leave/switch the chat while it runs, return to its saved report and shared task
+status. Try queued/running cancellation and a browser read/report. Confirm that
+a report does not falsely complete an unfinished project goal.
+
+Still open for #374: mandatory semantic coverage of arbitrary requests, event-
+driven inference continuation of remaining goals, remaining plan/build/media
+adapters, lease/crash/provider/cancellation boundaries and complete end-to-end
+acceptance. Keep #374 open. #425 source is complete at 0.8.71 and awaits owner
+live confirmation. #96 is in ROADMAP.
+Next delivery work remains #374, then #25, then #389.

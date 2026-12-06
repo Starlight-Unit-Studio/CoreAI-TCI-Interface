@@ -539,13 +539,17 @@ def claim_available_browser_job(conn, cfg, log):
             lock_release(conn, cfg)
 
 
-def finish_job(conn, job_id, status, result=None, steps=None, error=None, shot=None):
+def finish_job(conn, job_id, status, result=None, steps=None, error=None, shot=None,
+               evidence=None, response_id=None):
     with conn.cursor() as cur:
         cur.execute(
             "UPDATE stu_ember_browse_jobs SET status=%s, result=%s, steps_json=%s, error=%s, "
-            "screenshot_path=%s, finished_at=NOW() WHERE id=%s",
-            (status, result, json.dumps(steps or [], ensure_ascii=False), error, shot, job_id),
+            "screenshot_path=%s, task_evidence_json=%s, result_message_id=%s, finished_at=NOW() "
+            "WHERE id=%s AND status='running'",
+            (status, result, json.dumps(steps or [], ensure_ascii=False), error, shot,
+             json.dumps(evidence) if evidence is not None else None, response_id, job_id),
         )
+    task_jobs.notify("browse", int(job_id))
 
 
 # --- Deep Research (0.7.38) ------------------------------------------------------
@@ -557,6 +561,7 @@ def finish_job(conn, job_id, status, result=None, steps=None, error=None, shot=N
 if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import coreai_context
+import coreai_task_jobs as task_jobs
 import coreai_deep_research as deep_research  # noqa: E402  (same folder)
 import coreai_research_browser as research_browser  # noqa: E402
 import coreai_research_documents as research_documents  # noqa: E402
@@ -651,6 +656,17 @@ class DbResearchIO:
         self._research_search_attempts = 0
         self._research_primary_failures = 0
         self._research_backup_hits = 0
+        try:
+            previous = json.loads(run.get("task_evidence_json") or "null")
+        except (ValueError, TypeError):
+            previous = None
+        self._read_evidence = task_jobs.ReadEvidence(previous)
+
+    def observed_reads(self):
+        # Also supports older test/extension IO instances created without __init__.
+        if not hasattr(self, "_read_evidence"):
+            self._read_evidence = task_jobs.ReadEvidence()
+        return self._read_evidence
 
     def hybrid_ready(self):
         try:
@@ -673,6 +689,8 @@ class DbResearchIO:
         payload = json.dumps(state, ensure_ascii=False, separators=(",", ":"))
         if len(payload.encode("utf-8")) > 1_500_000:
             raise ValueError("research_checkpoint_too_large")
+        self._exec("UPDATE stu_deep_research_runs SET task_evidence_json=%s WHERE id=%s",
+                   (json.dumps(self.observed_reads().receipt(None)), self.id))
         self._exec(
             "INSERT INTO stu_deep_research_memory (run_id,schema_version,state_json,revision) "
             "VALUES (%s,1,%s,1) ON DUPLICATE KEY UPDATE "
@@ -772,7 +790,9 @@ class DbResearchIO:
                 self.cfg, api=SimpleNamespace(**globals()),
                 vision=self.vision if cfg_bool(self.cfg, "STU_DEEP_RESEARCH_VISUAL_ENABLED", True) else None,
                 log=self.log)
-        return self._research_browser.read(url, query, step, cancelled=self.cancelled)
+        result = self._research_browser.read(url, query, step, cancelled=self.cancelled)
+        self.observed_reads().observe(result[2], result[1])
+        return result
 
     def vision(self, system, prompt, image_b64):
         """Native screenshot vision in the currently selected Core (no extra model)."""
@@ -791,9 +811,11 @@ class DbResearchIO:
         self._exec("UPDATE stu_deep_research_runs SET heartbeat_at=NOW() WHERE id=%s", (self.id,))
 
     def cancelled(self):
-        cur = self._exec("SELECT cancel_requested FROM stu_deep_research_runs WHERE id=%s", (self.id,))
-        row = cur.fetchone() or {}
-        return int(row.get("cancel_requested") or 0) == 1
+        cur = self._exec("SELECT cancel_requested,worker_pid FROM stu_deep_research_runs WHERE id=%s", (self.id,))
+        row = cur.fetchone()
+        return (not row or int(row.get("cancel_requested") or 0) == 1
+                or int(row.get("worker_pid") or 0) not in (0, os.getpid())
+                or not task_jobs.active(self.conn, "research", self.id))
 
     def event(self, kind, text, domains):
         self._exec("INSERT INTO stu_deep_research_events (run_id, kind, text, domains) VALUES (%s,%s,%s,%s)",
@@ -880,14 +902,18 @@ class DbResearchIO:
         return matches
 
     def fetch(self, url):
-        return fetch_page(self.cfg, url)
+        result = fetch_page(self.cfg, url)
+        self.observed_reads().observe(url, result[1])
+        return result
 
     def fetch_document(self, url):
         """Read public HTML normally, or PDFs/CSV/JSON via the safe document reader."""
         path = urlsplit(str(url or "")).path.lower()
         if path.endswith((".pdf", ".csv", ".json")):
-            return research_documents.fetch_document(
+            result = research_documents.fetch_document(
                 self.cfg, url, navigation_block_reason)
+            self.observed_reads().observe(result[2], result[1])
+            return result
         title, text = self.fetch(url)
         return title, text, url
 
@@ -924,16 +950,20 @@ class DbResearchIO:
             marks = ",".join(["%s"] * len(cited))
             self._exec(f"UPDATE stu_deep_research_sources SET cited=1 WHERE run_id=%s AND n IN ({marks})", (self.id, *cited))
         updated = self._exec(
-            "UPDATE stu_deep_research_runs SET status=%s, report_md=%s, citations=%s, error=%s, "
-            "cancel_requested=0, finished_at=NOW(), heartbeat_at=NOW() "
-            "WHERE id=%s AND status IN ('running','writing')",
-            (status, report, len(cited or []), (error or None) and str(error)[:400], self.id))
+            "UPDATE stu_deep_research_runs SET status=CASE WHEN cancel_requested=1 THEN 'cancelled' ELSE %s END, report_md=%s, citations=%s, error=%s, "
+            "task_evidence_json=%s, finished_at=NOW(), heartbeat_at=NOW() "
+            "WHERE id=%s AND worker_pid=%s AND status IN ('running','writing')",
+            (status, report, len(cited or []), (error or None) and str(error)[:400],
+             json.dumps(self.observed_reads().receipt(report)), self.id, os.getpid()))
         # Completion is announced by the SERVER, not by browser-side polling.
         # The latest Mara message therefore exists even if the user closed the
         # tab/smartphone while the research was running. The marker reuses the
         # existing report card renderer; there is no new notification service.
         uid = int(self.run.get("user_id") or 0)
         session_id = str(self.run.get("session_id") or "")
+        if updated.rowcount:
+            actual = self._exec("SELECT status FROM stu_deep_research_runs WHERE id=%s", (self.id,)).fetchone() or {}
+            status = str(actual.get("status") or "")
         if status in ("done", "error") and updated.rowcount and uid > 0 and session_id:
             title = " ".join(str(self.run.get("title") or "Deep Research").split())[:80]
             notice = ("Recherche abgeschlossen: " if status == "done" else
@@ -949,6 +979,7 @@ class DbResearchIO:
                 # Never turn a successfully completed research run into an
                 # error just because the optional chat notification failed.
                 self.log(f"  research {self.id}: Chat-Abschlussmeldung fehlgeschlagen ({str(exc)[:100]})")
+        task_jobs.notify("research", self.id)
 
 
 def process_research(conn, cfg, run, log):
@@ -2816,7 +2847,7 @@ def wait_label(seconds):
 
 
 def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handoff_io=None, vault=None,
-               sessions_io=None):
+               sessions_io=None, observed=None, cancelled=None):
     """Ein Browse-Auftrag. Gibt (befund, schritte, screenshot, quellen) zurueck.
     say(text, kind) meldet menschlich lesbare Zwischenstaende an die Live-Ansicht.
     0.8.56: handoff_io (DbHandoff oder ein Testersatz) laesst die Person uebernehmen; vault schwaerzt
@@ -2827,6 +2858,13 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handof
     vault = vault if vault is not None else handoff.SecretVault()
     raw_say = say if callable(say) else (lambda text, kind="step": None)
     raw_log = log
+    last_cancel_probe = [0.0]
+
+    def cancellation_fence(force=False):
+        now = time.monotonic()
+        if callable(cancelled) and (force or now - last_cancel_probe[0] >= 1.0):
+            last_cancel_probe[0] = now
+            if cancelled(): raise RuntimeError("async_cancelled")
 
     def say_out(text, kind="step"):
         raw_say(vault.redact(text), kind)
@@ -3177,6 +3215,7 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handof
             log(f"  suchansicht konnte nicht gerendert werden: {short_error(exc)}")
         companion_urls = additional_browse_sources(start_url, user_message)
         for target in ([start_url, *companion_urls] if start_url else []):
+            cancellation_fence(force=True)
             if target in sources:
                 continue
             reason = navigation_block_reason(target, cfg)
@@ -3197,6 +3236,7 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handof
                     sources.append(page.url)
                 if companion_urls:
                     excerpt = page_full_text(page)[:300]
+                    if observed is not None: observed.observe(page.url, vault.redact(excerpt))
                     if excerpt:
                         host = urlsplit(page.url).hostname
                         notes.append({"text": excerpt, "url": page.url, "host": host, "title": page.title()[:120]})
@@ -3316,7 +3356,9 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handof
             handoff_io.begin(kind, info, limit)
             try:
                 while result is None:
+                    cancellation_fence()
                     for ev in handoff_io.poll():
+                        cancellation_fence(force=True)
                         if ev["kind"] == "skip":
                             result = "skip"
                         elif mode == "login" and ev["kind"] == "takeover":
@@ -3460,6 +3502,7 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handof
         nudged = False
         step = 0
         while step < max_steps:
+            cancellation_fence(force=True)
             step += 1
             live["step"] = step
             # Cookie-Banner erscheinen oft erst nach dem Laden: vor jedem Schritt pruefen.
@@ -3485,7 +3528,9 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handof
             if host and host not in visited_hosts:
                 visited_hosts.append(host)
             elements = collect_elements(page)
-            chunk, offset, total = text_window(page_full_text(page), text_state["offset"])
+            full_text = page_full_text(page)
+            if observed is not None: observed.observe(page.url, vault.redact(full_text))
+            chunk, offset, total = text_window(full_text, text_state["offset"])
             text_state["offset"] = offset
             user_msg = vault.redact(action_user_prompt(
                 goal, render_results(srch["results"]), url, title, elements, chunk, offset, total,
@@ -3533,6 +3578,8 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handof
                 tell(f"Der Core ist gerade nicht erreichbar, {name} nimmt, was da ist", "warn")
                 steps.append(f"step{step}: ollama-fehler -> suchtreffer")
                 break
+            # A late provider response is not authority to act after Stop.
+            cancellation_fence(force=True)
             act = parse_action(raw)
             log(f"  step {step}: roh={str(raw)[:200]!r}")
             if not act or not act.get("action"):
@@ -3737,12 +3784,15 @@ def process_job(conn, cfg, job, log):
     logins = None
     if (job.get("channel") or "global") == "console" and int(job.get("recipient_uid") or 0) > 0:
         logins = saved_logins.SessionStore(conn, cfg.get("STU_DB_PASS", ""), int(job.get("recipient_uid") or 0), log)
+    reads = task_jobs.ReadEvidence()
     try:
         worker_provider.bind_job(job_cfg, job, "browse", conn)
+        if not task_jobs.active(conn, "browse", int(job["id"])): raise RuntimeError("async_cancelled")
         original_user_message = browse_original_user_message(conn, job)
         summary, steps, shot, sources, notes = run_browse(
             job_cfg, job, log, push_frame=jframe, say=say, user_message=original_user_message,
-            handoff_io=person, vault=vault, sessions_io=logins,
+            handoff_io=person, vault=vault, sessions_io=logins, observed=reads,
+            cancelled=lambda: not task_jobs.active(conn, "browse", int(job["id"])),
         )
         say(f"{name} formuliert die Antwort", "think")
         # Ergebnis in Maras Stimme. Kein eigener System-Text: ihr Modelfile bestimmt die Persona.
@@ -3781,7 +3831,8 @@ def process_job(conn, cfg, job, log):
             log(f"[job {job['id']}] Bericht unbrauchbar, nutze Befund und Notizen.")
             report = fallback_report(summary, notes, sources, channel == "console")
         report = vault.redact(report)
-        insert_ember_message(
+        if not task_jobs.active(conn, "browse", int(job["id"])): raise RuntimeError("async_cancelled")
+        response_id = insert_ember_message(
             conn,
             cfg,
             report,
@@ -3792,7 +3843,8 @@ def process_job(conn, cfg, job, log):
             reply_to_id=trigger_message_id,
         )
         say("Fertig, das Ergebnis steht im Chat ✓")
-        finish_job(conn, job["id"], "done", result=summary, steps=steps, shot=shot)
+        finish_job(conn, job["id"], "done", result=summary, steps=steps, shot=shot,
+                   evidence=reads.receipt(report), response_id=response_id)
         log(f"[job {job['id']}] fertig.")
     except Exception:
         err = vault.redact(traceback.format_exc())
