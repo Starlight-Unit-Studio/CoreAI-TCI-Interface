@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.74: context-consumer dependency guards and required preflight regressions.
+# CoreAI: TCI Interface 0.8.75: installed runtime contracts separated from repository-only CI checks.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -60,8 +60,10 @@ check_service() {
 }
 
 printf 'CoreAI: TCI Interface Compose-Preflight, Version %s\n\n' "$VERSION"
-# PREFLIGHT_SYNC_GATE: verify both shipping modes and registered regressions
-# before any host checks; a failed contract is a blocking release defect.
+# PREFLIGHT_SYNC_GATE: installed runtime profile, independent of .github files.
+# Repository workflow checks use --ci in CI only. Package-export acceptance is
+# a CI source test; it must not require Git/workflow metadata on deployed hosts.
+# Both shipping modes and registered runtime regressions remain mandatory.
 preflight_sync_report=''
 if preflight_sync_report="$(python3 "$PROJECT_ROOT/scripts/preflight-sync-selftest.py" 2>&1)"; then
   ok 'Preflight synchronization rules verified.'

@@ -1,0 +1,35 @@
+COREAI: TCI INTERFACE // HANDOVER 06.12.2026
+Source version: 0.8.75; base main: 0.8.74 (PR #445).
+Repair the installed preflight's accidental dependency on .github metadata.
+
+The operator's 0.8.74 Compose preflight stopped early on FileNotFoundError for
+.github/workflows/preflight-sync-gate.yml. setup.sh intentionally excludes
+.github from deployed installations. The new 0.8.74 CI registration guard was
+unconditionally reading that repository-only file during the host preflight.
+
+scripts/preflight-sync-selftest.py now uses the installed runtime contract by
+default and checks workflows only under the explicit --ci profile. Both CI
+entry points use --ci. Missing/unreadable CI metadata remains an actionable
+CI failure rather than an uncontrolled traceback. The five 0.8.74 regression
+executions, audio tooling and package regression remain mandatory in CI.
+Shipping Compose/Native invocations use the default profile; accidentally
+passing --ci from either shipping preflight is itself a contract error.
+
+scripts/preflight-package-selftest.py is a CI-only source/export test. It builds
+and extracts a temporary installation archive using tracked working-tree files
+and setup.sh's actual exclusion list. The runtime contract must pass without
+.git/.github. CI mode must refuse that missing workflow. In an isolated fixture
+it also rejects omitted consumer executions, ffmpeg, CI mode, package acceptance,
+required runtime tests and a wrong mode in either deployment entry point.
+The five repaired PHP consumers run inside the extracted installation, with
+real ffmpeg audio/video; missing audio tooling or skipped audio is a failure.
+No installer or production setup is executed by this test, and no operator
+data enters the fixture. The test is deliberately not a host prerequisite:
+deployed installations must not need Git or workflow files to pass preflight.
+
+No new migration, Modelfile, service-port or installer-exclusion change. Runtime
+source/permission/registration checks and all failure exits remain mandatory.
+Exact local and CI results belong in the PR. The full actual host preflight
+must be rerun after updating; local package acceptance is not host acceptance.
+
+#374 and #425 remain open for their documented remaining acceptance/work.

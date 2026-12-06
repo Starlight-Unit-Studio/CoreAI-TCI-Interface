@@ -125,4 +125,4 @@ jobs:
       - name: Settings > Passwörter
         run: node scripts/browse-logins-ui-selftest.cjs
       - name: Preflight sync gate
-        run: python3 scripts/preflight-sync-selftest.py
+        run: python3 scripts/preflight-sync-selftest.py --ci
