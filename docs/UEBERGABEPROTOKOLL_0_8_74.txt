@@ -1,0 +1,38 @@
+COREAI: TCI INTERFACE // HANDOVER 06.12.2026
+Source version: 0.8.74; base main: 0.8.73 (PR #444).
+Repair the five failures shown by the operator's Compose preflight.
+
+All five failures were reproduced locally on the released source:
+voice input, reread after compaction, feedback Core, backend timing and loop
+hardening. The first, second and fifth hit a helper-availability guard that
+checked ember_ollama_context_window but called ember_context_budget_window.
+The real chat defines both; isolated consumers with older helpers exposed the
+mismatch. Check the function actually invoked; retain bounded optional behavior
+when the helper is absent. Planning windows remain separate from actual capacity.
+
+Reread and loop fixtures now supply the planning helper; reread also exercises
+an old metadata-only helper before the new one is declared. Voice runs a real
+legacy-helper audio path, known large/small budgets and an unknown actual window
+with a bounded planning budget. Existing permission, queue, retry, silence,
+transcript, audio/video and reread assertions remain active.
+
+Feedback still requires one correctly routed generation and its exact Core/
+persona. Metadata probes are audited separately, including allowed routes and
+absence of external credentials on local requests. Backend timing assertions
+retain exact token/duration values and add actual per-call model/provider/
+context fields; the streamed source assertion includes callContext metadata.
+Unknown serving capacity is not replaced by a planning assumption.
+
+The unconditional Preflight Sync CI job now runs all five regressions and
+installs ffmpeg for real audio/video tests. The contract guard checks those CI
+executions and audio tooling, plus both preflight registrations. Compose/Native
+voice invocations retain PHP stderr and report the original failure exit code.
+There is no success bypass. No new migration, Modelfile or service-port change.
+
+Real local results and all GitHub checks belong in the PR. The operator's full
+Compose preflight must be rerun after updating; no production-host success is
+inferred from local/CI checks. Migration 065 belongs to 0.8.73 and is retained.
+
+#374 remains open for its remaining semantic, autonomous-continuation, adapter
+and end-to-end crash/provider acceptance work. #425 still needs target-host/live
+acceptance. Keep the existing delivery order; do not close either for this fix.

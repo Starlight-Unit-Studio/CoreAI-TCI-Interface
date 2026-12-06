@@ -400,6 +400,7 @@ sl_test(coreui_agent_project_result_marks(null) === [COREUI_AGENT_PROJECT_RESULT
 if (!function_exists('ember_model')) {
   function ember_model(): string { return 'stand-in:8k'; }
   function ember_ollama_context_window(string $model): ?int { return $model === 'stand-in:8k' ? 8192 : null; }
+  function ember_context_budget_window(string $model): int { return $model === 'stand-in:8k' ? 8192 : 4096; }
 }
 $reads = array_map(static fn(int $i): string => '[DATEI: datei' . $i . '.html]', range(2, 9));
 $reads[] = $done('Alle gelesen.');

@@ -58,6 +58,11 @@ if (!function_exists('ember_model')) {
   function ember_model(): string { return 'stand-in:8k'; }
   function ember_ollama_context_window(string $model): ?int { return $model === 'stand-in:8k' ? 8192 : null; }
 }
+$legacy = rr_run([$done], 100);
+rr_test(($legacy['loop']['outcome'] ?? '') === 'completed', 'an older context helper without a budget helper never causes an undefined call');
+if (!function_exists('ember_context_budget_window')) {
+  function ember_context_budget_window(string $model): int { return $model === 'stand-in:8k' ? 8192 : 4096; }
+}
 $replies = [$read('a.html'), $read('b.html'), $read('c.html'), $read('d.html'), $read('e.html'),
   $read('a.html'), $read('b.html'), $read('c.html'), $read('d.html'), $done];
 $run = rr_run($replies, 5000);

@@ -1,5 +1,12 @@
 # CoreAI: TCI Interface
 
+## 0.8.74 - Repair context-consumer preflight regressions
+
+- Fix audio/video preparation and the agent loop to test the availability of the planning-budget helper they actually call, avoiding undefined-function failures when only the older context metadata helper is available.
+- Bring audio, compaction and loop test fixtures onto the planning-budget contract while preserving legacy-helper compatibility, small-window limits, reread protection and unknown actual-capacity semantics. Exercise real ffmpeg audio/video preparation.
+- Keep feedback routing assertions focused on actual generations while separately auditing metadata requests and preventing external-key leakage to local routes. Preserve exact timing assertions and verify the current per-call Core/provider/context metadata in synchronous and streamed work records.
+- Run all five previously missed consumer regressions in unconditional CI, install ffmpeg there, and enforce their registration in CI and both release preflights. Voice failures retain stderr and the real exit status instead of a generic empty diagnostic.
+
 ## 0.8.73 - Shared browser and research job receipts
 
 - Bind newly queued console Browser Research and Deep Research jobs to the original owned task, a unique action claim and immutable dispatch digests (migration 065). Producer job creation and journal registration commit together; the same intent cannot create another claim by changing its Core or job ID.
