@@ -60,6 +60,10 @@ jobs:
           php -l api/console_browse_stream.php
           php -l api/auth.php
           php -l api/appearance_store.php
+          php -l api/console_task_goals.php
+          php -l api/console_task_goals_store.php
+          php -l api/tool_receipts.php
+          php scripts/task-goals-selftest.php
           php scripts/context-capabilities-selftest.php
           php scripts/ai-context-selftest.php
           php scripts/context-budget-selftest.php

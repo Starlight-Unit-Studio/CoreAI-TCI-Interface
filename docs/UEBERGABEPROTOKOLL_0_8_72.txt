@@ -1,0 +1,32 @@
+COREAI: TCI INTERFACE // HANDOVER 06.12.2026
+Source version: 0.8.72; base main: 0.8.71 (PR #442).
+#374 staged subsystem: immutable native verification goals and typed receipts.
+
+New modules: console_task_goals.php (pure graph/policy), console_task_goals_store.php
+(owner-scoped persistence/evaluation), tool_receipts.php (request-local executor
+proof). Migration 064 creates stu_console_task_goals with run/owner/session FKs.
+AUFTRAGSZIELE is an explicit metadata tool offered only in an authorized workspace
+when the schema is ready. It never executes its command fields: they are hashed
+as expected check identities and omitted from persistent metadata. An obligation
+cannot be removed from a run by a model. Original user-turn digest and ownership
+are checked. Mixed or malformed frames cannot dispatch hidden commands.
+
+Current file hash/revision receipts, readbacks, exit codes and HTTP status codes
+satisfy registered goals in dependency order. Server barriers keep large graphs
+linear in size. Later file changes, a later failed matching test, another command
+or display text that says success do not satisfy current goals. Missing/corrupt
+storage fails closed; old runs with no registered goals retain the old contract.
+The real native loop carries typed command/HTTP proof into journal finish. File
+receipts include the server-validated path/hash/revision. Safe resumes restore
+the registered plan and computed goal state without raw commands or tool output.
+
+Validation evidence belongs in the PR and CI. The complete matching host
+preflight and live behavior are not inferred from source tests. Confirm migration
+064 and run a native website task with save/read/test/preview goals, edit it and
+check again; cancel/reopen must preserve files and scope.
+
+Still open for #374: mandatory semantic coverage of arbitrary user requests,
+all asynchronous adapters, the remaining crash boundaries and complete local/
+external provider/cancellation end-to-end acceptance. Do not close #374 for this
+subsystem. #425 source is complete at 0.8.71 and awaits owner live confirmation.
+Next delivery work remains #374, then #25, then #389. #96 is in ROADMAP.md.

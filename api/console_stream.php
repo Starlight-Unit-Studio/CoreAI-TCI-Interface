@@ -659,7 +659,7 @@ try {
       && $composerIntentStream === null && $sessionId !== '') {
     $projectToolAllowed = array_values(array_intersect(
       ember_agent_allowed_tools((int)$uid,$sessionId,false),
-      array_merge(['pfile_read','pfile_edit','pfile_write','prun',
+      array_merge(['task_goals','pfile_read','pfile_edit','pfile_write','prun',
         'pvcs_commit','pvcs_branch','pvcs_merge'],COREUI_PFTOOLS_PROC_KINDS)));
   }
   $projectDecision = null;

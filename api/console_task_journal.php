@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/console_task_goals_store.php';
 // #374 (0.8.49): the open checks are judged by the same pure rule as in the agent loop.
 require_once __DIR__ . '/console_task_control.php';
 
@@ -247,6 +248,9 @@ function coreui_task_journal_proof(string $result, string $state,
     : (in_array($kind,['pvcs_commit','pvcs_branch','pvcs_merge'],true) ? 'version' : 'tool')));
   $proof = ['kind'=>$type,'result_bytes'=>strlen($result),
     'result_sha256'=>hash('sha256',$result)];
+  if (isset($actual['file_path']) && is_string($actual['file_path']) && function_exists('coreui_pfiles_path')) {
+    try { $proof['file_path'] = coreui_pfiles_path($actual['file_path']); } catch (Throwable $e) {}
+  }
   if (isset($actual['file_revision']) && is_numeric($actual['file_revision']))
     $proof['file_revision']=max(0,(int)$actual['file_revision']);
   if (isset($actual['file_sha256']) && is_string($actual['file_sha256'])
@@ -444,6 +448,17 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
       $line.=', Datei-SHA256 '.$meta['file_sha256'];
     $lines[]=$line;
   }
+  try {
+    $goals=coreui_task_goals_progress($pdo,$uid,$session,$run);
+    if ($goals===null) return '';
+    if (!empty($goals['present'])) {
+      $manifest=coreui_task_goals_load($pdo,$uid,$session,$run);
+      if ($manifest===null) return '';
+      $lines[]='[COREAI_VERIFICATION_GOALS]' . (string)$manifest['manifest_json']
+        . "\n" . json_encode($goals,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR)
+        . '[/COREAI_VERIFICATION_GOALS]';
+    }
+  } catch(Throwable $e) { return ''; }
   return "[COREAI_SERVER_CHECKPOINT]\n"
     . 'Bereits bestaetigte Werkzeugschritte (kein Volltext, keine erneute Ausfuehrung):'
     . "\n" . implode("\n",$lines)
@@ -512,6 +527,9 @@ function coreui_task_journal_can_finish(PDO $pdo, int $uid, string $session, str
       && (int)($row['pending']??0)===0)) return false;
   // #374 (0.8.49): every check that failed in a run that changed files has passed again since.
   if (coreui_task_journal_open_checks($pdo,$uid,$session,$run)!==[]) return false;
+  try { $goals = coreui_task_goals_progress($pdo,$uid,$session,$run); }
+  catch (Throwable $e) { return false; }
+  if ($goals === null || !$goals['complete']) return false;
   // Stabilize 0.8.33: a run that only searched, looked up or loaded a guide made no project files;
   // file names in its question ("Was ist neu in Node.js 24?") are no deliverables of it.
   if ((int)($row['research']??0)===(int)$row['total']) return true;

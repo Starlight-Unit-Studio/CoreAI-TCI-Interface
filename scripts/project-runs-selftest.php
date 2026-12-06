@@ -56,6 +56,9 @@ prt_test(coreui_pftools_extract_run('[AUSFÜHREN: python -c "print([1])"]') === 
 prt_test(coreui_pftools_extract_run('[AUSFUEHREN: python a.py] und dann [DATEI: a.py]') === 'python a.py'
   && coreui_pftools_extract_run('Ich starte [AUSFUEHREN: python a.py] und warte.') === 'python a.py', 'in the middle of a line: up to the first ]');
 prt_test(coreui_pftools_extract_run('[AUSFUEHREN: ]') === null && coreui_pftools_extract_run('Ausführen ist gut.') === null, 'no marker');
+$unknownExit=$done;$unknownExit['exit_code']=null;
+prt_test(str_contains(coreui_pftools_run_result($unknownExit),'ohne bestaetigten Exitcode')
+  && !str_contains(coreui_pftools_run_result($unknownExit),'Exitcode 0'), 'missing exit code cannot become zero or a success sentence');
 $text = coreui_pftools_run_result($done);
 prt_test($text === "Befehl: python t.py\nBeendet mit Exitcode 1 in 1,2 s.\n--- Ausgabe (stdout) ---\na\n--- Fehlerausgabe (stderr) ---\nTraceback\n"
   . "(Lauf im Sandbox-Container mit den gespeicherten Projektdateien; was der Befehl an Dateien aendert, bleibt nicht erhalten.)", 'what Mara reads: ' . $text);
@@ -92,7 +95,7 @@ prt_test(str_contains($migration, 'REFERENCES stu_console_projects(id) ON DELETE
   'migration 047: runs go with their project');
 
 if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
-  echo "CoreAI Projektlaeufe: Befehle, Vorschlag, Saetze, Marker, Verdrahtung OK; SQLite not installed, store tests skipped\n";
+  echo "CoreAI project runs: commands, summaries, markers and wiring OK; SQLite not installed, store tests skipped\n";
   exit(0);
 }
 
@@ -250,7 +253,7 @@ if (getenv('COREUI_SELFTEST_DB') === '1') {
       coreui_pruns_cancel($db, $uid, $pid, $long['id']);
       $end = coreui_pruns_wait($db, $uid, $pid, $long['id'], 30);
       prt_test($end['status'] === 'cancelled' && (int)$end['duration_ms'] < 20000, 'sandbox: a cancelled run stops: ' . json_encode($end));
-      $mariadb .= ', Sandbox (Test rot, Korrektur durch Mara, Test gruen, Abbruch)';
+      $mariadb .= ', sandbox (failed test, model repair, passed test, cancellation)';
     }
 
     coreui_project_delete($db, $uid, $pid);
@@ -265,4 +268,4 @@ if (getenv('COREUI_SELFTEST_DB') === '1') {
   }
 }
 
-echo "CoreAI Projektlaeufe: Befehle, Vorschlag, Saetze, Marker, Warteschlange, ein Lauf je Projekt, Stundengrenze, Abbruch, verlorene Laeufe, fremde Konten, Verdrahtung OK (SQLite{$mariadb})\n";
+echo "CoreAI project runs: commands, summaries, markers, queue, cancellation, lost workers, account scope and wiring OK (SQLite{$mariadb})\n";

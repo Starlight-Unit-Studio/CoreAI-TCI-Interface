@@ -475,3 +475,4 @@ Jede Version liegt als eigenstaendige UTF-8-TXT-Datei vor.
 * CHANGELOG_0_8_69.txt
 * CHANGELOG_0_8_70.txt
 * CHANGELOG_0_8_71.txt
+* CHANGELOG_0_8_72.txt

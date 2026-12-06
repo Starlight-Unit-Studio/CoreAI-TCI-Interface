@@ -1,0 +1,18 @@
+CoreAI: TCI Interface 0.8.72
+Date: 2026-12-06
+
+Native task verification goals (#374 subsystem): immutable owner/session/run
+manifest, original-turn digest, current file/readback receipts, exact command
+identity, typed exit code and HTTP status, dependency barriers and safe resume.
+A later file revision or matching failed test invalidates old completion proof.
+Goal records never grant tool authority or store raw command input/output.
+Migration 064 adds the private goal store. Both preflights run its regression
+suite and verify the real schema. Existing journals without a registered goal
+manifest keep their original completion contract after migration; missing goal
+storage cannot be treated as confirmed goals.
+
+This completes a staged native verification subsystem, not issue #374 as a whole.
+Semantic coverage of every request, asynchronous plan/build/browser/research/
+media adapters and remaining crash/provider/cancellation acceptance stay open.
+Source/CI validation is recorded in the PR; full host preflight and operator
+live acceptance remain separate deployment steps.

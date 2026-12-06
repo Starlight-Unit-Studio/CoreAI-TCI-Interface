@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.71: shared model context facts and frozen research budgets.
+# CoreAI: TCI Interface 0.8.72: durable verification goals and typed execution receipts.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -401,8 +401,13 @@ UI_FILES=(
   database/migrations/061_browse_handoff.sql
   database/migrations/062_browse_sessions.sql
   database/migrations/063_context_snapshots.sql
+  database/migrations/064_task_goals.sql
   api/console_task_journal.php
   scripts/task-journal-selftest.php
+  scripts/task-goals-selftest.php
+  api/console_task_goals.php
+  api/console_task_goals_store.php
+  api/tool_receipts.php
   scripts/task-journal-crash-selftest.php
   scripts/task-journal-crash-preflight.sh
   api/console_work_events.php
@@ -586,6 +591,10 @@ UI_FILES=(
   api/console_compaction.php
   scripts/agent-loop-selftest.php
   scripts/task-journal-selftest.php
+  scripts/task-goals-selftest.php
+  api/console_task_goals.php
+  api/console_task_goals_store.php
+  api/tool_receipts.php
   api/console_agent_loop.php
   scripts/browse-worker-selftest.py
   scripts/worker-provider-selftest.py
@@ -1291,6 +1300,12 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     fail 'Migration 063 missing: queued jobs cannot retain their context facts. Run scripts/stack.sh migrate.'
   fi
 
+  if compose exec -T php php -r 'require "api/db.php"; require "api/console_task_goals_store.php"; exit(coreui_task_goals_schema_ready(stu_pdo()) ? 0 : 1);' >/dev/null 2>&1; then
+    ok 'Migration 064: owner-scoped task verification goals ready.'
+  else
+    fail 'Migration 064 missing: registered task goals cannot be verified. Run scripts/stack.sh migrate.'
+  fi
+
   if compose exec -T php php -r \
       'require "/var/www/coreui/api/browse_handoff.php"; exit(coreui_browse_handoff_crypto_ready() ? 0 : 1);' \
       >/dev/null 2>&1; then
@@ -1449,6 +1464,13 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     ok 'Info panels: Core, context, tools and project are read-only and session-scoped.'
   else
     fail "Info panels-self-test: ${insights_test:-Unknown error}"
+  fi
+
+  task_goals_test=''
+  if task_goals_test="$(compose exec -T php php scripts/task-goals-selftest.php 2>&1)"; then
+    ok 'Task goals: typed dependencies, current file revisions, check identities, stale-proof rejection and owner scope verified.'
+  else
+    fail "Task goals self-test failed: ${task_goals_test:-Unknown error}"
   fi
 
   context_capabilities_test=''

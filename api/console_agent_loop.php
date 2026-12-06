@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/console_task_control.php';
+require_once __DIR__ . '/console_task_goals.php';
 require_once __DIR__ . '/console_document_tools.php';
 
 /*
@@ -37,6 +38,9 @@ const COREUI_AGENT_FILE_CHANGE_PAUSE = 10;
 
 /** The tool Mara asks for next (pure), or null when she answers. */
 function coreui_agent_next_tool(string $reply, array $allowed): ?array {
+  if (coreui_task_goals_attempt($reply)) {
+    return in_array('task_goals',$allowed,true) ? ['tool'=>'task_goals','input'=>coreui_task_goals_extract($reply) ?? 'invalid_task_goals'] : null;
+  }
   $document = coreui_documents_parse($reply);
   if ($document['markers'] !== []) {
     $input = in_array('document', $allowed, true) ? $document['input'] : null;
@@ -188,7 +192,7 @@ function coreui_browse_goal_start_url(string $goal): ?string {
 function coreui_agent_step_title(array $tool, int $step, int $max): string {
   $what = ['document'=>'Dokument lesen', 'web'=>'Websuche', 'archive'=>'Archiv durchsucht', 'python'=>'Python-Rechnung', 'browse'=>'Browser-Recherche',
     'skill'=>'Skill geladen', 'image'=>'Bild', 'pfile_read'=>'Projektdatei lesen', 'pfile_edit'=>'Projektdatei aendern',
-    'pfile_write'=>'Projektdatei schreiben', 'prun'=>'Projekt ausfuehren', 'pvcs_commit'=>'Version sichern',
+    'task_goals'=>'Auftragsziele festlegen', 'pfile_write'=>'Projektdatei schreiben', 'prun'=>'Projekt ausfuehren', 'pvcs_commit'=>'Version sichern',
     'pvcs_branch'=>'Arbeitsstand', 'pvcs_merge'=>'Arbeitsstaende zusammenfuehren', 'pproc_start'=>'Prozess starten',
     'pserver_start'=>'Server starten', 'pproc_output'=>'Prozessausgabe lesen', 'pproc_input'=>'Eingabe an den Prozess',
     'pproc_stop'=>'Prozess beenden', 'pserver_fetch'=>'Server abrufen'];
@@ -200,7 +204,7 @@ function coreui_agent_step_note(array $tool): ?string {
   $input = trim((string)preg_replace('~\s+~u', ' ', (string)$tool['input']));
   if ($tool['tool'] === 'python' || $input === '') return null;
   // 0.7.91: markers without text say what happens; an input line may be private (a password) and is not shown.
-  $fixed = ['document'=>'Ich lese oder durchsuche den Anhang.', 'pproc_output'=>'Ich lese die Ausgabe des laufenden Prozesses.', 'pproc_stop'=>'Ich beende den laufenden Prozess.',
+  $fixed = ['task_goals'=>'Ich halte fest, welche Ergebnisse ich pruefen muss.', 'document'=>'Ich lese oder durchsuche den Anhang.', 'pproc_output'=>'Ich lese die Ausgabe des laufenden Prozesses.', 'pproc_stop'=>'Ich beende den laufenden Prozess.',
     'pproc_input'=>'Ich schicke eine Eingabe an den laufenden Prozess.'];
   if (isset($fixed[(string)$tool['tool']])) return $fixed[(string)$tool['tool']];
   $prefix = ['web'=>'Ich suche nach: ', 'archive'=>'Ich schaue im Archiv nach: ', 'browse'=>'Ich recherchiere auf Webseiten: ',
@@ -461,6 +465,7 @@ function coreui_agent_blocked_text(array $decision, array $allowed): string {
 /** The markers Mara may use in the loop, in words (pure). */
 function coreui_agent_tool_menu(array $allowed): string {
   $lines = [];
+  if (in_array('task_goals', $allowed, true)) $lines[] = coreui_task_goals_menu();
   if (in_array('document', $allowed, true)) $lines[] = coreui_documents_menu();
   if (in_array('web', $allowed, true)) {
     $lines[] = '[WEB: neue, genauere Suchbegriffe] fuer eine weitere, gezielte Websuche';
@@ -1090,7 +1095,7 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
     if ($tool['tool'] === 'document') $documentFailures = $state === 'success' ? 0 : $documentFailures + 1;
     if ($tool['tool'] === 'web') $webMisses = $state === 'success' ? 0 : $webMisses + 1;
     if ($projectWorkflow && $journal !== null
-        && $journal('finish',$tool,$used,$result,$state) !== true) {
+        && $journal('finish',$tool,$used,$result,$state,is_array($toolResult) ? (array)($toolResult['proof'] ?? []) : []) !== true) {
       // The tool may have succeeded but its receipt is unconfirmed. Never
       // dispatch another tool or mark this run completed on such evidence.
       $stopReason='task_checkpoint_failed';
