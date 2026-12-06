@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - 'js/console-app.js'
+      - 'js/coreui-deep-research.js'
+      - 'css/coreui-deep-research.css'
+      - 'scripts/deep-research-ui-selftest.cjs'
       - 'css/console.css'
       - 'css/coreui-theme.css'
       - 'css/coreui-softglass.css'
@@ -18,6 +21,9 @@ on:
     branches: [main]
     paths:
       - 'js/console-app.js'
+      - 'js/coreui-deep-research.js'
+      - 'css/coreui-deep-research.css'
+      - 'scripts/deep-research-ui-selftest.cjs'
       - 'css/console.css'
       - 'scripts/browse-card-ui-selftest.cjs'
 
@@ -38,6 +44,8 @@ jobs:
           node --check js/console-app.js
           node --check scripts/browse-card-ui-selftest.cjs
           node --check scripts/browse-live-ui-selftest.cjs
+          node --check js/coreui-deep-research.js
+          node --check scripts/deep-research-ui-selftest.cjs
       - name: Live browser view (offline)
         run: node scripts/browse-live-ui-selftest.cjs
       - name: Install browser test
@@ -46,3 +54,5 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Browser card after the reference
         run: node scripts/browse-card-ui-selftest.cjs
+      - name: Deep Research progress and background-work notice
+        run: node scripts/deep-research-ui-selftest.cjs

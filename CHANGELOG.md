@@ -1,5 +1,10 @@
 # CoreAI: TCI Interface
 
+## 0.8.69 - 06.12.2026
+
+- **Deep Research background notice:** A short, wrapping notice below the progress and stop controls explains that thorough research can take time and continues while the person switches pages. It is shown while queued, researching or writing the report, and hidden when cancellation is pending or the run has ended. Existing background execution and cancellation behavior are unchanged.
+- **Verification:** Extend the existing real-browser Deep Research regression for the notice text, active/terminal states, bottom placement and phone wrapping. The test remains registered in both preflights and also runs in the existing browser-card CI workflow. Numeric version, content-derived asset cache keys and release records are synchronized. No live deployment is claimed.
+
 ## 0.8.68 - 05.12.2026
 
 - **Project sources are visible independently of editable files:** The document-tool prompt now inventories uploaded project sources even when there are no editable workspace files and no matching RAG terms. Workspace hints identify the Files tab specifically; an empty editable workspace no longer claims that the whole project has no documents. Project RAG remains an excerpt selection, separate from the source inventory.

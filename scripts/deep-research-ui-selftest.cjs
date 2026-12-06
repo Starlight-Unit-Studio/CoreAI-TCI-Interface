@@ -101,6 +101,7 @@ async function open(browser, viewport) {
 }
 const until = (page, fn, arg, timeout = 8000) => page.waitForFunction(fn, arg, {timeout});
 const card = id => `.dr-card[data-dr-id="${id}"]`;
+const backgroundHint = 'Deep Research kann einige Zeit dauern. Du kannst währenddessen die Seite wechseln. Ich recherchiere im Hintergrund weiter.';
 
 (async () => {
   const browser = await chromium.launch({headless: true, executablePath: process.env.PW_CHROMIUM_PATH || undefined, args: ['--no-sandbox']});
@@ -123,6 +124,7 @@ const card = id => `.dr-card[data-dr-id="${id}"]`;
     await page.evaluate(() => window.addCard('[[deep-research:7]] Ich habe einen Rechercheplan erstellt: Analyse example.test.'));
     await page.waitForSelector(card(7) + ' .dr-title');
     assert.equal(await page.textContent(card(7) + ' .dr-title'), 'Analyse example.test');
+    assert.equal(await page.locator(card(7) + ' .dr-background-hint').count(), 0, 'no background-running notice before research starts');
     assert.deepEqual(await page.$$eval(card(7) + ' .dr-step', l => l.map(x => x.getAttribute('data-state'))), ['todo', 'todo', 'todo', 'todo']);
     assert.deepEqual(await page.$$eval(card(7) + ' .dr-btn', l => l.map(x => x.childNodes[0].textContent.trim())), ['Bearbeiten', 'Abbrechen', 'Starten']);
     const first = Number(await page.textContent(card(7) + ' .dr-countdown'));
@@ -132,6 +134,7 @@ const card = id => `.dr-card[data-dr-id="${id}"]`;
     await page.click(card(7) + ' .dr-primary');
     await until(page, sel => /Core frei/.test((document.querySelector(sel) || {}).textContent || ''), card(7) + ' .dr-run-line');
     assert.deepEqual(st.posts.pop(), {body: {action: 'start', id: 7}, csrf: 'tok'});
+    assert.equal(await page.textContent(card(7) + ' .dr-background-hint'), backgroundHint, 'queued research explains duration and background work');
 
     // --- Running: states, searches, bar, Stopp ------------------------------------------------------
     Object.assign(st.runs[7], {status: 'running', states: ['done', 'active', 'todo', 'todo'], searches: 12, percent: 40});
@@ -139,11 +142,19 @@ const card = id => `.dr-card[data-dr-id="${id}"]`;
     assert.deepEqual(await page.$$eval(card(7) + ' .dr-step', l => l.map(x => x.getAttribute('data-state'))), ['done', 'active', 'todo', 'todo']);
     assert.equal(await page.textContent(card(7) + ' .dr-run-count'), '12 Suchvorgänge');
     assert.equal(await page.getAttribute(card(7) + ' .dr-bar', 'aria-valuenow'), '40');
+    assert.equal(await page.textContent(card(7) + ' .dr-background-hint'), backgroundHint);
+    assert.equal(await page.$eval(card(7) + ' .dr-run', n => n.lastElementChild.classList.contains('dr-background-hint')), true, 'the notice sits below progress and stop controls');
     if (shots) await page.locator(card(7)).screenshot({path: path.join(shots, 'deep-research-running.png')});
+    st.runs[7].status = 'writing';
+    await until(page, sel => /schreibe den Bericht/.test((document.querySelector(sel) || {}).textContent || ''), card(7) + ' .dr-run-line');
+    assert.equal(await page.textContent(card(7) + ' .dr-background-hint'), backgroundHint, 'the notice remains while the report is written');
+    st.runs[7].status = 'running';
+    await until(page, sel => /recherchiere/.test((document.querySelector(sel) || {}).textContent || ''), card(7) + ' .dr-run-line');
     await page.click(card(7) + ' .dr-stop');
     await until(page, sel => /höre auf/.test((document.querySelector(sel) || {}).textContent || ''), card(7) + ' .dr-run-line');
     assert.deepEqual(st.posts.pop().body, {action: 'cancel', id: 7});
     assert.equal(await page.isDisabled(card(7) + ' .dr-stop'), true);
+    assert.equal(await page.locator(card(7) + ' .dr-background-hint').count(), 0, 'stopping must not promise ongoing research');
 
     // --- Abbrechen and Bearbeiten ----------------------------------------------------------------------
     await page.evaluate(() => window.addCard('[[deep-research:10]] Plan.'));
@@ -165,12 +176,14 @@ const card = id => `.dr-card[data-dr-id="${id}"]`;
     await page.evaluate(() => window.addCard('[[deep-research:11]] Plan.'));
     await page.waitForSelector(card(11) + ' .dr-ended');
     assert.match(await page.textContent(card(11) + ' .dr-ended'), /Hintergrunddienst wurde unterbrochen/);
+    assert.equal(await page.locator(card(11) + ' .dr-background-hint').count(), 0, 'an interrupted run has no background-running notice');
 
     // --- Done: summary, report card, full view -----------------------------------------------------------
     await page.evaluate(() => window.addCard('[[deep-research:8]] Plan.'));
     await page.waitForSelector(card(8) + ' .dr-preview h1');
     assert.equal(await page.textContent(card(8) + ' .dr-summary'), 'Recherche abgeschlossen in 3 Min. · 2 Quellenangaben · 12 Suchen');
     assert.equal(await page.textContent(card(8) + ' .dr-report-title'), 'Analyse example.test');
+    assert.equal(await page.locator(card(8) + ' .dr-background-hint').count(), 0, 'a completed report has no background-running notice');
     assert.equal(await page.getAttribute(card(8) + ' a.dr-iconbtn', 'href'), './api/deep_research.php?action=download&id=8');
     if (shots) await page.locator(card(8)).screenshot({path: path.join(shots, 'deep-research-done.png')});
     await page.click(card(8) + ' button[aria-label="Bericht öffnen"]');
@@ -219,10 +232,13 @@ const card = id => `.dr-card[data-dr-id="${id}"]`;
     await context.close();
 
     // --- A phone ------------------------------------------------------------------------------------------
-    ({context, page, errors} = await open(browser, {width: 390, height: 844}));
-    await page.evaluate(() => { window.addCard('[[deep-research:7]] Plan.'); window.addCard('[[deep-research:8]] Plan.'); });
+    ({context, page, errors, st} = await open(browser, {width: 390, height: 844}));
+    st.runs[12] = base(12, {status: 'running', autostart_in: null});
+    await page.evaluate(() => { window.addCard('[[deep-research:7]] Plan.'); window.addCard('[[deep-research:12]] Recherche.'); window.addCard('[[deep-research:8]] Plan.'); });
     await page.waitForSelector(card(8) + ' .dr-preview h1');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'cards fit a phone');
+    assert.equal(await page.textContent(card(12) + ' .dr-background-hint'), backgroundHint, 'the notice is readable on a phone');
+    assert.equal(await page.$eval(card(12) + ' .dr-background-hint', n => n.scrollWidth <= n.clientWidth), true, 'the notice wraps inside the phone card');
     if (shots) await page.screenshot({path: path.join(shots, 'deep-research-phone.png'), fullPage: true});
     await page.click(card(8) + ' .dr-preview');
     await page.waitForSelector('.dr-viewer');
@@ -236,7 +252,7 @@ const card = id => `.dr-card[data-dr-id="${id}"]`;
     await browser.close();
   }
   console.log('CoreAI deep research UI: + menu, chip, plan with countdown, Starten, running states, Stopp, Abbrechen, Bearbeiten into the input field, '
-    + 'ended run, report card, full view (citations, contents, sources by domain, activity, download, Esc), dark, phone OK');
+    + 'background-work notice and phone wrapping, ended run, report card, full view (citations, contents, sources by domain, activity, download, Esc), dark, phone OK');
 })().catch(error => {
   console.error(error);
   process.exit(1);

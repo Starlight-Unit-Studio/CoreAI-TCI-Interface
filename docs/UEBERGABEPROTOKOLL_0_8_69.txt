@@ -1,0 +1,10 @@
+CoreAI: TCI Interface 0.8.69
+Date: 6 December 2026 (Europe/Berlin).
+Base main: 0.8.68, merged PR #439 (3b51c925c213e6211e6f73eec81d4404c8e17b18).
+Scope: operator requested a short notice at the bottom of the Deep Research progress card, explaining its duration and continued background execution when switching pages.
+
+The existing active-run renderer appends a plain-text paragraph below progress/stop controls, using the existing hint style. Queued, running and writing jobs show it; cancelling and terminal runs do not. Existing server-side workers already run independently of the open page. No workflow/backend/polling/cancellation or permission behavior changes.
+
+The existing Deep Research Chromium regression verifies the text in the active states, absence before starting/while cancelling/after completion or error, placement below controls and wrapping on a 390px phone. Both preflight registrations remain intact. The existing browser-card CI runs the same suite after installing its browser dependencies. README, capabilities and user handbook explain that the person can return to the chat for progress or the report.
+
+Local syntax, relevant selftests, content cache fingerprints and the mandatory version guard must pass before merge, followed by required GitHub checks. Actual executed outcomes belong in the PR. No new service/schema/installer/operator Modelfile and no target-host preflight or live deployment claimed.

@@ -221,6 +221,7 @@
       row.appendChild(bar);
       row.appendChild(stop);
       foot.appendChild(row);
+      if (!d.cancelling) foot.appendChild(el('p', 'dr-hint dr-background-hint', 'Deep Research kann einige Zeit dauern. Du kannst währenddessen die Seite wechseln. Ich recherchiere im Hintergrund weiter.'));
       node.appendChild(foot);
       return;
     }
