@@ -36,7 +36,7 @@ intent_test($taken === ['tool' => 'image', 'size' => 'large'] && $m === 'ein Leu
 $m = 'nur Text';
 intent_test(coreui_composer_intent_take($m) === null && $m === 'nur Text', 'take without a mark');
 
-foreach (['edit','edit-kreativ','real','kreativ'] as $mode) {
+foreach (['edit','edit-kreativ','real','kreativ','disclose','edit-disclose'] as $mode) {
   $stored = '[[bild:gross:2:' . $mode . ']] text';
   intent_test(coreui_composer_intent_peek($stored) === ['tool'=>'image','size'=>'large','count'=>2,'image_mode'=>$mode]
     && coreui_composer_intent_strip($stored) === 'text', 'typed image depiction and operation survive storage');

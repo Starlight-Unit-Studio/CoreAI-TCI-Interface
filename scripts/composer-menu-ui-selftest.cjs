@@ -161,7 +161,7 @@ const item = (page, id, force = false) => page.click('#composerMenu .cm-item[dat
       assert.deepEqual(roundTrip, {stored: '[[bild:gross:' + count + ']] a fox', current: {tool:'image', size:'large', count}, text:'a fox'});
     }
 
-    for (const mode of ['edit','edit-kreativ','real','kreativ']) {
+    for (const mode of ['edit','edit-kreativ','real','kreativ','disclose','edit-disclose']) {
       const actual = await page.evaluate(imageMode => {
         const M = window.CoreAIComposerMenu;
         M.set('image', 'large', 2, null, imageMode);
@@ -173,10 +173,10 @@ const item = (page, id, force = false) => page.click('#composerMenu .cm-item[dat
       assert.deepEqual(actual, {stored:'[[bild:gross:2:' + mode + ']] scene', mode, text:'scene'});
     }
     await page.evaluate(() => window.CoreAIComposerMenu.set('image','normal'));
-    await page.locator('.composer-intent-depiction').selectOption('realistic');
-    assert.equal(await page.evaluate(() => window.CoreAIComposerMenu.marked('scene',false)), '[[bild:real]] scene');
-    await page.locator('.composer-intent-depiction').selectOption('creative');
-    assert.equal(await page.evaluate(() => window.CoreAIComposerMenu.marked('scene',false)), '[[bild:kreativ]] scene');
+    await page.locator('.composer-intent-disclosure').selectOption('required');
+    assert.equal(await page.evaluate(() => window.CoreAIComposerMenu.marked('scene',false)), '[[bild:disclose]] scene');
+    await page.locator('.composer-intent-disclosure').selectOption('none');
+    assert.equal(await page.evaluate(() => window.CoreAIComposerMenu.marked('scene',false)), '[[bild]] scene');
     await page.evaluate(() => window.CoreAIComposerMenu.clear());
 
     // --- the + button ---

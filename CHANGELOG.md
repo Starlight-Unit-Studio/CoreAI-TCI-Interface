@@ -1,5 +1,13 @@
 # CoreAI: TCI Interface
 
+## 0.8.77 - Limit visible AI captions to confirmed disclosure duties
+
+- Separate image manipulation from legal disclosure: ordinary direct-chat edits, the editor, photo realism and prompt keywords no longer automatically force a visible AI caption. Preserve generated/modified IPTC/XMP provenance in all saved outputs.
+- Default the image tool and editor to provenance only. A typed, stored confirmed-duty selection enables the visible caption for an assessed disclosure case; editing still requires the account's actual current-turn reference. Retain legacy intent parsing without treating an old realistic-style choice as evidence of a legal obligation. Usage, audience and context remain the publisher's assessment under Article 50, rather than a blanket prompt classifier.
+- Replace bitmap lettering and nearest-neighbour scaling with supersampled TrueType text using the already shipped Rajdhani font. Apply 50% opacity once to the entire lower-left caption, including text and plate; preserve antialias coverage and expose its separate opacity in provenance. Required rendering/font failures remain blocking.
+- Keep the editor image from shrinking into a clipped strip when the contextual help needs more room; reopen at the top of its scroll area. Verify annotation, undo/redo and reference handoff in the mobile browser test.
+- Test caption opacity/antialiasing and actual composited/saved pixels at both supported resolutions, provenance-only edits, explicit required captions, legacy/keyword negative cases, missing fonts, account isolation, and composer/editor persistence. Both preflights require the renderer and retain the real image/composer tests.
+
 ## 0.8.76 - Cover direct-chat image edits and style system e-mails
 
 - Recognize clear content-edit requests with an owned current-turn image in chat, including removing an object, alongside the image editor. Preserve structured edit/depiction intent through sending, history and message editing; identity/style references alone remain new-image generation.

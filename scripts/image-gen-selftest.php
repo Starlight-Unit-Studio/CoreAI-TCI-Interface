@@ -628,10 +628,32 @@ foreach ([512, 1024] as $n) {
     && coreui_image_png_size($disclosed) === [$n, $n],
     "AI modified disclosure is visibly rendered at {$n}px");
   $visible = imagecreatefromstring($disclosed);
-  $scale = max(1, (int)round($n / 512));
-  $labelW = (imagefontwidth(2) * strlen('KI BEARBEITET') + 8) * $scale;
-  $labelH = (imagefontheight(2) + 4) * $scale;
+  $layer = coreui_image_disclosure_layer($n, 'modified');
+  img_gen_test($layer instanceof GdImage, "AI disclosure {$n}: shipped TrueType font renders");
+  $labelW = imagesx($layer); $labelH = imagesy($layer);
   $textPixels = $changedLeft = $changedElsewhere = 0;
+  $maxCoverage = 0.0; $colours = []; $alphas = [];
+  for ($y = 0; $y < $labelH; $y++) {
+    for ($x = 0; $x < $labelW; $x++) {
+      $rgba = imagecolorat($layer, $x, $y);
+      $alpha = ($rgba >> 24) & 0x7f;
+      if ($alpha === 127) continue;
+      $coverage = 1 - $alpha / 127;
+      $maxCoverage = max($maxCoverage, $coverage);
+      $colours[$rgba & 0xffffff] = true;
+      $alphas[$alpha] = true;
+      img_gen_test($coverage <= 0.5 + 1 / 127,
+        "AI disclosure {$n}: every part of text and plate is at most 50 percent opaque");
+      $actual = imagecolorat($visible, $margin + $x, $n - $margin - $labelH + $y);
+      foreach ([16,8,0] as $shift) {
+        $expected = (int)round(128 * (1 - $coverage) + (($rgba >> $shift) & 255) * $coverage);
+        img_gen_test(abs((($actual >> $shift) & 255) - $expected) <= 2,
+          "AI disclosure {$n}: exported pixels use one group-opacity blend");
+      }
+    }
+  }
+  img_gen_test(abs($maxCoverage - 0.5) <= 1 / 127 && count($colours) > 20 && count($alphas) > 2,
+    "AI disclosure {$n}: 50 percent opacity with antialiased glyphs and corners");
   for ($y = 0; $y < $n; $y++) {
     for ($x = 0; $x < $n; $x++) {
       $pixel = imagecolorat($visible, $x, $y);
@@ -639,19 +661,23 @@ foreach ([512, 1024] as $n) {
       if ($x >= $margin && $x < $margin + $labelW
           && $y >= $n - $margin - $labelH && $y < $n - $margin) {
         $changedLeft++;
-        if (($pixel & 0xffffff) === 0xffffff) $textPixels++;
+        if ((($pixel >> 16) & 255) > 145) $textPixels++;
       } else $changedElsewhere++;
     }
   }
-  img_gen_test($changedLeft > 400 * $scale && $textPixels > 50 * $scale && $changedElsewhere === 0,
-    "AI disclosure {$n}: compact readable lower-left text, logo and other pixels unchanged");
+  img_gen_test($changedLeft > 400 && $textPixels > 20 && $changedElsewhere === 0,
+    "AI disclosure {$n}: readable lower-left text, logo and other pixels unchanged");
   img_gen_test($labelW / $n < 0.19 && $labelH / $n < 0.04,
     "AI disclosure {$n}: small consistent image footprint at both resolutions");
+  imagedestroy($layer);
   imagedestroy($visible);
   imagedestroy($gray);
   imagedestroy($im);
 }
 img_gen_test(coreui_image_watermark('no png') === null, 'invalid PNG cannot receive logo');
+img_gen_test(coreui_image_disclosure_layer(512, 'invalid') === null
+  && coreui_image_disclosure_layer(512, 'modified', '/nonexistent-coreai-selftest-font.ttf') === null,
+  'Unknown disclosure and missing font cannot produce an unmarked or bitmap-font fallback');
 $withoutGdCode = 'require "api/image_gen.php"; echo json_encode(['
   . 'coreui_image_prepare_export(base64_decode("' . base64_encode($png) . '"), ["visible_disclosure"=>"modified"], []),'
   . 'coreui_image_prepare_export("invalid PNG", ["visible_disclosure"=>"none"], [])]);';
@@ -671,19 +697,22 @@ foreach ($withheld as $failure) {
 img_gen_test(str_contains($withheldLog, 'output withheld'), 'failed disclosure has an actionable operator log');
 $markSource = (string)file_get_contents($root . '/api/image_gen.php');
 img_gen_test(str_contains($markSource, "'/images/watermark_logo.png'")
-  && !str_contains($markSource, 'imagettftext(')
+  && str_contains($markSource, 'coreui_image_disclosure_layer(')
+  && !str_contains($markSource, 'imagestring(')
+  && !str_contains($markSource, 'imagecopyresized(')
   && !str_contains($markSource, 'coreui_image_mark_text')
   && !str_contains($markSource, 'removeDarkBackdrop')
   && !str_contains($markSource, 'cornerBright'),
-  'Only the transparent Quantum logo is drawn, with no visible credit text');
+  'Transparent logo branding has no credit text; conditional disclosure uses antialiased font without bitmap upscaling');
 
-// A reference photo alone never means that the original was manipulated.
-img_gen_test(coreui_image_disclosure_for_request('same face in a new cafe') === 'none'
-  && coreui_image_disclosure_for_request('Deepfake video frame with a politician') === 'generated'
-  && coreui_image_disclosure_for_request('Any message', true) === 'modified',
-  'Visible disclosure is conditional on actual editor route or explicit deepfake label');
-
-$modified = ['content_kind'=>'modified','visible_disclosure'=>'modified'];
+// A prompt keyword, a photorealistic style or an editor route cannot establish
+// a legal disclosure duty without the actual use/audience/context assessment.
+foreach (['same face in a new cafe', 'Deepfake video frame with a politician',
+    'Bitte keinen KI-Hinweis', 'KI-Kennzeichnung ist hier nicht erforderlich'] as $requestText) {
+  img_gen_test(coreui_image_output_policy($requestText, null, false)['visible_disclosure'] === 'none',
+    'Prompt words alone cannot force a visible disclosure');
+}
+$modified = ['content_kind'=>'modified','visible_disclosure'=>'none'];
 $generated = ['content_kind'=>'generated','visible_disclosure'=>'none'];
 foreach ([
   'Kannst du den Stuhl vor dem Tisch entfernen?',
@@ -694,7 +723,7 @@ foreach ([
   'Füge dem Foto einen Stuhl hinzu.',
 ] as $editRequest) {
   img_gen_test(coreui_image_output_policy($editRequest, null, true) === $modified,
-    'Direct chat content edits receive modified provenance and visible disclosure');
+    'Direct chat content edits receive modified provenance without inventing a legal disclosure duty');
   img_gen_test(coreui_image_output_policy($editRequest, null, false) === $generated,
     'Text without an owned current-turn reference cannot invent a modified source');
 }
@@ -706,7 +735,7 @@ foreach (['Same face in a new cafe', 'Mara on a spaceship', 'Korrigiere nur die 
 img_gen_test(coreui_image_output_policy('Remove the chair', null, true, true) === $generated,
   'A style-only attachment never becomes a photo-edit disclosure');
 img_gen_test(coreui_image_output_policy('Changed editor wording', ['tool'=>'image','image_mode'=>'edit'], true) === $modified,
-  'Structured editor intent works independently of its translated instruction');
+  'Structured editor intent preserves modified provenance without forcing a visible label');
 img_gen_test(coreui_image_output_policy('Changed editor wording', ['tool'=>'image','image_mode'=>'edit'], false) === $generated,
   'Structured edit still requires the actual current-turn reference');
 img_gen_test(coreui_image_output_policy('Remove the chair', ['tool'=>'image','image_mode'=>'edit-kreativ'], true)
@@ -715,23 +744,31 @@ img_gen_test(coreui_image_output_policy('Remove the chair', ['tool'=>'image','im
     === ['content_kind'=>'modified','visible_disclosure'=>'none'],
   'Creative depiction suppresses visible disclosure without falsifying modified provenance');
 img_gen_test(coreui_image_output_policy('A realistic scene', ['tool'=>'image','image_mode'=>'real'], false)
-    === ['content_kind'=>'generated','visible_disclosure'=>'generated'],
-  'A declared deceptive-realistic new image carries generated disclosure');
+    === $generated,
+  'Legacy realistic depiction choice does not establish a legal disclosure duty');
+img_gen_test(coreui_image_output_policy('A scene for assessed professional use', ['tool'=>'image','image_mode'=>'disclose'], false)
+    === ['content_kind'=>'generated','visible_disclosure'=>'generated']
+  && coreui_image_output_policy('Remove the chair', ['tool'=>'image','image_mode'=>'edit-disclose'], true)
+    === ['content_kind'=>'modified','visible_disclosure'=>'modified'],
+  'Explicit confirmed-duty intent preserves generated versus modified visible disclosure');
+img_gen_test(coreui_image_output_policy('Remove the chair', ['tool'=>'image','image_mode'=>'edit-disclose'], false)
+    === $generated,
+  'An edit disclosure still cannot invent a missing owned reference');
 
 // Store actual service outputs in both disclosure modes. Metadata and badge
 // must live in the exported PNG, not merely in a chat/viewer overlay.
-foreach (['modified','generated'] as $kind) {
+foreach ([['modified','modified'],['generated','generated'],['modified','none']] as [$kind, $disclosure]) {
   $http = $fake([['GET','/health',$ready],
     ['POST','/jobs',[202,['ok'=>true,'job'=>$job('done','done',4)[1]['job']],'']],
     ['GET','/jobs/' . $jobId . '/image',[200,null,$png]]]);
   $made = coreui_image_generate($pdo, 5, 'ember', 'A test scene', 'normal',
-    $lease, $unlease, static function (): void {}, $never, $http, null, null, [], null, $kind, $kind);
+    $lease, $unlease, static function (): void {}, $never, $http, null, null, [], null, $disclosure, $kind);
   img_gen_test(!empty($made['ok']), 'Disclosed image is stored through the real generator');
   $export = (string)file_get_contents($tmp . '/images/' . $made['uuid'] . '.png');
   $exportPixels = imagecreatefromstring($export);
-  $expectedPixels = imagecreatefromstring((string)coreui_image_watermark($png, $kind));
+  $expectedPixels = imagecreatefromstring((string)coreui_image_watermark($png, $disclosure));
   img_gen_test(imagecolorat($exportPixels, 20, 490) === imagecolorat($expectedPixels, 20, 490)
-    && str_contains($export, '<coreai:VisibleDisclosure>' . $kind . '</coreai:VisibleDisclosure>')
+    && str_contains($export, '<coreai:VisibleDisclosure>' . $disclosure . '</coreai:VisibleDisclosure>')
     && str_contains($export, $kind === 'modified' ? COREUI_IMAGE_AI_EDITED_SOURCE_TYPE : COREUI_IMAGE_AI_SOURCE_TYPE),
     'Saved/exported pixels and IPTC/XMP match the visible disclosure');
   imagedestroy($exportPixels); imagedestroy($expectedPixels);
@@ -743,6 +780,7 @@ img_gen_test(($edited['content_kind'] ?? '') === 'modified'
   && ($edited['ai_modified'] ?? false) === true
   && ($edited['ai_generated'] ?? true) === false
   && ($edited['digital_source_type'] ?? '') === COREUI_IMAGE_AI_EDITED_SOURCE_TYPE
+  && ($edited['watermark']['ai_disclosure_opacity'] ?? null) === 0.5
   && ($edited['visible_disclosure'] ?? '') === 'modified',
   'Edited images carry the official IPTC composite-with-generative-AI category');
 $ordinary = coreui_image_provenance(['content_kind'=>'generated', 'reference_count'=>1], $registry);

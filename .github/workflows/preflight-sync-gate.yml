@@ -56,6 +56,7 @@ jobs:
           php -l api/mailer.php
           php -l api/image_gen.php
           php -l api/image_png_metadata.php
+          php -l api/image_disclosure.php
           php -l api/console_composer_intent.php
           php scripts/mail-settings-selftest.php
           python3 scripts/mail-template-selftest.py

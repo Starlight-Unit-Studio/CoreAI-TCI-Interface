@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.76: direct-chat image disclosure and branded HTML email regression checks.
+# CoreAI: TCI Interface 0.8.77: context-confirmed image disclosure with smooth 50-percent-transparent lettering.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -492,6 +492,7 @@ UI_FILES=(
   tools/image/adopt_spike.py
   config/image/mara-image.json
   api/image_gen.php
+  api/image_disclosure.php
   api/image_reference_consistency.php
   docker/image/Dockerfile
   database/migrations/026_image_tool.sql

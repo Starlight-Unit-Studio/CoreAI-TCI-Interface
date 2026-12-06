@@ -17,7 +17,7 @@ const jpg = fs.readFileSync(path.join(root, 'images/mara_winter.jpg'));
 assert(jpg.length > 1000, 'local test portrait');
 assert(/coreui-image-editor\.js\?v=\d+/.test(app), 'editor JS has numeric cache key');
 assert(/coreui-image-viewer\.css\?v=\d+/.test(app), 'editor CSS has numeric cache key');
-assert(chat.includes('sendImageEdit: function (files, instruction, size, depiction)'), 'existing queue bridge with depiction choice');
+assert(chat.includes('sendImageEdit: function (files, instruction, size, disclosure)'), 'existing queue bridge with disclosure choice');
 assert(editor.includes('window.CoreAIImageEditor=Object.freeze'), 'editor API remains available');
 assert(editor.includes('drawAnnotations(markedCtx,false)'), 'marked PNG includes every annotation type');
 assert(editor.includes("new File([mainBlob],mainName"), 'original image retained');
@@ -45,8 +45,8 @@ const html = [
   ' data-file-name="portrait.jpg" data-file-mime="image/jpeg" width="280"></a>',
   '<a href="/images/portrait.jpg" download="portrait.jpg">Download</a>',
   '</figure></div>',
-  '<script>window.__edits=[];window.CoreUIComposer={sendImageEdit(files,instruction,size,depiction){',
-  'window.__edits.push({instruction,size,depiction,files:files.map(f=>({name:f.name,size:f.size,type:f.type}))});',
+  '<script>window.__edits=[];window.CoreUIComposer={sendImageEdit(files,instruction,size,disclosure){',
+  'window.__edits.push({instruction,size,disclosure,files:files.map(f=>({name:f.name,size:f.size,type:f.type}))});',
   "return 'ok';}};</script>",
   '<script src="/js/coreui-image-viewer.js"></script>',
   '<script src="/js/coreui-image-editor.js"></script>',
@@ -113,7 +113,7 @@ const html = [
     assert.equal(result.files.length,1);
     assert.equal(result.files[0].type,'image/jpeg');
     assert.equal(result.size,'large');
-    assert.equal(result.depiction,'realistic','photo edit defaults to a visible disclosure');
+    assert.equal(result.disclosure,'none','photo edit defaults to provenance without a visible disclosure');
 
     // Test shape popover, color picker, brush and text placement.
     await openEditor();
@@ -155,12 +155,12 @@ const html = [
     await page.locator('.coreai-image-editor-tool-redo').click();
 
     await page.locator('.coreai-image-editor-input').fill('Nur Markierung ändern.');
-    await page.locator('.coreai-image-editor-depiction').selectOption('creative');
+    await page.locator('.coreai-image-editor-disclosure').selectOption('required');
     await page.locator('.coreai-image-editor-submit').click();
     await page.waitForFunction(() => window.__edits.length === 2);
     result=await page.evaluate(() => window.__edits[1]);
     assert.equal(result.size,'normal');
-    assert.equal(result.depiction,'creative','creative depiction choice reaches the existing queue bridge');
+    assert.equal(result.disclosure,'required','confirmed disclosure duty reaches the existing queue bridge');
     assert.equal(result.files.length,2,'annotations add a second reference image');
     assert.equal(result.files[0].type,'image/jpeg');
     assert.equal(result.files[1].type,'image/png');

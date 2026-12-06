@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  var dialog, canvas, ctx, image, original, current, feedback, command, sizePicker, depictionPicker, sendButton;
+  var dialog, canvas, ctx, image, original, current, feedback, command, sizePicker, disclosurePicker, sendButton;
   var brush, toolbar, shapePalette, colorPalette, textPalette, textInput, markPreview, markThumb;
   var buttons = {}, paletteButtons = [];
   var annotations = [], undone = [], activeStroke = null, selected = -1;
@@ -276,16 +276,16 @@
     sizePicker.setAttribute('aria-label', 'Ausgabegröße');
     opts.appendChild(sizePicker);
     body.appendChild(opts);
-    var depictionLabel = el('label', 'coreai-image-editor-options', 'Darstellung:');
-    depictionPicker = el('select', 'coreai-image-editor-depiction');
-    [['realistic','Foto / täuschend echt'],['creative','Erkennbar kreativ']].forEach(function (p) {
-      var opt = el('option', '', p[1]); opt.value = p[0]; depictionPicker.appendChild(opt);
+    var disclosureLabel = el('label', 'coreai-image-editor-options', 'KI-Offenlegung:');
+    disclosurePicker = el('select', 'coreai-image-editor-disclosure');
+    [['none','Nur Herkunftsdaten'],['required','Offenlegung erforderlich']].forEach(function (p) {
+      var opt = el('option', '', p[1]); opt.value = p[0]; disclosurePicker.appendChild(opt);
     });
-    depictionPicker.setAttribute('aria-label', 'Darstellung des Bildes');
-    depictionLabel.appendChild(depictionPicker);
-    body.appendChild(depictionLabel);
+    disclosurePicker.setAttribute('aria-label', 'KI-Offenlegung');
+    disclosureLabel.appendChild(disclosurePicker);
+    body.appendChild(disclosureLabel);
     body.appendChild(el('p', 'coreai-image-editor-note',
-      'Täuschend echte Änderungen erhalten unten links den Hinweis „KI BEARBEITET“. Prüfe vor dem Veröffentlichen auch den Kontext.'));
+      'Ein Fotostil oder eine Bildänderung allein begründet keine sichtbare Kennzeichnungspflicht. Prüfe Nutzung, Publikum und Kontext. Bei festgestellter Pflicht wird der Hinweis unten links eingebrannt.'));
     feedback = el('p', 'coreai-image-editor-feedback');
     feedback.setAttribute('role', 'status');
     feedback.setAttribute('aria-live', 'polite');
@@ -590,11 +590,12 @@
     brushSize=28;brush.value='28';syncBrushTrack();
     tool='brush';shape='line';textInput.value='';
     changeColor('#ef3256');
-    sizePicker.value='normal';depictionPicker.value='realistic';command.value='';
+    sizePicker.value='normal';disclosurePicker.value='none';command.value='';
     current={src:url,name:safeName(item.name),mime:String(item.mime||'')};
     feedback.textContent='Bild wird vorbereitet…';
     loading=true;sendButton.disabled=true;
     dialog.hidden=false;
+    dialog.querySelector('.coreai-image-editor-body').scrollTop=0;
     document.body.classList.add('coreai-image-editor-open');
     updateControls();
     try{
@@ -674,7 +675,7 @@
         +'auf die gewünschten Änderungen. Die Markierungen dürfen NICHT im Ergebnis erscheinen, '
         +'außer der Nutzer verlangt ausdrücklich sichtbare Schrift. Referenzbild 1 bleibt die Bildvorlage.';
       if(instruction.length>1100)throw new Error('Bearbeitungsanweisung ist zu lang');
-      var result=window.CoreUIComposer.sendImageEdit(files,instruction,sizePicker.value,depictionPicker.value);
+      var result=window.CoreUIComposer.sendImageEdit(files,instruction,sizePicker.value,disclosurePicker.value);
       if(result!=='ok')throw new Error(({
         busy:'Mara bearbeitet gerade eine andere Anfrage.',
         editing:'Bitte erst die aktuelle Nachrichtenbearbeitung abschließen.',

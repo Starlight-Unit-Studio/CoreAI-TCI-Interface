@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/image_reference_consistency.php';
 require_once __DIR__ . '/image_png_metadata.php';
+require_once __DIR__ . '/image_disclosure.php';
 
 /*
  * CoreAI 0.6.39 (P20.5 C): Mara makes images.
@@ -326,6 +327,16 @@ function coreui_image_watermark(string $png, string $disclosure = 'none'): ?stri
     imagedestroy($base);
     return null;
   }
+  $badge = null;
+  if (in_array($disclosure, ['generated','modified'], true)) {
+    $badge = coreui_image_disclosure_layer($width, $disclosure);
+    if ($badge === null || imagesx($badge) + 2 * $margin > $width
+        || imagesy($badge) + 2 * $margin > $height) {
+      if ($badge instanceof GdImage) imagedestroy($badge);
+      imagedestroy($logo); imagedestroy($base);
+      return null;
+    }
+  }
 
   $scaled = coreui_image_canvas($logoWidth, $logoHeight);
   imagecopyresampled($scaled, $logo, 0, 0, 0, 0, $logoWidth, $logoHeight, imagesx($logo), imagesy($logo));
@@ -344,22 +355,9 @@ function coreui_image_watermark(string $png, string $disclosure = 'none'): ?stri
   imagealphablending($base, true);
   imagecopy($base, $mark, $width - $logoWidth - $margin, $height - $logoHeight - $margin,
     0, 0, $logoWidth, $logoHeight);
-  if (in_array($disclosure, ['generated', 'modified'], true)) {
-    $caption = $disclosure === 'modified' ? 'KI BEARBEITET' : 'KI GENERIERT';
-    // Same readable size relative to 512/1024px output, with no system font
-    // dependency. A fixed 13px font on a 1024px image becomes illegible on phones.
-    $font = 2;
-    $scale = max(1, (int)round($width / 512));
-    $badgeWidth = imagefontwidth($font) * strlen($caption) + 8;
-    $badgeHeight = imagefontheight($font) + 4;
-    $badge = coreui_image_canvas($badgeWidth, $badgeHeight);
-    $bg = imagecolorallocatealpha($badge, 10, 16, 31, 8);
-    $fg = imagecolorallocate($badge, 255, 255, 255);
-    imagefilledrectangle($badge, 2, 0, $badgeWidth - 1, $badgeHeight - 3, $bg);
-    imagefilledrectangle($badge, 0, 2, $badgeWidth - 3, $badgeHeight - 1, $bg);
-    imagestring($badge, $font, 4, 2, $caption, $fg);
-    imagecopyresized($base, $badge, $margin, $height - $margin - $badgeHeight * $scale,
-      0, 0, $badgeWidth * $scale, $badgeHeight * $scale, $badgeWidth, $badgeHeight);
+  if ($badge instanceof GdImage) {
+    imagecopy($base, $badge, $margin, $height - $margin - imagesy($badge),
+      0, 0, imagesx($badge), imagesy($badge));
     imagedestroy($badge);
   }
   imagesavealpha($base, false);

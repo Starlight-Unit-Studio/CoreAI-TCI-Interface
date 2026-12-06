@@ -20,7 +20,7 @@
   if (!btn || !input || !field || !frame) return;
 
   // 0.7.38: [[deep-research]], and [[deep-research-edit:ID]] for a change to plan ID.
-  var MARK_RE = /^\s*\[\[(bild(?::gross)?(?::[124])?(?::(?:edit|edit-kreativ|real|kreativ))?|websuche|recherche|deep-research(?:-edit:\d{1,18})?)\]\]\s*/;
+  var MARK_RE = /^\s*\[\[(bild(?::gross)?(?::[124])?(?::(?:edit|edit-kreativ|real|kreativ|disclose|edit-disclose))?|websuche|recherche|deep-research(?:-edit:\d{1,18})?)\]\]\s*/;
   var MARKS = { image: '[[bild]]', imageLarge: '[[bild:gross]]', web: '[[websuche]]', browse: '[[recherche]]', deep: '[[deep-research]]' };
   var LABEL = { image: 'Bild erstellen', web: 'Websuche', browse: 'Recherche', deep: 'Deep Research' };
   var DEFAULT_ACCEPT = input.getAttribute('accept') || '';
@@ -74,7 +74,7 @@
       intent = { tool: 'image', size: m[1].indexOf(':gross') !== -1 ? 'large' : 'normal' };
       var countMatch = /:([124])(?=:|$)/.exec(m[1]);
       if (countMatch) intent.count = Number(countMatch[1]);
-      var modeMatch = /:(edit|edit-kreativ|real|kreativ)$/.exec(m[1]);
+      var modeMatch = /:(edit|edit-kreativ|real|kreativ|disclose|edit-disclose)$/.exec(m[1]);
       if (modeMatch) intent.image_mode = modeMatch[1];
     }
     return { intent: intent, text: value.slice(m[0].length), label: label(intent) };
@@ -90,7 +90,7 @@
   function mark(intent) {
     if (!intent) return '';
     if (intent.tool === 'image') return '[[bild' + (intent.size === 'large' ? ':gross' : '') + (intent.count ? ':' + intent.count : '')
-      + (['edit','edit-kreativ','real','kreativ'].indexOf(intent.image_mode) !== -1 ? ':' + intent.image_mode : '') + ']]';
+      + (['edit','edit-kreativ','real','kreativ','disclose','edit-disclose'].indexOf(intent.image_mode) !== -1 ? ':' + intent.image_mode : '') + ']]';
     if (intent.tool === 'deep' && intent.edit) return '[[deep-research-edit:' + intent.edit + ']]';
     return MARKS[intent.tool] || '';
   }
@@ -120,17 +120,17 @@
     return b;
   });
   var chipClose = el('button', 'composer-intent-close');
-  var depiction = el('select', 'composer-intent-depiction');
-  depiction.setAttribute('aria-label', 'Darstellung des Bildes');
-  [['creative','Erkennbar kreativ'],['realistic','Täuschend echt']].forEach(function (entry) {
-    var option = el('option', '', entry[1]); option.value = entry[0]; depiction.appendChild(option);
+  var disclosure = el('select', 'composer-intent-disclosure');
+  disclosure.setAttribute('aria-label', 'KI-Offenlegung');
+  [['none','Nur Herkunftsdaten'],['required','Offenlegung erforderlich']].forEach(function (entry) {
+    var option = el('option', '', entry[1]); option.value = entry[0]; disclosure.appendChild(option);
   });
-  depiction.title = 'Täuschend echte KI-Inhalte erhalten einen sichtbaren Hinweis. Die Veröffentlichung und ihr Kontext bleiben zu prüfen.';
-  depiction.addEventListener('change', function () {
+  disclosure.title = 'Sichtbaren Hinweis nur bei festgestellter Offenlegungspflicht aktivieren. Nutzung, Publikum und Kontext sind entscheidend; ein Fotostil allein genügt nicht.';
+  disclosure.addEventListener('change', function () {
     if (!current || current.tool !== 'image') return;
     var editing = String(current.image_mode || '').indexOf('edit') === 0;
-    current.image_mode = editing ? (depiction.value === 'creative' ? 'edit-kreativ' : 'edit')
-      : (depiction.value === 'realistic' ? 'real' : 'kreativ');
+    current.image_mode = editing ? (disclosure.value === 'required' ? 'edit-disclose' : 'edit')
+      : (disclosure.value === 'required' ? 'disclose' : '');
     renderChip();
   });
   chipClose.type = 'button';
@@ -139,7 +139,7 @@
   chip.appendChild(chipLabel);
   chip.appendChild(sizeBox);
   chip.appendChild(countBox);
-  chip.appendChild(depiction);
+  chip.appendChild(disclosure);
   chip.appendChild(chipClose);
   field.insertBefore(chip, textarea);
 
@@ -152,8 +152,8 @@
     chip.setAttribute('data-edit', current.edit ? 'true' : 'false');
     sizeBox.hidden = current.tool !== 'image';
     countBox.hidden = current.tool !== 'image';
-    depiction.hidden = current.tool !== 'image';
-    depiction.value = ['edit','real'].indexOf(current.image_mode) !== -1 ? 'realistic' : 'creative';
+    disclosure.hidden = current.tool !== 'image';
+    disclosure.value = ['disclose','edit-disclose'].indexOf(current.image_mode) !== -1 ? 'required' : 'none';
     if (String(current.image_mode || '').indexOf('edit') === 0) chipLabel.lastChild.textContent = 'Bild bearbeiten';
     countButtons.forEach(function (b, i) { b.setAttribute('aria-pressed', (current.count || 1) === [1, 2, 4][i] ? 'true' : 'false'); });
     sizeNormal.setAttribute('aria-pressed', current.size === 'large' ? 'false' : 'true');
@@ -162,7 +162,7 @@
   function setIntent(tool, size, count, deepEdit, imageMode) {
     current = tool ? { tool: tool, size: size === 'large' ? 'large' : 'normal' } : null;
     if (current && tool === 'image' && [1, 2, 4].indexOf(count) !== -1) current.count = count;
-    if (current && tool === 'image' && ['edit','edit-kreativ','real','kreativ'].indexOf(imageMode) !== -1) current.image_mode = imageMode;
+    if (current && tool === 'image' && ['edit','edit-kreativ','real','kreativ','disclose','edit-disclose'].indexOf(imageMode) !== -1) current.image_mode = imageMode;
     // 0.7.38: Bearbeiten on a Deep Research plan: the chip names the plan, the message changes it.
     if (current && tool === 'deep' && deepEdit && deepEdit.id) { current.edit = Number(deepEdit.id); current.title = String(deepEdit.title || ''); }
     renderChip();
