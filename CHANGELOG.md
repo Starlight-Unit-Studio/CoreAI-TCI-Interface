@@ -1,5 +1,10 @@
 # CoreAI: TCI Interface
 
+## 0.8.70 - 06.12.2026
+
+- **Upstream references belong to the roadmap:** Move the permanent reference register from issue #96 into ROADMAP.md, preserving all six organization families, starting repositories, the original reference date, the research/acceptance process and runtime/privacy/license constraints. A current issue-delivery section separates actionable remaining work from permanent references and dated milestone history.
+- **Documentation-only:** No runtime, service, model, permission or installer behavior changes. Numeric version, existing cache fingerprints and release records are synchronized. The issue is closed only after the roadmap change is merged; no live deployment is claimed.
+
 ## 0.8.69 - 06.12.2026
 
 - **Deep Research background notice:** A short, wrapping notice below the progress and stop controls explains that thorough research can take time and continues while the person switches pages. It is shown while queued, researching or writing the report, and hidden when cancellation is pending or the run has ended. Existing background execution and cancellation behavior are unchanged.

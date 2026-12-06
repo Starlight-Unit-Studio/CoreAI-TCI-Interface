@@ -1,0 +1,6 @@
+CoreAI: TCI Interface 0.8.70
+Date: 6 December 2026 (Europe/Berlin).
+
+Move the permanent upstream reference register from issue #96 into ROADMAP.md. Preserve OpenAI, Anthropic, Open WebUI, OpenClaw, CrewAI and Comfy-Org, their historical starting repositories/date, selection/verification process and current CoreAI serial inference, account, model/runtime, privacy, sandbox and license constraints. The register is a maintained planning resource, not an unfinished feature.
+
+A dated current issue-delivery section lists #425, #374, #25 and #389 while keeping historical milestone records. No runtime, service, queue, provider, permission, Modelfile or installer behavior changes. Close #96 only after the canonical roadmap section is merged. Existing documentation/preflight/version/branding/cache checks apply. No live deployment is claimed.

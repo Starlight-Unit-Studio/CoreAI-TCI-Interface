@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.69: Deep Research duration and background-work notice.
+# CoreAI: TCI Interface 0.8.70: upstream references maintained in the roadmap.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
