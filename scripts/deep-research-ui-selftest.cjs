@@ -233,12 +233,12 @@ const backgroundHint = 'Deep Research kann einige Zeit dauern. Du kannst währen
 
     // --- A phone ------------------------------------------------------------------------------------------
     ({context, page, errors, st} = await open(browser, {width: 390, height: 844}));
-    Object.assign(st.runs[7], {status: 'running', autostart_in: null});
-    await page.evaluate(() => { window.addCard('[[deep-research:7]] Plan.'); window.addCard('[[deep-research:8]] Plan.'); });
+    st.runs[12] = base(12, {status: 'running', autostart_in: null});
+    await page.evaluate(() => { window.addCard('[[deep-research:7]] Plan.'); window.addCard('[[deep-research:12]] Recherche.'); window.addCard('[[deep-research:8]] Plan.'); });
     await page.waitForSelector(card(8) + ' .dr-preview h1');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'cards fit a phone');
-    assert.equal(await page.textContent(card(7) + ' .dr-background-hint'), backgroundHint, 'the notice is readable on a phone');
-    assert.equal(await page.$eval(card(7) + ' .dr-background-hint', n => n.scrollWidth <= n.clientWidth), true, 'the notice wraps inside the phone card');
+    assert.equal(await page.textContent(card(12) + ' .dr-background-hint'), backgroundHint, 'the notice is readable on a phone');
+    assert.equal(await page.$eval(card(12) + ' .dr-background-hint', n => n.scrollWidth <= n.clientWidth), true, 'the notice wraps inside the phone card');
     if (shots) await page.screenshot({path: path.join(shots, 'deep-research-phone.png'), fullPage: true});
     await page.click(card(8) + ' .dr-preview');
     await page.waitForSelector('.dr-viewer');
