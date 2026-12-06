@@ -1,4 +1,13 @@
 COREAI: TCI INTERFACE // CURRENT WORK STATUS 06.12.2026
+Source version: 0.8.75; base main: 0.8.74 (PR #445).
+Fix the host preflight requiring a .github workflow excluded by setup.sh.
+Default runtime verification and explicit CI verification are separate; an
+installation-export regression exercises both and all five PHP consumers.
+Record: docs/UEBERGABEPROTOKOLL_0_8_75.txt.
+No migration or installer change; full target-host rerun remains required.
+#374 and #425 retain their documented remaining scope/acceptance.
+--- PREVIOUS STATE ---
+COREAI: TCI INTERFACE // CURRENT WORK STATUS 06.12.2026
 Source version: 0.8.74; base main: 0.8.73 (PR #444).
 Repair all five operator-reported preflight failures: voice input, compaction
 reread, feedback Core, backend timing and agent loop. CI now runs all five.

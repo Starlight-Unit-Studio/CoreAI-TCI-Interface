@@ -3,6 +3,8 @@
 
 This check can run in CI without Docker, Ollama, MariaDB or production data.
 Passing it is NOT a substitute for running the real preflight on each host.
+The default checks installed runtime files. --ci additionally requires the
+repository workflows that setup.sh intentionally excludes from installations.
 """
 from __future__ import annotations
 
@@ -88,7 +90,31 @@ def verify_browser_job_recovery(root: Path) -> list[str]:
     return []
 
 
-def verify(root: Path) -> list[str]:
+def verify_ci(root: Path) -> list[str]:
+    """Repository-only contract. Installations intentionally omit .github."""
+    rel = ".github/workflows/preflight-sync-gate.yml"
+    path = root / rel
+    if not path.is_file():
+        return [f"CI workflow missing: {rel}"]
+    try:
+        ci = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return [f"CI workflow unreadable: {rel}"]
+    failures = []
+    for test in CONTEXT_CONSUMER_TESTS:
+        if not re.search(r"(?m)^\s+php(?:\s+-d\s+\S+)*\s+" + re.escape(test) + r"\s*$", ci):
+            failures.append(f"CI: context consumer regression is not executed: {test}")
+    if not re.search(r"apt-get install[^\n]*\bffmpeg\b", ci):
+        failures.append("CI: ffmpeg must be installed so voice/audio regression cannot skip")
+    if not re.search(r"(?m)^\s+python3 scripts/preflight-sync-selftest\.py --ci\s*$", ci):
+        failures.append("CI: repository preflight contract must run with --ci")
+    package_test = "scripts/preflight-package-selftest.py"
+    if not (root / package_test).is_file() or not re.search(r"(?m)^\s+python3 " + re.escape(package_test) + r"\s*$", ci):
+        failures.append("CI: packaged preflight regression is not executed")
+    return failures
+
+
+def verify(root: Path, *, check_ci: bool = False) -> list[str]:
     failures = verify_browser_job_recovery(root)
     for rel in RULE_FILES:
         path = root / rel
@@ -104,6 +130,8 @@ def verify(root: Path) -> list[str]:
             failures.append(f"{rel}: release preflight sync invocation missing")
         if 'scripts/preflight-sync-selftest.py' not in body:
             failures.append(f"{rel}: preflight contract runner not called")
+        if re.search(r"(?m)^[^#\n]*python3[^\n]*preflight-sync-selftest\.py[^\n]*--ci\b", body):
+            failures.append(f"{rel}: installed preflight must not require CI workflow metadata")
         if 'scripts/terminal-language-selftest.py' not in body or 'terminal_language_report=' not in body:
             failures.append(f"{rel}: English-language terminal diagnostic guard not called")
         if not re.search(r"ember_browse_worker\.py[^\n]*--check-search", body):
@@ -114,14 +142,8 @@ def verify(root: Path) -> list[str]:
             # One reference in the UI manifest and one real execution site.
             if body.count(test) < 2:
                 failures.append(f"{rel}: {test} not registered AND executed")
-    # These real host failures escaped earlier CI because only a subset of
-    # preflight consumers ran there. Keep all five executable, with real audio.
-    ci = (root / ".github/workflows/preflight-sync-gate.yml").read_text(encoding="utf-8")
-    for test in CONTEXT_CONSUMER_TESTS:
-        if not re.search(r"(?m)^\s+php(?:\s+-d\s+\S+)*\s+" + re.escape(test) + r"\s*$", ci):
-            failures.append(f"CI: context consumer regression is not executed: {test}")
-    if not re.search(r"apt-get install[^\n]*\bffmpeg\b", ci):
-        failures.append("CI: ffmpeg must be installed so voice/audio regression cannot skip")
+    if check_ci:
+        failures.extend(verify_ci(root))
     # A selected local Ollama Core must not be silently unloaded after 15m.
     # The common sync, SSE, and preload paths must share the numeric -1 policy.
     cfg = (root / "api/config.php").read_text(encoding="utf-8")
@@ -378,8 +400,9 @@ def verify(root: Path) -> list[str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--ci", action="store_true", help="also require repository CI workflow contracts; not needed in installed packages")
     args = parser.parse_args()
-    errors = verify(args.root.resolve())
+    errors = verify(args.root.resolve(), check_ci=args.ci)
     if errors:
         for item in errors:
             print("[FAIL] " + item)

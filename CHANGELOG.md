@@ -1,5 +1,12 @@
 # CoreAI: TCI Interface
 
+## 0.8.75 - Keep installed preflight independent of repository CI metadata
+
+- Separate installed runtime verification from repository-only workflow checks. Ordinary Compose/Native preflights keep validating required runtime files and registrations without reading `.github`, which the installer intentionally excludes.
+- Require the explicit `--ci` profile in CI. A missing or unreadable workflow, omitted consumer test, missing audio tooling or removed package regression remains a blocking CI error with a controlled diagnostic.
+- Add an installation-export regression built from tracked source files and the actual `setup.sh` exclusion rules. Run the shipped contract and all five repaired PHP consumers from its extracted layout without Git/CI metadata, including real ffmpeg audio/video fixtures.
+- Verify negative cases for missing CI workflows/executions/tooling, missing runtime tests and accidentally enabling CI-only verification in either shipping preflight. Existing failure exits and runtime/CI release gates remain active.
+
 ## 0.8.74 - Repair context-consumer preflight regressions
 
 - Fix audio/video preparation and the agent loop to test the availability of the planning-budget helper they actually call, avoiding undefined-function failures when only the older context metadata helper is available.

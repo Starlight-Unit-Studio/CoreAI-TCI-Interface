@@ -1,0 +1,10 @@
+CoreAI: TCI Interface 0.8.75
+Date: 2026-12-06
+
+- Separate installed runtime verification from repository-only workflow checks. Ordinary Compose/Native preflights keep validating required runtime files and registrations without reading `.github`, which the installer intentionally excludes.
+- Require the explicit `--ci` profile in CI. A missing or unreadable workflow, omitted consumer test, missing audio tooling or removed package regression remains a blocking CI error with a controlled diagnostic.
+- Add an installation-export regression built from tracked source files and the actual `setup.sh` exclusion rules. Run the shipped contract and all five repaired PHP consumers from its extracted layout without Git/CI metadata, including real ffmpeg audio/video fixtures.
+- Verify negative cases for missing CI workflows/executions/tooling, missing runtime tests and accidentally enabling CI-only verification in either shipping preflight. Existing failure exits and runtime/CI release gates remain active.
+
+No new migration, installer exclusion, model configuration or service-port change.
+Source/CI validation does not establish a full target-host preflight result.

@@ -21,7 +21,7 @@ jobs:
           set -eu
           bash -n scripts/preflight.sh scripts/preflight-native.sh
           python3 -m py_compile scripts/preflight-sync-selftest.py scripts/terminal-language-selftest.py
-          python3 scripts/preflight-sync-selftest.py
+          python3 scripts/preflight-sync-selftest.py --ci
           python3 scripts/terminal-language-selftest.py
           COREAI_BROWSE_LIVE=0 python3 scripts/browse-worker-selftest.py
           python3 scripts/worker-provider-selftest.py
@@ -75,6 +75,7 @@ jobs:
           php -d display_errors=stderr scripts/feedback-core-selftest.php
           php -d display_errors=stderr scripts/stabilize-backend-selftest.php
           php -d display_errors=stderr scripts/stabilize-loop-selftest.php
+          python3 scripts/preflight-package-selftest.py
           php scripts/task-jobs-selftest.php
           python3 scripts/task-jobs-worker-selftest.py
           php scripts/task-goals-selftest.php
