@@ -1,4 +1,13 @@
 COREAI: TCI INTERFACE // CURRENT WORK STATUS 06.12.2026
+Source version: 0.8.77; base main: 0.8.76 (PR #447).
+Visible AI captions default off; provenance remains. A confirmed disclosure-duty
+intent enables smooth lower-left TrueType lettering at 50% group opacity.
+Photo editing/realism/keywords alone no longer force a visible AI caption.
+Record: docs/UEBERGABEPROTOKOLL_0_8_77.txt.
+Local/CI validation belongs in the PR; target-host update and live test pending.
+#374/#425 remaining scope is separate.
+--- PREVIOUS STATE ---
+COREAI: TCI INTERFACE // CURRENT WORK STATUS 06.12.2026
 Source version: 0.8.76; base main: 0.8.75 (PR #446).
 Direct-chat photo edits now receive actual PNG disclosure/provenance; compact
 lower-left labels and explicit creative/deceptive-realistic image intent.

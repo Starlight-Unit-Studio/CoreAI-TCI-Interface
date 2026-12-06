@@ -12,12 +12,12 @@ declare(strict_types=1);
  * account may not use is not forced: Mara is told it is not available and says so.
  */
 
-const COREUI_COMPOSER_INTENT_RE = '~^\s*\[\[(bild(?::gross)?(?::[124])?(?::(?:edit|edit-kreativ|real|kreativ))?|websuche|recherche|deep-research(?:-edit:\d{1,18})?)\]\]\s*~u';
+const COREUI_COMPOSER_INTENT_RE = '~^\s*\[\[(bild(?::gross)?(?::[124])?(?::(?:edit|edit-kreativ|real|kreativ|disclose|edit-disclose))?|websuche|recherche|deep-research(?:-edit:\d{1,18})?)\]\]\s*~u';
 
 /** The tool chosen for a message (pure): ['tool' => image|web|browse, 'size' => normal|large] or null. */
 function coreui_composer_intent_peek(string $message): ?array {
   if (preg_match(COREUI_COMPOSER_INTENT_RE, $message, $m) !== 1) return null;
-  if (preg_match('~^bild(?::gross)?(?::([124]))?(?::(edit|edit-kreativ|real|kreativ))?$~', $m[1], $count) === 1) {
+  if (preg_match('~^bild(?::gross)?(?::([124]))?(?::(edit|edit-kreativ|real|kreativ|disclose|edit-disclose))?$~', $m[1], $count) === 1) {
     $intent = ['tool' => 'image', 'size' => str_contains($m[1], ':gross') ? 'large' : 'normal'];
     if (($count[1] ?? '') !== '') $intent['count'] = (int)$count[1];
     if (($count[2] ?? '') !== '') $intent['image_mode'] = $count[2];

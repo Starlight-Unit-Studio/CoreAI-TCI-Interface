@@ -6114,7 +6114,7 @@ function ember_image_run_tool_reserved(PDO $pdo, int $uid, string $input, bool &
   $references = array_slice(array_values(array_unique($references)), 0, COREUI_IMAGE_MAX_REFERENCES);
   $hasOwnedTurnReference = $references !== [];
   $imageIntent = $GLOBALS['COREUI_TURN_IMAGE_INTENT'] ?? null;
-  if (in_array((string)($imageIntent['image_mode'] ?? ''), ['edit','edit-kreativ'], true)
+  if (in_array((string)($imageIntent['image_mode'] ?? ''), ['edit','edit-kreativ','edit-disclose'], true)
       && !$hasOwnedTurnReference) {
     return ['ok'=>false, 'error'=>'reference_unavailable', 'detail'=>''];
   }

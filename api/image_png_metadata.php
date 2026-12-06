@@ -29,20 +29,6 @@ function coreui_image_png_itxt(string $keyword, string $text): string {
   return coreui_image_png_chunk('iTXt', $keyword . "\0\0\0\0\0" . $text);
 }
 
-/**
- * Visible disclosures only for explicit disclosure/deepfake requests and the
- * actual editor route. A reference used to generate a NEW scene is not itself
- * evidence of image editing. Publishers remain responsible for other cases.
- */
-function coreui_image_disclosure_for_request(string $userText, bool $editorFlow = false): string {
-  if ($editorFlow) return 'modified';
-  if (preg_match('~(?:deep[ -]?fake|fakefoto|gefälschtes[ ]+(?:foto|bild)'
-      . '|(?:ki|ai)[ -]?(?:kennzeichnen|kennzeichnung|label|hinweis)'
-      . '|(?:label|kennzeichne)[ ]+(?:das[ ]+)?(?:bild[ ]+)?(?:als[ ]+)?(?:ki|ai))~iu',
-      $userText) === 1) return 'generated';
-  return 'none';
-}
-
 /** Compatibility for direct chat edits, not a general legal/deepfake classifier.
  * Only the account's original words are inspected, and only with a real,
  * owned image attached to this turn. Identity/style galleries do not qualify.
@@ -57,24 +43,25 @@ function coreui_image_chat_edit_requested(string $text): bool {
     || preg_match('~\b(?:füge|fuege)\b.{1,120}\bhinzu\b|\badd\b.{1,100}\b(?:to|into)\s+(?:this|the)\s+(?:photo|image)\b~iu', $text) === 1;
 }
 
-/** Keep actual operation and visible disclosure independent. These are product
- * defaults plus the person's explicit depiction choice, not legal certification.
- * Article 50(2) machine-readable provenance is present in every saved output.
+/** Actual editing is a source fact, not a finding of a legal duty to disclose.
+ * Article 50(4) depends on the use/audience/context, which this renderer cannot
+ * infer. Only explicit confirmed-duty intent enables a visible disclosure;
+ * private tests, photorealism and isolated prompt keywords do not establish it.
+ * Machine-readable provenance remains present in every saved output.
  */
 function coreui_image_output_policy(string $userText, ?array $intent, bool $hasOwnedTurnReference,
     bool $styleOnly = false): array {
   $mode = ($intent['tool'] ?? '') === 'image' ? (string)($intent['image_mode'] ?? '') : '';
   $editing = $hasOwnedTurnReference && (
-    in_array($mode, ['edit','edit-kreativ'], true)
+    in_array($mode, ['edit','edit-kreativ','edit-disclose'], true)
     || (!$styleOnly && (
       str_contains($userText, 'Erzeuge eine bearbeitete Version von Referenzbild 1, kein neues unabhängiges Motiv.')
       || coreui_image_chat_edit_requested($userText)
     ))
   );
   $kind = $editing ? 'modified' : 'generated';
-  $disclosure = in_array($mode, ['kreativ','edit-kreativ'], true) ? 'none'
-    : ($editing ? 'modified'
-      : ($mode === 'real' ? 'generated' : coreui_image_disclosure_for_request($userText)));
+  $confirmedDuty = $mode === 'disclose' || ($mode === 'edit-disclose' && $hasOwnedTurnReference);
+  $disclosure = $confirmedDuty ? $kind : 'none';
   return ['content_kind'=>$kind, 'visible_disclosure'=>$disclosure];
 }
 
@@ -169,6 +156,8 @@ function coreui_image_provenance(array $meta, array $registry = []): array {
       'visible'=>$disclosure === 'none' ? 'su_logo_only' : 'su_logo_with_ai_disclosure',
       'logo_width_percent'=>defined('COREUI_IMAGE_LOGO_WIDTH') ? COREUI_IMAGE_LOGO_WIDTH * 100 : 13.0,
       'opacity'=>defined('COREUI_IMAGE_MARK_OPACITY') ? COREUI_IMAGE_MARK_OPACITY : 0.85,
+      'ai_disclosure_opacity'=>$disclosure === 'none' ? 0.0
+        : (defined('COREUI_IMAGE_DISCLOSURE_OPACITY') ? COREUI_IMAGE_DISCLOSURE_OPACITY : 0.50),
     ],
     'privacy'=>[
       'prompt_embedded'=>false, 'reference_ids_embedded'=>false,

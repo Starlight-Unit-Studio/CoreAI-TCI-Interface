@@ -4148,11 +4148,11 @@ audio.msg-image {
 
 .composer-intent[hidden],
 .composer-intent-size[hidden],
-.composer-intent-depiction[hidden] {
+.composer-intent-disclosure[hidden] {
   display: none;
 }
 
-.composer-intent-depiction {
+.composer-intent-disclosure {
   min-width: 0;
   max-width: 100%;
   padding: 3px 4px;

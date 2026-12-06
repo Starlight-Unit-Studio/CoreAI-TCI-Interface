@@ -1,0 +1,44 @@
+COREAI: TCI INTERFACE // HANDOVER 06.12.2026
+Source version: 0.8.77; base main: 0.8.76 (PR #447).
+Smooth half-transparent disclosure captions, only for confirmed disclosure duties.
+
+The operator tested the 0.8.76 caption and reported pixel-style lettering and
+an opaque plate. They explicitly corrected the desired transparency to 50%.
+They further required visible AI captions ONLY where legally necessary and
+preferred invisible provenance for ordinary images. This overrides the previous
+conservative automatic edit-label default. No user photograph is in this commit.
+
+The official Article 50 text and Commission guidelines C/2026/6005 (12 November
+2026), notably sections 2.4 and 6.1, were checked. Provider machine-readable
+marking is separate from a deployer's disclosure duty. An edit, photorealism or
+a keyword alone is not a legal determination: use, audience and context matter.
+The product now defaults to provenance-only AI disclosure. No purported universal
+legal classifier is added. The publisher selects Disclosure required for an
+assessed duty; a new disclose / edit-disclose intent preserves this fact through
+send/history/edit. Old realistic/edit intent does not silently imply that duty.
+Actual generated/modified content kind and IPTC/XMP remain independent from
+visible disclosure. Required edits still need this account's real turn upload.
+
+api/image_disclosure.php renders the caption with the already shipped
+assets/fonts/rajdhani_700.ttf using FreeType at four-times sampling and resamples
+with antialiasing. It applies 50% group opacity ONCE, to text and plate together,
+preserving fractional edge coverage. GD's 7-bit alpha is checked within 1/127.
+No system font download, pixel-font fallback or nearest-neighbour stretch.
+The caption stays compact at the lower left at 512/1024 pixels. The previous
+branding treatment remains separate; provenance records AI-caption opacity.
+Missing font/renderer or failed provenance withholds a required output.
+
+Longer contextual help exposed the editor's shrinking image frame. Keep the
+full aspect-ratio canvas in its scroll area and reopen at scrollTop zero;
+annotation, undo/redo and reference handoff are tested on the mobile viewport.
+
+Both shipping preflights require the new renderer and already require the
+shipped TTF. Existing real image/composer self-tests cover opacity, smooth edge
+colours, actual saved/composited pixels, negative font/renderer cases and the
+changed default/confirmed-duty behavior. Unconditional CI lints the helper.
+Record actual local/CI validation in the PR; no production preflight is claimed.
+
+No new migration, Modelfile/SYSTEM, inference queue, generator or mail change.
+After update, create a NEW ordinary image/edit to check absence of a caption;
+select Disclosure required for a separate renderer test if needed. Old saved
+PNGs are not rewritten. Existing #374/#425 acceptance remains separate.

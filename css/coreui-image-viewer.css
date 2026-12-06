@@ -324,7 +324,7 @@
   scrollbar-color: var(--editor-line) transparent;
 }
 .coreai-image-editor-frame {
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   min-height: 120px;
   max-height: 51dvh;
   display: flex;
@@ -466,7 +466,7 @@
   font-weight: 700;
 }
 .coreai-image-editor .coreai-image-editor-input,
-.coreai-image-editor :is(.coreai-image-editor-size, .coreai-image-editor-depiction) {
+.coreai-image-editor :is(.coreai-image-editor-size, .coreai-image-editor-disclosure) {
   border: 1px solid var(--editor-line);
   border-radius: 10px 2px 10px 2px;
   background: linear-gradient(160deg, var(--editor-field), var(--editor-panel-b));
@@ -499,7 +499,7 @@
   font-size: 16px;
   font-weight: 600;
 }
-.coreai-image-editor :is(.coreai-image-editor-size, .coreai-image-editor-depiction) {
+.coreai-image-editor :is(.coreai-image-editor-size, .coreai-image-editor-disclosure) {
   appearance: none;
   -webkit-appearance: none;
   min-height: 42px;
@@ -515,7 +515,7 @@
   background-size: 6px 6px, 6px 6px, 100% 100%;
   background-repeat: no-repeat;
 }
-.coreai-image-editor :is(.coreai-image-editor-size, .coreai-image-editor-depiction) option {
+.coreai-image-editor :is(.coreai-image-editor-size, .coreai-image-editor-disclosure) option {
   background: var(--editor-field);
   color: var(--editor-text);
 }
@@ -543,7 +543,7 @@
 .coreai-image-editor .coreai-image-editor-close:hover,
 .coreai-image-editor .coreai-image-editor-tool:not(:disabled):hover,
 .coreai-image-editor .coreai-image-editor-input:hover,
-.coreai-image-editor :is(.coreai-image-editor-size, .coreai-image-editor-depiction):hover {
+.coreai-image-editor :is(.coreai-image-editor-size, .coreai-image-editor-disclosure):hover {
   border-color: var(--editor-blue);
   box-shadow: inset 2px 0 0 var(--editor-gold), 0 0 11px var(--editor-shadow);
 }
@@ -553,7 +553,7 @@
   box-shadow: inset 4px 0 0 var(--editor-gold), 0 0 16px var(--editor-shadow);
 }
 .coreai-image-editor .coreai-image-editor-input:focus-visible,
-.coreai-image-editor :is(.coreai-image-editor-size, .coreai-image-editor-depiction):focus-visible,
+.coreai-image-editor :is(.coreai-image-editor-size, .coreai-image-editor-disclosure):focus-visible,
 .coreai-image-editor .coreai-image-editor-tool:focus-visible,
 .coreai-image-editor .coreai-image-editor-close:focus-visible,
 .coreai-image-editor .coreai-image-editor-submit:focus-visible,
@@ -562,7 +562,7 @@
   outline-offset: 2px;
 }
 .coreai-image-editor .coreai-image-editor-input:focus-visible,
-.coreai-image-editor :is(.coreai-image-editor-size, .coreai-image-editor-depiction):focus-visible {
+.coreai-image-editor :is(.coreai-image-editor-size, .coreai-image-editor-disclosure):focus-visible {
   border-color: var(--editor-blue);
   box-shadow: inset 2px 0 0 var(--editor-gold), 0 0 12px var(--editor-shadow);
 }
@@ -597,7 +597,7 @@ html[data-coreui-theme="dark"] .coreai-image-editor .coreai-image-editor-submit:
 @media (max-width: 370px) {
   .coreai-image-editor-tools { gap: 5px; }
   .coreai-image-editor .coreai-image-editor-tool { padding-inline: 9px; font-size: 14px; }
-  .coreai-image-editor :is(.coreai-image-editor-size, .coreai-image-editor-depiction) { min-width: 165px; }
+  .coreai-image-editor :is(.coreai-image-editor-size, .coreai-image-editor-disclosure) { min-width: 165px; }
 }
 @media (max-height: 710px) {
   .coreai-image-editor-frame,
