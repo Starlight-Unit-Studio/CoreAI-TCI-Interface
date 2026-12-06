@@ -1,5 +1,13 @@
 # CoreAI: TCI Interface
 
+## 0.8.72 - Durable verification goals and typed receipts
+
+- Add an immutable, owner/session/run-scoped goal/dependency manifest for native project work, bound to the original user turn (migration 064).
+- Verify file/readback goals against current hashes and revisions; require matching command/HTTP evidence after their file dependencies. Old successes and unrelated commands cannot close current goals, and a later matching failure invalidates an older success.
+- Preserve typed command exit codes and HTTP status receipts from the authorized executor through the real loop and durable checkpoint, independent of display text. A missing process exit code is unverified and can no longer become zero by casting.
+- Restore registered goals on safe resume; reject forged authority/status fields, cycles, hidden mixed commands, cancelled registrations and attempts to remove obligations.
+- Extend real SQLite and scripted-loop tests and both preflights. The remaining cross-adapter and semantic coverage work in #374 stays open.
+
 ## 0.8.71 - Model-specific context capabilities
 
 - Share trained, configured, loaded, selected and effective context facts across settings, prompts, attachments, skills, compaction, info panels and research jobs; unknown capacity stays unknown.

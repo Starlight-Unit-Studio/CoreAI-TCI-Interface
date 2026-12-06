@@ -313,7 +313,7 @@ function ember_candidate_is_public(string $candidate): bool {
   if ($candidate === '') return false;
   $length = function_exists('mb_strlen') ? mb_strlen($candidate, 'UTF-8') : strlen($candidate);
   if ($length < 3) return false;
-  if (preg_match('~\[(?:WEB|BROWSE):|\[/?PY\]~iu', $candidate)) return false;
+  if (preg_match('~\[(?:WEB|BROWSE):|\[/?PY\]|\[AUFTRAGSZIELE\][\s\S]*?(?:\[/AUFTRAGSZIELE\]|\z)~iu', $candidate)) return false;
   if (preg_match(
     '~^(?:maybe\s+i\s+should|i\s+(?:need|should|will)\s+to|state\s+clearly|'
     . 'let[\'’]?s\s+(?:go\s+with|try)|actually\s*,?\s+the\s+prompt|'
@@ -397,7 +397,7 @@ function ember_strip_stray_tool_markers(string $out): string {
   $out = (string)preg_replace('~\[\s*(?:PROZESS_(?:AUSGABE|BEENDEN))\s*(?::[^\]\r\n]*)?\][ \t]*~u', '', $out);
   $out = (string)preg_replace('~\[\s*SERVER_ABRUF\s*:[^\]\r\n]*\][ \t]*~u', '', $out);
   return (string)preg_replace_callback(
-    '~(```[\s\S]*?```|`[^`\r\n]*`)|\[[ \t]*(?:WEB|BROWSE)[ \t]*:\s*[^\]\r\n]*\]|\[ARCHIV:\s*.*?\]|\[SKILL:\s*.*?\]|\[\s*BILD(?:\s+GRO(?:SS|ß))?(?:\s+ICH)?\s*:[^\[\]]*\]|\[/?PY\]~iu',
+    '~(```[\s\S]*?```|`[^`\r\n]*`)|\[[ \t]*(?:WEB|BROWSE)[ \t]*:\s*[^\]\r\n]*\]|\[ARCHIV:\s*.*?\]|\[SKILL:\s*.*?\]|\[\s*BILD(?:\s+GRO(?:SS|ß))?(?:\s+ICH)?\s*:[^\[\]]*\]|\[/?PY\]|\[AUFTRAGSZIELE\][\s\S]*?(?:\[/AUFTRAGSZIELE\]|\z)~iu',
     static fn(array $m): string => ($m[1] ?? '') !== '' ? $m[1] : '',
     $out);
 }
@@ -4400,7 +4400,7 @@ function ember_stream_failure_text(string $plan, bool $external, int $httpCode):
 }
 
 /** The work-loop tools a first reply may start, as in ember_generate_reply's loop. */
-const COREUI_AGENT_LOOP_FIRST_TOOLS = ['document', 'web', 'archive', 'skill', 'image', 'pfile_read', 'pfile_edit', 'pfile_write',
+const COREUI_AGENT_LOOP_FIRST_TOOLS = ['task_goals', 'document', 'web', 'archive', 'skill', 'image', 'pfile_read', 'pfile_edit', 'pfile_write',
   'prun', 'pvcs_commit', 'pvcs_branch', 'pvcs_merge'];
 
 /**
@@ -5938,6 +5938,22 @@ AKTUELLER ABSENDER (WICHTIG): {$senderChar['name']} [{$senderChar['id']}]
  */
 function ember_agent_run_tool(PDO $pdo, array $tool, string $channel, int $uid, string $sessionId,
     int $triggerId, int $triggerRevision, int $imageCount = 1, ?array &$webSession = null): string|array {
+  if ($tool['tool'] === 'task_goals') {
+    if ($channel !== 'console') return ['text'=>'Auftragsziele sind nur im privaten Chat verfuegbar.','state'=>'error','reason'=>'task_goals_not_allowed'];
+    try {
+      $input = json_decode((string)$tool['input'],true,512,JSON_THROW_ON_ERROR);
+      if (!is_array($input)) throw new InvalidArgumentException('task_goals_invalid');
+      $run = (string)($GLOBALS['COREUI_WORK_CONTEXT']['agent_run_id'] ?? '');
+      $allowed = ember_agent_allowed_tools($uid,$sessionId,false);
+      $manifest = coreui_task_goals_save($pdo,$uid,$sessionId,$run,$input,$allowed);
+      return ['text'=>'Auftragsziele gespeichert. Der Server verlangt die aktuellen Nachweise fuer alle Ziele: '
+        . json_encode($manifest,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),
+        'state'=>'success','reason'=>'task_goals_saved','proof'=>[]];
+    } catch (Throwable $e) {
+      return ['text'=>'Der Arbeitsplan konnte nicht bestaetigt werden. Nur erlaubte Ziele mit passenden Abhaengigkeiten fuer die aktive Aufgabe verwenden.',
+        'state'=>'error','reason'=>'task_goals_invalid','proof'=>[]];
+    }
+  }
   if ($tool['tool'] === 'document') {
     return coreui_documents_run($pdo, $channel === 'console' ? $uid : 0, $sessionId, (string)$tool['input']);
   }
@@ -5968,7 +5984,10 @@ function ember_agent_run_tool(PDO $pdo, array $tool, string $channel, int $uid, 
   // 0.7.91: and its processes (COREUI_PFTOOLS_PROC_KINDS).
   if (in_array($tool['tool'], ['pfile_read', 'pfile_edit', 'pfile_write', 'prun', 'pvcs_commit', 'pvcs_branch', 'pvcs_merge'], true)
       || in_array($tool['tool'], COREUI_PFTOOLS_PROC_KINDS, true)) {
-    return $channel === 'console' ? coreui_pftools_run($pdo, $uid, $sessionId, $tool) : 'Projektdateien gibt es nur im privaten Chat.';
+    if ($channel !== 'console') return 'Projektdateien gibt es nur im privaten Chat.';
+    $text = coreui_pftools_run($pdo, $uid, $sessionId, $tool);
+    $receipt = coreui_tool_receipt_get($tool);
+    return $receipt !== null ? ['text'=>$text] + $receipt : $text;
   }
   if ($tool['tool'] === 'skill') return coreui_skills_tool_result((string)$tool['input']);
   // 0.6.39 (P20.5): an image, made while this step holds Mara's model queue.
@@ -6227,6 +6246,7 @@ function ember_agent_allowed_tools(int $uid, string $sessionId, bool $allowBrows
   try {
     if (coreui_pftools_project(stu_pdo(), $uid, $sessionId) !== '') {
       array_push($tools, 'pfile_read', 'pfile_edit', 'pfile_write');
+      if (coreui_task_goals_schema_ready(stu_pdo())) $tools[] = 'task_goals';
       // 0.7.77 (P10 B): running the project counts as the Python tool.
       if (ember_py_enabled() && coreui_pruns_ready(stu_pdo())) $tools[] = 'prun';
       // 0.7.81 (P11 B): versions and working states (migration 049; merging needs 050).
@@ -7559,7 +7579,7 @@ AKTUELLER ABSENDER (WICHTIG): {$senderChar['name']} [{$senderChar['id']}]
       return 'Das gewaehlte Projektwerkzeug ist fuer diesen Auftrag nicht mehr freigegeben.';
     }
     $loopTools = array_values(array_intersect($loopAllowed,
-      array_merge(['document', 'web', 'archive', 'skill', 'image', 'pfile_read', 'pfile_edit', 'pfile_write', 'prun', 'pvcs_commit', 'pvcs_branch', 'pvcs_merge'],
+      array_merge(['task_goals', 'document', 'web', 'archive', 'skill', 'image', 'pfile_read', 'pfile_edit', 'pfile_write', 'prun', 'pvcs_commit', 'pvcs_branch', 'pvcs_merge'],
         COREUI_PFTOOLS_PROC_KINDS)));
     $loopTool ??= coreui_agent_next_tool($out, $loopTools);
     // A smaller Core sometimes says "Ich lese mir jetzt style.css durch"
@@ -7640,7 +7660,7 @@ AKTUELLER ABSENDER (WICHTIG): {$senderChar['name']} [{$senderChar['id']}]
         // A verified tool receipt is committed before the model proceeds.
         // The task journal is also used by plain CORE CHANNEL workspaces.
         static function(string $event, array $tool, int $step, ?string $result,
-            ?string $state) use ($pdo, $consoleUid, $consoleSessionId): mixed {
+            ?string $state, array $actual = []) use ($pdo, $consoleUid, $consoleSessionId): mixed {
           $ctx=$GLOBALS['COREUI_WORK_CONTEXT'] ?? [];
           $runId=(string)($ctx['agent_run_id'] ?? '');
           $sid=(string)$consoleSessionId;
@@ -7651,7 +7671,7 @@ AKTUELLER ABSENDER (WICHTIG): {$senderChar['name']} [{$senderChar['id']}]
           if ($event==='can_finish')
             return coreui_task_journal_can_finish($pdo,$consoleUid,$sid,$runId);
           if ($event!=='finish' || !is_string($result) || !is_string($state)) return false;
-          $proof=[];
+          $proof=$actual;
           if ($state==='success'
               && in_array((string)($tool['tool'] ?? ''),
                 ['pfile_read','pfile_write','pfile_edit'],true)) {
@@ -7662,7 +7682,7 @@ AKTUELLER ABSENDER (WICHTIG): {$senderChar['name']} [{$senderChar['id']}]
               if ($projectId==='') return false;
               $file=coreui_pfiles_row($pdo,$consoleUid,$projectId,coreui_pfiles_path($path));
               if (!is_array($file)) return false;
-              $proof=['file_revision'=>(int)$file['revision'],
+              $proof=['file_path'=>$path,'file_revision'=>(int)$file['revision'],
                 'file_sha256'=>(string)$file['sha256']];
             } catch (Throwable $e) { return false; }
           }

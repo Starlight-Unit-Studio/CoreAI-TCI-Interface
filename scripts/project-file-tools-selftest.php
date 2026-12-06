@@ -78,7 +78,7 @@ pft_test(ember_strip_stray_tool_markers("Ich schreibe sie neu.\n[DATEI_NEU: a.md
 pft_test(ember_strip_stray_tool_markers('Ich lese [DATEI: a.md] gleich.') === 'Ich lese  gleich.', 'a read marker is removed');
 
 if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
-  echo "CoreAI Datei-Werkzeuge: Marker, Aenderung und Schleife OK; SQLite not installed, store tests skipped\n";
+  echo "CoreAI file tools: markers, edits and loop OK; SQLite not installed, store tests skipped\n";
   exit(0);
 }
 
@@ -197,8 +197,10 @@ pft_test($notes === ['Ich lese die Datei index.html', 'Ich ändere die Datei ind
 // --- Wiring --------------------------------------------------------------------------------------
 pft_test(str_contains($chatSource, "require_once __DIR__ . '/project_file_tools.php';")
   && str_contains($chatSource, "array_push(\$tools, 'pfile_read', 'pfile_edit', 'pfile_write');")
-  && str_contains($chatSource, "['document', 'web', 'archive', 'skill', 'image', 'pfile_read', 'pfile_edit', 'pfile_write', 'prun', 'pvcs_commit', 'pvcs_branch', 'pvcs_merge']")
-  && str_contains($chatSource, 'return $channel === \'console\' ? coreui_pftools_run($pdo, $uid, $sessionId, $tool)')
+  && str_contains($chatSource, "['task_goals', 'document', 'web', 'archive', 'skill', 'image', 'pfile_read', 'pfile_edit', 'pfile_write', 'prun', 'pvcs_commit', 'pvcs_branch', 'pvcs_merge']")
+  && str_contains($chatSource, "if (\$channel !== 'console') return 'Projektdateien gibt es nur im privaten Chat.';")
+  && str_contains($chatSource, '$text = coreui_pftools_run($pdo, $uid, $sessionId, $tool);')
+  && str_contains($chatSource, '$receipt = coreui_tool_receipt_get($tool);')
   && str_contains($chatSource, "if (ember_py_enabled() && coreui_pruns_ready(stu_pdo())) \$tools[] = 'prun';")
   && str_contains($chatSource, "in_array(\$tool['tool'], ['pfile_read', 'pfile_edit', 'pfile_write', 'prun', 'pvcs_commit', 'pvcs_branch', 'pvcs_merge'], true)")
   && substr_count($chatSource, 'coreui_pftools_hint($pdo,$uid,(string)$consoleSessionId,') === 2, 'chat.php: tools allowed, first step, dispatch, hint in both prompts');
@@ -233,7 +235,7 @@ if (getenv('COREUI_SELFTEST_DB') === '1') {
     $db->prepare('DELETE FROM stu_console_projects WHERE user_id=?')->execute([$uid]);
     $db->prepare('DELETE FROM stu_users WHERE id=?')->execute([$uid]);
   }
-  echo "CoreAI Datei-Werkzeuge: MariaDB OK\n";
+  echo "CoreAI file tools: MariaDB OK\n";
 }
 
-echo "CoreAI Datei-Werkzeuge: Marker, SUCHEN/ERSETZEN, ganz oder gar nicht, Zeilennummern, Werkzeuge im Projekt-Chat, fremde Konten, Verlauf, Hinweis, ganzer Durchlauf und Bereinigung OK\n";
+echo "CoreAI file tools: markers, atomic edits, line numbers, dispatch, owner scope, history, hints and complete turn verified\n";

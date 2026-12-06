@@ -1,4 +1,12 @@
 COREAI: TCI INTERFACE // CURRENT WORK STATUS 06.12.2026
+Source version: 0.8.72; base main: 0.8.71 (PR #442).
+#374 native subsystem: immutable verification goals, current revision checks and typed receipts.
+Migration 064: owner-scoped goal store. #374 remains open for its wider scope.
+Record: docs/UEBERGABEPROTOKOLL_0_8_72.txt.
+#425 source complete at 0.8.71; operator target-host/live confirmation pending.
+Local/CI validation is separate from target-host deployment/preflight.
+--- PREVIOUS STATE ---
+COREAI: TCI INTERFACE // CURRENT WORK STATUS 06.12.2026
 Source version: 0.8.71; base main: 0.8.70 (PR #441).
 #425: shared model/provider context facts, exact choices, per-call usage, frozen job budgets.
 Migration 063: browser and Deep Research context snapshots.

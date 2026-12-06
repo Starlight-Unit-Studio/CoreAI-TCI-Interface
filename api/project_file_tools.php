@@ -44,6 +44,7 @@ require_once __DIR__ . '/project_vcs_store.php';
 require_once __DIR__ . '/project_procs_store.php';
 require_once __DIR__ . '/project_env_store.php';
 require_once __DIR__ . '/context_time.php';
+require_once __DIR__ . '/tool_receipts.php';
 
 const COREUI_PFTOOLS_READ_CHARS = 16000;
 const COREUI_PFTOOLS_HINT_FILES = 40;
@@ -781,6 +782,8 @@ function coreui_pftools_proc(PDO $pdo, int $uid, string $projectId, string $kind
       return 'Der laufende Prozess hat keinen Port, also keinen Server zum Abrufen. Ein Server startet mit [SERVER_STARTEN: port befehl].';
     }
     $answer = coreui_pprocs_fetch($pdo, $uid, $projectId, (int)$proc['id'], 'GET', $path, null, '', $sleep);
+    $status = (int)$answer['status'];
+    coreui_tool_receipt_set($status >= 200 && $status < 400 ? 'success' : 'error', ['http_code'=>$status], 'http_result');
     coreui_pftools_record($pdo, (int)$answer['status'] < 400 ? 'success' : 'info', 'Server abgerufen, HTTP ' . (int)$answer['status'], ['count'=>1]);
     return coreui_pftools_fetch_text($path, $answer);
   }
@@ -813,6 +816,7 @@ function coreui_pftools_current_file_inventory(PDO $pdo,int $uid,string $project
 
 /** Run one file tool of the work loop; the result is what Mara reads next. $sleep is replaceable in tests. */
 function coreui_pftools_run(PDO $pdo, int $uid, string $sessionId, array $tool, ?callable $sleep = null): string {
+  coreui_tool_receipt_begin($tool);
   $projectId = coreui_pftools_project($pdo, $uid, $sessionId);
   if ($projectId === '') return 'Der Datei-Arbeitsbereich dieses Chats ist noch nicht verfügbar. Migration 056 und Berechtigungen prüfen.';
   $kind = (string)($tool['tool'] ?? '');
@@ -823,9 +827,12 @@ function coreui_pftools_run(PDO $pdo, int $uid, string $sessionId, array $tool, 
     if ($kind === 'prun') {
       $run = coreui_pruns_enqueue($pdo, $uid, $projectId, (string)$tool['input'], $sessionId);
       $run = coreui_pruns_wait($pdo, $uid, $projectId, (int)$run['id'], COREUI_PFTOOLS_RUN_WAIT);
-      $ok = $run['status'] === 'done' && (int)$run['exit_code'] === 0;
-      coreui_pftools_record($pdo, $ok ? 'success' : ($run['status'] === 'done' ? 'info' : 'error'),
-        $run['status'] === 'done' ? 'Projekt ausgefuehrt, Exitcode ' . (int)$run['exit_code'] : 'Projektlauf ohne Ergebnis', ['count'=>1]);
+      $receipt=coreui_tool_process_receipt($run);
+      $ok=$receipt['state']==='success';
+      coreui_tool_receipt_set($receipt['state'],$receipt['proof'],$receipt['reason']);
+      $exit=coreui_tool_exit_code($run['exit_code'] ?? null);
+      coreui_pftools_record($pdo, $ok ? 'success' : ($run['status'] === 'done' && $exit!==null ? 'info' : 'error'),
+        $run['status'] === 'done' && $exit!==null ? 'Projekt ausgefuehrt, Exitcode ' . $exit : 'Projektlauf ohne bestaetigten Exitcode', ['count'=>1]);
       return coreui_pftools_run_result($run, !empty(coreui_pftools_lasting($pdo, $uid, $projectId, true)['enabled']));
     }
     if (in_array($kind, ['pvcs_commit', 'pvcs_branch', 'pvcs_merge'], true)) {
@@ -1105,5 +1112,6 @@ function coreui_pftools_hint(PDO $pdo, int $uid, string $sessionId, bool $compac
     . "Aendere nur, was die Person moechte. Fuer kleine Aenderungen an vorhandenen Dateien nimm DATEI_AENDERN statt eines neuen Baus. "
     . "Jeder vorige Stand bleibt im Tab Dateien wiederherstellbar. Sag danach kurz, was du geaendert hast; "
     // 0.8.17: free text after the last tool is no decision in a running project task.
-    . "in einem laufenden Projektauftrag steht das im COREUI_TASK_DONE-Block.";
+    . "in einem laufenden Projektauftrag steht das im COREUI_TASK_DONE-Block."
+    . (function_exists('coreui_task_goals_schema_ready') && coreui_task_goals_schema_ready($pdo) ? "\n" . coreui_task_goals_menu() : '');
 }

@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/tool_receipts.php';
 
 require_once __DIR__ . '/project_files_store.php';
 require_once __DIR__ . '/project_env_store.php';
@@ -229,7 +230,10 @@ function coreui_pruns_summary(array $run): string {
     case 'queued': return 'Wartet auf den Sandbox-Dienst.';
     case 'running': return 'Läuft.';
     case 'cancelled': return 'Abgebrochen' . $seconds . '.';
-    case 'done': return 'Beendet mit Exitcode ' . (int)$run['exit_code'] . $seconds . '.';
+    case 'done':
+      $exit=coreui_tool_exit_code($run['exit_code'] ?? null);
+      return $exit===null ? 'Beendet ohne bestaetigten Exitcode' . $seconds . '.'
+        : 'Beendet mit Exitcode ' . $exit . $seconds . '.';
   }
   return [
     'timeout' => 'Nach ' . COREUI_PRUNS_RUN_SECONDS . ' s abgebrochen (Zeitlimit).',
