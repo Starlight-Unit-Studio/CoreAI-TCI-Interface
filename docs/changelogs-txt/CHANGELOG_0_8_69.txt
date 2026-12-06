@@ -1,0 +1,8 @@
+CoreAI: TCI Interface 0.8.69
+Date: 6 December 2026 (Europe/Berlin).
+
+Deep Research progress cards now explain that a thorough investigation takes time and that the person can switch pages while it continues in the background. The note sits below the progress/stop row, reuses the existing hint styling and wraps on narrow screens. It appears for queued, running and writing jobs and disappears when cancellation is pending or the run has ended.
+
+This is a user-interface clarification of existing server-side background execution. It does not change jobs, polling, research providers, cancellation, permissions, storage, schemas, installers or model prompts. Existing plan-editing instructions and terminal errors/reports remain intact.
+
+The existing Chromium Deep Research UI suite covers exact visible text, positive and negative run states, position and phone wrapping. Both preflights already register and invoke that suite; the existing browser-card CI workflow now runs it as well. Actual local and CI results are recorded in the pull request. Target-host preflight and installation remain separate from this source change.

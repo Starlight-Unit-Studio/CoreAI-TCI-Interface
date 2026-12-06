@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.68: project source inventory and scoped original-document access.
+# CoreAI: TCI Interface 0.8.69: Deep Research duration and background-work notice.
 set -Eeuo pipefail
 IFS=$'\n\t'
 

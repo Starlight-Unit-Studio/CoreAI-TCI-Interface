@@ -10,7 +10,7 @@
 
 **TCI Cores are defaults, not an exclusive model requirement.** CoreAI supports other compatible Ollama models, including **language models from Hugging Face that have been installed through Ollama**. The owner can select installed models and grant access to individual models for other accounts. Model format, capabilities and permissions still matter. No separate application framework needs to be installed.
 
-**Current source version: `0.8.68`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
+**Current source version: `0.8.69`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
 
 **Animated chat companion:** Mara's OpenPet v2 Pet uses distinct work, waiting, review, completion, failure and interaction animations; tap to wave, double tap to jump, drag for directional movement, and (on desktop) move the pointer nearby for idle gaze. Other compatible Pet formats remain supported.
 
@@ -88,7 +88,7 @@ This is an inventory of **implemented, user-facing functions**, not a claim that
 - Connect your own **password manager** under **Settings > Passwords**: Bitwarden or Vaultwarden through the Bitwarden CLI's `bw serve`, or **1Password Connect** with an access token. CoreAI keeps no passwords of its own. On the sign-in card, **Password manager** lists only the entries saved for that very site; after you approve one, the server reads it and hands user name and password encrypted to Mara's browser for that pause, never to the chat, her Core, memory or logs. While you steer a code page, **Code from password manager** fetches the entry's current one-time code. **Check** tests a connection, **Remove** deletes it. Your browser's or device's own password management can fill the card's fields as well.
 - If you type your own CoreAI password into the sign-in card, CoreAI asks once more before it goes to another site.
 - Navigate supported pages with the guarded browser worker; website access, forms, JavaScript and CAPTCHA handling depend on the site and safety restrictions.
-- Use **Deep Research** (**optional**) as a separate, longer workflow: editable plan, multi-stage searching and reading, evidence review, source register, status and cancellation.
+- Use **Deep Research** (**optional**) as a separate, longer workflow: editable plan, multi-stage searching and reading, evidence review, source register, status and cancellation. The active research card explains that thorough research can take time and continues in the background when you switch pages; return to the chat to check progress or read the report.
 - Combine a serial lead/reasoner with isolated research workers and parallel **network I/O**, checkpoints, source-quality checks and follow-up searches; not parallel Ollama inference.
 - Preview and download Deep Research reports as Markdown with numbered, clickable references grounded in sources actually read by that workflow.
 - Inspect supported public PDF, CSV and JSON sources via bounded, guarded document adapters where available.

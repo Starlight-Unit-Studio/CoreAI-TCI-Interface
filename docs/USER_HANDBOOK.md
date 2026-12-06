@@ -160,7 +160,7 @@ Some pages need a person. Mara then stops, frees her Core for your other chats a
 1. Select Deep Research if offered by your installation.
 2. Enter a precise research question, desired scope, time range and deliverable.
 3. Review the proposed plan and edit it if necessary.
-4. Start the research. Follow confirmed search, read, review and progress events.
+4. Start the research. Follow confirmed search, read, review and progress events. Thorough research can take time. You can switch chats or pages while it continues in the background, then return to this chat for progress and the report.
 5. Inspect the resulting source register and report; preview or download the Markdown report when available.
 6. Use Stop/Cancel if the task is no longer needed. Incomplete results are not a completed report.
 
