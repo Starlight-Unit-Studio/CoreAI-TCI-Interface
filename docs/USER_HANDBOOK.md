@@ -47,7 +47,7 @@ Local model calls are serialized across CoreAI. An active Core normally remains 
 
 Use natural language. Describe the outcome, relevant constraints, preferred format and any required sources. For example: "Explain this contract clause in plain language", "Compare these two designs", or "Create a responsive website with three pages and test it." Mara can make mistakes, especially on unfamiliar, current or high-stakes subjects; verify critical results.
 
-The input offers text, attachment/tool controls and voice features where available. Stop cancels supported active work. A running response may not accept edit, regenerate or branch operations until it stops. The work view shows confirmed events, not a promise that every planned step succeeded.
+The input offers text, attachment/tool controls and voice features where available. Stop cancels supported active work. A running response may not accept edit, regenerate or branch operations until it stops. The work view shows confirmed events, not a promise that every planned step succeeded. When a run ends without a saved answer, its work view and the reason stay below your message, also after a reload.
 
 ### Message actions
 

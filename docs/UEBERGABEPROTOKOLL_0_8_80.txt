@@ -16,6 +16,7 @@ Operator report (chat with the external Core gpt-6-luna, Tavily test, "Denken An
 api/model_provider.php: an OpenAI refusal (content null, text in 'refusal') became an empty answer; now it is the answer (stream and decode).
 js/console-app.js: the failure text named a project order in every chat; now only for a project chat or a run with project events.
 api/chat.php ember_record_knowledge_lookup: the stream and the tool step both build the prompt, so RAG-Lite was noted twice; one note per turn and result.
+Operator follow-up: after a reload everything Mara and CoreAI wrote for the failed turn was gone (seen often). Cause: console_messages.php loaded work events only for saved answers. Fixed: coreui_work_failed_turns (api/console_work_store.php) returns the latest failed/interrupted run without any saved answer per question with its events; console_messages.php sends it as failed_run after the reconcile; js/console-app.js appendFailedTurnEl draws it below the question. Query verified on a scratch MariaDB 10.11 (answered, completed, deleted answer, retry key, case of run key, other account); mutations killed.
 Not yet known: whether this turn was a refusal. The work view's details of "Keine auswertbare Core-Antwort" (HTTP, Core-Endgrund, Antworttext and Denkstatus in characters, token counts) tell; asked from the operator.
 
 Open:

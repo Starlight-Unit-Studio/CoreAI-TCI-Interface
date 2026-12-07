@@ -651,6 +651,7 @@ UI_FILES=(
   scripts/web-search-providers-selftest.php
   scripts/web-search-providers-selftest.py
   scripts/admin-websearch-ui-selftest.cjs
+  scripts/failed-turn-history-ui-selftest.cjs
   tools/ember_browse_worker.py
   tools/coreai_worker_provider.py
   tools/coreai_worker_provider.php
@@ -2596,6 +2597,16 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
       fi
     else
       warn 'Free search fallbacks: UI test skipped (Playwright for Node.js is not installed).'
+    fi
+    # 0.8.80: a failed run without a saved answer stays visible after a reload; needs Playwright for Node.
+    if node -e "require('playwright')" >/dev/null 2>&1; then
+      if node "$PROJECT_ROOT/scripts/failed-turn-history-ui-selftest.cjs" >/dev/null 2>&1; then
+        ok 'Chat history: failed runs keep their work steps, diagnostics and failure text after a reload (browser).'
+      else
+        fail 'Chat history: failed-run UI test failed.'
+      fi
+    else
+      warn 'Chat history: failed-run UI test skipped (Playwright for Node.js is not installed).'
     fi
     # 0.6.84: Settings > Profil overview (figures, raster, made, tools, insights); needs Playwright for Node.
     if node -e "require('playwright')" >/dev/null 2>&1; then

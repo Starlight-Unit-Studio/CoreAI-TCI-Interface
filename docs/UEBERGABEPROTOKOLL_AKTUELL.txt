@@ -4,6 +4,7 @@ Two host preflight test fixtures repaired (python-input, stabilize-frontend).
 Free fallback checks name their failure reason; Ollama check waits 20 s.
 Ollama answered HTTP 402 (no free web search allowance); 402 now pauses 24 h.
 Empty external answers: refusals read, plain-chat failure text, one RAG-Lite note.
+Failed runs without an answer stay visible after a reload (steps and diagnostics).
 Record: docs/UEBERGABEPROTOKOLL_0_8_80.txt.
 Next: UI translations, then Playwright turbo and issue #25.
 --- PREVIOUS STATE ---
