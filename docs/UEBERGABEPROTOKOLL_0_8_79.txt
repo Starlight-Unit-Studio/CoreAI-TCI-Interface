@@ -12,6 +12,7 @@ Deep Research: only when SearXNG is unreachable, allowance STU_DEEP_RESEARCH_FRE
 Tests:
 scripts/web-search-providers-selftest.php, scripts/web-search-providers-selftest.py (PHP-sealed key opens in Python and the reverse; skips its key part without cryptography unless COREAI_BROWSE_LIVE=1), scripts/admin-websearch-ui-selftest.cjs (Playwright, phone without sideways scrolling). Registered in both preflights (host run, PHP run, browser worker run with COREAI_BROWSE_LIVE=1, UI run), REQUIRED_TESTS, preflight-sync-gate and web-research-regression CI.
 Also repaired: scripts/settings-tabs-ui-selftest.cjs failed on main 0.8.78 (stub lacked the owner appearance answer; logout step matched the previous message). Stub completed, assertion made exact.
+Also: scripts/update-ui-selftest.cjs failed intermittently on main (fixed 3.1 s step ran past the reload 1.2 s after done); now steps in 100 ms until the message shows. Five runs passed.
 Exact local/CI command results are recorded in the PR. No real Tavily or Ollama request was made; all HTTP in the tests is injected.
 
 Acceptance on the target host:
