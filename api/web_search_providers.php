@@ -149,6 +149,8 @@ function coreui_websearch_pause_until(string $pause, int $now, int $retryAfter =
 function coreui_websearch_pause_for_status(string $provider, int $status): string {
   if ($status === 401 || $status === 403) return 'key';
   if ($status === 429) return 'rate';
+  // 402 Payment Required (Ollama: the account has no free web search allowance left): never pay, wait a day.
+  if ($status === 402) return 'limit';
   if ($provider === 'tavily' && $status === 432) return 'limit';
   if ($provider === 'tavily' && $status === 433) return 'paygo';
   return '';
@@ -582,6 +584,6 @@ function coreui_websearch_admin_test(PDO $pdo, string $provider): array {
   // 'counted': the request went out and counts against the limit; 'detail': HTTP status or transport error.
   $sent = isset($asked['detail']);
   return ['ok' => false, 'error' => $asked['outcome'] === 'http_401' || $asked['outcome'] === 'http_403'
-    ? 'websearch_key_rejected' : (str_starts_with($asked['outcome'], 'paused_') || $asked['outcome'] === 'cap'
-      ? 'websearch_' . $asked['outcome'] : 'websearch_check_failed'), 'counted' => $sent, 'detail' => (string)($asked['detail'] ?? '')];
+    ? 'websearch_key_rejected' : ($asked['outcome'] === 'http_402' ? 'websearch_payment_required' : (str_starts_with($asked['outcome'], 'paused_') || $asked['outcome'] === 'cap'
+      ? 'websearch_' . $asked['outcome'] : 'websearch_check_failed')), 'counted' => $sent, 'detail' => (string)($asked['detail'] ?? '')];
 }

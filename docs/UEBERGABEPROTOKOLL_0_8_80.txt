@@ -9,7 +9,10 @@ scripts/python-input-selftest.py: the test points PROJECT_ROOT at a temp directo
 scripts/stabilize-frontend-selftest.cjs L3: showDraftChat() calls rotateWelcomeSuggestions() since 0.8.64; the test context lacked the stub. Added. Would have been the next host preflight failure.
 Admin Core > Betrieb > Kostenlose Ausweichsuche: failed checks return 'detail' (http_N, curl_N, empty, transport, unreadable, error) and 'counted' for Ollama; UI explains them in German. Ollama check timeout 20 s (was 12). The old text "Nichts wurde geändert" was wrong for Ollama (a check counts).
 
+Ollama root cause (operator log, logs/stu_error.log): every request ended with websearch_fallback_failed, provider ollama, status 402, pause empty. HTTP 402 Payment Required: the ollama.com account has no free web search allowance (left); Ollama publishes no number for its free tier. 402 did not pause, so every search asked again.
+Fixed: pause_for_status maps 402 to 'limit' (24 h) for both services in api/web_search_providers.php and tools/coreai_web_providers.py; Check connection answers websearch_payment_required with a German explanation (never pays, asks again after a day). Mutation check: removing the 402 line fails the PHP and the Python test.
+
 Open:
-The Ollama root cause is not known yet. Next step on the host: update, run Check connection again and read the reason, or look for websearch_fallback_failed in logs/stu_error.log (status and curl error, no key). Fix accordingly.
+Operator decision for Ollama on the host: switch it off, or leave it on knowing it is asked at most once a day while 402 lasts. Tavily covers the fallback. Never pay.
 Exact local/CI command results are recorded in the PR. Full host preflight pending.
 Then: UI language translations (operator priority, requests from speakers of other languages), before Playwright turbo and issue #25.

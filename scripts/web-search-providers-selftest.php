@@ -69,7 +69,8 @@ p_test(coreui_websearch_pause_until('limit', $now) === $now + 86400 && coreui_we
 p_test(coreui_websearch_pause_for_status('tavily', 401) === 'key' && coreui_websearch_pause_for_status('ollama', 403) === 'key'
   && coreui_websearch_pause_for_status('tavily', 429) === 'rate' && coreui_websearch_pause_for_status('tavily', 432) === 'limit'
   && coreui_websearch_pause_for_status('tavily', 433) === 'paygo' && coreui_websearch_pause_for_status('ollama', 432) === ''
-  && coreui_websearch_pause_for_status('tavily', 500) === '', 'HTTP status to pause');
+  && coreui_websearch_pause_for_status('tavily', 500) === '' && coreui_websearch_pause_for_status('ollama', 402) === 'limit'
+  && coreui_websearch_pause_for_status('tavily', 402) === 'limit', 'HTTP status to pause (402 Payment Required: a day)');
 
 $body = coreui_websearch_request_body('tavily', "  Gemma   4\nModelle  ", 50);
 p_test($body === ['query' => 'Gemma 4 Modelle', 'search_depth' => 'basic', 'topic' => 'general', 'max_results' => 10,
@@ -300,6 +301,18 @@ $before = count($http);
 $test = coreui_websearch_admin_test($pdo, 'ollama');
 p_test($test['error'] === 'websearch_paused_rate' && $test['counted'] === false && $test['detail'] === '' && count($http) === $before,
   'a paused Ollama check sends nothing and does not claim a counted request');
+coreui_websearch_clear_pause($pdo, 'ollama');
+// 402 Payment Required (Ollama account without a free web search allowance): named, a day's pause, never asked meanwhile.
+$answers[$OLLAMA] = [['status' => 402, 'json' => ['error' => 'payment required'], 'retry_after' => 0, 'error' => '']];
+$test = coreui_websearch_admin_test($pdo, 'ollama');
+$u = coreui_websearch_usage($pdo, 'ollama');
+p_test($test === ['ok' => false, 'error' => 'websearch_payment_required', 'counted' => true, 'detail' => 'http_402']
+  && $u['pause'] === 'limit' && (int)$u['paused_until'] === $now + 86400, 'Ollama 402: payment required, a day\'s pause');
+$before = count($http);
+p_test(coreui_websearch_admin_test($pdo, 'ollama')['error'] === 'websearch_paused_limit' && count($http) === $before
+  && coreui_websearch_blocked_reason(coreui_websearch_usage($pdo, 'ollama'), 300, $now + 86399) === 'paused_limit'
+  && coreui_websearch_blocked_reason(coreui_websearch_usage($pdo, 'ollama'), 300, $now + 86400) === '',
+  'during the 402 pause Ollama is not asked; after a day it may be asked once more');
 coreui_websearch_clear_pause($pdo, 'ollama');
 $answers[$USAGE] = [['status' => 503, 'json' => null, 'retry_after' => 0, 'error' => '']];
 $test = coreui_websearch_admin_test($pdo, 'tavily');

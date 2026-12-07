@@ -2,7 +2,7 @@ COREAI: TCI INTERFACE // CURRENT WORK STATUS 07.12.2026
 Source version: 0.8.80; base main: 0.8.79 (PR #450).
 Two host preflight test fixtures repaired (python-input, stabilize-frontend).
 Free fallback checks name their failure reason; Ollama check waits 20 s.
-Ollama root cause pending the reason shown on the host.
+Ollama answered HTTP 402 (no free web search allowance); 402 now pauses 24 h.
 Record: docs/UEBERGABEPROTOKOLL_0_8_80.txt.
 Next: UI translations, then Playwright turbo and issue #25.
 --- PREVIOUS STATE ---
