@@ -12,6 +12,12 @@ Admin Core > Betrieb > Kostenlose Ausweichsuche: failed checks return 'detail' (
 Ollama root cause (operator log, logs/stu_error.log): every request ended with websearch_fallback_failed, provider ollama, status 402, pause empty. HTTP 402 Payment Required: the ollama.com account has no free web search allowance (left); Ollama publishes no number for its free tier. 402 did not pause, so every search asked again.
 Fixed: pause_for_status maps 402 to 'limit' (24 h) for both services in api/web_search_providers.php and tools/coreai_web_providers.py; Check connection answers websearch_payment_required with a German explanation (never pays, asks again after a day). Mutation check: removing the 402 line fails the PHP and the Python test.
 
+Operator report (chat with the external Core gpt-6-luna, Tavily test, "Denken An"): after a web search (30 hits), RAG-Lite and 4 tool actions the answer failed with "Keine auswertbare Core-Antwort" and "Kein Antwortdatensatz gespeichert" (empty_response); it happens often. Found and fixed so far:
+api/model_provider.php: an OpenAI refusal (content null, text in 'refusal') became an empty answer; now it is the answer (stream and decode).
+js/console-app.js: the failure text named a project order in every chat; now only for a project chat or a run with project events.
+api/chat.php ember_record_knowledge_lookup: the stream and the tool step both build the prompt, so RAG-Lite was noted twice; one note per turn and result.
+Not yet known: whether this turn was a refusal. The work view's details of "Keine auswertbare Core-Antwort" (HTTP, Core-Endgrund, Antworttext and Denkstatus in characters, token counts) tell; asked from the operator.
+
 Open:
 Operator decision for Ollama on the host: switch it off, or leave it on knowing it is asked at most once a day while 402 lasts. Tavily covers the fallback. Never pay.
 Exact local/CI command results are recorded in the PR. Full host preflight pending.

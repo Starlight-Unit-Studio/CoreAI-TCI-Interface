@@ -2251,6 +2251,15 @@ function ember_record_knowledge_lookup(PDO $pdo): void {
   if (!is_array($last) || empty($last['searched']) || !function_exists('coreui_work_record')) return;
   $meta = ['knowledge_hits'=>(int)$last['hits'], 'knowledge_sources'=>(int)$last['sources']];
   if (!empty($last['followup'])) $meta['reason'] = 'followup_context';
+  // 0.8.80: a turn builds its prompt more than once (the stream, then a tool step); the same lookup is
+  // one step in the work view, not one per prompt.
+  $ctx = $GLOBALS['COREUI_WORK_CONTEXT'] ?? null;
+  $turn = is_array($ctx) ? (string)($ctx['session_id'] ?? '') . '#' . (int)($ctx['turn_id'] ?? 0) . '#' . (string)($ctx['run_key'] ?? '') : '';
+  $seen = $GLOBALS['COREUI_KNOWLEDGE_RECORDED'] ?? [];
+  $signature = $turn . '|' . json_encode($meta);
+  if (isset($seen[$signature])) return;
+  $seen[$signature] = true;
+  $GLOBALS['COREUI_KNOWLEDGE_RECORDED'] = $seen;
   coreui_work_record($pdo, 'tool', (int)$last['hits'] > 0 ? 'success' : 'info',
     'Privates Wissen durchsucht', $meta);
 }

@@ -3975,7 +3975,14 @@
         }
         var failedBubble = failedRow.querySelector('.msg-bubble');
         if (failedBubble) {
-          failedBubble.textContent = '⚠ Mara konnte keine Antwort speichern. Der Projektauftrag ist nicht abgeschlossen. Bereits gesicherte Dateien bleiben erhalten.';
+          // 0.8.80: a plain chat has no project order; the text named one in every chat.
+          var failedSession = sessionById(sessionId);
+          var projectRun = !!(failedSession && failedSession.project_id) || savedWork.some(function (event) {
+            return /^Projekt/.test(String(event && event.title || ''));
+          });
+          failedBubble.textContent = projectRun
+            ? '⚠ Mara konnte keine Antwort speichern. Der Projektauftrag ist nicht abgeschlossen. Bereits gesicherte Dateien bleiben erhalten.'
+            : '⚠ Mara konnte keine Antwort speichern. Der Grund steht im Arbeitsweg darüber.';
         }
         failedRow.classList.add('is-failed');
         state.typingEl = null;
