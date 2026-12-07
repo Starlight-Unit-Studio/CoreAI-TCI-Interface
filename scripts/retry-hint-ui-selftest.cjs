@@ -12,7 +12,7 @@ const client = read('js/console-app.js');
 const css = read('css/console.css');
 
 // The note sits above the input, in the composer, before the attachments; it is not hidden on phones.
-const note = 'Mara kann Fehler machen. Bricht ein Lauf ab, tippe unter der Antwort auf ↻.';
+const note = 'Mara ist eine KI und kann Fehler machen. Bricht ein Lauf ab, tippe unter der Antwort auf ↻.';
 assert(app.includes('<p class="composer-ai-note" id="composerAiNote">' + note + '</p>'), 'the note is in the composer');
 assert(app.indexOf('id="composerAiNote"') > app.indexOf('<footer class="composer">')
   && app.indexOf('id="composerAiNote"') < app.indexOf('id="attachList"'), 'the note stands above the input');
@@ -40,7 +40,7 @@ const named = { state: { assistantName: 'Nova' }, document: { getElementById: id
 vm.createContext(named);
 vm.runInContext(pick('refreshComposerAiNote') + '\nthis.refreshComposerAiNote = refreshComposerAiNote;', named);
 named.refreshComposerAiNote();
-assert.equal(noteEl.textContent, 'Nova kann Fehler machen. Bricht ein Lauf ab, tippe unter der Antwort auf ↻.', 'the note uses the set name');
+assert.equal(noteEl.textContent, 'Nova ist eine KI und kann Fehler machen. Bricht ein Lauf ab, tippe unter der Antwort auf ↻.', 'the note uses the set name');
 named.state.assistantName = '';
 named.refreshComposerAiNote();
 assert.equal(noteEl.textContent, note, 'without a set name the note says Mara');

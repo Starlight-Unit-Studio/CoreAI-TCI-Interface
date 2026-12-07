@@ -1,0 +1,11 @@
+CoreAI: TCI Interface 0.8.78
+Signed output provenance and private origin verification
+
+- Sign finished image PNGs, newly cached WAV speech/previews and supported generated media with the pinned CAI C2PA SDK.
+- Preserve source credentials from verified current-turn uploads and existing marked assets without adding private prompt/account fields or new thumbnails.
+- Add documented signed receipts to research/chat Markdown and DOCX exports; preserve original text, PCM and executable source content.
+- Finalise supported Python artifacts before recording their durable hashes. Keep unchanged known uploads exact and withhold failed required signing.
+- Add private file inspection with downloadable results, exact own-image recovery after metadata removal and exact own-reply history matching. Keep foreign/locked/deleted content inaccessible and distinguish matches from signatures and authorship.
+- Identify AI interaction in chat and live voice. Retain the existing optional lower-left 50% visible caption and context-dependent disclosure policy.
+- Install the provenance runtime for Compose and Native, retain per-installation keys privately, synchronise both preflights and exercise real signatures/tampering, formats, privacy, ownership and mobile flows.
+- Document default self-signed identity, optional configured certificate/timestamp service and remaining coverage/robustness limits. No whole-product legal certification or target-host acceptance is asserted.

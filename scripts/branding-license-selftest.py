@@ -4,13 +4,14 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPECTED_VERSION = "0.8.77"
+EXPECTED_VERSION = "0.8.78"
 PUBLIC_PAGES = (
     "index.html",
     "login.html",
@@ -45,6 +46,24 @@ def read(relative_path: str) -> str:
 def require(condition: bool, message: str) -> None:
     if not condition:
         raise AssertionError(message)
+
+
+def check_source_punctuation(root: Path) -> None:
+    """Check owned source, never installed dependencies, logs or private account uploads."""
+    text_extensions = {'.css','.html','.js','.json','.md','.php','.py','.sh','.sql','.txt','.yaml','.yml'}
+    excluded = {'.git','var','logs','uploads','node_modules'}
+    private_assets = {'assets/chat_media','assets/profile_photos'}
+    for current, directories, filenames in os.walk(root):
+        relative = Path(current).relative_to(root)
+        directories[:] = [name for name in directories
+            if not (relative == Path('.') and name in excluded)
+            and (relative / name).as_posix() not in private_assets
+            and name not in {'node_modules','__pycache__'}]
+        for name in filenames:
+            path = Path(current) / name
+            if path.suffix.lower() in text_extensions and not path.is_symlink():
+                content = path.read_text(encoding='utf-8')
+                require('\u2014' not in content, f'Unicode em dash found: {path.relative_to(root)}')
 
 
 def main() -> int:
@@ -193,14 +212,7 @@ def main() -> int:
     require("--- MARA COREAI-PROFIL ---" in profile_store, "CoreAI profile marker must name Mara")
     require("--- COREUI-PROFIL ---" not in profile_store, "legacy profile marker remains")
 
-    text_extensions = {
-        ".css", ".html", ".js", ".json", ".md", ".php", ".py",
-        ".sh", ".sql", ".txt", ".yaml", ".yml",
-    }
-    for path in ROOT.rglob("*"):
-        if path.is_file() and path.suffix.lower() in text_extensions:
-            content = path.read_text(encoding="utf-8")
-            require("\u2014" not in content, f"Unicode em dash found: {path.relative_to(ROOT)}")
+    check_source_punctuation(ROOT)
 
     print("CoreAI: TCI Interface branding and license selftest: OK")
     return 0

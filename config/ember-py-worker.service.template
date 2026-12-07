@@ -17,7 +17,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true
 ProtectSystem=strict
-ReadWritePaths=@@COREUI_ROOT@@/var/ember_py
+ReadWritePaths=@@COREUI_ROOT@@/var/ember_py @@COREUI_ROOT@@/var/content-origin
 
 [Install]
 WantedBy=multi-user.target

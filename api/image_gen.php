@@ -4,6 +4,8 @@ declare(strict_types=1);
 require_once __DIR__ . '/image_reference_consistency.php';
 require_once __DIR__ . '/image_png_metadata.php';
 require_once __DIR__ . '/image_disclosure.php';
+require_once __DIR__ . '/content_origin.php';
+require_once __DIR__ . '/content_origin_images.php';
 
 /*
  * CoreAI 0.6.39 (P20.5 C): Mara makes images.
@@ -615,13 +617,15 @@ function coreui_image_generate(PDO $pdo, int $uid, string $characterId, string $
     'reference_count' => (int)($job['reference_count'] ?? (count($references) + ($reference !== null ? 1 : 0))),
     'created_at' => gmdate('Y-m-d\\TH:i:s+00:00'),
   ];
-  $export = coreui_image_prepare_export($png, $meta, $registry);
+  try { $ingredients=coreui_content_origin_image_inputs($pdo,$uid,$references); }
+  catch (Throwable $e) { return ['ok'=>false,'error'=>'reference_unavailable','detail'=>'']; }
+  $export = coreui_image_prepare_export($png, $meta, $registry, $ingredients);
   if (empty($export['ok'])) return $export;
   return coreui_image_store($pdo, $uid, $characterId, $export['png'], $export['meta']);
 }
 
 /** Finalize pixels and provenance before a file/UUID is published. */
-function coreui_image_prepare_export(string $png, array $meta, array $registry): array {
+function coreui_image_prepare_export(string $png, array $meta, array $registry, array $ingredients = []): array {
   $disclosure = (string)($meta['visible_disclosure'] ?? 'none');
   $marked = coreui_image_watermark($png, $disclosure);
   if ($marked === null && $disclosure !== 'none') {
@@ -637,6 +641,14 @@ function coreui_image_prepare_export(string $png, array $meta, array $registry):
     return ['ok'=>false, 'error'=>'image_failed', 'detail'=>'Bildherkunft konnte nicht eingebettet werden'];
   }
   $meta['metadata_embedded'] = true;
+  try {
+    $embedded = coreui_content_origin_mark($embedded, '.png', (string)($meta['content_kind'] ?? 'generated'), $ingredients);
+  } catch (RuntimeException $e) {
+    error_log('[CoreAI] Image origin signature unavailable; output withheld');
+    return ['ok'=>false,'error'=>'image_failed','detail'=>'Bildherkunft konnte nicht signiert werden'];
+  }
+  $meta['content_credentials'] = 'C2PA';
+  $meta['pixels_sha256'] = coreui_content_origin_pixels($embedded);
   return ['ok'=>true, 'png'=>$embedded, 'meta'=>$meta];
 }
 

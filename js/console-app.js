@@ -274,7 +274,7 @@
   // 0.8.31: the note above the input names the assistant the person has set.
   function refreshComposerAiNote() {
     var note = document.getElementById('composerAiNote');
-    if (note) note.textContent = (state.assistantName || 'Mara') + ' kann Fehler machen. Bricht ein Lauf ab, tippe unter der Antwort auf ↻.';
+    if (note) note.textContent = (state.assistantName || 'Mara') + ' ist eine KI und kann Fehler machen. Bricht ein Lauf ab, tippe unter der Antwort auf ↻.';
   }
 
   function refreshComposerPlaceholder() {

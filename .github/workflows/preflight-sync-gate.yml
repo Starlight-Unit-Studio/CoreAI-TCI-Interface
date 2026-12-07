@@ -3,10 +3,31 @@ on:
   pull_request:
   workflow_dispatch:
 jobs:
+  content-origin-runtime:
+    name: content-origin-runtime
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build actual PHP and trusted worker provenance runtimes
+        run: |
+          docker build -t coreai-origin-php-test -f docker/php/Dockerfile .
+          docker build -t coreai-origin-worker-test -f docker/pyworker/Dockerfile .
+      - name: Exercise SDK, PHP bridge and Docker CLI inside the built images
+        run: |
+          docker run --rm --user 33:33 -v "$GITHUB_WORKSPACE:/var/www/coreui:ro" coreai-origin-php-test /opt/coreai-origin/bin/python -I scripts/content-origin-selftest.py
+          docker run --rm -v "$GITHUB_WORKSPACE:/var/www/coreui:ro" coreai-origin-php-test /opt/coreai-origin/bin/python -I scripts/content-origin-selftest.py OriginTests.test_root_worker_identity_handoff
+          docker run --rm --user 33:33 -v "$GITHUB_WORKSPACE:/var/www/coreui:ro" coreai-origin-php-test php scripts/content-origin-images-selftest.php
+          docker run --rm --user 33:33 -v "$GITHUB_WORKSPACE:/var/www/coreui:ro" coreai-origin-php-test php scripts/content-origin-text-selftest.php
+          docker run --rm --entrypoint docker coreai-origin-worker-test --version
+          docker run --rm --entrypoint docker coreai-origin-worker-test buildx version
+          docker run --rm --entrypoint python3 coreai-origin-worker-test -c 'import c2pa, pymysql; print("Trusted worker SDK imports verified.")'
   preflight-sync-gate:
     name: preflight-sync-gate
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      COREUI_ORIGIN_PYTHON: python3
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
@@ -16,6 +37,13 @@ jobs:
           coverage: none
       - name: Install document and audio tools for real fixtures
         run: sudo apt-get update && sudo apt-get install -y poppler-utils ffmpeg
+      - name: Install pinned content provenance SDK
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install pinned content provenance packages
+        run: |
+          python3 -m pip install --only-binary=:all: -r tools/requirements-origin.txt
       - name: Verify both release preflight variants and test registration
         run: |
           set -eu
@@ -54,6 +82,13 @@ jobs:
           COREUI_SELFTEST_DB=0 php scripts/deep-research-selftest.php
           php -l api/mail_template.php
           php -l api/mailer.php
+          php -l api/content_origin.php
+          php -l api/content_origin_check.php
+          php -l api/content_origin_images.php
+          php -l api/content_origin_text.php
+          php scripts/content-origin-images-selftest.php
+          php scripts/content-origin-text-selftest.php
+          python3 -I scripts/content-origin-selftest.py
           php -l api/image_gen.php
           php -l api/image_png_metadata.php
           php -l api/image_disclosure.php

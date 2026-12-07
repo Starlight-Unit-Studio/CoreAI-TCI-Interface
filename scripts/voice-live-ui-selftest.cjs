@@ -199,6 +199,7 @@ const smallText = page => page.evaluate(() => {
       await page.click('#btnLive');
       await page.waitForSelector('.live-overlay');
       assert.equal(await page.textContent('.live-greeting'), 'Du kannst jetzt sprechen, Rick');
+      assert.equal(await page.textContent('.live-ai-note'), 'Du sprichst mit einer KI.');
       assert.equal(await page.textContent('.live-core'), 'TCI: Mara Normal');
       assert.equal(await page.getAttribute('.live-overlay', 'role'), 'dialog');
       await until(page, () => document.querySelector('.live-status').textContent === 'Ich höre zu');

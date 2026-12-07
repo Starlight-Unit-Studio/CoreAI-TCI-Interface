@@ -1,0 +1,2 @@
+# Official CAI C2PA SDK. No model inference; offline by default, with optional operator-configured signing timestamps.
+c2pa-python==0.39.1

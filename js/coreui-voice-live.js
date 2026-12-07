@@ -121,7 +121,7 @@
     root.setAttribute('aria-label', 'Live-Gespräch mit deiner CoreAI');
     root.innerHTML = '<div class="live-top"><span class="live-badge">LIVE</span><span class="live-core"></span></div>'
       + '<div class="live-center"><div class="live-orb" data-state="preparing" aria-hidden="true"><i></i><i></i><i></i><b></b></div>'
-      + '<h2 class="live-greeting"></h2><p class="live-status" aria-live="polite"></p>'
+      + '<h2 class="live-greeting"></h2><p class="live-ai-note">Du sprichst mit einer KI.</p><p class="live-status" aria-live="polite"></p>'
       + '<p class="live-heard"></p><p class="live-said"></p></div>'
       + '<div class="live-controls"><button type="button" class="live-mute" aria-pressed="false"></button>'
       + '<button type="button" class="live-end" aria-label="Live-Gespräch beenden"></button></div>';

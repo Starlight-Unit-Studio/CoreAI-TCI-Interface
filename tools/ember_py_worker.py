@@ -48,6 +48,7 @@ import subprocess
 import tempfile
 import threading
 import traceback
+from pathlib import Path
 
 from ember_artifacts import (
     collect_outputs, discard_outputs, empty_manifest,
@@ -318,7 +319,13 @@ def run_in_container(cfg, job_id, code, *, publish_outputs=False, inputs=(), ver
             except OSError:
                 manifest["warnings"].append("workspace_recovery_unavailable")
             saved_warnings = list(manifest["warnings"])
-            manifest = collect_outputs(output, base, int(job_id), partial=bool(err or rc != 0))
+            from content_origin.artifacts import finalizer
+            manifest = collect_outputs(output, base, int(job_id), partial=bool(err or rc != 0),
+                                       finalize=finalizer(Path(PROJECT_ROOT), input_manifest['files']))
+            if 'origin_marking_failed' in manifest['warnings']:
+                discard_outputs(base, manifest)
+                manifest['files'] = []
+                err = 'content_origin_unavailable'
             manifest["warnings"].extend(saved_warnings)
             if recovered:
                 manifest["warnings"].append("workspace_output_recovered")

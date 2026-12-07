@@ -227,6 +227,7 @@ services:
     volumes:
       - .:${COREUI_PROJECT_ROOT:-/opt/ember-coreui}:ro
       - ./var/ember_py:${COREUI_PROJECT_ROOT:-/opt/ember-coreui}/var/ember_py
+      - ./var/content-origin:${COREUI_PROJECT_ROOT:-/opt/ember-coreui}/var/content-origin
       - /var/run/docker.sock:/var/run/docker.sock
     healthcheck:
       test:

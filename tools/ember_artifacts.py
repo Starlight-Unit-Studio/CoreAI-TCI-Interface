@@ -55,7 +55,7 @@ def _directory(parent_fd: int, name: str, gid: int) -> int:
 
 
 def collect_outputs(output: str | Path, base: str | Path, job_id: int,
-                    *, partial: bool = False) -> dict[str, Any]:
+                    *, partial: bool = False, finalize=None) -> dict[str, Any]:
     """Copy regular files only, after the caller has confirmed sandbox shutdown.
 
     Inherit the installed work directory's PHP group. Names never become storage
@@ -145,6 +145,30 @@ def collect_outputs(output: str | Path, base: str | Path, job_id: int,
                     if (copied != opened.st_size or after.st_size != opened.st_size
                             or after.st_mtime_ns != opened.st_mtime_ns or after.st_nlink != 1):
                         raise OSError("source_changed")
+                    if finalize is not None:
+                        os.lseek(source_file, 0, os.SEEK_SET)
+                        original = b''
+                        while len(original) < copied:
+                            block = os.read(source_file, min(BLOCK_SIZE, copied-len(original)))
+                            if not block:
+                                raise OSError('source_changed')
+                            original += block
+                        if hashlib.sha256(original).hexdigest() != digest.hexdigest():
+                            raise OSError('source_changed')
+                        final = finalize(name, original)
+                        if not isinstance(final, bytes) or len(final) > MAX_FILE_BYTES or budget['bytes']+len(final) > MAX_TOTAL_BYTES:
+                            raise ValueError('origin_marking_failed')
+                        if final != original:
+                            os.ftruncate(target_file, 0)
+                            os.lseek(target_file, 0, os.SEEK_SET)
+                            view = memoryview(final)
+                            while view:
+                                count = os.write(target_file, view)
+                                if count <= 0:
+                                    raise OSError('short_write')
+                                view = view[count:]
+                            copied = len(final)
+                            digest = hashlib.sha256(final)
                     os.fsync(target_file)
                     mime = mimetypes.guess_type(name, strict=False)[0] or "application/octet-stream"
                     if len(mime) > 128 or not re.fullmatch(r"[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+", mime):
@@ -154,7 +178,9 @@ def collect_outputs(output: str | Path, base: str | Path, job_id: int,
                                             "mime_type": mime, "partial": bool(partial)})
                     budget["bytes"] += copied
                     accepted = True
-                except (OSError, ValueError):
+                except (OSError, ValueError) as exc:
+                    if str(exc) == 'origin_marking_failed':
+                        warn('origin_marking_failed')
                     warn("file_rejected")
                 finally:
                     if source_file is not None:

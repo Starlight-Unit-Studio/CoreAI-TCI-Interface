@@ -1,0 +1,19 @@
+COREAI: TCI INTERFACE // OUTPUT ORIGIN // 07.12.2026
+Source version: 0.8.78; base main: 0.8.77, merge 5073ccb555501aa5ee48729d6daf74546ff4c9d5.
+
+Implemented:
+CAI C2PA SDK 0.39.1 for image PNGs, new WAV speech/previews and supported generated media; source credentials retained from verified owned current-turn uploads and already marked assets.
+CoreAI signed receipts for research/chat Markdown and DOCX. Final supported Python artifact bytes are marked before manifest hashes are recorded. Unchanged known uploads and executable/configuration source formats stay exact.
+Private inspector under Settings > Data controls, JSON result download, exact own-image pixel recovery and exact accessible assistant-reply matching. Signature validity, unverified issuer identity, matches and unknown origin remain distinct.
+Chat/live-voice AI notices. Optional image disclosure remains context-dependent at 50% opacity.
+Compose/Native runtime, private persistent identity, optional configured certificate/timestamp endpoint and offline verification. Both preflights and CI registrations updated.
+
+Evidence already executed during implementation:
+Real SDK/PHP signing and independent SDK verification, PNG/WAV/MP4/PDF/DOCX/Markdown fixtures, changed pixels/PCM/document text, source credential retention, identity permissions, private receipt checks, final artifact hashes, account/locked/deleted history isolation and phone UI checks.
+Exact complete local/CI command results are recorded in the PR. No production service/model/mail call was used and no target-host preflight is claimed here.
+
+Limits and acceptance:
+Default identity is self-signed, no external publisher verification or TSA enabled automatically. C2PA/receipts are not claimed to survive metadata removal/crops/recompression; exact history recovery is private and bounded. Unsupported formats/nested archive contents, inference watermarking and broad robustness evaluation remain unproven.
+Read docs/architecture/CONTENT_ORIGIN.md before asserting legal compliance.
+Target host: update through Settings > System > CoreAI Update, run the full matching preflight, then make new image, speech and export fixtures and inspect them. Existing generated files are not rewritten.
+Keep #374/#425 acceptance separate; no issue closure is asserted by this work.
