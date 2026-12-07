@@ -17,6 +17,10 @@ mkdir($tmp . '/images', 0700, true);
 // The live host may have pGen 9B selected. Never use that server-level
 // selection in this offline test's fake-user/fake-service scenario.
 mkdir($tmp . '/cache', 0700, true);
+// Offline fixtures never use an operator's identity or timestamp service.
+define('COREUI_ORIGIN_IDENTITY_DIR', $tmp . '/origin-identity');
+putenv('COREUI_ORIGIN_IDENTITY_DIR=' . COREUI_ORIGIN_IDENTITY_DIR);
+foreach (['COREUI_ORIGIN_KEY_FILE','COREUI_ORIGIN_CERT_FILE','COREUI_ORIGIN_TIMESTAMP_URL'] as $setting) putenv($setting);
 define('STU_EMBER_CACHE_DIR', $tmp . '/cache');
 define('COREUI_IMAGE_DIR', $tmp . '/images');
 require_once $root . '/api/image_gen.php';

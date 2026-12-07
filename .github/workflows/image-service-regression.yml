@@ -18,6 +18,10 @@ on:
       - 'tools/image_spike/models.json'
       - 'compose.yaml'
       - 'api/image_gen.php'
+      - 'api/content_origin*.php'
+      - 'tools/content-origin.py'
+      - 'tools/content_origin/**'
+      - 'tools/requirements-origin.txt'
       - 'api/image_work_diagnostic.php'
       - 'api/image_ab_diagnostic.php'
       - 'admin/index.html'
@@ -81,6 +85,10 @@ on:
       - 'scripts/image-spike.sh'
       - 'scripts/image-spike-selftest.py'
       - 'api/image_gen.php'
+      - 'api/content_origin*.php'
+      - 'tools/content-origin.py'
+      - 'tools/content_origin/**'
+      - 'tools/requirements-origin.txt'
       - 'api/image_work_diagnostic.php'
       - 'api/image_ab_diagnostic.php'
       - 'admin/index.html'
@@ -110,6 +118,8 @@ jobs:
   image-service:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      COREUI_ORIGIN_PYTHON: python3
     steps:
       - uses: actions/checkout@v4
         with:
@@ -119,6 +129,12 @@ jobs:
         run: |
           base_version="$(git show origin/main:VERSION | tr -d '\\r\\n')"
           python3 scripts/version-merge-check.py --base-version "$base_version"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install pinned content provenance runtime
+        run: |
+          python3 -m pip install --only-binary=:all: -r tools/requirements-origin.txt
       - name: Python syntax and offline image worker
         run: |
           python3 -m py_compile tools/image_spike/run.py scripts/image-spike-selftest.py tools/image/image_service.py tools/image/pgen_profiles.py tools/image/ponpoke_encoders.py tools/image/adopt_pgen.py scripts/pgen-selftest.py scripts/image-service-selftest.py scripts/vision-management-removal-selftest.py scripts/ensure-generator-core.py scripts/generator-core-selftest.py

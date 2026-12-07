@@ -5,6 +5,10 @@ on:
     paths:
       - 'api/guest_access.php'
       - 'api/image_gen.php'
+      - 'api/content_origin*.php'
+      - 'tools/content-origin.py'
+      - 'tools/content_origin/**'
+      - 'tools/requirements-origin.txt'
       - 'api/chat.php'
       - 'api/ai_settings.php'
       - 'api/admin.php'
@@ -23,6 +27,10 @@ on:
     paths:
       - 'api/guest_access.php'
       - 'api/image_gen.php'
+      - 'api/content_origin*.php'
+      - 'tools/content-origin.py'
+      - 'tools/content_origin/**'
+      - 'tools/requirements-origin.txt'
       - 'api/chat.php'
       - 'api/ai_settings.php'
       - 'api/admin.php'
@@ -37,6 +45,8 @@ jobs:
   guest-image-quota:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      COREUI_ORIGIN_PYTHON: python3
     steps:
       - name: Check out code
         uses: actions/checkout@v4
@@ -46,6 +56,12 @@ jobs:
           php-version: '8.3'
           extensions: mbstring, pdo_sqlite, gd, curl
           coverage: none
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install pinned content provenance runtime
+        run: |
+          python3 -m pip install --only-binary=:all: -r tools/requirements-origin.txt
       - name: PHP syntax check
         run: |
           for file in api/guest_access.php api/image_gen.php api/chat.php api/ai_settings.php api/admin.php api/composer_tools.php api/console_composer_intent.php scripts/guest-image-quota-selftest.php scripts/guest-access-selftest.php scripts/composer-intent-selftest.php scripts/image-gen-selftest.php; do

@@ -6,6 +6,10 @@ mkdir($work.'/images',0700,true);
 mkdir($work.'/assets/chat_media',0700,true);
 define('COREUI_IMAGE_DIR',$work.'/images');
 putenv('COREUI_ORIGIN_IDENTITY_DIR='.$work.'/identity');
+// Offline fixtures never use an operator's identity or timestamp service.
+define('COREUI_ORIGIN_IDENTITY_DIR', $work . '/origin-identity');
+putenv('COREUI_ORIGIN_IDENTITY_DIR=' . COREUI_ORIGIN_IDENTITY_DIR);
+foreach (['COREUI_ORIGIN_KEY_FILE','COREUI_ORIGIN_CERT_FILE','COREUI_ORIGIN_TIMESTAMP_URL'] as $setting) putenv($setting);
 require_once __DIR__.'/../api/content_origin_images.php';
 function origin_image_test(bool $ok,string $reason): void {
   if (!$ok) throw new RuntimeException('Content origin image FAIL: '.$reason);

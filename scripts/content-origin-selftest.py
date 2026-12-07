@@ -55,6 +55,7 @@ def docx():
 class OriginTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls.operator_env={key:os.environ.pop(key) for key in ('COREUI_ORIGIN_KEY_FILE','COREUI_ORIGIN_CERT_FILE','COREUI_ORIGIN_TIMESTAMP_URL') if key in os.environ}
         cls.work=tempfile.TemporaryDirectory(prefix='coreai-origin-test-')
         cls.tmp=Path(cls.work.name)
         cls.credentials=identity(cls.tmp/'identity')
@@ -63,6 +64,7 @@ class OriginTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.work.cleanup()
+        os.environ.update(cls.operator_env)
 
     def test_real_c2pa_png_and_no_thumbnail(self):
         marked=sign_media(png(),'image/png','generated',self.version,self.credentials)

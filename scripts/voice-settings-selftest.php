@@ -39,6 +39,10 @@ vs_test($labels['caro_davy'] === 'Caro' && $labels['bill_boerst'] === 'Bill' && 
 // --- Plans, parts and the preview through a stand-in service ------------------------------------
 $base = sys_get_temp_dir() . '/coreai-voice-settings-' . bin2hex(random_bytes(4));
 mkdir($base . '/cache', 0700, true);
+// Offline fixtures never use an operator's identity or timestamp service.
+define('COREUI_ORIGIN_IDENTITY_DIR', $base . '/origin-identity');
+putenv('COREUI_ORIGIN_IDENTITY_DIR=' . COREUI_ORIGIN_IDENTITY_DIR);
+foreach (['COREUI_ORIGIN_KEY_FILE','COREUI_ORIGIN_CERT_FILE','COREUI_ORIGIN_TIMESTAMP_URL'] as $setting) putenv($setting);
 file_put_contents($base . '/router.php', <<<'PHP'
 <?php
 require_once (string)getenv('COREUI_VOICE_TEST_FIXTURES');
