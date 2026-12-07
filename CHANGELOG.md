@@ -1,5 +1,11 @@
 # CoreAI: TCI Interface
 
+## 0.8.80 - Operator-specific privacy notice foundation
+
+- Add a public, read-only German/English privacy page linked from sign-in and Settings, with separate deployment text and technical product information.
+- Operators configure public plain-text notices locally; no studio-controller default and no claim that an unconfigured notice is complete. Escape operator content, omit session/database access and reject write methods.
+- Register the renderer self-test and both web-server routes in Compose/Native preflight and CI. Provide an operator inventory guide. Deployment-specific legal review, full data lifecycle verification and target-host acceptance remain open (#452, #453).
+
 ## 0.8.79 - Free fallback web search with hard limits (Tavily free plan, Ollama web search)
 
 - Add two optional free fallbacks after SearXNG and before Wikipedia: Tavily with its free plan and Ollama's web search with the API key of a free ollama.com account. Chat web search, Browser Research and Deep Research ask Tavily first, then Ollama, when SearXNG finds nothing, is refused or cannot be reached. Both are off until the owner saves a key and switches them on.

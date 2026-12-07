@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.79: free fallback web search (Tavily free plan, Ollama web search) with hard limits.
+# CoreAI: TCI Interface 0.8.80: operator-specific privacy notice foundation.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -98,6 +98,9 @@ UI_FILES=(
   scripts/owner-appearance-ui-selftest.cjs
   api/operations_store.php
   api/public_shell.php
+  api/privacy_notice.php
+  api/privacy_notice_view.php
+  scripts/privacy-notice-selftest.php
   css/coreui-shell.css
   js/coreui-shell.js
   scripts/operations-selftest.php
@@ -2130,6 +2133,13 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     ok 'Document tools: PDF/DOCX source reading, search, ownership, revision and bounded extraction verified.'
   else
     fail "Document tools self-test: ${document_test:-Unknown error}"
+  fi
+
+  privacy_notice_test=''
+  if privacy_notice_test="$(compose exec -T php php scripts/privacy-notice-selftest.php 2>&1)"; then
+    ok 'Privacy notice: operator separation, language fallback and safe rendering verified.'
+  else
+    fail "Privacy notice self-test: ${privacy_notice_test:-Unknown error}"
   fi
 
   operations_test=''

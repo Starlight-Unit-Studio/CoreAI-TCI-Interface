@@ -1,0 +1,7 @@
+CoreAI: TCI Interface 0.8.80
+Operator-specific privacy notice foundation
+
+- Public German/English privacy page linked from sign-in and Settings.
+- Local operator plain-text notice, separate technical product information, safe escaping and explicit missing state; no default controller attribution.
+- Both Nginx templates and preflight/CI self-test registration, operator inventory guide.
+- Deployment-specific content, full data rights lifecycle and target-host checks remain open (#452/#453).

@@ -10,6 +10,12 @@ define('STU_DB_PASS', 'REPLACE_WITH_A_LONG_RANDOM_PASSWORD');
 
 define('STU_PUBLIC_BASE_URL', 'https://console.example.org');
 
+// Public plain-text privacy notices for THIS deployment, reviewed by its operator.
+// Do not put credentials, internal records or user data into these constants.
+// See docs/PRIVACY_OPERATOR_GUIDE.md. An empty notice is shown as missing.
+// define('STU_PRIVACY_NOTICE_DE', '');
+// define('STU_PRIVACY_NOTICE_EN', '');
+
 define('STU_EMBER_ENABLED', true);
 define('STU_EMBER_USER_ID', 1);
 define('STU_EMBER_CHARACTER_ID', 'ember');

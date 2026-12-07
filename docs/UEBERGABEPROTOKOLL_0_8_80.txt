@@ -1,0 +1,6 @@
+COREAI: TCI INTERFACE // PRIVACY NOTICE FOUNDATION // 07.12.2026
+Candidate source version: 0.8.80; base main: 0.8.79 (80e75f131fa77173113d3d3e85fd87e5ce24558c).
+
+Implementation: read-only public privacy endpoint with local operator-provided German and English plain-text notice; links at sign-in and Settings; safe output, no session/database dependency, explicit missing state. Both web-server templates allow the endpoint. Operator guide and configuration example added. No data migration, provider/model or permission changes.
+
+Validation: targeted local PHP syntax, renderer test and HTTP test with a mock local configuration executed. Full repository checks, actual Compose/Native routing, cache/version guard, CI and live preflight have not yet been executed; draft only. Do not merge before the mandatory gates pass. Confirm the studio instance's actual notice, hosting, recipient/retention and transfer details, and issue #453. No production compliance claim.
