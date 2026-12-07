@@ -57,7 +57,8 @@ function coreui_web_research_next(string $input, array &$state, int $limit, int 
     ?int $maxChars = null, ?int $snippetChars = null): array {
   $state['backend_available'] = null;
   // 0.8.59: engines that refused this step's requests, and the source asked last
-  // (searxng, or wikipedia when SearXNG found nothing or was not reachable).
+  // (searxng, or wikipedia when SearXNG found nothing or was not reachable; 0.8.79: tavily
+  // or ollama when a free fallback answered).
   $state['blocked'] = [];
   $state['search_provider'] = '';
   $query = coreui_web_research_resolve_query($input, $state);
@@ -69,7 +70,7 @@ function coreui_web_research_next(string $input, array &$state, int $limit, int 
   if (!isset($state['queries'][$key])) {
     $state['queries'][$key] = [
       'variants'=>ember_web_query_variants($query), 'variant'=>0,
-      'page'=>1, 'buffer'=>[], 'exhausted'=>false, 'wikipedia'=>false,
+      'page'=>1, 'buffer'=>[], 'exhausted'=>false, 'wikipedia'=>false, 'fallback'=>false,
     ];
   }
   $cursor =& $state['queries'][$key];
@@ -132,6 +133,17 @@ function coreui_web_research_next(string $input, array &$state, int $limit, int 
     if ($raw === []) {
       // A valid empty page ends this query; an outage does not, the next step may reach it.
       if ($state['backend_available']) $cursor['exhausted'] = true;
+      // 0.8.79: nothing on the first page, or no SearXNG at all: the free fallbacks the Inhaber
+      // switched on (Tavily, Ollama), once per query and within their hard limits.
+      if ($page === 1 && !($cursor['fallback'] ?? false)) {
+        $cursor['fallback'] = true;
+        $found = coreui_websearch_fallback($query, 10, $timeout);
+        if ($found['rows'] !== []) {
+          $state['search_provider'] = $found['provider'];
+          $cursor['buffer'] = $found['rows'];
+          continue;
+        }
+      }
       // 0.8.59: nothing on the first page, or no SearXNG at all: Wikipedia directly, once per query.
       if ($page === 1 && !$cursor['wikipedia'] && coreui_web_wikipedia_enabled()) {
         $cursor['wikipedia'] = true;

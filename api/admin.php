@@ -18,6 +18,7 @@ require_once __DIR__ . '/image_gen.php';
 require_once __DIR__ . '/image_ab_diagnostic.php';
 require_once __DIR__ . '/core_generator_license.php';
 require_once __DIR__ . '/mailer.php';
+require_once __DIR__ . '/web_search_providers.php';
 require_once __DIR__ . '/uninstall_store.php';
 require_once __DIR__ . '/update_store.php';
 require_once __DIR__ . '/files_store.php';
@@ -236,6 +237,12 @@ if ($method === 'GET') {
   if ($action === 'mail_settings') {
     if ($actorLevel !== 0) stu_json(['ok' => false, 'error' => 'owner_only'], 403);
     stu_json(coreui_admin_mail_state($pdo, (int)$actorId));
+  }
+
+  // 0.8.79: free web search fallbacks (Tavily, Ollama), Inhaber only. Never returns a key.
+  if ($action === 'websearch_settings') {
+    if ($actorLevel !== 0) stu_json(['ok' => false, 'error' => 'owner_only'], 403);
+    stu_json(['ok' => true, 'providers' => coreui_websearch_admin_state($pdo), 'csrf_token' => stu_csrf_token()]);
   }
 
   // 0.5.94: voice test results (P20.0), Inhaber only. The runs come from
@@ -875,6 +882,42 @@ if ($action === 'mail_settings_save' || $action === 'mail_settings_delete' || $a
   } catch (RuntimeException $e) {
     $code = $e->getMessage();
     stu_json(['ok' => false, 'error' => $code], $code === 'mail_env_locked' ? 409 : 500);
+  }
+}
+
+// 0.8.79: free web search fallbacks set up in Admin Core > Betrieb, Inhaber only. The key is
+// sealed, never sent back and never written to the audit; a Tavily key is checked with /usage
+// (no search credit) and refused when its account has pay-as-you-go switched on.
+if ($action === 'websearch_save' || $action === 'websearch_key_delete' || $action === 'websearch_test') {
+  if ($actorLevel !== 0) stu_json(['ok' => false, 'error' => 'owner_only'], 403);
+  $provider = strtolower(trim((string)($body['provider'] ?? '')));
+  if (!coreui_websearch_provider_valid($provider)) stu_json(['ok' => false, 'error' => 'websearch_provider_invalid'], 400);
+  // A slow provider must not block the Inhaber's other requests (session lock).
+  if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+  try {
+    if ($action === 'websearch_save') {
+      $newKey = trim((string)($body['key'] ?? '')) !== '';
+      coreui_websearch_admin_save($pdo, $provider, ['enabled' => ($body['enabled'] ?? false) === true,
+        'cap' => $body['cap'] ?? null, 'key' => (string)($body['key'] ?? '')]);
+      $saved = coreui_websearch_admin_state($pdo)[$provider];
+      coreui_admin_audit($pdo, (int)$actorId, 'websearch_save', 'app_settings', 'websearch_' . $provider,
+        ['enabled' => $saved['enabled'], 'cap' => $saved['cap'], 'key_changed' => $newKey]);
+      stu_json(['ok' => true, 'providers' => coreui_websearch_admin_state($pdo), 'csrf_token' => stu_csrf_token()]);
+    }
+    if ($action === 'websearch_key_delete') {
+      coreui_websearch_admin_delete_key($pdo, $provider);
+      coreui_admin_audit($pdo, (int)$actorId, 'websearch_key_delete', 'app_settings', 'websearch_' . $provider);
+      stu_json(['ok' => true, 'providers' => coreui_websearch_admin_state($pdo), 'csrf_token' => stu_csrf_token()]);
+    }
+    $test = coreui_websearch_admin_test($pdo, $provider);
+    coreui_admin_audit($pdo, (int)$actorId, 'websearch_test', 'app_settings', 'websearch_' . $provider,
+      ['ok' => !empty($test['ok']), 'error' => (string)($test['error'] ?? '')]);
+    stu_json(['ok' => true, 'test' => $test, 'providers' => coreui_websearch_admin_state($pdo), 'csrf_token' => stu_csrf_token()]);
+  } catch (InvalidArgumentException $e) {
+    stu_json(['ok' => false, 'error' => $e->getMessage(), 'providers' => coreui_websearch_admin_state($pdo)], 400);
+  } catch (Throwable $e) {
+    if (function_exists('stu__log_error')) stu__log_error(['type' => 'websearch_admin_failed', 'action' => $action, 'message' => $e->getMessage()]);
+    stu_json(['ok' => false, 'error' => 'websearch_failed'], 500);
   }
 }
 

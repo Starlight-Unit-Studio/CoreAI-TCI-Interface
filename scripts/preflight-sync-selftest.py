@@ -55,6 +55,9 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     "scripts/chat-workspace-selftest.php",
     "scripts/project-env-selftest.php",
     "scripts/worker-provider-selftest.py",
+    "scripts/web-search-providers-selftest.php",
+    "scripts/web-search-providers-selftest.py",
+    "scripts/admin-websearch-ui-selftest.cjs",
 )
 RULE_FILES = ("AGENTS.md", "CLAUDE.md", "docs/VERSIONING_POLICY.md")
 

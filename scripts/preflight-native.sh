@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.78: signed output provenance and private origin verification.
+# CoreAI: TCI Interface 0.8.79: free fallback web search (Tavily free plan, Ollama web search) with hard limits.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -615,6 +615,12 @@ UI_FILES=(
   scripts/web-search-layer-selftest.py
   api/console_web_search.php
   tools/coreai_web_search.py
+  api/web_search_providers.php
+  tools/coreai_web_providers.py
+  js/coreui-admin-websearch.js
+  scripts/web-search-providers-selftest.php
+  scripts/web-search-providers-selftest.py
+  scripts/admin-websearch-ui-selftest.cjs
   tools/ember_browse_worker.py
   tools/coreai_worker_provider.py
   tools/coreai_worker_provider.php
@@ -896,6 +902,19 @@ if web_layer_test="$(python3 "$PROJECT_ROOT/scripts/web-search-layer-selftest.py
   ok 'Browser search: blocked engines named, request distance, memory and Wikipedia as a direct source verified.'
 else
   fail "Browser search layer self-test: $(printf '%s\n' "$web_layer_test" | tail -n 3)"
+fi
+
+# 0.8.79: free fallbacks of the browser worker and Deep Research (Tavily free plan, Ollama web search):
+# after SearXNG and before Wikipedia, shared 31-day limits counted before each request, pauses, sealed keys.
+web_providers_test=''
+if web_providers_test="$(COREAI_BROWSE_LIVE=0 python3 "$PROJECT_ROOT/scripts/web-search-providers-selftest.py" 2>&1)"; then
+  if printf '%s' "$web_providers_test" | grep -q 'skipped here'; then
+    warn 'Free search fallbacks: worker key part skipped on this host (Python package cryptography missing); the browser worker test runs it.'
+  else
+    ok 'Free search fallbacks (worker): order after SearXNG, shared free limits, pauses, sealed keys and Deep Research allowance verified.'
+  fi
+else
+  fail "Free search fallbacks worker self-test: $(printf '%s\n' "$web_providers_test" | tail -n 3)"
 fi
 
 # 0.7.42: hybrid Lead/Worker/Citation agent, checkpoints and secure document tools.
@@ -1977,6 +1996,15 @@ if command -v php >/dev/null 2>&1; then
     fail "Web search fallback self-test: ${web_fallback_test:-Unknown error}"
   fi
 
+  # 0.8.79: Tavily free plan and Ollama web search as free fallbacks with hard limits; keys sealed,
+  # never paid (pay-as-you-go refused), counted before each request, paused on 401/403/429/432/433.
+  web_providers_php=''
+  if web_providers_php="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/web-search-providers-selftest.php" 2>&1)"; then
+    ok 'Free search fallbacks: hard free limits, pay-as-you-go refused, pauses, sealed keys and the owner-only settings verified.'
+  else
+    fail "Free search fallbacks self-test: $(printf '%s\n' "$web_providers_php" | tail -n 3)"
+  fi
+
   weather_test=''
   if weather_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/weather-live-selftest.php" 2>&1)"; then
     ok '0.6.22: live weather within web search (WDR for NRW, live data for any location, no stale results) verified.'
@@ -2246,6 +2274,16 @@ if command -v php >/dev/null 2>&1; then
       fi
     else
       ok 'Email delivery: UI test skipped (Playwright for Node.js is not installed).'
+    fi
+    # 0.8.79: Admin Core > Betrieb > Kostenlose Ausweichsuche; needs Playwright for Node.
+    if node -e "require('playwright')" >/dev/null 2>&1; then
+      if node "$PROJECT_ROOT/scripts/admin-websearch-ui-selftest.cjs" >/dev/null 2>&1; then
+        ok 'Free search fallbacks: owner card (save, key never shown, test, delete, limits) verified in browser.'
+      else
+        fail 'Free search fallbacks: UI test failed.'
+      fi
+    else
+      ok 'Free search fallbacks: UI test skipped (Playwright for Node.js is not installed).'
     fi
     # 0.6.84: Settings > Profil overview (figures, raster, made, tools, insights); needs Playwright for Node.
     if node -e "require('playwright')" >/dev/null 2>&1; then
@@ -3067,6 +3105,13 @@ if command -v php >/dev/null 2>&1; then
           ok 'Saved sign-ins (real Chromium run): kept only on request, loaded on the next task, sign-in service along, guests and revoked sign-ins excluded.'
         else
           fail "Saved sign-ins live test: $(printf '%s\n' "$browse_sessions_live" | tail -n 3)"
+        fi
+        web_providers_worker=''
+        if web_providers_worker="$(runuser -u www-data -- env COREAI_BROWSE_LIVE=1 TMPDIR=/tmp HOME="$PROJECT_ROOT/var/worker-home" \
+            "$PROJECT_ROOT/var/venv/bin/python" "$PROJECT_ROOT/scripts/web-search-providers-selftest.py" 2>&1)"; then
+          ok 'Free search fallbacks in the browser worker: keys sealed by PHP open, shared limits and Deep Research allowance verified.'
+        else
+          fail "Free search fallbacks worker test: $(printf '%s\n' "$web_providers_worker" | tail -n 3)"
         fi
       fi
     fi

@@ -1,6 +1,6 @@
 # CoreAI: detailed capability catalog
 
-**Scope:** CoreAI source 0.8.68. [Product README](../README.md) | [Changelog](../CHANGELOG.md) | [Roadmap](../ROADMAP.md) | [Implementation matrix](COREUI_FEATURE_MATRIX.md)
+**Scope:** CoreAI source 0.8.79. [Product README](../README.md) | [Changelog](../CHANGELOG.md) | [Roadmap](../ROADMAP.md) | [Implementation matrix](COREUI_FEATURE_MATRIX.md)
 
 Mara's OpenPet v2 chat Pet uses separate animation states for working, tool-waiting, reviewing, completing, errors, waving and dragging, plus idle gaze poses. Touch controls support tapping, double-tapping and dragging; legacy Pets remain compatible.
 
@@ -35,6 +35,7 @@ This is an inventory of **implemented, user-facing functions**, not a claim that
 ### 2. Web search, reading and Deep Research
 
 - Search the web through **SearXNG** by default, including from ordinary text or supported voice requests.
+- Fall back to free sources when SearXNG finds nothing, is refused or cannot be reached: **Tavily** (free plan) and **Ollama's web search** (free account) when the owner has set them up under **Admin Core > Operations > Free fallback search**, then **Wikipedia** directly. Each fallback has a hard limit for 31 days, counted before every request; Tavily accounts with pay-as-you-go are refused and only basic searches are sent. Deep Research asks them at most 6 times per run (optional).
 - Ask for more **unseen search hits** with `[WEB: WEITER]`, continue across search pages, adjust search terms and discard duplicate source URLs.
 - Show a live, stable search-hit/source strip with expandable history and safe links. **Search hits are not proof that Mara visited a webpage.**
 - Use the **Research** tool's Playwright browser only when explicitly selected in the chat's + menu; ordinary Web Search never launches it automatically.

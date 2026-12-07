@@ -63,7 +63,7 @@ function coreui_work_safe_meta(array $raw): array {
     if (preg_match($pattern, $value)) $safe[$key] = $value;
   }
   if (isset($safe['provider']) && !in_array($safe['provider'], ['external','ollama','local','cloud','unknown'], true)) unset($safe['provider']);
-  if (isset($safe['search_provider']) && !in_array($safe['search_provider'], ['searxng','wikipedia'], true)) unset($safe['search_provider']);
+  if (isset($safe['search_provider']) && !in_array($safe['search_provider'], ['searxng','wikipedia','tavily','ollama'], true)) unset($safe['search_provider']);
   if (isset($safe['blocked_engines']) && preg_match('~^[a-z0-9_]{1,30}:(?:captcha|too_many_requests|access_denied|timeout|suspended|error)'
       . '(?:/[a-z0-9_]{1,30}:(?:captcha|too_many_requests|access_denied|timeout|suspended|error))*$~D', $safe['blocked_engines']) !== 1) {
     unset($safe['blocked_engines']);

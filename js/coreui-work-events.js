@@ -114,13 +114,17 @@
       return name + ' (' + BLOCK_REASONS[m[2]] + ')';
     }).filter(Boolean).join(', ');
   }
+  // 0.8.79: a free fallback (Tavily, Ollama's web search) answered in SearXNG's place.
+  var FREE_FALLBACKS = {tavily:'Tavily', ollama:'die Ollama-Websuche'};
   function webSearchNote(meta) {
     var hits = Number(meta.knowledge_hits) > 0;
     var wiki = meta.search_provider === 'wikipedia';
+    var free = FREE_FALLBACKS[meta.search_provider] || '';
     var blocked = blockedEngines(meta.blocked_engines);
     var cause = meta.reason === 'research_search_backend_unavailable' ? 'Der Websuchdienst ist gerade nicht erreichbar.'
       : blocked ? 'Die Suchmaschinen haben die Suche abgewiesen: ' + blocked + '.' : '';
     if (hits) {
+      if (free) return (cause ? cause + ' ' : '') + 'Ich habe über ' + free + ' gesucht und prüfe die Treffer.';
       if (wiki) return (cause ? cause + ' ' : '') + 'Ich habe direkt in Wikipedia nachgeschlagen und prüfe die Artikel.';
       return (cause ? cause + ' ' : '') + 'Ich habe Suchtreffer gefunden und prüfe ihre Angaben (Websuche).';
     }
@@ -569,7 +573,7 @@
     if (meta.blocked_engines && !/^[a-z0-9_]{1,30}:(?:captcha|too_many_requests|access_denied|timeout|suspended|error)(?:\/[a-z0-9_]{1,30}:(?:captcha|too_many_requests|access_denied|timeout|suspended|error))*$/.test(meta.blocked_engines)) {
       delete meta.blocked_engines;
     }
-    if (meta.search_provider && meta.search_provider !== 'searxng' && meta.search_provider !== 'wikipedia') delete meta.search_provider;
+    if (meta.search_provider && !/^(?:searxng|wikipedia|tavily|ollama)$/.test(meta.search_provider)) delete meta.search_provider;
     // 0.6.65: the image-progress view needs validated private media IDs.
     // These fields are intentionally NOT added to DETAIL_LABELS: the work
     // timeline must not print owner-only media UUIDs as diagnostic prose.
@@ -727,10 +731,12 @@
       || /^Schritt [0-9]+(?: von [0-9]+)?: Projektdatei aendern$/.test(event.title)
       || /^Schritt [0-9]+(?: von [0-9]+)?: Websuche$/.test(event.title) && WEB_MISSES[event.meta.reason] === 1);
   }
-  // The end of a search is told when it has news: no hits, blocked engines, no service, or Wikipedia.
+  // The end of a search is told when it has news: no hits, blocked engines, no service, Wikipedia
+  // or (0.8.79) a free fallback.
   function isWebSearchNews(event) {
     return event.title === 'Websuche beendet' && (!(Number(event.meta.knowledge_hits) > 0)
-      || !!event.meta.reason || !!event.meta.blocked_engines || event.meta.search_provider === 'wikipedia');
+      || !!event.meta.reason || !!event.meta.blocked_engines || event.meta.search_provider === 'wikipedia'
+      || !!FREE_FALLBACKS[event.meta.search_provider]);
   }
   function isNarration(event) {
     if (event && isFoldedEditFailure(event)) return false;

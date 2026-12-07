@@ -1,5 +1,16 @@
 # CoreAI: TCI Interface
 
+## 0.8.79 - Free fallback web search with hard limits (Tavily free plan, Ollama web search)
+
+- Add two optional free fallbacks after SearXNG and before Wikipedia: Tavily with its free plan and Ollama's web search with the API key of a free ollama.com account. Chat web search, Browser Research and Deep Research ask Tavily first, then Ollama, when SearXNG finds nothing, is refused or cannot be reached. Both are off until the owner saves a key and switches them on.
+- Keep them free: each service has a hard limit for a rolling 31 days (Tavily 900 by default, at most 1000, the free plan's monthly credits; Ollama 300 by default, at most 1000). Every request is counted in the existing stu_app_settings table before it is sent and never refunded; PHP and the browser worker share the counter through compare-and-swap updates. Repeat searches from the cache are not counted.
+- Send only cheap requests: Tavily basic search (one credit), at most 10 results, no answer, raw content, images or favicons; only the search words leave the server.
+- Refuse paid use: a Tavily key is checked through Tavily's usage endpoint at save (no credit); a rejected key or an account with pay-as-you-go is refused. Pauses on 401/403 (until a new key), 432 (24 hours), 433 (until a new key or a check without pay-as-you-go) and 429 (Retry-After, 30 seconds to 1 hour).
+- Add the owner-only card Admin Core > Betrieb > Kostenlose Ausweichsuche (enable, key, limit, save, check connection, remove key, usage and pause status). Keys are sealed with the server secret, never shown again, never in Mara's context, logs or the audit; requests carry the CSRF token.
+- Deep Research asks the fallbacks only when SearXNG cannot be reached, at most 6 times per run (STU_DEEP_RESEARCH_FREE_FALLBACKS, 0 to 50). The news check and the preflight search probe never use them. The work timeline names the service that answered.
+- Add PHP, Python and browser self-tests (keys sealed in one language open in the other), register them in both preflights, the browser worker checks and CI. No migration, installer, Modelfile or Ollama change.
+- Repair the Admin Core settings browser test that both preflights run: its stand-in server now answers the owner appearance request reloaded since 0.8.64 (an empty answer had replaced the deletion message with an error), and the logout step waits for exactly its own message instead of the password message before it.
+
 ## 0.8.78 - Signed output provenance and private origin verification
 
 
