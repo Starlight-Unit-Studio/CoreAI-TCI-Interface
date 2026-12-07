@@ -188,9 +188,10 @@
     root.setAttribute('data-coreui-theme', activeTheme);
     root.setAttribute('data-coreui-skin', prefs.uiSkin);
     // Only a supported interface locale is used; independent of Mara's answer language.
+    // 0.8.82: js/coreui-ui-language.js decides (German browsers German, others English).
     var browserLang = (window.navigator && window.navigator.language) || 'de';
-    var interfaceLang = prefs.uiLanguage === 'auto'
-      ? (/^en(?:-|$)/i.test(browserLang) ? 'en' : 'de') : prefs.uiLanguage;
+    var interfaceLang = window.CoreUIUiLanguage ? window.CoreUIUiLanguage.current(prefs.uiLanguage)
+      : (prefs.uiLanguage === 'auto' ? (/^de(?:-|$)/i.test(browserLang) ? 'de' : 'en') : prefs.uiLanguage);
     root.setAttribute('lang', interfaceLang);
     root.setAttribute('data-coreui-ui-lang', interfaceLang);
     root.setAttribute('data-coreui-theme-choice', prefs.theme);

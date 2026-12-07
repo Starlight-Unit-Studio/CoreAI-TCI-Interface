@@ -322,6 +322,10 @@ Settings categories may differ by installed version, role and service. A visible
 
 Expert mode changes the visibility of advanced controls; it is not an admin role and does not bypass permissions. Change raw temperature, context or system-instruction settings only if you understand their consequences. The operator Modelfile remains authoritative.
 
+### Interface language
+
+Settings > General > Language offers Detect automatically, German and English (beta). Detect automatically shows German in a German-language browser and English in every other browser. In English the chat page is translated: side bar, start screen, input row, Core and chat menus, dialogs, notices and the browser's own confirmation boxes. The work timeline, Core install details, the project file editor, most of Settings and Admin Core and numeric dates still show German text; they follow in later versions. Your messages, Mara's answers and thinking, chat, project and file names, code and anything you type are never translated. When a dialog asks you to type a confirmation word, type the word it shows (DELETE in English, LÖSCHEN in German). The interface language does not change the language Mara answers in; that is the answer language under AI profile.
+
 ### Pets
 
 The optional animated Pet is a visual companion, not a separate AI or a guarantee that a task is running. Select a supported built-in, personal or operator-published Pet in the available Pets settings, or hide it. Mara's OpenPet v2 supports distinct working, waiting, review, completion and failure states. Tap to wave, double tap to jump, drag to move and use idle gaze on desktop. Legacy compatible formats remain supported. If animations seem wrong, compare the actual work timeline rather than diagnosing a run from the sprite alone.

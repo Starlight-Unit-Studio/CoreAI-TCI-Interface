@@ -1,4 +1,15 @@
 COREAI: TCI INTERFACE // CURRENT WORK STATUS 07.12.2026
+Source version: 0.8.82; base main: 0.8.81 (PR #454).
+Interface translation engine rewritten; German stays the source text.
+English chat page: 1002 texts and 125 patterns in js/coreui-ui-lang-en.js.
+Messages, answers, names, code and typed text are never translated.
+Auto language: German browsers German, all others English.
+Typed confirmation words accept the shown word (DELETE or LÖSCHEN).
+Record: docs/UEBERGABEPROTOKOLL_0_8_82.txt.
+Next: work timeline in English (0.8.83), then Core install, library,
+update and image editor (0.8.84), then the remaining pages.
+--- PREVIOUS STATE ---
+COREAI: TCI INTERFACE // CURRENT WORK STATUS 07.12.2026
 Source version: 0.8.80; base main: 0.8.79 (PR #450).
 Two host preflight test fixtures repaired (python-input, stabilize-frontend).
 Free fallback checks name their failure reason; Ollama check waits 20 s.

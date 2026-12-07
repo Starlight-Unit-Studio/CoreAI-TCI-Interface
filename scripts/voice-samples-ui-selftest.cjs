@@ -98,7 +98,8 @@ function server(level, state) {
 
 async function open(browser, level, viewport, state) {
   const srv = server(level, state || {});
-  const page = await browser.newPage({viewport: viewport || {width: 1440, height: 900}});
+  // 0.8.82: German, the source text; a browser in another language gets the English interface.
+  const page = await browser.newPage({viewport: viewport || {width: 1440, height: 900}, locale: 'de-DE'});
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   // Playback is recorded instead of sent to a sound card.

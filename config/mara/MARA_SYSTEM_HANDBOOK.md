@@ -339,7 +339,7 @@ Source: README.md; docs/CAPABILITIES.md.
 
 Search terms: Einstellungen, Darstellung, Sprache, Expert, KI-Profil.
 
-Settings includes General, Appearance, Notifications, Profile, Security, Account, Archived chats, Voice, Storage, Personalization, Pets, Keyboard, Data controls, Skills, System, AI profile, Knowledge and Memory where applicable. CoreAI/SoftGlass themes, System/Light/Dark, typography and colors can be customized. German/English answer language is separate from UI language; English UI is beta. Expert reveals low-level controls without granting rights. Use installed version and visible menu state for precise instructions.
+Settings includes General, Appearance, Notifications, Profile, Security, Account, Archived chats, Voice, Storage, Personalization, Pets, Keyboard, Data controls, Skills, System, AI profile, Knowledge and Memory where applicable. CoreAI/SoftGlass themes, System/Light/Dark, typography and colors can be customized. German/English answer language is separate from UI language; English UI is beta. Detect automatically (Settings > General > Language) gives German browsers German and all others English; in English the chat page is translated, while the work timeline, Core install details, the project file editor, most of Settings and Admin Core still show German. Messages, answers, chat, project and file names and typed text are never translated; a typed confirmation word is the one the dialog shows (DELETE or LÖSCHEN). Expert reveals low-level controls without granting rights. Use installed version and visible menu state for precise instructions.
 
 Source: README.md; docs/SETTINGS_NAVIGATION_MATRIX.md (older navigation reference; current README takes precedence).
 

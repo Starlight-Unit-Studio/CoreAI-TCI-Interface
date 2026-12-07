@@ -193,3 +193,5 @@ jobs:
       - run: node scripts/image-editor-ui-selftest.cjs
       - run: node scripts/admin-websearch-ui-selftest.cjs
       - run: node scripts/failed-turn-history-ui-selftest.cjs
+      - run: node scripts/ui-language-selftest.cjs
+      - run: node scripts/ui-language-en-ui-selftest.cjs

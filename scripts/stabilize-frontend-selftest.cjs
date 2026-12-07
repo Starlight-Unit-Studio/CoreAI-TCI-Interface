@@ -351,7 +351,8 @@ test('L3', 'the welcome screen ends the research view of the chat it leaves', as
   let closed = 0;
   const ctx = {
     inputEl: {}, window: {}, messagesInner: new El('div'), chatFollow: null, jumpLatest: null, welcomeScreen: null,
-    welcomeError: null, messagesArea: { classList: { add() {} } }, headerSessionName: {},
+    welcomeError: null, messagesArea: { classList: { add() {} } },
+    headerSessionName: { removeAttribute() {}, setAttribute() {} }, // 0.8.82: chat titles are marked translate="no"
     clearTimeout() {}, rememberActiveSession() {}, clearMessageEdit() {}, showSessionInsights() {}, updateWelcomeGreeting() {},
     rotateWelcomeSuggestions() {}, // 0.8.64: the draft chat varies the starter prompts
     setComposerText() {}, updateActivePendingUi() {}, renderSessionList() {}, setStatus() {},

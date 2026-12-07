@@ -514,6 +514,7 @@
     updateWelcomeGreeting();
     rotateWelcomeSuggestions();
     headerSessionName.textContent = 'NEUE VERBINDUNG';
+    headerSessionName.removeAttribute('translate');
     setComposerText('');
     updateActivePendingUi();
     renderSessionList();
@@ -753,6 +754,7 @@
           if (!d.ok) throw new Error(d.error || 'rename_failed');
           s.title = d.title;
           if (isActiveSession(s.id)) headerSessionName.textContent = s.title;
+          if (isActiveSession(s.id)) headerSessionName.setAttribute('translate', 'no'); // a chat title stays as written
           renderSessionList();
         }).catch(function() {
           if (isActiveSession(s.id)) appendMessageEl('system', '\u26a0 Sitzung konnte nicht umbenannt werden.');
@@ -825,7 +827,9 @@
           )) return;
           var proof = window.prompt('Zur Bestätigung LÖSCHEN eingeben:');
           proof = String(proof || '').trim().toLocaleUpperCase('de-DE');
-          if (proof !== 'LÖSCHEN' && proof !== 'LOESCHEN') {
+          // 0.8.82: the word asked for in the language shown counts as well (DELETE in English).
+          var shownWord = window.CoreUIUiLanguage ? String(window.CoreUIUiLanguage.t('LÖSCHEN')).toLocaleUpperCase('de-DE') : 'LÖSCHEN';
+          if (proof !== 'LÖSCHEN' && proof !== 'LOESCHEN' && proof !== shownWord) {
             if (proof !== '') window.alert('Löschung abgebrochen: Bestätigung stimmt nicht.');
             return;
           }
@@ -1117,6 +1121,7 @@
     rememberActiveSession(ses.id);
     if (insights) insights.refresh(ses.id);
     headerSessionName.textContent = ses.title;
+    headerSessionName.setAttribute('translate', 'no'); // 0.8.82: a chat title stays as written
     messagesInner.innerHTML = '';
     state.typingEl = null;
     state.thinkingPanelEl = null;
@@ -2160,6 +2165,7 @@
         notice.className = 'msg-feedback-status';
         notice.setAttribute('role', 'status');
         notice.textContent = (state.assistantName || 'Mara') + ' reagiert…';
+        var noticeStays = false;
         var actions = button.closest('.msg-actions');
         if (actions) actions.appendChild(notice);
         postConsoleAction({
@@ -2172,14 +2178,17 @@
             return loadChatHistory(ses).then(function () { scrollToBottom(); });
           }
           if (outcome.status === 'failed') {
+            noticeStays = true;
             notice.textContent = 'Reaktion nicht moeglich. Bewertung bleibt gespeichert. Erneut tippen zum Wiederholen.';
             return;
           }
           notice.remove();
         }).catch(function () {
+          noticeStays = true;
           notice.textContent = 'Mara konnte noch nicht reagieren. Deine Bewertung ist gespeichert.';
         }).finally(function () {
-          if (!notice.textContent.includes('nicht')) notice.remove();
+          // 0.8.82: decided by what happened, not by the words, which may be shown in another language.
+          if (!noticeStays) notice.remove();
         });
       }
     }).catch(function (error) {

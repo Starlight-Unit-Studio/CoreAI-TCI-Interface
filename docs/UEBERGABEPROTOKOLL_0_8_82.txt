@@ -1,0 +1,37 @@
+COREAI: TCI INTERFACE // ENGLISH CHAT PAGE AND TRANSLATION ENGINE // 07.12.2026
+Source version: 0.8.82; base main: 0.8.81, merge f0ea06e9 (PR #454).
+
+Operator priority: UI translations before Playwright turbo and issue #25; speakers of other languages asked for it by e-mail.
+
+Engine (js/coreui-ui-language.js, rewritten):
+German is the source text. Language files register in window.CoreUIUiLocales (texts, patterns) or through CoreUIUiLanguage.register(lang, locale).
+Lookup: exact text, an uppercase table (key.toUpperCase), signs around a text stripped and kept, then patterns (string or function rule; a function returning undefined falls through). Cache per language, reset at 4000 entries. Surrounding whitespace kept, inner whitespace folded.
+Translated: text nodes, placeholder, title, aria-label; a MutationObserver (childList, subtree, characterData, those attributes) runs only while the shown language is not German. When page code writes new German text, that text becomes the new original, so switching back restores the latest German.
+Skipped with everything inside (SKIP): script, style, noscript, [translate="no"], [data-no-translate], .msg-markdown, user bubbles, Mara bubbles except failed rows and Deep Research cards, thinking, persona names, file names, attachment names except #attachUploadName, suggested replies, session titles, chat switcher names, Deep Research steps/titles/sources/chips, project names/descriptions/pinned names/directory/chat/source titles, locked project chats.
+KEEP_INSIDE (textarea, pre, contenteditable): their own labels are translated, their contents never.
+alert/confirm/prompt are wrapped: the message is translated, a prompt's default text is kept.
+current(): saved choice when supported; auto = browser base language when a file exists, else English if registered, else German. de-AT etc. give German.
+js/coreui-preferences.js asks the engine for the shown language; normalise still accepts de/en/auto.
+
+English file (js/coreui-ui-lang-en.js, new): 1002 texts, 125 patterns; settings and sign-in texts from the old engine moved here. Loaded before the engine on all six pages. Markers // @texts-end and // @patterns-end; generic patterns (count in brackets, "X von Y", " · " parts) stay after @patterns-end.
+
+Text-dependent logic fixed:
+js/console-app.js: feedback notice no longer reads its own text (noticeStays flag); chat delete accepts the shown word (DELETE) besides LÖSCHEN/LOESCHEN; header title of a chat carries translate="no", removed for NEUE VERBINDUNG.
+js/coreui-projects.js: project chat delete accepts the shown word.
+js/coreui-data-controls.js: Delete all chats accepts the shown word; the dialog reads "Type DELETE to confirm." in English (before, English showed DELETE while only LÖSCHEN was accepted).
+
+Still German in English mode (next phases):
+0.8.83 work timeline and server step titles (PHP event titles; JS compares event data, not DOM text).
+0.8.84 Core install, library, update window, image editor details.
+Then project file editor, Settings, Admin Core, login/index/protocols pages; numeric de-DE dates.
+Open question to the operator: which languages besides English are needed. A new language is one file plus a script tag on the six pages.
+
+Tests:
+scripts/ui-language-selftest.cjs rewritten (vm, no browser): engine, capitals, signs, patterns, browser boxes, current(), completeness of every app.html text and attribute (small neutral list), English file (>600 keys, no duplicates, no äöüß in values, pattern shapes), load order on six pages, confirmation words, preflight registration.
+scripts/ui-language-en-ui-selftest.cjs new (Playwright, whole app.html with stand-in server): English chat page, no German visible outside people's words, messages/titles/typed text untouched also while streaming, later texts/labels/changes translated, browser boxes, back to German, fr-FR -> en, de-AT -> de. Mutation checks: removing the bubble skip rules, a dictionary entry or the watcher each fails it.
+Registered in both preflights (file lists and a Playwright block, skip = warn/ok), REQUIRED_TESTS and CI operations-browser (with the offline test).
+Adjusted: settings-tabs-ui-selftest.cjs and voice-samples-ui-selftest.cjs open a German browser (they check German texts; Playwright's default en-US now gets English). stabilize-frontend-selftest.cjs L3 header stand-in got setAttribute/removeAttribute. No assertion removed.
+Local results: all 91 node selftests pass; PHP/Python selftests show only the failures main shows in this container (no Python Playwright, c2pa, MariaDB, posix_spawn). Exact commands in the PR. Full host preflight pending.
+
+No migration, installer, Modelfile, Ollama or PHP change.
+Pending from 0.8.80: the (i) details of the gpt-6-luna "Keine auswertbare Core-Antwort" after updating.

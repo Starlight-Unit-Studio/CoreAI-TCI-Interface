@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.81: operator-specific privacy notice foundation.
+# CoreAI: TCI Interface 0.8.82: English chat page and interface translation engine.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -139,10 +139,12 @@ UI_FILES=(
   js/coreui-reasoning-effort.js
   js/coreui-send-keys.js
   js/coreui-ui-language.js
+  js/coreui-ui-lang-en.js
   api/general_core_controls.php
   database/migrations/027_general_core_controls.sql
   scripts/general-controls-selftest.php
   scripts/ui-language-selftest.cjs
+  scripts/ui-language-en-ui-selftest.cjs
   scripts/settings-navigation-foundation-selftest.cjs
   scripts/settings-tabs-ui-selftest.cjs
   scripts/theme-preferences-selftest.cjs
@@ -2617,6 +2619,18 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
       fi
     else
       warn 'Chat history: failed-run UI test skipped (Playwright for Node.js is not installed).'
+    fi
+    # 0.8.82: the chat page in English; people's words, chat titles and typed text stay as written.
+    if node -e "require('playwright')" >/dev/null 2>&1; then
+      ui_language_en_ui=''
+      if ui_language_en_ui="$(node "$PROJECT_ROOT/scripts/ui-language-en-ui-selftest.cjs" 2>&1)"; then
+        ok 'Interface language: chat page in English, messages and chat titles untouched, later texts and browser boxes translated, German again (browser).'
+      else
+        fail 'Interface language: English chat page UI test failed.'
+        printf '%s\n' "$ui_language_en_ui" | tail -n 5 >&2
+      fi
+    else
+      warn 'Interface language: English chat page UI test skipped (Playwright for Node.js is not installed).'
     fi
     # 0.6.84: Settings > Profil overview (figures, raster, made, tools, insights); needs Playwright for Node.
     if node -e "require('playwright')" >/dev/null 2>&1; then
