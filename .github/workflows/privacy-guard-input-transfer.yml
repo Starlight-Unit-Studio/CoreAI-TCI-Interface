@@ -1,0 +1,28 @@
+name: Transfer exact privacy guard inputs
+on:
+  push:
+    branches: [verify/privacy-452-offline-inputs]
+permissions:
+  contents: read
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b39d39ec0deb34687d1a2d15289311d90dcaf45f
+          persist-credentials: false
+      - name: Archive unmodified guard inputs
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "b39d39ec0deb34687d1a2d15289311d90dcaf45f"
+          git archive --format=tar.gz --output=privacy-452-offline-inputs.tar.gz HEAD VERSION index.html login.html app.html settings.html protocols.html admin/index.html README.md CHANGELOG.md docs/changelogs-txt/INDEX.txt js/console-gate.js scripts/branding-license-selftest.py scripts/preflight.sh scripts/preflight-native.sh docs/changelogs-txt/CHANGELOG_0_8_81.txt docs/UEBERGABEPROTOKOLL_0_8_81.txt scripts/version-merge-check.py api/privacy_notice.php api/privacy_notice_view.php scripts/privacy-notice-selftest.php
+          sha256sum privacy-452-offline-inputs.tar.gz > privacy-452-offline-inputs.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: privacy-452-offline-inputs
+          path: |
+            privacy-452-offline-inputs.tar.gz
+            privacy-452-offline-inputs.sha256
+          retention-days: 1
+          if-no-files-found: error
