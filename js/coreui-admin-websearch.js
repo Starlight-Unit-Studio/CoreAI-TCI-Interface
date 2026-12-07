@@ -20,11 +20,12 @@
     websearch_key_rejected: 'Der Dienst hat den Schlüssel abgelehnt. Bitte den Schlüssel prüfen.',
     websearch_key_unreadable: 'Der gespeicherte Schlüssel ist nicht mehr lesbar (Datenbank-Passwort des Servers geändert?). Bitte neu eingeben.',
     websearch_paygo_enabled: 'In diesem Tavily-Konto ist Pay-as-you-go eingeschaltet. CoreAI nutzt nur Konten ohne Bezahloption; der Schlüssel wird nicht verwendet.',
-    websearch_check_failed: 'Der Dienst war für die Prüfung nicht erreichbar. Nichts wurde geändert; bitte später erneut versuchen.',
+    websearch_check_failed: 'Die Prüfung ist fehlgeschlagen; der Schlüssel bleibt gespeichert. Bitte später erneut versuchen.',
     websearch_cap_invalid: 'Die Grenze muss eine ganze Zahl zwischen 1 und 1000 sein.',
     websearch_cap: 'Die Grenze ist erreicht; CoreAI fragt den Dienst gerade nicht.',
     websearch_paused_key: 'Der Dienst hat den Schlüssel abgelehnt. Bitte einen neuen Schlüssel speichern.',
-    websearch_paused_limit: 'Der Dienst meldet sein Monatslimit; CoreAI pausiert ihn.',
+    websearch_paused_limit: 'Der Dienst meldet, dass das kostenlose Kontingent des Kontos aufgebraucht ist; CoreAI pausiert ihn.',
+    websearch_payment_required: 'Der Dienst verlangt eine Bezahlung (HTTP 402): das Konto hat kein kostenloses Kontingent für die Websuche (mehr). CoreAI bezahlt nie und fragt den Dienst erst nach 24 Stunden wieder.',
     websearch_paused_rate: 'Der Dienst meldet zu viele Anfragen; CoreAI pausiert ihn kurz.',
     websearch_paused_paygo: 'Pay-as-you-go ist eingeschaltet; CoreAI nutzt diesen Schlüssel nicht.',
     websearch_provider_invalid: 'Unbekannter Dienst.',
@@ -117,7 +118,7 @@
     if (s.blocked === 'paused_key') return { text: NAMES[p] + ' hat den Schlüssel abgelehnt. Bitte einen neuen Schlüssel speichern.', kind: 'warn' };
     if (!s.enabled) return { text: 'Schlüssel gespeichert, ausgeschaltet. ' + usage + '. ' + account, kind: 'off' };
     if (s.blocked === 'cap') return { text: 'Grenze erreicht: ' + usage + '. CoreAI fragt ' + (p === 'tavily' ? 'Tavily' : 'die Ollama-Websuche') + ' erst wieder, wenn ältere Anfragen herausfallen. ' + account, kind: 'warn' };
-    if (s.blocked === 'paused_limit') return { text: NAMES[p] + ' meldet das Monatslimit des Kontos. Pause bis ' + when(s.paused_until) + '. ' + usage + '. ' + account, kind: 'warn' };
+    if (s.blocked === 'paused_limit') return { text: NAMES[p] + ' meldet, dass das kostenlose Kontingent des Kontos aufgebraucht ist. Pause bis ' + when(s.paused_until) + '. ' + usage + '. ' + account, kind: 'warn' };
     if (s.blocked === 'paused_rate') return { text: NAMES[p] + ' meldet zu viele Anfragen. Pause bis ' + when(s.paused_until) + '. ' + usage + '.', kind: 'warn' };
     return { text: 'Aktiv: ' + usage + '. ' + account, kind: 'ready' };
   }
@@ -146,9 +147,31 @@
     });
   }
 
+  // Why a check failed, from the server's HTTP status or transport error (never the key).
+  function reason(detail) {
+    var d = String(detail || '');
+    var http = /^http_(\d{3})$/.exec(d);
+    if (http) return 'Antwort des Dienstes: HTTP ' + http[1] + (Number(http[1]) >= 500 ? ' (Störung beim Dienst)' : (http[1] === '402' ? ' (Zahlung erforderlich)' : '')) + '.';
+    if (d === 'curl_28') return 'Grund: keine Antwort innerhalb der Wartezeit.';
+    if (d === 'curl_6') return 'Grund: der Servername ließ sich nicht auflösen (DNS).';
+    if (d === 'curl_7') return 'Grund: keine Verbindung zum Server.';
+    if (/^curl_(35|51|58|60)$/.test(d)) return 'Grund: die TLS-Verbindung ist fehlgeschlagen.';
+    var curl = /^curl_(\d{1,3})$/.exec(d);
+    if (curl) return 'Grund: Verbindungsfehler (curl ' + curl[1] + ').';
+    if (d === 'empty' || d === 'unreadable') return 'Grund: keine lesbare Antwort.';
+    if (d === 'transport') return 'Grund: PHP kann keine HTTPS-Anfrage senden (curl fehlt).';
+    return '';
+  }
+
   function testDone(p, data) {
     var t = data.test || {};
-    if (!t.ok) return { text: ERRORS[t.error] || ('Prüfung fehlgeschlagen: ' + (t.error || 'unbekannt')), kind: 'error' };
+    if (!t.ok) {
+      // The reason only where the message itself does not already say it.
+      var text = [ERRORS[t.error] || ('Prüfung fehlgeschlagen: ' + (t.error || 'unbekannt')), t.error === 'websearch_check_failed' ? reason(t.detail) : ''];
+      if (p === 'ollama' && t.counted) text.push('Die Anfrage wurde gezählt.');
+      if (p === 'tavily') text.push('Die Prüfung hat keinen Credit gekostet.');
+      return { text: text.filter(Boolean).join(' '), kind: 'error' };
+    }
     if (p === 'tavily') {
       return { text: 'Schlüssel gültig. ' + accountLine(t.account) + ' Die Prüfung hat keinen Credit gekostet.', kind: 'ok' };
     }

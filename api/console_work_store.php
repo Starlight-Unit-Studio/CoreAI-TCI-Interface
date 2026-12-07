@@ -265,6 +265,45 @@ function coreui_work_map_for_responses(PDO $pdo, int $uid, string $sessionId, ar
   return $map;
 }
 
+/**
+ * 0.8.80: a turn whose run failed before an answer was saved kept its work steps only in the live view; a
+ * reload showed the question alone, and the diagnostics of "Keine auswertbare Core-Antwort" were out of
+ * reach. For the listed turns (already authorized by console_messages.php) without any saved answer: the
+ * latest failed or broken-off run and its steps. Read only; nothing is retried or changed.
+ */
+function coreui_work_failed_turns(PDO $pdo, int $uid, string $sessionId, array $turnIds): array {
+  $ids = array_values(array_unique(array_filter(array_map('intval', $turnIds), static fn(int $id): bool => $id > 0)));
+  if ($uid <= 0 || $sessionId === '' || !$ids || !coreui_work_schema_ready($pdo)) return [];
+  $ids = array_slice($ids, 0, 100);
+  $placeholder = implode(',', array_fill(0, count($ids), '?'));
+  $runs = $pdo->prepare('SELECT r.turn_id,r.run_key,r.status,r.error_code,UNIX_TIMESTAMP(r.finished_at) AS finished_unix'
+    . ' FROM stu_console_agent_runs r WHERE r.user_id=? AND r.session_id=? AND r.turn_id IN (' . $placeholder . ')'
+    . " AND r.status IN ('failed','interrupted') AND r.response_message_id IS NULL AND NOT EXISTS (SELECT 1 FROM stu_chat_messages m"
+    . " WHERE m.user_id=r.user_id AND m.session_id=r.session_id AND m.reply_to_id=r.turn_id AND m.channel='console'"
+    . ' AND m.deleted_at IS NULL) ORDER BY r.turn_id ASC, r.finished_at ASC, r.created_at ASC');
+  $runs->execute(array_merge([$uid, $sessionId], $ids));
+  $latest = [];
+  foreach ($runs->fetchAll(PDO::FETCH_ASSOC) ?: [] as $run) $latest[(int)$run['turn_id']] = $run;
+  $map = [];
+  $events = $pdo->prepare('SELECT id,kind,state,title,details_json,UNIX_TIMESTAMP(created_at) AS unix_time'
+    . ' FROM stu_console_work_events WHERE user_id=? AND session_id=? AND turn_id=? AND BINARY run_key=BINARY ?'
+    . ' AND response_message_id IS NULL ORDER BY id ASC LIMIT 150');
+  foreach ($latest as $turnId => $run) {
+    $events->execute([$uid, $sessionId, $turnId, (string)$run['run_key']]);
+    $steps = array_map('coreui_work_public_event', $events->fetchAll(PDO::FETCH_ASSOC) ?: []);
+    if ($steps === []) continue;
+    $code = (string)($run['error_code'] ?? '');
+    $finished = (int)($run['finished_unix'] ?? 0);
+    $map[$turnId] = [
+      'status'=>(string)$run['status'] === 'interrupted' ? 'interrupted' : 'failed',
+      'error_code'=>preg_match('/^[a-z0-9_]{1,64}$/D', $code) ? $code : 'failed',
+      'finished_at'=>$finished > 0 ? gmdate('c', $finished) : null,
+      'work_events'=>$steps,
+    ];
+  }
+  return $map;
+}
+
 /** Active-run work steps: safely scoped by account, session, turn and run key. */
 function coreui_work_active_events(PDO $pdo, int $uid, string $sessionId,
                                    int $turnId, string $runKey): array {

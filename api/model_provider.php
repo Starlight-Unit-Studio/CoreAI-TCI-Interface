@@ -364,8 +364,11 @@ function coreui_provider_decode(string $raw, string $key = ''): string {
   if ($choice === null) return (string)json_encode(['error'=>'Die externe API hat keine Antwort geliefert.'], JSON_UNESCAPED_UNICODE);
   $message = is_array($choice['message'] ?? null) ? $choice['message'] : [];
   $usage = is_array($json['usage'] ?? null) ? $json['usage'] : [];
+  // 0.8.80: an OpenAI refusal (content null, text in 'refusal') is the Core's answer.
+  $content = coreui_provider_text($message['content'] ?? null);
+  if ($content === '') $content = coreui_provider_text($message['refusal'] ?? null);
   return (string)json_encode([
-    'message' => ['role'=>'assistant', 'content'=>coreui_provider_text($message['content'] ?? null),
+    'message' => ['role'=>'assistant', 'content'=>$content,
       'thinking'=>coreui_provider_reasoning($message)],
     'done' => true,
     'done_reason' => coreui_provider_done_reason(is_string($choice['finish_reason'] ?? null) ? $choice['finish_reason'] : 'stop'),
@@ -435,7 +438,9 @@ function coreui_provider_stream_translator(string $key = ''): array {
     foreach ((array)($json['choices'] ?? []) as $choice) {
       if (!is_array($choice)) continue;
       $delta = is_array($choice['delta'] ?? null) ? $choice['delta'] : (is_array($choice['message'] ?? null) ? $choice['message'] : []);
+      // 0.8.80: an OpenAI refusal arrives in 'refusal' with no content; it is the Core's answer, not an empty one.
       $content = coreui_provider_text($delta['content'] ?? null);
+      if ($content === '') $content = coreui_provider_text($delta['refusal'] ?? null);
       $thinking = coreui_provider_reasoning($delta);
       if ($content !== '' || $thinking !== '') {
         $message = ['role'=>'assistant'];

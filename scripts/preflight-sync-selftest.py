@@ -59,6 +59,7 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     "scripts/web-search-providers-selftest.php",
     "scripts/web-search-providers-selftest.py",
     "scripts/admin-websearch-ui-selftest.cjs",
+    "scripts/failed-turn-history-ui-selftest.cjs",
 )
 RULE_FILES = ("AGENTS.md", "CLAUDE.md", "docs/VERSIONING_POLICY.md")
 

@@ -134,6 +134,17 @@ try {
   error_log('[CoreUI] Agent-run history unavailable: ' . get_class($eAgent));
 }
 
+// 0.8.80: a question whose run failed or broke off before any answer was saved shows that run's steps again
+// after a reload (after the reconcile above, so a run that lost its worker counts as broken off).
+$failedTurnMap = [];
+try {
+  if ($messageIds !== [] && coreui_agent_run_schema_ready($pdo)) {
+    $failedTurnMap = coreui_work_failed_turns($pdo, (int)$uid, $sessionId, $messageIds);
+  }
+} catch (Throwable $eFailed) {
+  error_log('[CoreUI] Failed-turn history unavailable: ' . get_class($eFailed));
+}
+
 // A history reload can recover the CURRENT server-owned process without
 // opening another model stream or creating a duplicate assistant response.
 $activeRun = null;
@@ -196,6 +207,7 @@ foreach ($rows as &$row) {
   $row['feedback'] = $isEmber ? ($feedbackMap[$id] ?? null) : null;
   $row['generation'] = $isEmber ? ($generationMap[$id] ?? null) : null;
   $row['agent_run'] = $isEmber ? ($agentRunMap[$id] ?? null) : null;
+  $row['failed_run'] = !$isEmber ? ($failedTurnMap[$id] ?? null) : null;
 
   $attachments = $attachmentMap[$id] ?? [];
   $fileUuid = trim((string)($row['file_uuid'] ?? ''));

@@ -192,3 +192,4 @@ jobs:
       - run: node scripts/composer-menu-ui-selftest.cjs
       - run: node scripts/image-editor-ui-selftest.cjs
       - run: node scripts/admin-websearch-ui-selftest.cjs
+      - run: node scripts/failed-turn-history-ui-selftest.cjs

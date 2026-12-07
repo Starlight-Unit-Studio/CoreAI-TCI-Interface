@@ -1196,7 +1196,62 @@
       appendMessageEl('system', text);
     } else {
       appendMessageEl('user', stripEmberPrefix(text), state.userDisplayName || m.character_name || state.charName, null, m.attachments || m.attachment || null, m.created_at, m);
+      appendFailedTurnEl(m);
     }
+  }
+
+  // 0.8.80: the text of a turn that ended without a saved answer, live and after a reload. A plain chat has
+  // no project order; the old text named one in every chat.
+  function failedReplyText(sessionId, events, status) {
+    var failedSession = sessionById(sessionId);
+    var projectRun = !!(failedSession && failedSession.project_id) || (events || []).some(function (event) {
+      return /^Projekt/.test(String(event && event.title || ''));
+    });
+    if (status === 'interrupted') {
+      return '⚠ Der Lauf wurde unterbrochen, bevor Mara eine Antwort speichern konnte. '
+        + (projectRun ? 'Bereits gesicherte Dateien bleiben erhalten.' : 'Der Grund steht im Arbeitsweg darüber.');
+    }
+    return projectRun
+      ? '⚠ Mara konnte keine Antwort speichern. Der Projektauftrag ist nicht abgeschlossen. Bereits gesicherte Dateien bleiben erhalten.'
+      : '⚠ Mara konnte keine Antwort speichern. Der Grund steht im Arbeitsweg darüber.';
+  }
+
+  // 0.8.80: a question whose run failed before an answer was saved showed nothing after a reload; its
+  // work steps (with the diagnostics behind the (i)) and the failure text come back below it.
+  function appendFailedTurnEl(record) {
+    var run = record && record.failed_run;
+    if (!run || !Array.isArray(run.work_events) || run.work_events.length === 0) return null;
+    var sessionId = String(record.session_id || state.activeSessionId || '');
+    if (Number(state.pendingBySession[sessionId]) === Number(record.id)) return null;
+    var row = document.createElement('div');
+    row.className = 'msg-row ember is-failed';
+    row.setAttribute('data-failed-turn', String(Number(record.id) || 0));
+    var avatar = document.createElement('div');
+    avatar.className = 'msg-avatar';
+    applyMessageAvatar(avatar, 'ember', state.assistantName || 'Mara');
+    row.appendChild(avatar);
+    var content = document.createElement('div');
+    content.className = 'msg-content';
+    content.appendChild(buildTciMessageHeading());
+    if (window.CoreUIWorkEvents) {
+      var timeline = window.CoreUIWorkEvents.create({events: run.work_events});
+      if (timeline) content.appendChild(timeline);
+    }
+    var bubble = document.createElement('div');
+    bubble.className = 'msg-bubble';
+    bubble.textContent = failedReplyText(sessionId, run.work_events, run.status);
+    content.appendChild(bubble);
+    var timeEl = document.createElement('div');
+    timeEl.className = 'msg-time';
+    var when = new Date(run.finished_at || record.created_at || Date.now());
+    if (Number.isNaN(when.getTime())) when = new Date();
+    timeEl.textContent = when.toLocaleTimeString('de-DE', {hour:'2-digit', minute:'2-digit'})
+      + ', ' + when.toLocaleDateString('de-DE', {day:'2-digit', month:'2-digit', year:'2-digit'});
+    content.appendChild(timeEl);
+    row.setAttribute('data-time', when.toISOString());
+    row.appendChild(content);
+    messagesInner.appendChild(row);
+    return row;
   }
 
   function isContinuationRecord(record) {
@@ -3962,6 +4017,14 @@
     // timeline, so freeze the verified work events and remove the ticker.
     if (emberId <= 0 && browseJobId <= 0) {
       delete state.liveWorkEventsBySession[sessionId];
+      // 0.8.80: the question keeps its failed run, so a redraw of the chat shows it as a reload does.
+      var failedQuestion = (state.messageCacheBySession[sessionId] || []).find(function (row) {
+        return Number(row.id) === Number(userMsgId) && !isEmberMsg(row);
+      });
+      if (failedQuestion && savedWork.length) {
+        failedQuestion.failed_run = {status: 'failed', error_code: 'empty_response',
+          finished_at: new Date().toISOString(), work_events: savedWork};
+      }
       if (isActiveSession(sessionId) && state.typingEl) {
         var failedRow = state.typingEl;
         var failedContent = failedRow.querySelector('.msg-content');
@@ -3975,7 +4038,7 @@
         }
         var failedBubble = failedRow.querySelector('.msg-bubble');
         if (failedBubble) {
-          failedBubble.textContent = '⚠ Mara konnte keine Antwort speichern. Der Projektauftrag ist nicht abgeschlossen. Bereits gesicherte Dateien bleiben erhalten.';
+          failedBubble.textContent = failedReplyText(sessionId, savedWork, 'failed');
         }
         failedRow.classList.add('is-failed');
         state.typingEl = null;

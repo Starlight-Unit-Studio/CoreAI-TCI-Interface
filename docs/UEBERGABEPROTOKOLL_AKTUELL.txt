@@ -1,4 +1,14 @@
 COREAI: TCI INTERFACE // CURRENT WORK STATUS 07.12.2026
+Source version: 0.8.80; base main: 0.8.79 (PR #450).
+Two host preflight test fixtures repaired (python-input, stabilize-frontend).
+Free fallback checks name their failure reason; Ollama check waits 20 s.
+Ollama answered HTTP 402 (no free web search allowance); 402 now pauses 24 h.
+Empty external answers: refusals read, plain-chat failure text, one RAG-Lite note.
+Failed runs without an answer stay visible after a reload (steps and diagnostics).
+Record: docs/UEBERGABEPROTOKOLL_0_8_80.txt.
+Next: UI translations, then Playwright turbo and issue #25.
+--- PREVIOUS STATE ---
+COREAI: TCI INTERFACE // CURRENT WORK STATUS 07.12.2026
 Source version: 0.8.79; base main: 0.8.78 (PR #449).
 Optional free fallback web search after SearXNG and before Wikipedia: Tavily
 free plan and Ollama web search, owner-only keys, hard 31-day limits counted
