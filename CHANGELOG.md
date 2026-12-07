@@ -1,5 +1,12 @@
 # CoreAI: TCI Interface
 
+## 0.8.80 - Preflight test fixtures repaired, search fallback checks name their reason
+
+- Repair two host preflight self-tests that failed since earlier releases while the product code was correct: scripts/python-input-selftest.py now gives its temporary project root the VERSION file that the worker's output finaliser reads since 0.8.78, and scripts/stabilize-frontend-selftest.cjs provides rotateWelcomeSuggestions, which the draft chat calls since 0.8.64. No assertion was removed.
+- Free fallback search: when Check connection fails, Admin Core names the reason (the service's HTTP status, no answer in time, a DNS, connection or TLS error) and says whether the request was counted. The previous text claimed that nothing changed although an Ollama check counts. Only a plain code leaves the server, never the key.
+- The Ollama check waits up to 20 seconds instead of 12, because a web search with page content can take longer than a Tavily usage query.
+- Tests: the PHP provider test covers the reasons, the counted flag, the 20-second wait and that no key appears in a failed answer; the browser test checks the exact texts for HTTP 502 and a timeout.
+
 ## 0.8.79 - Free fallback web search with hard limits (Tavily free plan, Ollama web search)
 
 - Add two optional free fallbacks after SearXNG and before Wikipedia: Tavily with its free plan and Ollama's web search with the API key of a free ollama.com account. Chat web search, Browser Research and Deep Research ask Tavily first, then Ollama, when SearXNG finds nothing, is refused or cannot be reached. Both are off until the owner saves a key and switches them on.

@@ -1,0 +1,15 @@
+COREAI: TCI INTERFACE // PREFLIGHT FIXTURES AND FALLBACK DIAGNOSIS // 07.12.2026
+Source version: 0.8.80; base main: 0.8.79, merge 80e75f13 (PR #450).
+
+Operator report after 0.8.79 on the host:
+Preflight stopped early with one issue: "Python input-file self-test failed". Tavily check OK (plan Researcher, no pay-as-you-go). Ollama check: "Der Dienst war für die Prüfung nicht erreichbar", counter at 5 of 300.
+
+Fixed:
+scripts/python-input-selftest.py: the test points PROJECT_ROOT at a temp directory without VERSION; tools/content_origin/artifacts.py finalizer (0.8.78) reads VERSION. Fixture now copies VERSION. Product code unchanged.
+scripts/stabilize-frontend-selftest.cjs L3: showDraftChat() calls rotateWelcomeSuggestions() since 0.8.64; the test context lacked the stub. Added. Would have been the next host preflight failure.
+Admin Core > Betrieb > Kostenlose Ausweichsuche: failed checks return 'detail' (http_N, curl_N, empty, transport, unreadable, error) and 'counted' for Ollama; UI explains them in German. Ollama check timeout 20 s (was 12). The old text "Nichts wurde geändert" was wrong for Ollama (a check counts).
+
+Open:
+The Ollama root cause is not known yet. Next step on the host: update, run Check connection again and read the reason, or look for websearch_fallback_failed in logs/stu_error.log (status and curl error, no key). Fix accordingly.
+Exact local/CI command results are recorded in the PR. Full host preflight pending.
+Then: UI language translations (operator priority, requests from speakers of other languages), before Playwright turbo and issue #25.

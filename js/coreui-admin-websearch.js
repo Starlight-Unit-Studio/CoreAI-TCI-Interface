@@ -20,7 +20,7 @@
     websearch_key_rejected: 'Der Dienst hat den Schlüssel abgelehnt. Bitte den Schlüssel prüfen.',
     websearch_key_unreadable: 'Der gespeicherte Schlüssel ist nicht mehr lesbar (Datenbank-Passwort des Servers geändert?). Bitte neu eingeben.',
     websearch_paygo_enabled: 'In diesem Tavily-Konto ist Pay-as-you-go eingeschaltet. CoreAI nutzt nur Konten ohne Bezahloption; der Schlüssel wird nicht verwendet.',
-    websearch_check_failed: 'Der Dienst war für die Prüfung nicht erreichbar. Nichts wurde geändert; bitte später erneut versuchen.',
+    websearch_check_failed: 'Die Prüfung ist fehlgeschlagen; der Schlüssel bleibt gespeichert. Bitte später erneut versuchen.',
     websearch_cap_invalid: 'Die Grenze muss eine ganze Zahl zwischen 1 und 1000 sein.',
     websearch_cap: 'Die Grenze ist erreicht; CoreAI fragt den Dienst gerade nicht.',
     websearch_paused_key: 'Der Dienst hat den Schlüssel abgelehnt. Bitte einen neuen Schlüssel speichern.',
@@ -146,9 +146,30 @@
     });
   }
 
+  // Why a check failed, from the server's HTTP status or transport error (never the key).
+  function reason(detail) {
+    var d = String(detail || '');
+    var http = /^http_(\d{3})$/.exec(d);
+    if (http) return 'Antwort des Dienstes: HTTP ' + http[1] + (Number(http[1]) >= 500 ? ' (Störung beim Dienst)' : '') + '.';
+    if (d === 'curl_28') return 'Grund: keine Antwort innerhalb der Wartezeit.';
+    if (d === 'curl_6') return 'Grund: der Servername ließ sich nicht auflösen (DNS).';
+    if (d === 'curl_7') return 'Grund: keine Verbindung zum Server.';
+    if (/^curl_(35|51|58|60)$/.test(d)) return 'Grund: die TLS-Verbindung ist fehlgeschlagen.';
+    var curl = /^curl_(\d{1,3})$/.exec(d);
+    if (curl) return 'Grund: Verbindungsfehler (curl ' + curl[1] + ').';
+    if (d === 'empty' || d === 'unreadable') return 'Grund: keine lesbare Antwort.';
+    if (d === 'transport') return 'Grund: PHP kann keine HTTPS-Anfrage senden (curl fehlt).';
+    return '';
+  }
+
   function testDone(p, data) {
     var t = data.test || {};
-    if (!t.ok) return { text: ERRORS[t.error] || ('Prüfung fehlgeschlagen: ' + (t.error || 'unbekannt')), kind: 'error' };
+    if (!t.ok) {
+      var text = [ERRORS[t.error] || ('Prüfung fehlgeschlagen: ' + (t.error || 'unbekannt')), reason(t.detail)];
+      if (p === 'ollama' && t.counted) text.push('Die Anfrage wurde gezählt.');
+      if (p === 'tavily') text.push('Die Prüfung hat keinen Credit gekostet.');
+      return { text: text.filter(Boolean).join(' '), kind: 'error' };
+    }
     if (p === 'tavily') {
       return { text: 'Schlüssel gültig. ' + accountLine(t.account) + ' Die Prüfung hat keinen Credit gekostet.', kind: 'ok' };
     }

@@ -419,7 +419,9 @@ function coreui_websearch_ask(PDO $pdo, string $provider, string $key, int $cap,
     stu__log_error(['type' => 'websearch_fallback_failed', 'provider' => $provider, 'status' => $status,
       'error' => (string)($answer['error'] ?? ''), 'pause' => $pause]);
   }
-  return ['rows' => [], 'outcome' => $status > 0 ? 'http_' . $status : 'error'];
+  $detail = $status > 0 ? 'http_' . $status : (preg_match('~^(curl_\d{1,3}|empty|transport)$~D', (string)($answer['error'] ?? '')) === 1
+    ? (string)$answer['error'] : 'error');
+  return ['rows' => [], 'outcome' => $status > 0 ? 'http_' . $status : 'error', 'detail' => $detail];
 }
 
 /**
@@ -462,7 +464,11 @@ function coreui_websearch_tavily_account(string $key, int $timeout = 10): array 
   $status = (int)($answer['status'] ?? 0);
   if ($status === 401 || $status === 403) return ['ok' => false, 'error' => 'websearch_key_rejected'];
   $json = $answer['json'] ?? null;
-  if ($status < 200 || $status >= 300 || !is_array($json)) return ['ok' => false, 'error' => 'websearch_check_failed', 'status' => $status];
+  if ($status < 200 || $status >= 300 || !is_array($json)) {
+    $detail = $status >= 200 && $status < 300 ? 'unreadable' : ($status > 0 ? 'http_' . $status
+      : (preg_match('~^(curl_\d{1,3}|empty|transport)$~D', (string)($answer['error'] ?? '')) === 1 ? (string)$answer['error'] : 'error'));
+    return ['ok' => false, 'error' => 'websearch_check_failed', 'status' => $status, 'detail' => $detail];
+  }
   $account = is_array($json['account'] ?? null) ? $json['account'] : [];
   $keyInfo = is_array($json['key'] ?? null) ? $json['key'] : [];
   $num = static fn($v): ?int => is_numeric($v) ? max(0, (int)$v) : null;
@@ -556,7 +562,7 @@ function coreui_websearch_admin_test(PDO $pdo, string $provider): array {
     $check = coreui_websearch_tavily_account($key['key']);
     if (empty($check['ok'])) {
       if (($check['error'] ?? '') === 'websearch_key_rejected') coreui_websearch_pause($pdo, $provider, 'key', coreui_websearch_now());
-      return ['ok' => false, 'error' => (string)$check['error']];
+      return ['ok' => false, 'error' => (string)$check['error'], 'detail' => (string)($check['detail'] ?? '')];
     }
     unset($check['ok']);
     coreui_websearch_config_put($pdo, $provider, ['enabled' => $config['enabled'], 'cap' => $config['cap'], 'account' => $check]);
@@ -568,12 +574,14 @@ function coreui_websearch_admin_test(PDO $pdo, string $provider): array {
     if (in_array(coreui_websearch_usage($pdo, $provider)['pause'], ['key', 'paygo'], true)) coreui_websearch_clear_pause($pdo, $provider);
     return ['ok' => true, 'account' => $check];
   }
-  $asked = coreui_websearch_ask($pdo, $provider, $key['key'], $config['cap'], 'CoreAI TCI Interface', 3, 12);
+  $asked = coreui_websearch_ask($pdo, $provider, $key['key'], $config['cap'], 'CoreAI TCI Interface', 3, 20);
   if ($asked['outcome'] === 'ok' || $asked['outcome'] === 'empty') {
     if (coreui_websearch_usage($pdo, $provider)['pause'] === 'key') coreui_websearch_clear_pause($pdo, $provider);
     return ['ok' => true, 'results' => count($asked['rows'])];
   }
+  // 'counted': the request went out and counts against the limit; 'detail': HTTP status or transport error.
+  $sent = isset($asked['detail']);
   return ['ok' => false, 'error' => $asked['outcome'] === 'http_401' || $asked['outcome'] === 'http_403'
     ? 'websearch_key_rejected' : (str_starts_with($asked['outcome'], 'paused_') || $asked['outcome'] === 'cap'
-      ? 'websearch_' . $asked['outcome'] : 'websearch_check_failed')];
+      ? 'websearch_' . $asked['outcome'] : 'websearch_check_failed'), 'counted' => $sent, 'detail' => (string)($asked['detail'] ?? '')];
 }

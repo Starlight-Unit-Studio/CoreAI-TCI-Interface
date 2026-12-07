@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.79: free fallback web search (Tavily free plan, Ollama web search) with hard limits.
+# CoreAI: TCI Interface 0.8.80: preflight test fixtures repaired, search fallback checks name their reason.
 set -Eeuo pipefail
 IFS=$'\n\t'
 

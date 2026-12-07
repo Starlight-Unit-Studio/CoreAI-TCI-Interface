@@ -37,6 +37,8 @@ class InputTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
+        # A real project root carries VERSION; since 0.8.78 the worker's output finaliser reads it.
+        (self.root / 'VERSION').write_text((ROOT / 'VERSION').read_text())
         self.media = self.root / 'var/console_media'
         self.media.mkdir(parents=True)
         self.source = self.media / (UUID + '.zip')

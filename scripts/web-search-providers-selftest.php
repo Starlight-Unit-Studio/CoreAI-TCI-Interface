@@ -102,7 +102,7 @@ $http = [];
 $answers = [];
 $GLOBALS['COREUI_WEBSEARCH_TRANSPORT'] = static function (string $method, string $url, string $key, ?array $body, int $timeout) {
   global $http, $answers;
-  $http[] = ['method' => $method, 'url' => $url, 'key' => $key, 'body' => $body];
+  $http[] = ['method' => $method, 'url' => $url, 'key' => $key, 'body' => $body, 'timeout' => $timeout];
   $answer = array_shift($answers[$url]);
   return $answer ?? ['status' => 0, 'json' => null, 'retry_after' => 0, 'error' => 'no answer scripted'];
 };
@@ -283,6 +283,28 @@ $answers[$OLLAMA] = [$hits('Test')];
 $test = coreui_websearch_admin_test($pdo, 'ollama');
 p_test($test === ['ok' => true, 'results' => 1] && coreui_websearch_used(coreui_websearch_usage($pdo, 'ollama'), $now) === 1,
   'Ollama test: one counted search');
+p_test(end($http)['timeout'] === 20, 'Ollama test waits the longest allowed time (20 s)');
+// 0.8.80: a failed check names its reason (HTTP status or transport error), says it counted, never carries the key.
+$answers[$OLLAMA] = [['status' => 502, 'json' => null, 'retry_after' => 0, 'error' => '']];
+$test = coreui_websearch_admin_test($pdo, 'ollama');
+p_test($test === ['ok' => false, 'error' => 'websearch_check_failed', 'counted' => true, 'detail' => 'http_502']
+  && coreui_websearch_used(coreui_websearch_usage($pdo, 'ollama'), $now) === 2, 'Ollama test HTTP 502: reason, counted');
+$answers[$OLLAMA] = [['status' => 0, 'json' => null, 'retry_after' => 0, 'error' => 'curl_28']];
+$test = coreui_websearch_admin_test($pdo, 'ollama');
+p_test($test['detail'] === 'curl_28' && $test['counted'] === true && !str_contains((string)json_encode($test), OLLAMA_KEY),
+  'Ollama test timeout: curl_28, no key in the answer');
+$answers[$OLLAMA] = [['status' => 0, 'json' => null, 'retry_after' => 0, 'error' => "odd <b>text</b>\n"]];
+p_test(coreui_websearch_admin_test($pdo, 'ollama')['detail'] === 'error', 'an unknown transport error is reported as a plain code');
+coreui_websearch_pause($pdo, 'ollama', 'rate', $now, 60);
+$before = count($http);
+$test = coreui_websearch_admin_test($pdo, 'ollama');
+p_test($test['error'] === 'websearch_paused_rate' && $test['counted'] === false && $test['detail'] === '' && count($http) === $before,
+  'a paused Ollama check sends nothing and does not claim a counted request');
+coreui_websearch_clear_pause($pdo, 'ollama');
+$answers[$USAGE] = [['status' => 503, 'json' => null, 'retry_after' => 0, 'error' => '']];
+$test = coreui_websearch_admin_test($pdo, 'tavily');
+p_test($test === ['ok' => false, 'error' => 'websearch_check_failed', 'detail' => 'http_503']
+  && coreui_websearch_used(coreui_websearch_usage($pdo, 'tavily'), $now) === 1, 'Tavily /usage HTTP 503: reason, no count');
 coreui_websearch_db_put($pdo, 'websearch_ollama_key', 's1:' . base64_encode(random_bytes(60)));
 p_test(coreui_websearch_admin_state($pdo)['ollama']['key_unreadable'] === true && !isset(coreui_websearch_active($pdo)['ollama']),
   'unreadable key: not used, Admin Core says so');
