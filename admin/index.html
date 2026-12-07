@@ -5,15 +5,15 @@
   <meta http-equiv="Content-Language" content="de-DE" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#f0f4fa" />
-  <meta name="application-version" content="0.8.78" />
+  <meta name="application-version" content="0.8.79" />
   <meta name="application-name" content="CoreAI: TCI Interface" />
   <meta name="robots" content="noindex,nofollow" />
   <title>CoreAI: TCI Interface - Admin Core</title>
   <link rel="stylesheet" href="../css/console.css?v=1066775394026101937777231" />
-  <link rel="stylesheet" href="../css/settings.css?v=1033480210935940462414332" />
+  <link rel="stylesheet" href="../css/settings.css?v=0591566112003292768510103" />
   <link rel="stylesheet" href="../css/coreui-theme.css?v=0827871183944049859859030" />
   <link rel="stylesheet" href="../css/coreui-settings-theme.css?v=1142906450847234350551167" />
-  <script src="../js/console-gate.js?v=1030146162588365301059786"></script>
+  <script src="../js/console-gate.js?v=0145306642464707400555641"></script>
   <script src="../js/coreui-preferences.js?v=1098190863602852320697527"></script>
   <script src="../js/coreui-ui-language.js?v=0159195983458894218770691"></script>
   <link rel="stylesheet" href="../css/coreui-softglass.css?v=0264144380348717879683032" />
@@ -65,7 +65,7 @@
       <div class="settings-title-block"><span class="settings-rune" aria-hidden="true">⌬</span>
         <div><div class="settings-kicker">TERRANISCHE SYSTEMKONFIGURATION</div><h1>ADMIN CORE</h1></div>
       </div>
-      <div class="settings-version">COREAI: TCI INTERFACE // v0.8.78</div>
+      <div class="settings-version">COREAI: TCI INTERFACE // v0.8.79</div>
     </header>
     <section class="cfg-admin-auth-gate settings-panel" id="adminAccessGate" role="status" aria-live="polite">
       <h2 id="adminAccessMessage">Berechtigung wird geprüft ...</h2>
@@ -360,6 +360,45 @@
               <p class="cfg-card-note" id="externalStatus" role="status" aria-live="polite">Externer Adapter wird geprüft …</p>
               <p class="cfg-card-note" id="externalTestResult" role="status" aria-live="polite" hidden></p>
             </section>
+            <section class="settings-panel cfg-card wide websearch-card" id="websearchCard" aria-labelledby="adminWebsearchTitle" hidden>
+              <header class="settings-panel-head">
+                <span class="settings-panel-glyph" aria-hidden="true">⌕</span>
+                <div><span>WEBSUCHE</span><h3 id="adminWebsearchTitle">Kostenlose Ausweichsuche</h3></div>
+              </header>
+              <p class="cfg-card-note">Findet SearXNG nichts, wird es abgewiesen oder ist es nicht erreichbar, fragt deine CoreAI diese Dienste, bevor sie in Wikipedia nachschlägt: im Chat, bei der Browser-Recherche und bei Deep Research. Nur mit einem kostenlosen Konto ohne Zahlungsmittel nutzen und bei Tavily kein Pay-as-you-go einschalten. Gesendet werden nur die Suchwörter. Jede Anfrage wird vorher gezählt; ist die Grenze erreicht, fragt CoreAI den Dienst nicht mehr, bis ältere Anfragen aus den 31 Tagen herausfallen. Die Schlüssel werden verschlüsselt gespeichert und nie wieder angezeigt; einrichten kann das nur der Inhaber.</p>
+              <form class="admin-form mail-form websearch-form" id="websearchTavilyForm" data-provider="tavily" novalidate>
+                <h4 class="websearch-name">Tavily (kostenloser Plan)</h4>
+                <p class="mail-status websearch-status" id="websearchTavilyStatus" role="status" aria-live="polite">Tavily wird geprüft …</p>
+                <label class="setting-row" for="websearchTavilyEnabled">
+                  <span class="setting-copy"><strong>TAVILY NUTZEN</strong><small>Eine Suche kostet einen Credit; der kostenlose Plan hat 1000 im Monat ohne Karte. Beim Speichern prüft CoreAI über Tavilys Verbrauchsabfrage (kostet keinen Credit), dass der Schlüssel gilt und kein Pay-as-you-go eingeschaltet ist. Höchstens 1000 in 31 Tagen.</small></span>
+                  <span class="settings-switch"><input id="websearchTavilyEnabled" type="checkbox" /><i aria-hidden="true"></i></span>
+                </label>
+                <label class="settings-field websearch-key">API-SCHLÜSSEL<input id="websearchTavilyKey" type="password" maxlength="400" autocomplete="new-password" spellcheck="false" autocapitalize="off" placeholder="tvly-…" /></label>
+                <label class="settings-field">GRENZE IN 31 TAGEN<input id="websearchTavilyCap" type="number" min="1" max="1000" step="1" placeholder="900" /></label>
+                <div class="form-actions wide">
+                  <button class="settings-action" id="websearchTavilySave" type="submit">SPEICHERN</button>
+                  <button class="settings-action" id="websearchTavilyTest" type="button">VERBINDUNG PRÜFEN</button>
+                  <button class="settings-action compact danger" id="websearchTavilyDelete" type="button" hidden>SCHLÜSSEL ENTFERNEN</button>
+                  <span class="form-hint" id="websearchTavilyHint"></span>
+                </div>
+              </form>
+              <form class="admin-form mail-form websearch-form" id="websearchOllamaForm" data-provider="ollama" novalidate>
+                <h4 class="websearch-name">Ollama-Websuche (kostenloses Konto)</h4>
+                <p class="mail-status websearch-status" id="websearchOllamaStatus" role="status" aria-live="polite">Ollama-Websuche wird geprüft …</p>
+                <label class="setting-row" for="websearchOllamaEnabled">
+                  <span class="setting-copy"><strong>OLLAMA-WEBSUCHE NUTZEN</strong><small>Mit dem API-Schlüssel eines kostenlosen ollama.com-Kontos. Ollama nennt für die Websuche keine feste Zahl; die Grenze hier hält die Anfragen klein. Die Prüfung ist eine echte Suche und zählt mit.</small></span>
+                  <span class="settings-switch"><input id="websearchOllamaEnabled" type="checkbox" /><i aria-hidden="true"></i></span>
+                </label>
+                <label class="settings-field websearch-key">API-SCHLÜSSEL<input id="websearchOllamaKey" type="password" maxlength="400" autocomplete="new-password" spellcheck="false" autocapitalize="off" placeholder="Schlüssel einfügen" /></label>
+                <label class="settings-field">GRENZE IN 31 TAGEN<input id="websearchOllamaCap" type="number" min="1" max="1000" step="1" placeholder="300" /></label>
+                <div class="form-actions wide">
+                  <button class="settings-action" id="websearchOllamaSave" type="submit">SPEICHERN</button>
+                  <button class="settings-action" id="websearchOllamaTest" type="button">VERBINDUNG PRÜFEN</button>
+                  <button class="settings-action compact danger" id="websearchOllamaDelete" type="button" hidden>SCHLÜSSEL ENTFERNEN</button>
+                  <span class="form-hint" id="websearchOllamaHint"></span>
+                </div>
+              </form>
+            </section>
             <section class="settings-panel cfg-card wide mail-card" id="mailSmtpCard" aria-labelledby="adminMailTitle" hidden>
               <header class="settings-panel-head">
                 <span class="settings-panel-glyph" aria-hidden="true">✉</span>
@@ -569,6 +608,7 @@
   <script src="../js/coreui-image-samples.js?v=0039842433260514192405892"></script>
   <script src="../js/coreui-image-ab.js?v=0935027726378517596425838"></script>
   <script src="../js/coreui-admin-mail.js?v=0629149284541751668734734"></script>
+  <script src="../js/coreui-admin-websearch.js?v=0704390367105058350679625"></script>
   <script src="../js/coreui-voice-samples.js?v=0351976589027105808587511"></script>
 </body>
 </html>

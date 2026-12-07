@@ -56,6 +56,15 @@ jobs:
           python3 scripts/deep-research-worker-selftest.py
           bash -n setup.sh scripts/install.sh scripts/install-native.sh scripts/migrate.sh
           bash -n scripts/task-journal-crash-preflight.sh
+      - name: Free search fallbacks (worker keys need cryptography, as in the browser image)
+        run: |
+          set -eu
+          python3 -m pip install --only-binary=:all: "$(grep -E '^cryptography' tools/requirements-browse.txt)"
+          php -l api/web_search_providers.php
+          php -l scripts/web-search-providers-selftest.php
+          python3 -m py_compile tools/coreai_web_providers.py scripts/web-search-providers-selftest.py
+          php scripts/web-search-providers-selftest.php
+          COREAI_BROWSE_LIVE=1 python3 scripts/web-search-providers-selftest.py
       - name: PHP syntax of plan build and workflow regression contracts
         run: |
           set -eu
@@ -178,3 +187,4 @@ jobs:
       - run: node scripts/owner-appearance-ui-selftest.cjs
       - run: node scripts/composer-menu-ui-selftest.cjs
       - run: node scripts/image-editor-ui-selftest.cjs
+      - run: node scripts/admin-websearch-ui-selftest.cjs

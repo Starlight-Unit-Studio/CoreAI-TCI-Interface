@@ -1,4 +1,13 @@
 COREAI: TCI INTERFACE // CURRENT WORK STATUS 07.12.2026
+Source version: 0.8.79; base main: 0.8.78 (PR #449).
+Optional free fallback web search after SearXNG and before Wikipedia: Tavily
+free plan and Ollama web search, owner-only keys, hard 31-day limits counted
+before each request, pay-as-you-go refused. No migration.
+Record: docs/UEBERGABEPROTOKOLL_0_8_79.txt.
+Local/CI validation belongs in the PR; target-host update and live test pending.
+#374/#425 scope remains separate.
+--- PREVIOUS STATE ---
+COREAI: TCI INTERFACE // CURRENT WORK STATUS 07.12.2026
 Source version: 0.8.78; base main: 0.8.77 (PR #448).
 Signed output provenance, private inspector and exact owned history recovery.
 Record: docs/UEBERGABEPROTOKOLL_0_8_78.txt.

@@ -2693,7 +2693,10 @@ function ember_web_clean_rows(array $results, int $limit): array {
 // 0.5.77: findet die Frage nichts, sucht Mara mit den Stichworten daraus noch einmal.
 // 0.8.59 (api/console_web_search.php): cache and pacing, blocked engines in $meta, and
 // Wikipedia directly when SearXNG finds nothing or is not reachable.
-function ember_web_search(string $query, int $limit = 5, int $timeout = 12, ?array &$meta = null, bool $wikipedia = true): array {
+// 0.8.79 (api/web_search_providers.php): before Wikipedia the free fallbacks the Inhaber
+// switched on (Tavily, Ollama's web search), each within its hard limit. $fallback = false
+// keeps them out (Mara's own news check never spends their free requests).
+function ember_web_search(string $query, int $limit = 5, int $timeout = 12, ?array &$meta = null, bool $wikipedia = true, bool $fallback = true): array {
   $meta = ['backend_available' => null, 'blocked' => [], 'search_provider' => ''];
   $query = trim($query);
   if ($query === '') return [];
@@ -2706,6 +2709,13 @@ function ember_web_search(string $query, int $limit = 5, int $timeout = 12, ?arr
     if ($rows) {
       $meta['search_provider'] = 'searxng';
       return $rows;
+    }
+  }
+  if ($fallback) {
+    $found = coreui_websearch_fallback($query, $limit, $timeout);
+    if ($found['rows'] !== []) {
+      $meta['search_provider'] = $found['provider'];
+      return $found['rows'];
     }
   }
   if ($wikipedia && coreui_web_wikipedia_enabled()) {
@@ -5973,7 +5983,8 @@ function ember_agent_run_tool(PDO $pdo, array $tool, string $channel, int $uid, 
           ['page_url'=>(string)$row['url'], 'page_title'=>(string)$row['title'], 'source'=>'search_result']);
       }
       // 0.8.59: which engines refused the search, and whether Wikipedia was asked directly.
-      $blocked = $rows === [] || ($webSession['search_provider'] ?? '') === 'wikipedia'
+      // 0.8.79: or a free fallback (Tavily, Ollama) answered in SearXNG's place.
+      $blocked = $rows === [] || in_array($webSession['search_provider'] ?? '', ['wikipedia', 'tavily', 'ollama'], true)
         ? coreui_web_blocked_meta($webSession['blocked'] ?? []) : '';
       coreui_work_record($pdo, 'tool', 'info', 'Websuche beendet', array_filter([
         'knowledge_hits'=>count($rows), 'source'=>'web',
@@ -8711,7 +8722,8 @@ function ember_exec_news_reaction(PDO $pdo, array $ctx): bool {
 
   // Schnelle Suche (SearXNG-Snippets, kein Browser) - Grundlage fuer die Relevanzbewertung.
   // 0.8.59: news only from the search engines; a Wikipedia article is no news.
-  $rows = ember_web_search($query, 5, 12, $newsSearch, false);
+  // 0.8.79: and never from the free fallbacks; Mara's own curiosity does not spend their requests.
+  $rows = ember_web_search($query, 5, 12, $newsSearch, false, false);
   if (empty($rows)) {
     if (function_exists('stu__log_error')) stu__log_error(['type'=>'ember_news_check','stage'=>'search_empty','query'=>$query]);
     return false;

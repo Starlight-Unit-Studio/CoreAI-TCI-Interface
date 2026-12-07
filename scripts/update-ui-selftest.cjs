@@ -104,6 +104,15 @@ async function advance(page, ms) {
   await page.waitForTimeout(30);
 }
 
+// The page reloads 1.2 s after "done"; a fixed 3.1 s step could run past that reload depending on
+// where the poll timer stood. Step in 100 ms until the page shows the state (at most `ms`).
+async function advanceUntil(page, ms, ready) {
+  for (let spent = 0; spent < ms; spent += 100) {
+    await advance(page, 100);
+    if (await page.evaluate(ready).catch(() => false)) return;
+  }
+}
+
 (async () => {
   const browser = await chromium.launch({headless: true, executablePath: process.env.PW_CHROMIUM_PATH || undefined, args: ['--no-sandbox']});
   try {
@@ -208,7 +217,7 @@ async function advance(page, ms) {
     assert.deepEqual(await page.$$eval('.cu-steps li.is-active', l => l.map(x => x.textContent)), ['Neustart']);
     // Back on the new version: reload by itself.
     srv.status = () => ({ok: true, running: false, state: 'done', phase: 'done', percent: 100, step: 'Fertig.', version: '0.5.84'});
-    await advance(page, 3100);
+    await advanceUntil(page, 3100, () => (document.querySelector('.cu-phase') || {}).textContent === 'Neustart abgeschlossen.');
     assert.equal(await page.textContent('.cu-phase'), 'Neustart abgeschlossen.');
     assert.equal(await page.textContent('.cu-percent'), '100 %');
     await Promise.all([page.waitForEvent('load'), page.clock.runFor(1300)]);
@@ -258,7 +267,8 @@ async function advance(page, ms) {
       'earlier steps marked done');
     assert.equal(srv.calls.filter(c => c.key === 'update.php' && c.post).length, 0, 'a Nutzer never posts');
     srv.status = () => ({ok: true, running: false, state: 'done', phase: 'done', version: '0.5.84'});
-    await advance(page, 3100);
+    await advanceUntil(page, 3100, () => (document.querySelector('.cu-phase') || {}).textContent === 'Neustart abgeschlossen.');
+    assert.equal(await page.textContent('.cu-phase'), 'Neustart abgeschlossen.', 'a Nutzer sees the restart finish');
     await Promise.all([page.waitForEvent('load'), page.clock.runFor(1300)]);
     assert.equal(await reloaded(page), true, 'the Nutzer page reloads too');
     assert.deepEqual(errors, []);

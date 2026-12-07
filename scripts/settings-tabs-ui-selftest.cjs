@@ -63,6 +63,9 @@ function server(level) {
         : {ok: false, error: 'owner_only'};
       if (action === 'audit') return {ok: true, items: [{action_name: 'settings_save', target_type: 'settings', target_id: 'runtime', actor: 'patrick', created_at: '2026-10-28 10:58:00'}]};
       if (action === 'logs') return {ok: true, lines: ['[2026-10-28] ok']};
+      // 0.8.64: owner appearance, reloaded with the overview (e.g. after deleting an account).
+      if (action === 'appearance') return level === 0 ? {ok: true, appearance: {login_layout: 'stage', welcome_greeting: ''}}
+        : {ok: false, error: 'owner_only'};
       if (action === 'memories') return {ok: true, items: []};
       if (action === 'lore') return {ok: true, sources: [], items: []};
       return {ok: true, csrf_token: 'tok', settings, client_address: {source: 'forwarded'},
@@ -470,7 +473,8 @@ const smallText = page => page.evaluate(() => {
     await page.waitForFunction(() => document.querySelectorAll('#userRows > tr').length === 3);
     await page.click('#userRows tr:nth-child(3) .user-edit-toggle');
     await page.click('.user-edit-row button:has-text("ALLE GERÄTE ABMELDEN")');
-    await page.waitForFunction(() => /2 Anmeldungen beendet/.test(document.getElementById('adminFlash').textContent));
+    // Exactly the logout message, not the password message before it (which also ends 2 logins).
+    await page.waitForFunction(() => /^Konto 3: 2 Anmeldungen beendet\.$/.test(document.getElementById('adminFlash').textContent));
     assert.deepEqual(srv.calls.find(c => c.action === 'user_logout_all').post, {user_id: 3});
     await page.waitForFunction(() => document.querySelectorAll('#userRows > tr').length === 3);
     // The own account: only name and e-mail here; a guest has no password field.

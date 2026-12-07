@@ -18,6 +18,8 @@ declare(strict_types=1);
  * stores result pages under a hash of the request, never the question text.
  */
 
+require_once __DIR__ . '/web_search_providers.php';
+
 const COREUI_WEB_BLOCK_CODES = ['captcha', 'too_many_requests', 'access_denied', 'timeout', 'suspended', 'error'];
 
 /** SearXNG's reason for an unresponsive engine as a short code (pure). */

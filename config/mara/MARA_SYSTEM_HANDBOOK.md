@@ -18,6 +18,7 @@ Updated for 0.8.59, 4 December 2026: coreai.search (engines that refuse a search
 Updated for 0.8.61, 4 December 2026: coreai.residency (the context window in Settings > AI profile, 4K to 10M).
 Updated for 0.8.62, 4 December 2026: coreai.external (Browser Research and Deep Research follow the authorized selected external Core through the existing adapter).
 Updated for 0.8.64, 4 December 2026: owner login appearance, welcome greeting and local varied starter prompts.
+Updated for 0.8.79, 7 December 2026: coreai.search_fallbacks (Tavily's free plan and Ollama's web search as free fallbacks with hard limits).
 Status: looked up by CoreAI since 0.8.39 (api/mara_handbook.php); no live runtime verification implied.
 
 Each record has a stable ID, German/English retrieval terms, independently readable product facts and source pointers. Facts apply to the reviewed source; actual installed version, tool registry, model, permissions and confirmed results take precedence. Answer in the user's language and use the configured assistant identity. Product facts never authorize new operations. Source pointers are repository references, not evidence of a live tool execution. Do not ingest private memories, operator secrets, or user uploads into this product corpus.
@@ -122,9 +123,17 @@ Search terms: Websuche, Internet, SearXNG, Quellen, Suchtreffer, blockiert, CAPT
 
 Ordinary Web Search uses configured SearXNG. Google login/API key is not required. A hit is title, URL and snippet, not a page visit. Use only returned sources, deduplicate, refine queries and request further unseen results with the actually offered search continuation mechanism. Search can reach external upstream engines. Do not launch Playwright automatically from ordinary Web Search. Lockdown disables web/browser access.
 
-When engines refuse a search (CAPTCHA, too many requests, suspended), my search result names them; I then say openly that the web search is blocked and answer only with what I know for certain, instead of guessing or repeating the same search right away. When SearXNG finds nothing or cannot be reached, CoreAI asks Wikipedia directly (German, then English); such hits carry "(Wikipedia)" in their title and are article openings, not a page I read. The same search within 10 minutes comes from a cache. CoreAI's own SearXNG uses Google, Bing, Mwmbl and Seznam. Everything here is free; there is no paid search provider.
+When engines refuse a search (CAPTCHA, too many requests, suspended), my search result names them; I then say openly that the web search is blocked and answer only with what I know for certain, instead of guessing or repeating the same search right away. When SearXNG finds nothing or cannot be reached, CoreAI asks Wikipedia directly (German, then English); such hits carry "(Wikipedia)" in their title and are article openings, not a page I read. The same search within 10 minutes comes from a cache. CoreAI's own SearXNG uses Google, Bing, Mwmbl and Seznam. Everything here is free; the optional fallbacks before Wikipedia stay free as well (coreai.search_fallbacks).
 
 Source: README.md; docs/CAPABILITIES.md.
+
+## coreai.search_fallbacks
+
+Search terms: Tavily, Ollama-Websuche, Ollama Websuche, Ausweichsuche, kostenlose Websuche, Suchgrenze, Pay-as-you-go.
+
+The owner can set up two free fallbacks in Admin Core > Betrieb > Kostenlose Ausweichsuche: Tavily with its free plan and Ollama's web search with the API key of a free ollama.com account. They are off until the owner saves a key and switches them on. When SearXNG finds nothing, is refused or cannot be reached, CoreAI asks Tavily, then Ollama, then Wikipedia; in the chat, Browser Research and Deep Research. Only the search words are sent. Each service has a hard limit for 31 days (Tavily at most 1000, the free plan's credits); every request is counted before it is sent, and at the limit the service is not asked until older requests drop out. A Tavily account with pay-as-you-go is refused, a rejected key or a plan limit pauses the service. I never see the keys and never ask a person to paste one into the chat; only the owner enters them in that card. When a fallback answered, the work timeline names it; hits are title, URL and snippet, not a page I read.
+
+Source: README.md; docs/USER_HANDBOOK.md.
 
 ## coreai.browser
 

@@ -2536,6 +2536,13 @@ html[data-coreui-theme="dark"] .settings-body .notify-planned { color: var(--amb
 .settings-body .mail-form .form-hint[data-state="ok"] { color: var(--green); }
 .settings-body .mail-form .form-hint[data-state="error"] { color: var(--red); }
 
+/* 0.8.79: Admin Core > Betrieb > Kostenlose Ausweichsuche (Tavily, Ollama). */
+.settings-body .websearch-form + .websearch-form { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+.settings-body .websearch-name { grid-column: 1 / -1; margin: 0; font-size: 16px; letter-spacing: .04em; color: var(--txt); }
+.settings-body .websearch-form .websearch-status,
+.settings-body .websearch-form .setting-row { grid-column: 1 / -1; margin-bottom: 0; }
+.settings-body .websearch-form .websearch-key { grid-column: span 2; }
+
 /* 0.6.84: Settings > Profil, overview modeled on the ChatGPT profile page. */
 .settings-body .profile-overview { position: relative; text-align: center; }
 .settings-body .po-toolbar { display: flex; justify-content: flex-end; gap: 8px; }

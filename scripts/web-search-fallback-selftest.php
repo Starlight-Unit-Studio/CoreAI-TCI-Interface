@@ -172,7 +172,9 @@ t(count($rows) === 2 && $info['search_provider'] === 'wikipedia' && count($info[
 $calls = [];
 t(ember_web_search('stargate sg1 daniel jackson', 4, 5, $info, false) === [] && kinds() === ['searx:stargate sg1 daniel jackson']
   && count($info['blocked']) === 4, 'without Wikipedia (the news check): SearXNG alone');
-t(str_contains($chat, '$rows = ember_web_search($query, 5, 12, $newsSearch, false);'), 'the news check never takes Wikipedia articles as news');
+// 0.8.79: and never spends the free fallbacks' requests (sixth argument false).
+t(str_contains($chat, '$rows = ember_web_search($query, 5, 12, $newsSearch, false, false);'),
+  'the news check never takes Wikipedia articles as news and never asks the free fallbacks');
 $searx['Gemma 4'] = ['results'=>[['title'=>'Gemma', 'url'=>'https://ollama.com/library/gemma4', 'content'=>'Core']]];
 $calls = [];
 t(array_column(ember_web_search('Gemma 4', 4, 5, $info), 'title') === ['Gemma'] && $info['search_provider'] === 'searxng'

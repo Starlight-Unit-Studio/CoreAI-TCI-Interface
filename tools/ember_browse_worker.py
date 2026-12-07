@@ -568,6 +568,7 @@ import coreai_research_documents as research_documents  # noqa: E402
 import coreai_research_mcp as research_mcp  # noqa: E402
 import coreai_research_search as research_search  # noqa: E402
 import coreai_web_search as web_search  # noqa: E402  (0.8.59: blocked engines, pacing, Wikipedia)
+import coreai_web_providers as web_providers  # noqa: E402  (0.8.79: Tavily, Ollama, hard free limits)
 import coreai_browse_handoff as handoff  # noqa: E402
 import coreai_browse_sessions as saved_logins  # noqa: E402
 import coreai_worker_provider as worker_provider  # noqa: E402
@@ -653,6 +654,9 @@ class DbResearchIO:
         # Public fallback calls are bounded across parallel search threads.
         self._research_search_lock = threading.Lock()
         self._research_backup_uses = 0
+        # 0.8.79: free fallbacks (Tavily, Ollama) one run may use when SearXNG fails.
+        self._free_fallback_budget = web_providers.Budget(
+            cfg_int(cfg, "STU_DEEP_RESEARCH_FREE_FALLBACKS", 6, 0, 50))
         self._research_search_attempts = 0
         self._research_primary_failures = 0
         self._research_backup_hits = 0
@@ -844,6 +848,12 @@ class DbResearchIO:
         search_cfg = dict(self.cfg)
         search_cfg["STU_EMBER_WEB_LIMIT"] = str(
             deep_research.budget_from(self.cfg)["results_per_query"])
+        # 0.8.79: the free fallbacks inside searxng_search() take from this run's allowance.
+        budget = getattr(self, "_free_fallback_budget", None)
+        if budget is None:
+            budget = self._free_fallback_budget = web_providers.Budget(
+                cfg_int(self.cfg, "STU_DEEP_RESEARCH_FREE_FALLBACKS", 6, 0, 50))
+        search_cfg["_FREE_FALLBACK_BUDGET"] = budget
         primary_error = ""
         with self._research_search_lock:
             self._research_search_attempts += 1
@@ -855,6 +865,14 @@ class DbResearchIO:
             with self._research_search_lock:
                 self._research_primary_failures += 1
             self.log("research: SearXNG unavailable (" + primary_error + ")")
+        if not matches and primary_error:
+            # 0.8.79: SearXNG not reachable: the free fallbacks first (Tavily, Ollama), within
+            # their hard limits and this run's allowance. A valid empty page already asked them.
+            matches, provider = free_fallback_search(
+                search_cfg, query, deep_research.budget_from(self.cfg)["results_per_query"],
+                cfg_int(self.cfg, "STU_EMBER_WEB_TIMEOUT", 12, 3, 20), log=self.log)
+            if matches:
+                self.log(f"research: {provider} answered as a free fallback with {len(matches)} candidates")
         if not matches and primary_error and web_search.wikipedia_enabled(self.cfg):
             # 0.8.59: SearXNG not reachable: Wikipedia's public search directly (free, no key).
             # A valid empty SearXNG page already asked Wikipedia inside searxng_search().
@@ -2216,7 +2234,28 @@ def coreai_version():
     return version if re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}", version) else "1"
 
 
-def searxng_search(cfg, query, log=None, raise_errors=False, meta=None, wikipedia=True):
+def free_fallback_search(cfg, query, limit, timeout, log=None):
+    """0.8.79 (tools/coreai_web_providers.py): Tavily, then Ollama's web search, each only when
+    the Inhaber switched it on in Admin Core and within its hard limit over 31 days (shared
+    with the PHP chat through the same database rows). Returns (rows, provider).
+
+    A Deep Research run passes its allowance as cfg["_FREE_FALLBACK_BUDGET"]; without a database
+    in the configuration nothing is asked."""
+    if not (cfg.get("STU_DB_HOST") and cfg.get("STU_DB_NAME")):
+        return [], ""
+    budget = cfg.get("_FREE_FALLBACK_BUDGET")
+    if budget is not None and not budget.take():
+        return [], ""
+    store = web_providers.Store(lambda: db_connect(cfg), cfg.get("STU_DB_PASS", ""), post=requests.post,
+                                memory=web_search.MEMORY, log=log)
+    rows, provider, tried = store.fallback(query, limit, timeout,
+                                           ttl=cfg_int(cfg, "STU_EMBER_WEB_CACHE_TTL", 600, 0, 3600))
+    if log and tried:
+        log("  kostenlose ausweichsuche: " + ", ".join(f"{name} {outcome}" for name, outcome in tried.items()))
+    return clean_results(rows, limit), provider
+
+
+def searxng_search(cfg, query, log=None, raise_errors=False, meta=None, wikipedia=True, fallback=True):
     """Lokale SearXNG-JSON-Suche (dieselbe Instanz wie chat.php, Key STU_EMBER_WEB_URL).
     Gibt Liste [{title,url,content}] zurueck.
 
@@ -2224,7 +2263,10 @@ def searxng_search(cfg, query, log=None, raise_errors=False, meta=None, wikipedi
     come from memory; ``meta`` (a dict) receives the engines that refused the search
     ("blocked"), whether SearXNG answered ("backend_available") and the source asked last
     ("search_provider"). When SearXNG finds nothing, or cannot be reached and raise_errors is
-    off, Wikipedia is asked directly (``wikipedia=False`` checks SearXNG alone)."""
+    off, Wikipedia is asked directly (``wikipedia=False`` checks SearXNG alone).
+
+    0.8.79: before Wikipedia the free fallbacks (Tavily, Ollama) the Inhaber switched on, within
+    their hard limits (``fallback=False`` leaves them out; the preflight never spends them)."""
     if meta is None:
         meta = {}
     meta.update({"blocked": [], "backend_available": None, "search_provider": ""})
@@ -2265,6 +2307,13 @@ def searxng_search(cfg, query, log=None, raise_errors=False, meta=None, wikipedi
             return out
     if meta["blocked"] and log:
         log("  searxng: abgewiesen von " + web_search.blocked_text(meta["blocked"]))
+    if fallback and variants:
+        rows, provider = free_fallback_search(cfg, query, limit, timeout, log=log)
+        if rows:
+            meta["search_provider"] = provider
+            if log:
+                log(f"  {provider}: {len(rows)} treffer als kostenlose ausweichsuche")
+            return rows
     if wikipedia and variants and web_search.wikipedia_enabled(cfg):
         meta["search_provider"] = "wikipedia"
         rows = web_search.wikipedia_search(cfg, variants[-1], limit, timeout, requests.get,
@@ -2295,7 +2344,8 @@ def searxng_preflight(cfg):
     probe_cfg = dict(cfg, STU_EMBER_WEB_CACHE_TTL="0", STU_EMBER_WEB_MIN_INTERVAL_MS="0")
     try:
         # SearXNG alone: the Wikipedia fallback must not hide a blocked or empty search.
-        results = searxng_search(probe_cfg, "Wikipedia", raise_errors=True, meta=meta, wikipedia=False)
+        # 0.8.79: and without the free fallbacks; a check never spends their requests.
+        results = searxng_search(probe_cfg, "Wikipedia", raise_errors=True, meta=meta, wikipedia=False, fallback=False)
     except Exception as exc:
         status = getattr(getattr(exc, "response", None), "status_code", None)
         detail = f"HTTP {status}" if isinstance(status, int) else type(exc).__name__
@@ -2325,10 +2375,14 @@ def search_tell(name, results, meta):
     """0.8.59: the line on the browser card after a search: blocked engines and Wikipedia by name (pure)."""
     blocked = web_search.blocked_text((meta or {}).get("blocked"))
     wiki = (meta or {}).get("search_provider") == "wikipedia"
+    # 0.8.79: a free fallback answered in SearXNG's place.
+    free = {"tavily": "Tavily", "ollama": "die Ollama-Websuche"}.get((meta or {}).get("search_provider"))
     unreachable = (meta or {}).get("backend_available") is False
-    if results and wiki:
+    if results and (wiki or free):
         why = ("Die Suche ist gerade nicht erreichbar" if unreachable
                else f"Die Suchmaschinen haben abgewiesen ({blocked})" if blocked else "Die Suche fand nichts")
+        if free:
+            return f"{why}; {len(results)} Treffer über {free}"
         return f"{why}; {len(results)} Artikel direkt aus Wikipedia"
     if results:
         return f"{len(results)} Treffer gefunden"
@@ -2337,6 +2391,13 @@ def search_tell(name, results, meta):
     if blocked:
         return f"Die Suchmaschinen haben abgewiesen ({blocked}), {name} schaut direkt auf Webseiten"
     return f"Keine Suchtreffer, {name} schaut direkt auf Webseiten"
+
+
+def search_frame_title(meta, count):
+    """0.8.79: the title of the search view names the source that answered (pure)."""
+    source = {"tavily": "Tavily", "ollama": "Ollama-Websuche", "wikipedia": "Wikipedia"}.get(
+        (meta or {}).get("search_provider"), "SearXNG")
+    return f"{source} - {int(count)} Treffer"
 
 
 def render_results(results):
@@ -3190,13 +3251,14 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handof
             """Neue SearXNG-Suche mitten in der Recherche (hoechstens 3 je Auftrag)."""
             if srch["count"] >= 3:
                 raise BrowseBlocked("Hoechstens drei Suchen je Recherche; nutze die vorhandenen Treffer")
-            found = searxng_search(cfg, query, log=log)
+            found_meta = {}
+            found = searxng_search(cfg, query, log=log, meta=found_meta)
             srch["count"] += 1
             if not found:
                 return 0
             srch.update({"query": query, "results": found})
             restore_search()
-            grab_burst(live.get("step", 0), f"SearXNG - {len(found)} Treffer", "searxng://local/search",
+            grab_burst(live.get("step", 0), search_frame_title(found_meta, len(found)), "searxng://local/search",
                        count=min(2, frame_burst))
             return len(found)
 
@@ -3207,7 +3269,7 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handof
             restore_search()
             grab_burst(
                 0,
-                f"SearXNG - {len(results)} Treffer",
+                search_frame_title(search_meta, len(results)),
                 "searxng://local/search",
                 count=min(2, frame_burst),
             )

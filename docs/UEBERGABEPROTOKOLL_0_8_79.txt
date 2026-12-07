@@ -1,0 +1,20 @@
+COREAI: TCI INTERFACE // FREE FALLBACK WEB SEARCH // 07.12.2026
+Source version: 0.8.79; base main: 0.8.78, merge 30493a08 (PR #449).
+
+Implemented:
+Optional free fallbacks between SearXNG and Wikipedia: Tavily (free plan) and Ollama web search (free ollama.com account). Order everywhere: SearXNG, Tavily, Ollama, Wikipedia; Deep Research afterwards keeps its guarded public-HTML backup.
+api/web_search_providers.php (PHP) and tools/coreai_web_providers.py (browser worker) share the rows websearch_<provider>_key (sealed, purpose websearch-<provider>), websearch_<provider>_config and websearch_<provider>_usage in the existing stu_app_settings table. No migration.
+Hard limits per rolling 31 days, counted before each request by compare-and-swap with a growing revision, never refunded: Tavily default 900, maximum 1000; Ollama default 300, maximum 1000. Cache hits are not counted.
+Tavily: basic search only, max 10 results, nothing extra; key checked at save via /usage (no credit); rejected keys and pay-as-you-go accounts refused. Pauses: 401/403 key, 432 24 h, 433 pay-as-you-go, 429 Retry-After clamped to 30..3600 s.
+Owner-only card Admin Core > Betrieb > Kostenlose Ausweichsuche (admin.php websearch_settings, websearch_save, websearch_test, websearch_key_delete; CSRF; audit without keys).
+Deep Research: only when SearXNG is unreachable, allowance STU_DEEP_RESEARCH_FREE_FALLBACKS (default 6, 0..50) per run. News check and preflight search probe never use the fallbacks. Work timeline and frame titles name the service.
+
+Tests:
+scripts/web-search-providers-selftest.php, scripts/web-search-providers-selftest.py (PHP-sealed key opens in Python and the reverse; skips its key part without cryptography unless COREAI_BROWSE_LIVE=1), scripts/admin-websearch-ui-selftest.cjs (Playwright, phone without sideways scrolling). Registered in both preflights (host run, PHP run, browser worker run with COREAI_BROWSE_LIVE=1, UI run), REQUIRED_TESTS, preflight-sync-gate and web-research-regression CI.
+Also repaired: scripts/settings-tabs-ui-selftest.cjs failed on main 0.8.78 (stub lacked the owner appearance answer; logout step matched the previous message). Stub completed, assertion made exact.
+Also: scripts/update-ui-selftest.cjs failed intermittently on main (fixed 3.1 s step ran past the reload 1.2 s after done); now steps in 100 ms until the message shows. Five runs passed.
+Exact local/CI command results are recorded in the PR. No real Tavily or Ollama request was made; all HTTP in the tests is injected.
+
+Acceptance on the target host:
+Update through Settings > System > CoreAI Update and run the full matching preflight. Then, as owner, create free accounts without a payment method, save the keys in the card, use Check connection, block or stop SearXNG for one search and confirm that the timeline names Tavily or Ollama and the usage counter rises by one per request.
+Open: #374/#425 acceptance unchanged; issue #25 browser plan next.
