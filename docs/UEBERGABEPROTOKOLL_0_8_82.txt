@@ -1,4 +1,4 @@
-COREAI: TCI INTERFACE // ENGLISH CHAT PAGE AND TRANSLATION ENGINE // 07.12.2026
+COREAI: TCI INTERFACE // ENGLISH CHAT PAGE, TRANSLATION ENGINE, EMPTY ANSWERS AFTER TOOLS // 08.12.2026
 Source version: 0.8.82; base main: 0.8.81, merge f0ea06e9 (PR #454).
 
 Operator priority: UI translations before Playwright turbo and issue #25; speakers of other languages asked for it by e-mail.
@@ -33,5 +33,12 @@ Registered in both preflights (file lists and a Playwright block, skip = warn/ok
 Adjusted: settings-tabs-ui-selftest.cjs and voice-samples-ui-selftest.cjs open a German browser (they check German texts; Playwright's default en-US now gets English). stabilize-frontend-selftest.cjs L3 header stand-in got setAttribute/removeAttribute. No assertion removed.
 Local results: all 91 node selftests pass; PHP/Python selftests show only the failures main shows in this container (no Python Playwright, c2pa, MariaDB, posix_spawn). Exact commands in the PR. Full host preflight pending.
 
-No migration, installer, Modelfile, Ollama or PHP change.
-Pending from 0.8.80: the (i) details of the gpt-6-luna "Keine auswertbare Core-Antwort" after updating.
+Operator follow-up (gpt-6-luna, "Denken An", after web search, RAG-Lite and tool steps), (i) details of "Keine auswertbare Core-Antwort": HTTP 200, empty_response, Ausgabe-Tokens 235, Eingabe-Tokens 7639, Core-Endgrund stop, Antworttext 95, Denkstatus 0.
+Reading: tokens, end reason and HTTP come from ember_last_call_meta() (the last non-stream call, the follow-up after the tools), but content_chars/thinking_chars came from $contentAll of the first stream (a [WEB:] marker of 95 characters). The follow-up itself returned no text: 235 completion tokens of hidden reasoning, empty content, finish_reason stop (ember_call_ollama returns null for empty content). Not a refusal (0.8.80 reads 'refusal').
+Cause in code: api/console_agent_loop.php, non-project branch "elseif ($out === '') break;" ended an ordinary chat without retry or record; project runs had the one compact retry since 0.8.12.
+Fixed: the same gate (coreui_agent_empty_followup_retryable: external, HTTP 2xx, transport ok, done, no curl error, stop/length/empty reason) asks once more with the step prompt plus coreui_agent_empty_answer_hint(); no tool replay. Otherwise stopReason model_empty_after_tool and "Core-Folgeantwort nach Werkzeugschritt fehlt" with provider, HTTP, end reason, tokens and step; out stays null, so the turn is the visible failed run of 0.8.80 with retry.
+Diagnostics: ember_call_ollama stores content_chars/thinking_chars of its decoded answer in STU_EMBER_LAST_CALL; ember_last_call_timing passes them to every "Modellantwort erhalten" step. console_stream.php uses the last call's lengths after tool work and adds first_reply_chars (allowed in coreui_work_safe_meta, label "Erste Antwort (Zeichen)").
+Tests: agent-loop-selftest.php (retry once and answer; blank twice; no retry for ollama, 429, content_filter, no report; mutation: disabling the retry or the record fails it), stabilize-backend-selftest.php (ember_last_call_timing with content_chars 16 and thinking_chars 0; statusMeta source and safe meta), failed-turn-history-ui-selftest.cjs (label shown).
+Next check on the host: a turn like the reported one should either answer after "Folgeantwort nach erneuter Anfrage erhalten" or end with "Core-Folgeantwort nach Werkzeugschritt fehlt" and Antworttext 0 in its details.
+
+No migration, installer, Modelfile or Ollama change.

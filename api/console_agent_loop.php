@@ -891,6 +891,16 @@ function coreui_agent_empty_followup_retryable(array $status): bool {
     && in_array($reason, ['', 'stop', 'length'], true);
 }
 
+/**
+ * 0.8.83: the note added to the step prompt when an ordinary chat's answer after a tool step came back
+ * empty. The results stay in the prompt; another tool only when the answer needs it.
+ */
+function coreui_agent_empty_answer_hint(): string {
+  return "\n\nHINWEIS: Deine letzte Antwort war leer. Schreibe jetzt deine Antwort an die Person "
+    . "und nutze dafuer die Werkzeugergebnisse oben. Fordere ein weiteres Werkzeug nur an, "
+    . "wenn ohne es keine Antwort moeglich ist.";
+}
+
 /** A document decision may be corrected only after a completed model response. */
 function coreui_agent_document_call_complete(array $report): bool {
   if ($report === []) return true; // Offline callers without a provider-report callback.
@@ -1461,7 +1471,32 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
         break;
       }
     } elseif ($out === '') {
-      break;
+      // 0.8.83: an ordinary chat (research, documents, images) ended here without a word when the Core
+      // answered nothing after a tool step. An external Core answered HTTP 200 "stop" with 235 output
+      // tokens and no text after a web search, so the turn failed with "Keine auswertbare Core-Antwort".
+      // As in a project run: one more request for a completed, successful but blank external answer,
+      // no tool runs again, and the work view names the step and how the call ended.
+      $report = $modelReport !== null ? $modelReport() : [];
+      if (!is_array($report)) $report = [];
+      $meta = coreui_agent_empty_followup_meta($report, $used);
+      if ($prompt !== null && !$cancelled() && coreui_agent_empty_followup_retryable($report)) {
+        $record('model', 'info', 'Leere Folgeantwort nach Werkzeugschritt: Antwort erneut angefordert',
+          ['reason'=>'empty_followup_recovery','step'=>$used]);
+        $next = $callModel($prompt . coreui_agent_empty_answer_hint());
+        $out = is_string($next) ? trim($next) : '';
+        if ($out !== '') {
+          $record('model', 'success', 'Folgeantwort nach erneuter Anfrage erhalten',
+            ['reason'=>'recovered_empty_followup','step'=>$used]);
+        } else {
+          $retryStatus = $modelReport !== null ? $modelReport() : [];
+          if (is_array($retryStatus)) $meta = coreui_agent_empty_followup_meta($retryStatus, $used);
+        }
+      }
+      if ($out === '') {
+        $stopReason = 'model_empty_after_tool';
+        $record('model', 'error', 'Core-Folgeantwort nach Werkzeugschritt fehlt', $meta);
+        break;
+      }
     }
     if ($projectWorkflow) {
       // A text response is no longer a terminal state by accident. Every

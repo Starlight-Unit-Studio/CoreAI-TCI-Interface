@@ -1179,15 +1179,20 @@ try {
     // Preserve bounded, server-observed diagnostics for the work timeline.
     $lastCall = function_exists('ember_last_call_meta') ? ember_last_call_meta() : [];
     if (!is_array($lastCall)) $lastCall = [];
+    // 0.8.83: after tool steps the tokens and the end reason come from the last Core call, so its own
+    // text lengths belong next to them. Before, the first reply's length stood there (95 characters of a
+    // [WEB:] marker) and read as if the empty answer had had text. The first reply keeps its own line.
+    $afterTools = function_exists('ember_turn_is_tool_work') && ember_turn_is_tool_work()
+      && array_key_exists('content_chars', $lastCall);
     $statusMeta = [
       'reason'=>'empty_response',
       'done_reason'=>(string)($lastCall['done_reason'] ?? ($acc['done_reason'] ?? '')),
       'prompt_eval_count'=>(int)($lastCall['prompt_eval_count'] ?? ($acc['prompt_eval_count'] ?? 0)),
       'eval_count'=>(int)($lastCall['eval_count'] ?? ($acc['eval_count'] ?? 0)),
-      'thinking_chars'=>strlen($thinkingAll),
-      'content_chars'=>strlen($contentAll),
+      'thinking_chars'=>$afterTools ? (int)($lastCall['thinking_chars'] ?? 0) : strlen($thinkingAll),
+      'content_chars'=>$afterTools ? (int)$lastCall['content_chars'] : strlen($contentAll),
       'http_code'=>(int)($lastCall['code'] ?? 0),
-    ];
+    ] + ($afterTools ? ['first_reply_chars'=>strlen($contentAll)] : []);
     coreui_work_record($pdo, 'model', 'error', 'Keine auswertbare Core-Antwort',
       $statusMeta);
     coreui_agent_run_transition($pdo, (int)$uid, $sessionId, $agentRunId,

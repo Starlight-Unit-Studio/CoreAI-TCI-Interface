@@ -32,7 +32,7 @@ assert(messages.includes("$row['failed_run'] = !$isEmber ? ($failedTurnMap[$id] 
 const failedEvents = [
   {id: 11, kind: 'tool', state: 'success', title: 'Websuche ausgefuehrt', meta: {hits: 30}, time: '2026-12-07T12:27:30+00:00'},
   {id: 12, kind: 'model', state: 'error', title: 'Keine auswertbare Core-Antwort',
-    meta: {reason: 'empty_response', done_reason: 'stop', http_code: 200, content_chars: 0, thinking_chars: 812,
+    meta: {reason: 'empty_response', done_reason: 'stop', http_code: 200, content_chars: 0, thinking_chars: 812, first_reply_chars: 95,
       prompt_eval_count: 9120, eval_count: 240}, time: '2026-12-07T12:28:01+00:00'},
   {id: 13, kind: 'run', state: 'error', title: 'Kein Antwortdatensatz gespeichert', meta: {reason: 'empty_response'},
     time: '2026-12-07T12:28:01+00:00'},
@@ -67,6 +67,7 @@ const failedEvents = [
     // The diagnostics stay behind the (i) of the failed step.
     const details = await row.locator('.work-info').evaluateAll(nodes => nodes.map(n => n.textContent).join(' | '));
     assert(details.includes('Core-Endgrund') && details.includes('Antworttext (Zeichen)') && details.includes('Denkstatus (Zeichen)')
+      && details.includes('Erste Antwort (Zeichen)') // 0.8.83: the first reply before the tool steps
       && details.includes('812') && details.includes('HTTP'), 'the diagnostics are reachable: ' + details);
     assert(/\d\d:\d\d, 07\.12\.26/.test(await row.locator('.msg-time').textContent()), 'the row has its time');
 

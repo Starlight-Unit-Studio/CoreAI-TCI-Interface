@@ -5,6 +5,8 @@ English chat page: 1002 texts and 125 patterns in js/coreui-ui-lang-en.js.
 Messages, answers, names, code and typed text are never translated.
 Auto language: German browsers German, all others English.
 Typed confirmation words accept the shown word (DELETE or LÖSCHEN).
+Empty external answer after a tool step in a plain chat: asked once more;
+the details show the last call's text length and the first reply apart.
 Record: docs/UEBERGABEPROTOKOLL_0_8_82.txt.
 Next: work timeline in English (0.8.83), then Core install, library,
 update and image editor (0.8.84), then the remaining pages.

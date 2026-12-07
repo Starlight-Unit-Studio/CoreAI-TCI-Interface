@@ -14,6 +14,7 @@
     prompt_eval_count:'Eingabe-Tokens', plan_version:'Planversion',
     step:'Planungsabschnitt', done_reason:'Core-Endgrund',
     content_chars:'Antworttext (Zeichen)', thinking_chars:'Denkstatus (Zeichen)',
+    first_reply_chars:'Erste Antwort (Zeichen)',
     continuation_segments:'Fortsetzungen', response_bytes:'Antwort (Bytes)',
     discarded_tool_body_bytes:'Verworfener Marker (Bytes)',
     marker_incomplete:'Marker unvollständig',

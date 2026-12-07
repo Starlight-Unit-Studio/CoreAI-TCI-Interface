@@ -4287,6 +4287,10 @@ function ember_call_ollama(string $model, string $systemPrompt, string $userProm
 
   if (isset($j['message']['content']) && is_string($j['message']['content'])) {
     $raw = (string)$j['message']['content'];
+    // 0.8.83: how much answer and thinking text this call brought (numbers only, for the work view).
+    $GLOBALS['STU_EMBER_LAST_CALL']['content_chars'] = strlen(trim($raw));
+    $GLOBALS['STU_EMBER_LAST_CALL']['thinking_chars'] = is_string($j['message']['thinking'] ?? null)
+      ? strlen(trim((string)$j['message']['thinking'])) : 0;
     // Gemma4 liefert das Thinking PARALLEL in message.thinking (separat von content).
     // Fuer die Console-Anzeige IMMER sichern - vor jedem fruehen Return, sonst bleibt das
     // Thinking-Panel leer, sobald content (der Normalfall) gefuellt ist.
@@ -4483,7 +4487,9 @@ function ember_last_call_timing(): array {
   return ['eval_count'=>(int)($last['eval_count'] ?? 0), 'prompt_eval_count'=>(int)($last['prompt_eval_count'] ?? 0),
     'load_ms'=>(int)($last['load_ms'] ?? 0), 'prompt_eval_ms'=>(int)($last['prompt_eval_ms'] ?? 0),
     'eval_ms'=>(int)($last['eval_ms'] ?? 0)]
-    + array_intersect_key($last, array_flip(['model','call_model','provider','context_window','context_identity','context_source']));
+    + array_intersect_key($last, array_flip(['model','call_model','provider','context_window','context_identity','context_source',
+      // 0.8.83: an empty step answer shows as "Antworttext (Zeichen) 0" in the work view.
+      'content_chars','thinking_chars']));
 }
 
 /** One model-call snapshot for the project agent, without URLs, secrets or model text. */

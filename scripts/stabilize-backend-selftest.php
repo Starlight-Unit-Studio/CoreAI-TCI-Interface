@@ -641,11 +641,20 @@ stab_test(ember_call_ollama('gemma4:e4b', '', 'Hallo', 30, ['__skills'=>'none'])
   && ($GLOBALS['STU_EMBER_LAST_CALL']['eval_ms'] ?? null) === 2500
   && ember_last_call_timing() === ['eval_count'=>12, 'prompt_eval_count'=>3400, 'load_ms'=>1500, 'prompt_eval_ms'=>61000, 'eval_ms'=>2500,
     'model'=>'gemma4:e4b','provider'=>'ollama','call_model'=>'gemma4:e4b','context_window'=>0,
-    'context_identity'=>'local::gemma4:e4b','context_source'=>''],
+    'context_identity'=>'local::gemma4:e4b','context_source'=>'',
+    // 0.8.83: and how much answer and thinking text it brought ("Antwort vom Stub", 16 characters).
+    'content_chars'=>16,'thinking_chars'=>0],
   'the last call records Ollama\'s timing: ' . json_encode($GLOBALS['STU_EMBER_LAST_CALL'] ?? null));
 $safe = coreui_work_safe_meta(['load_ms'=>1500, 'prompt_eval_ms'=>61000, 'eval_ms'=>2500, 'eval_count'=>12, 'prompt'=>'geheim']);
 stab_test(($safe['load_ms'] ?? null) === 1500 && ($safe['prompt_eval_ms'] ?? null) === 61000 && ($safe['eval_ms'] ?? null) === 2500
   && ($safe['eval_count'] ?? null) === 12 && !isset($safe['prompt']), 'the work view keeps the timing, never text: ' . json_encode($safe));
+// 0.8.83: after tool steps "Keine auswertbare Core-Antwort" shows the last call's own text lengths next to its
+// tokens and end reason; the first reply (a [WEB:] marker of 95 characters) has its own line.
+stab_test(str_contains($streamSource, "'content_chars'=>\$afterTools ? (int)\$lastCall['content_chars'] : strlen(\$contentAll),")
+  && str_contains($streamSource, "'thinking_chars'=>\$afterTools ? (int)(\$lastCall['thinking_chars'] ?? 0) : strlen(\$thinkingAll),")
+  && str_contains($streamSource, "] + (\$afterTools ? ['first_reply_chars'=>strlen(\$contentAll)] : []);")
+  && (coreui_work_safe_meta(['first_reply_chars'=>95, 'content_chars'=>0])['first_reply_chars'] ?? null) === 95,
+  'an empty answer after tool steps is described by the last call, the first reply separately');
 stab_test(str_contains($chatSource, "'Modellantwort erhalten', ['model'=>\$primaryModel] + ember_last_call_timing());")
   && str_contains($chatSource, "['model'=>\$primaryModel] + \$fileModelStatus + ember_last_call_timing());")
   && str_contains($streamSource, "'content_chars'=>strlen(\$contentAcc)] + \$callContext + \$timing);"),
