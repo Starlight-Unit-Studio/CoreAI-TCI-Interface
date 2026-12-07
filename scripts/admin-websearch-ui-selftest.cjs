@@ -76,6 +76,12 @@ function server(level, start) {
         return {json: ok({test: {ok: true, account: account()}})};
       }
       s.used += 1;
+      // 0.8.80: a failed check carries the server's reason; the request was sent and counted.
+      if (box.ollamaFail) {
+        const error = box.ollamaFail === 'http_402' ? 'websearch_payment_required' : 'websearch_check_failed';
+        if (error === 'websearch_payment_required') { s.blocked = 'paused_limit'; s.paused_until = '2026-12-08T12:00:00+00:00'; s.active = false; }
+        return {json: ok({test: {ok: false, error, counted: true, detail: box.ollamaFail}})};
+      }
       return {json: ok({test: {ok: true, results: 3}})};
     }
     return fail(404, 'unknown_action');
@@ -205,7 +211,7 @@ async function waitText(page, sel, pattern) {
     srv.box.paygo = true;
     await page.click('#websearchTavilyTest');
     assert.equal(await waitText(page, '#websearchTavilyHint', /Pay-as-you-go/),
-      'In diesem Tavily-Konto ist Pay-as-you-go eingeschaltet. CoreAI nutzt nur Konten ohne Bezahloption; der Schlüssel wird nicht verwendet.');
+      'In diesem Tavily-Konto ist Pay-as-you-go eingeschaltet. CoreAI nutzt nur Konten ohne Bezahloption; der Schlüssel wird nicht verwendet. Die Prüfung hat keinen Credit gekostet.');
     assert.match(await text(page, '#websearchTavilyStatus'), /^Pay-as-you-go ist in diesem Tavily-Konto eingeschaltet\. CoreAI nutzt den Schlüssel nicht/);
     assert.equal(await page.getAttribute('#websearchTavilyStatus', 'data-state'), 'warn');
     srv.box.paygo = false;
@@ -220,6 +226,27 @@ async function waitText(page, sel, pattern) {
     assert.equal(await waitText(page, '#websearchOllamaHint', /Verbindung/), 'Verbindung steht: 3 Treffer. Die Prüfung zählt als eine Anfrage.');
     assert.equal(await text(page, '#websearchOllamaStatus'), 'Aktiv: 1 von 300 Anfragen in den letzten 31 Tagen.');
     assert.equal(srv.calls.filter(c => c.action === 'websearch_test').pop().csrf, 'tok-web');
+    // A failed check names its reason and says that the request counted (0.8.80).
+    srv.box.ollamaFail = 'http_502';
+    await page.click('#websearchOllamaTest');
+    assert.equal(await waitText(page, '#websearchOllamaHint', /fehlgeschlagen/), 'Die Prüfung ist fehlgeschlagen; der Schlüssel bleibt '
+      + 'gespeichert. Bitte später erneut versuchen. Antwort des Dienstes: HTTP 502 (Störung beim Dienst). Die Anfrage wurde gezählt.');
+    assert.equal(await page.getAttribute('#websearchOllamaHint', 'data-state'), 'error');
+    srv.box.ollamaFail = 'curl_28';
+    await page.click('#websearchOllamaTest');
+    assert.equal(await waitText(page, '#websearchOllamaHint', /Wartezeit/), 'Die Prüfung ist fehlgeschlagen; der Schlüssel bleibt '
+      + 'gespeichert. Bitte später erneut versuchen. Grund: keine Antwort innerhalb der Wartezeit. Die Anfrage wurde gezählt.');
+    assert.equal(await text(page, '#websearchOllamaStatus'), 'Aktiv: 3 von 300 Anfragen in den letzten 31 Tagen.');
+    // 402 Payment Required: an account without a free web search allowance; CoreAI never pays and waits a day.
+    srv.box.ollamaFail = 'http_402';
+    await page.click('#websearchOllamaTest');
+    assert.equal(await waitText(page, '#websearchOllamaHint', /Bezahlung/), 'Der Dienst verlangt eine Bezahlung (HTTP 402): das Konto hat '
+      + 'kein kostenloses Kontingent für die Websuche (mehr). CoreAI bezahlt nie und fragt den Dienst erst nach 24 Stunden wieder. '
+      + 'Die Anfrage wurde gezählt.');
+    assert.match(await text(page, '#websearchOllamaStatus'),
+      /^Die Ollama-Websuche meldet, dass das kostenlose Kontingent des Kontos aufgebraucht ist\. Pause bis .+\. 4 von 300 Anfragen/);
+    assert.equal(await page.getAttribute('#websearchOllamaStatus', 'data-state'), 'warn');
+    srv.box.ollamaFail = '';
 
     // Removing asks first.
     page.once('dialog', d => { assert.equal(d.message(), 'Schlüssel entfernen? Danach fragt CoreAI die Ollama-Websuche nicht mehr.'); d.accept(); });

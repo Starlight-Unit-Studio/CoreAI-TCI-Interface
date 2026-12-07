@@ -353,6 +353,7 @@ test('L3', 'the welcome screen ends the research view of the chat it leaves', as
     inputEl: {}, window: {}, messagesInner: new El('div'), chatFollow: null, jumpLatest: null, welcomeScreen: null,
     welcomeError: null, messagesArea: { classList: { add() {} } }, headerSessionName: {},
     clearTimeout() {}, rememberActiveSession() {}, clearMessageEdit() {}, showSessionInsights() {}, updateWelcomeGreeting() {},
+    rotateWelcomeSuggestions() {}, // 0.8.64: the draft chat varies the starter prompts
     setComposerText() {}, updateActivePendingUi() {}, renderSessionList() {}, setStatus() {},
     state: { activeSessionId: 's1', viewEpoch: 0, draftSessionPromise: null, bgTimer: null, historyAbort: null,
       historyRetryTimer: null, editingMessage: null, liveBrowse: null },

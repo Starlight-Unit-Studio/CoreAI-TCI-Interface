@@ -152,6 +152,9 @@ def pause_for_status(provider, status):
         return "key"
     if status == 429:
         return "rate"
+    # 402 Payment Required (Ollama: no free web search allowance left): never pay, wait a day.
+    if status == 402:
+        return "limit"
     if provider == "tavily" and status == 432:
         return "limit"
     if provider == "tavily" and status == 433:

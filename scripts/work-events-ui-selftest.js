@@ -80,6 +80,11 @@ assert(consoleApp.includes("if (emberId <= 0 && browseJobId <= 0)")
   && consoleApp.includes('CoreUIWorkEvents.create({events:savedWork,expanded:true})')
   && consoleApp.includes("setStatus('error','ANTWORT FEHLGESCHLAGEN')"),
   'terminal empty-response path keeps verified events without live ticker');
+// 0.8.80: the failure text comes from one function, live and after a reload
+// (scripts/failed-turn-history-ui-selftest.cjs checks its texts in a browser).
+assert(consoleApp.includes("failedBubble.textContent = failedReplyText(sessionId, savedWork, 'failed');")
+  && consoleApp.includes('failedSession && failedSession.project_id'),
+  'a plain chat is not told about a project order');
 const streamSource = fs.readFileSync(path.join(__dirname,'../api/console_stream.php'),'utf8');
 assert(streamSource.includes("'Keine auswertbare Core-Antwort'")
   && streamSource.includes("'empty_response'"),

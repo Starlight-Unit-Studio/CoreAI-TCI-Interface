@@ -264,6 +264,11 @@ $parts = json_decode(coreui_provider_decode('{"choices":[{"message":{"content":[
 ext_test($parts['message']['content'] === 'AB' && $parts['done_reason'] === 'stop' && $parts['eval_count'] === 0, 'text parts, other finish words');
 $null = json_decode(coreui_provider_decode('{"choices":[{"message":{"content":null},"finish_reason":"content_filter"}]}'), true);
 ext_test($null['message']['content'] === '' && $null['done_reason'] === 'content_filter', 'no content');
+// 0.8.80: an OpenAI refusal has no content; its text in 'refusal' is the answer, not an empty response.
+$refused = json_decode(coreui_provider_decode('{"choices":[{"message":{"role":"assistant","content":null,"refusal":"Dabei kann ich nicht helfen."},"finish_reason":"stop"}]}'), true);
+ext_test($refused['message']['content'] === 'Dabei kann ich nicht helfen.' && $refused['done_reason'] === 'stop', 'a refusal is the answer: ' . json_encode($refused));
+$both = json_decode(coreui_provider_decode('{"choices":[{"message":{"content":"Antwort","refusal":null},"finish_reason":"stop"}]}'), true);
+ext_test($both['message']['content'] === 'Antwort', 'an answer with an empty refusal field stays the answer');
 $error = json_decode(coreui_provider_decode('{"error":{"message":"Incorrect API key provided: ' . EXT_KEY . '","code":"invalid_api_key"}}', EXT_KEY), true);
 ext_test(is_string($error['error'] ?? null) && !str_contains($error['error'], EXT_KEY) && !str_contains($error['error'], 'SECRET')
   && str_contains($error['error'], '[Schlüssel ausgeblendet]'), 'an error, the key hidden: ' . json_encode($error));
@@ -287,6 +292,14 @@ foreach (($t['finish'])() as $out) $lines[] = json_decode($out, true);
 ext_test($lines === [['message'=>['role'=>'assistant', 'thinking'=>'Hm'], 'done'=>false], ['message'=>['role'=>'assistant', 'content'=>'Hal'], 'done'=>false],
   ['message'=>['role'=>'assistant', 'content'=>'lo'], 'done'=>false], ['done'=>true, 'done_reason'=>'length', 'eval_count'=>2, 'prompt_eval_count'=>5]],
   'a stream in Ollama lines: ' . json_encode($lines));
+$t = coreui_provider_stream_translator();
+$refusal = [];
+foreach (['data: {"choices":[{"delta":{"role":"assistant","content":null,"refusal":""}}]}', 'data: {"choices":[{"delta":{"refusal":"Dabei kann "}}]}',
+    'data: {"choices":[{"delta":{"refusal":"ich nicht helfen."}}]}', 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}', 'data: [DONE]'] as $line) {
+  foreach (($t['feed'])($line) as $out) $refusal[] = json_decode($out, true);
+}
+ext_test($refusal === [['message'=>['role'=>'assistant', 'content'=>'Dabei kann '], 'done'=>false], ['message'=>['role'=>'assistant', 'content'=>'ich nicht helfen.'], 'done'=>false],
+  ['done'=>true, 'done_reason'=>'stop', 'eval_count'=>0, 'prompt_eval_count'=>0]], 'a streamed refusal is the answer: ' . json_encode($refusal));
 $t = coreui_provider_stream_translator();
 $out = array_merge(($t['feed'])('data: {"choices":[{"delta":{"content":"x"},"finish_reason":"stop"}]}'), ($t['finish'])());
 ext_test(count($out) === 2 && json_decode($out[1], true)['done'] === true, 'a finish without [DONE] is a complete answer');

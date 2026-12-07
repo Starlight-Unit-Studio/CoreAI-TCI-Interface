@@ -86,7 +86,8 @@ check(wp.blocked_reason(usage, 12, NOW) == "cap" and wp.blocked_reason(usage, 13
 check(wp.pause_until("limit", NOW) == NOW + 86400 and wp.pause_until("rate", NOW, 7) == NOW + 30
       and wp.pause_until("rate", NOW, 99999) == NOW + 3600 and wp.pause_until("rate", NOW) == NOW + 300, "pause lengths")
 check([wp.pause_for_status("tavily", s) for s in (401, 403, 429, 432, 433, 500)] == ["key", "key", "rate", "limit", "paygo", ""]
-      and wp.pause_for_status("ollama", 432) == "", "HTTP status to pause")
+      and wp.pause_for_status("ollama", 432) == "" and wp.pause_for_status("ollama", 402) == "limit"
+      and wp.pause_for_status("tavily", 402) == "limit", "HTTP status to pause (402 Payment Required: a day)")
 check(wp.request_body("tavily", "  Gemma   4\nModelle  ", 50) == {
     "query": "Gemma 4 Modelle", "search_depth": "basic", "topic": "general", "max_results": 10, "auto_parameters": False,
     "include_answer": False, "include_raw_content": False, "include_images": False, "include_image_descriptions": False,
@@ -273,6 +274,17 @@ clock["now"] = NOW + 400 * 86400
 before = len(posts)
 check(store.fallback("Pause 5", 4, 10)[2] == {"tavily": "paused_paygo", "ollama": "paused_key"} and len(posts) == before,
       "those pauses do not end by themselves")
+# 402 Payment Required (Ollama without a free allowance): a day's pause, never a paid retry.
+admin.execute("DELETE FROM stu_app_settings WHERE k = 'websearch_ollama_usage'")
+admin.commit()
+answers[OLLAMA] = [Resp(402)]
+before = len(posts)
+found, provider, tried = store.fallback("Pause 6", 4, 10)
+u = wp.usage_decode(get("websearch_ollama_usage"))
+check(found == [] and tried.get("ollama") == "http_402" and u["pause"] == "limit" and u["paused_until"] == clock["now"] + 86400
+      and len(posts) == before + 1, "402: Ollama pauses a day")
+before = len(posts)
+check(store.fallback("Pause 7", 4, 10)[2].get("ollama") == "paused_limit" and len(posts) == before, "402 pause: Ollama not asked again")
 clock["now"] = NOW
 
 # Compare-and-swap: exactly the limit, also when another writer counts in between.

@@ -95,6 +95,25 @@ $GLOBALS['COREUI_WORK_CONTEXT'] = null;
 require_once $root . '/api/console_work_store.php';
 ks_test(coreui_work_safe_meta(['knowledge_hits'=>3, 'knowledge_sources'=>2]) === ['knowledge_hits'=>3, 'knowledge_sources'=>2],
   'hit counts pass the work event whitelist');
+// 0.8.80: the stream and a tool step build the prompt in one turn; the same lookup is one work step.
+$work = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
+$work->sqliteCreateFunction('NOW', static fn($precision = null): string => gmdate('Y-m-d H:i:s'));
+$work->exec("CREATE TABLE stu_console_work_events (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INT, session_id TEXT, turn_id INT,
+  run_key TEXT, response_message_id INT, kind TEXT, state TEXT, title TEXT, details_json TEXT, created_at TEXT)");
+$knowledgeNotes = static fn(): int => (int)$work->query("SELECT COUNT(*) FROM stu_console_work_events WHERE title='Privates Wissen durchsucht'")->fetchColumn();
+$GLOBALS['COREUI_WORK_CONTEXT'] = ['user_id'=>7, 'session_id'=>str_repeat('a', 32), 'turn_id'=>41, 'run_key'=>'base'];
+foreach ([1, 2] as $build) {
+  $GLOBALS['COREUI_KNOWLEDGE_LAST'] = ['searched'=>true, 'hits'=>4, 'sources'=>3];
+  ember_record_knowledge_lookup($work);
+}
+ks_test($knowledgeNotes() === 1, 'two prompt builds of one turn record the same lookup once');
+$GLOBALS['COREUI_KNOWLEDGE_LAST'] = ['searched'=>true, 'hits'=>2, 'sources'=>1, 'followup'=>true];
+ember_record_knowledge_lookup($work);
+$GLOBALS['COREUI_WORK_CONTEXT']['turn_id'] = 42;
+$GLOBALS['COREUI_KNOWLEDGE_LAST'] = ['searched'=>true, 'hits'=>4, 'sources'=>3];
+ember_record_knowledge_lookup($work);
+ks_test($knowledgeNotes() === 3, 'a different result and the next turn are recorded');
+$GLOBALS['COREUI_WORK_CONTEXT'] = null;
 $js = (string)file_get_contents($root . '/js/coreui-work-events.js');
 ks_test(str_contains($js, "case 'Privates Wissen durchsucht':") && str_contains($js, "knowledge_hits:'Treffer'"),
   'the work view explains the search');
