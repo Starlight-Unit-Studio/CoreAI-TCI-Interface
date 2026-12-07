@@ -10,7 +10,7 @@
 
 **TCI Cores are defaults, not an exclusive model requirement.** CoreAI supports other compatible Ollama models, including **language models from Hugging Face that have been installed through Ollama**. The owner can select installed models and grant access to individual models for other accounts. Model format, capabilities and permissions still matter. No separate application framework needs to be installed.
 
-**Current source version: `0.8.80`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
+**Current source version: `0.8.81`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
 
 **Animated chat companion:** Mara's OpenPet v2 Pet uses distinct work, waiting, review, completion, failure and interaction animations; tap to wave, double tap to jump, drag for directional movement, and (on desktop) move the pointer nearby for idle gaze. Other compatible Pet formats remain supported.
 
@@ -209,6 +209,10 @@ This is an inventory of **implemented, user-facing functions**, not a claim that
 - Unsolicited scheduled conversations and broad background automations outside explicitly implemented events.
 - Fully translated English/German UI, public creator profile, public chat-link sharing, and settings explicitly labeled **In preparation**.
 - Guaranteed vision/audio/image support on every model, browser access to every site, or equal performance on every CPU server.
+
+## Deployment privacy
+
+The login and settings pages link to a public German/English privacy notice for the current installation. Operators must publish their reviewed, deployment-specific plain-text notice in the local configuration (STU_PRIVACY_NOTICE_DE / STU_PRIVACY_NOTICE_EN) before external users or guests provide personal data. The software distributor is not automatically the controller of an independent installation. See the [operator privacy guide](docs/PRIVACY_OPERATOR_GUIDE.md) for the actual processing, provider, retention and rights inventory. A missing notice is visibly identified as missing; the software does not establish legal compliance automatically.
 
 ## Integrations and API connections
 

@@ -1,5 +1,11 @@
 # CoreAI: TCI Interface
 
+## 0.8.81 - Operator-specific privacy notice foundation
+
+- Add a public, read-only German/English privacy page linked from sign-in and Settings, with separate deployment text and technical product information.
+- Operators configure public plain-text notices locally; no studio-controller default and no claim that an unconfigured notice is complete. Escape operator content, omit session/database access and reject write methods.
+- Register the renderer self-test and both web-server routes in Compose/Native preflight and CI. Provide an operator inventory guide. Deployment-specific legal review, full data lifecycle verification and target-host acceptance remain open (#452, #453).
+
 ## 0.8.80 - Preflight test fixtures repaired, search fallback checks name their reason
 
 - Repair two host preflight self-tests that failed since earlier releases while the product code was correct: scripts/python-input-selftest.py now gives its temporary project root the VERSION file that the worker's output finaliser reads since 0.8.78, and scripts/stabilize-frontend-selftest.cjs provides rotateWelcomeSuggestions, which the draft chat calls since 0.8.64. No assertion was removed.

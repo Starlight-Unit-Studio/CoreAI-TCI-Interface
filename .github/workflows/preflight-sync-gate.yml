@@ -108,6 +108,10 @@ jobs:
           php scripts/composer-intent-selftest.php
           php -l api/operations_store.php
           php -l api/public_shell.php
+          php -l api/privacy_notice.php
+          php -l api/privacy_notice_view.php
+          php -l scripts/privacy-notice-selftest.php
+          php scripts/privacy-notice-selftest.php
           php -l api/auth_session_store.php
           php -l api/admin.php
           php -l api/helpers.php

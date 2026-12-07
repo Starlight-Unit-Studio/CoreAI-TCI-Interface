@@ -40,6 +40,7 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     "scripts/appearance-selftest.php",
     "scripts/owner-appearance-ui-selftest.cjs",
     "scripts/operations-selftest.php",
+    "scripts/privacy-notice-selftest.php",
     "scripts/document-tools-selftest.php",
     "scripts/document-protocol-selftest.php",
     "scripts/document-followup-selftest.php",
