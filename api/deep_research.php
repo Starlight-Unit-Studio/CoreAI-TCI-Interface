@@ -27,9 +27,15 @@ if ($method === 'GET') {
     $public = coreui_dr_public($pdo, $row, true);
     if (!$public['has_report']) stu_json(['ok' => false, 'error' => 'no_report'], 409);
     $name = coreui_dr_file_name((string)$row['title']);
+    require_once __DIR__ . '/content_origin.php';
+    try {
+      $export = coreui_content_origin_mark(coreui_dr_download_markdown((string)$row['title'], (string)$public['report'], $public['sources']), '.md');
+    } catch (RuntimeException $e) {
+      stu_json(['ok'=>false,'error'=>'content_origin_unavailable'], 503);
+    }
     header('Content-Type: text/markdown; charset=utf-8');
     header('Content-Disposition: attachment; filename="' . $name . '"');
-    echo coreui_dr_download_markdown((string)$row['title'], (string)$public['report'], $public['sources']);
+    echo $export;
     exit;
   }
   if ($action !== 'status') stu_json(['ok' => false, 'error' => 'unknown_action'], 400);

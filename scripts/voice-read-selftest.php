@@ -10,6 +10,8 @@ declare(strict_types=1);
 if (PHP_SAPI !== 'cli') exit(1);
 $root = dirname(__DIR__);
 require_once $root . '/api/voice_store.php';
+require_once __DIR__ . '/voice-wav-fixture.php';
+putenv('COREUI_VOICE_TEST_FIXTURES=' . __DIR__ . '/voice-wav-fixture.php');
 
 function voice_test(bool $ok, string $why): void {
   if (!$ok) { fwrite(STDERR, "Voice read FAIL: {$why}\n"); exit(1); }
@@ -19,6 +21,7 @@ $base = sys_get_temp_dir() . '/coreai-voice-' . bin2hex(random_bytes(4));
 mkdir($base . '/cache', 0700, true);
 file_put_contents($base . '/router.php', <<<'PHP'
 <?php
+require_once (string)getenv('COREUI_VOICE_TEST_FIXTURES');
 $uri = $_SERVER['REQUEST_URI'];
 $body = json_decode((string)file_get_contents('php://input'), true);
 // 0.6.8: the language a part is spoken in goes into the log ("POST /speak en").
@@ -36,7 +39,7 @@ if ($uri === '/speak') {
   if ($text === 'BUSY') { http_response_code(503); echo json_encode(['ok' => false, 'error' => 'voice_busy']); return; }
   if ($text === 'KAPUTT') { header('Content-Type: text/html'); echo '<h1>oops</h1>'; return; }
   header('Content-Type: audio/wav');
-  echo 'RIFF' . pack('V', 36) . 'WAVEfmt ' . str_repeat("\0", 20) . 'data' . pack('V', 0) . $text;
+  echo coreui_test_wav($text);
   return;
 }
 http_response_code(404);
@@ -69,14 +72,14 @@ try {
   voice_test(coreui_voice_plan($dir, 'Eine andere Antwort.')['id'] !== $plan['id'], 'another answer, another id');
   voice_test(coreui_voice_plan_id('x') === coreui_voice_plan_id('x') && strlen(coreui_voice_plan_id('x')) === 64, 'stable id');
   voice_test(COREUI_VOICE_PLAN_SOURCES === ['config/voice/mara-voice.json', 'tools/tts_spike/textprep_de.py', 'tools/voice/textprep_en.py',
-    'tools/voice/speakable.py'],
+    'tools/voice/speakable.py', 'tools/content-origin.py', 'tools/content_origin/media.py'],
     'the plan id follows registry, text preparation and splitting, so a new dictionary entry is heard at once');
 
   // Audio: computed once per part, then from the cache.
   $file = coreui_voice_audio($dir, $plan['id'], 0);
-  voice_test($file === $dir . '/' . $plan['id'] . '-0.wav' && str_ends_with((string)file_get_contents($file), 'Hallo.') && $calls('POST /speak') === 1, 'part 0 spoken');
+  voice_test($file === $dir . '/' . $plan['id'] . '-0.wav' && str_ends_with(coreui_test_wav_payload((string)file_get_contents($file)), 'Hallo.') && $calls('POST /speak') === 1, 'part 0 spoken');
   voice_test(coreui_voice_audio($dir, $plan['id'], 0) === $file && $calls('POST /speak') === 1, 'part 0 from the cache');
-  voice_test(str_ends_with((string)file_get_contents(coreui_voice_audio($dir, $plan['id'], 1)), 'Zweiter Teil.'), 'part 1 spoken');
+  voice_test(str_ends_with(coreui_test_wav_payload((string)file_get_contents(coreui_voice_audio($dir, $plan['id'], 1))), 'Zweiter Teil.'), 'part 1 spoken');
   $expect = static function (callable $fn, string $error): bool {
     try { $fn(); return false; } catch (Throwable $e) { return $e->getMessage() === $error; }
   };

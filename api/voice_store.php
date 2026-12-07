@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/content_origin.php';
 
 /*
  * 0.6.1: Mara reads her answers aloud with Eve (P20.3).
@@ -41,7 +42,7 @@ function coreui_voice_user_dir(string $root, int $uid, bool $create): ?string {
 /** 0.6.7: the id follows the registry and the code that turns an answer into spoken text, so a
     new dictionary entry (TCI) is heard at once and no stored plan keeps the old reading. */
 const COREUI_VOICE_PLAN_SOURCES = ['config/voice/mara-voice.json', 'tools/tts_spike/textprep_de.py', 'tools/voice/textprep_en.py',
-  'tools/voice/speakable.py'];
+  'tools/voice/speakable.py', 'tools/content-origin.py', 'tools/content_origin/media.py'];
 /** 0.6.8: languages Eve speaks; the service detects the language of an answer. */
 const COREUI_VOICE_LANGUAGES = ['de', 'en'];
 
@@ -159,6 +160,7 @@ function coreui_voice_audio(string $dir, string $id, int $part): string {
   $voice = (string)(is_array($plan['voices'] ?? null) ? ($plan['voices'][$language] ?? '') : '');
   if ($voice !== '' && coreui_voice_choice_valid($voice, $language)) $request['voice'] = $voice;
   $body = coreui_voice_speak($request);
+  $body = coreui_content_origin_mark($body, '.wav');
   if (!coreui_voice_write($file, $body)) throw new RuntimeException('voice_cache_failed');
   return $file;
 }
@@ -317,7 +319,7 @@ function coreui_voice_preview(string $name, string $language): string {
   }
   $request = ['text' => $text, 'language' => $language];
   if ($name !== coreui_voice_default_name()) $request['voice'] = $name;
-  if (!coreui_voice_write($file, coreui_voice_speak($request))) throw new RuntimeException('voice_cache_failed');
+  if (!coreui_voice_write($file, coreui_content_origin_mark(coreui_voice_speak($request), '.wav'))) throw new RuntimeException('voice_cache_failed');
   return $file;
 }
 

@@ -11,6 +11,8 @@ declare(strict_types=1);
 if (PHP_SAPI !== 'cli') exit(1);
 $root = dirname(__DIR__);
 require_once $root . '/api/voice_store.php';
+require_once __DIR__ . '/voice-wav-fixture.php';
+putenv('COREUI_VOICE_TEST_FIXTURES=' . __DIR__ . '/voice-wav-fixture.php');
 require_once $root . '/api/voice_core.php';
 
 function vs_test(bool $ok, string $why): void {
@@ -39,6 +41,7 @@ $base = sys_get_temp_dir() . '/coreai-voice-settings-' . bin2hex(random_bytes(4)
 mkdir($base . '/cache', 0700, true);
 file_put_contents($base . '/router.php', <<<'PHP'
 <?php
+require_once (string)getenv('COREUI_VOICE_TEST_FIXTURES');
 $uri = $_SERVER['REQUEST_URI'];
 $body = json_decode((string)file_get_contents('php://input'), true);
 $voice = is_array($body) && isset($body['voice']) ? (string)$body['voice'] : '-';
@@ -53,7 +56,7 @@ if ($uri === '/plan') {
 if ($uri === '/speak') {
   if ($voice === 'jane') { http_response_code(503); echo json_encode(['ok' => false, 'error' => 'voice_loading']); return; }
   header('Content-Type: audio/wav');
-  echo 'RIFF' . pack('V', 36) . 'WAVEfmt ' . str_repeat("\0", 20) . 'data' . pack('V', 0) . $voice . ':' . $text;
+  echo coreui_test_wav($voice . ':' . $text);
   return;
 }
 http_response_code(404);
@@ -86,20 +89,20 @@ try {
   $stored = json_decode((string)file_get_contents($dir . '/' . $anna['id'] . '.json'), true);
   vs_test($anna['id'] !== $eve['id'] && $stored['voices'] === ['de' => 'anna', 'en' => 'george'], 'the plan keeps the chosen voices');
   $file = coreui_voice_audio($dir, $anna['id'], 0);
-  vs_test(str_ends_with((string)file_get_contents($file), 'anna:Hallo.') && str_contains($log(), 'POST /speak de anna'), 'a German part in Anna\'s voice');
+  vs_test(str_ends_with(coreui_test_wav_payload((string)file_get_contents($file)), 'anna:Hallo.') && str_contains($log(), 'POST /speak de anna'), 'a German part in Anna\'s voice');
   $english = coreui_voice_plan($dir, 'ENGLISH answer.', 'de', ['de' => 'anna', 'en' => 'george']);
-  vs_test(str_ends_with((string)file_get_contents(coreui_voice_audio($dir, $english['id'], 0)), 'george:Hallo.'), 'an English part in George\'s voice');
+  vs_test(str_ends_with(coreui_test_wav_payload((string)file_get_contents(coreui_voice_audio($dir, $english['id'], 0))), 'george:Hallo.'), 'an English part in George\'s voice');
   // A plan written by hand with a voice that is not registered (an old registry) falls back to Eve.
   file_put_contents($dir . '/' . str_repeat('c', 64) . '.json', json_encode(['parts' => ['Alt.'], 'language' => 'de', 'voices' => ['de' => 'cosette']]));
-  vs_test(str_ends_with((string)file_get_contents(coreui_voice_audio($dir, str_repeat('c', 64), 0)), '-:Alt.'), 'an unknown voice in a plan is never sent');
+  vs_test(str_ends_with(coreui_test_wav_payload((string)file_get_contents(coreui_voice_audio($dir, str_repeat('c', 64), 0))), '-:Alt.'), 'an unknown voice in a plan is never sent');
 
   // Preview: Mara's short sentence, shared by all accounts, computed once.
   $calls = substr_count($log(), 'POST /speak');
   $preview = coreui_voice_preview('anna', 'de');
-  vs_test(str_ends_with((string)file_get_contents($preview), 'anna:' . COREUI_VOICE_PREVIEW_TEXT['de']) && dirname($preview) === coreui_voice_cache_root() . '/preview',
+  vs_test(str_ends_with(coreui_test_wav_payload((string)file_get_contents($preview)), 'anna:' . COREUI_VOICE_PREVIEW_TEXT['de']) && dirname($preview) === coreui_voice_cache_root() . '/preview',
     'preview in the voice, in the shared preview folder');
   vs_test(coreui_voice_preview('anna', 'de') === $preview && substr_count($log(), 'POST /speak') === $calls + 1, 'preview from the cache the second time');
-  vs_test(str_ends_with((string)file_get_contents(coreui_voice_preview('eve', 'en')), '-:' . COREUI_VOICE_PREVIEW_TEXT['en']), 'Eve\'s preview asks for no voice');
+  vs_test(str_ends_with(coreui_test_wav_payload((string)file_get_contents(coreui_voice_preview('eve', 'en'))), '-:' . COREUI_VOICE_PREVIEW_TEXT['en']), 'Eve\'s preview asks for no voice');
   $threw = static function (callable $fn, string $class, string $code): bool {
     try { $fn(); } catch (Throwable $e) { return $e instanceof $class && $e->getMessage() === $code; }
     return false;

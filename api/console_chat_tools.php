@@ -202,5 +202,9 @@ function coreui_chat_export(PDO $pdo, int $uid, string $sessionId): array {
   $rows = coreui_compact_messages($pdo, $uid, $sessionId, 0);
   $markdown = '# ' . $title . "\n\n" . 'Aus CoreAI: TCI Interface, ' . date('d.m.Y H:i') . ', ' . count($rows)
     . (count($rows) === 1 ? ' Nachricht' : ' Nachrichten') . ".\n\n" . coreui_compact_markdown($rows, $assistant);
+  require_once __DIR__ . '/content_origin.php';
+  if (array_filter($rows, static fn(array $r): bool => !empty($r['mara']))) {
+    $markdown = coreui_content_origin_mark($markdown, '.md', 'mixed');
+  }
   return ['title' => $title, 'filename' => coreui_chat_file_name($title), 'markdown' => $markdown, 'messages' => count($rows)];
 }

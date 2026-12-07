@@ -173,6 +173,7 @@ PACKAGES=(
   php-gd
   php-mbstring
   php-mysql
+  php-sqlite3
   php-xml
   php-zip
   python3-pip
@@ -181,6 +182,10 @@ PACKAGES=(
   unzip
 )
 apt-get install -y "${PACKAGES[@]}"
+
+python3 -m venv "$PROJECT_ROOT/var/origin-venv"
+"$PROJECT_ROOT/var/origin-venv/bin/python" -m pip install --only-binary=:all: -r "$PROJECT_ROOT/tools/requirements-origin.txt" \
+  || die 'Content provenance runtime installation failed.'
 
 command -v php >/dev/null || die 'PHP was not found.'
 command -v mariadb >/dev/null || die 'MariaDB client was not found.'
@@ -226,6 +231,7 @@ systemctl restart "$FPM_UNIT"
 install -d -m 0770 -o www-data -g www-data \
   "$PROJECT_ROOT/logs" \
   "$PROJECT_ROOT/var/cache" \
+  "$PROJECT_ROOT/var/content-origin" \
   "$PROJECT_ROOT/var/console_media" \
   "$PROJECT_ROOT/var/profile_media" \
   "$PROJECT_ROOT/var/knowledge_uploads" \
@@ -487,6 +493,11 @@ sed \
 
 chgrp -R www-data "$PROJECT_ROOT"
 chmod -R g+rX,o-rwx "$PROJECT_ROOT"
+if [[ -f "$PROJECT_ROOT/var/content-origin/identity.pem" ]]; then
+  [[ ! -L "$PROJECT_ROOT/var/content-origin/identity.pem" ]] || die 'Unsafe content signing identity.'
+  chmod 0600 "$PROJECT_ROOT/var/content-origin/identity.pem"
+  chown www-data:www-data "$PROJECT_ROOT/var/content-origin/identity.pem"
+fi
 chown -R www-data:www-data \
   "$PROJECT_ROOT/logs" \
   "$PROJECT_ROOT/var/cache" \

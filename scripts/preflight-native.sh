@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.77: context-confirmed image disclosure with smooth 50-percent-transparent lettering.
+# CoreAI: TCI Interface 0.8.78: signed output provenance and private origin verification.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -468,6 +468,23 @@ UI_FILES=(
   database/migrations/026_image_tool.sql
   scripts/image-service-selftest.py
   scripts/image-gen-selftest.php
+  api/content_origin.php
+  api/content_origin_images.php
+  api/content_origin_text.php
+  scripts/content-origin-images-selftest.php
+  scripts/content-origin-text-selftest.php
+  scripts/check-content-origin.py
+  api/content_origin_check.php
+  js/coreui-origin-check.js
+  tools/content-origin.py
+  tools/content_origin/__init__.py
+  tools/content_origin/identity.py
+  tools/content_origin/media.py
+  tools/content_origin/receipts.py
+  tools/content_origin/documents.py
+  tools/content_origin/artifacts.py
+  tools/requirements-origin.txt
+  scripts/content-origin-selftest.py
   scripts/image-store-diagnostic-selftest.php
   api/image_ab_diagnostic.php
   js/coreui-image-ab.js
@@ -501,6 +518,7 @@ UI_FILES=(
   database/migrations/024_account_language.sql
   scripts/voice-service-selftest.py
   scripts/voice-read-selftest.php
+  scripts/voice-wav-fixture.php
   scripts/voice-read-ui-selftest.cjs
   api/voice_transcribe.php
   api/voice_input.php
@@ -1439,6 +1457,24 @@ if command -v php >/dev/null 2>&1; then
 
   # 0.6.39 (P20.5 C): Mara’s images in the chat: marker, work loop step, keeping the image for
   # the account, cancel, history, deletion with the chat, switches under Betrieb and per account.
+  if origin_test="$(runuser -u www-data -- "$PROJECT_ROOT/var/origin-venv/bin/python" -I "$PROJECT_ROOT/scripts/content-origin-selftest.py" 2>&1)"; then
+    ok 'Content origin: real signatures, tampering, private keys, exact source files and final artifact hashes verified.'
+  else
+    fail "Content origin self-test: ${origin_test:-Unknown error}"
+  fi
+
+  if origin_images_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/content-origin-images-selftest.php" 2>&1)"; then
+    ok 'Image origin recovery: exact pixels, account and locked-chat isolation verified.'
+  else
+    fail "Image origin recovery self-test: ${origin_images_test:-Unknown error}"
+  fi
+
+  if origin_text_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/content-origin-text-selftest.php" 2>&1)"; then
+    ok 'Text origin history: exact replies, account isolation, locked and deleted chats verified.'
+  else
+    fail "Text origin history self-test: ${origin_text_test:-Unknown error}"
+  fi
+
   image_gen_test=''
   if image_gen_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/image-gen-selftest.php" 2>&1)"; then
     ok 'Images in chat: markers, work step, per-account storage, cancel, history, delete and toggles verified.'

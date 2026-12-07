@@ -35,7 +35,8 @@ function coreui_image_png_itxt(string $keyword, string $text): string {
  */
 function coreui_image_chat_edit_requested(string $text): bool {
   $verbs = '(?:entfern(?:e|en)?|lösch(?:e|en)?|loesch(?:e|en)?|retuschier(?:e|en)?'
-    . '|ersetz(?:e|en)?|austausch(?:e|en)?|wegmach(?:en)?|remove|erase|replace|swap|inpaint|outpaint)';
+    . '|ersetz(?:e|en)?|austausch(?:e|en)?|wegmach(?:en)?|remove|erase|replace|swap|inpaint|outpaint'
+    . '|ändere|aendere|verändere|veraendere|change|recolou?r)';
   // Do not turn a negated instruction into a modification request.
   $text = (string)preg_replace('~\b(?:nicht|nichts|not|never|nothing)\s+' . $verbs . '\b~iu', '', $text);
   $text = (string)preg_replace('~\b' . $verbs . '\s+(?:nicht|nichts|keine?[nrms]?|nothing|no)\b~iu', '', $text);

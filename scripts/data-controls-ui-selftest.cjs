@@ -25,12 +25,17 @@ const api = {
 
 async function open(browser, opts, viewport) {
   opts = opts || {};
-  const st = {summary: Object.assign({active: 4, archived: 1, locked: 1}, opts.summary || {}), posts: [], exports: 0};
+  const st = {summary: Object.assign({active: 4, archived: 1, locked: 1}, opts.summary || {}), posts: [], exports: 0, originChecks: [], originResult: {marked:true, valid:true, publisher_trust:'unverified', method:'C2PA', sha256:'fixture-hash'}};
   const context = await browser.newContext({viewport: viewport || {width: 1200, height: 900}, locale: 'de-DE', timezoneId: 'Europe/Berlin'});
   await context.route('https://coreui.test/**', async route => {
     const req = route.request();
     const u = new URL(req.url());
     const rel = decodeURIComponent(u.pathname.replace(/^\//, ''));
+    if (rel === 'api/content_origin_check.php') {
+      if (req.method() === 'GET') return route.fulfill({json:{ok:true,csrf_token:'origin-token'}});
+      st.originChecks.push({csrf:req.headers()['x-coreui-csrf'], body:req.postDataBuffer().toString()});
+      return route.fulfill({json:{ok:true,result:st.originResult}});
+    }
     if (rel === 'api/console_sessions.php') {
       if (req.method() === 'GET' && u.searchParams.get('action') === 'data_summary') return route.fulfill({json: Object.assign({ok: true, csrf_token: 'tok'}, st.summary)});
       if (req.method() === 'POST') {
@@ -74,7 +79,7 @@ const texts = (page, sel) => page.$$eval(sel, l => l.map(x => x.textContent.trim
     let {context, page, errors, st} = await open(browser);
     await until(page, () => !document.getElementById('dcArchiveAll').disabled);
     assert.deepEqual(await texts(page, '#view-datenkontrollen .dc-row .sec-copy strong'),
-      ['Geteilte Links', 'Persönliche Daten zusammenführen', 'Daten exportieren', 'Archivierte Chats', 'Alle Chats archivieren', 'Alle Chats löschen']);
+      ['Geteilte Links', 'Persönliche Daten zusammenführen', 'Daten exportieren', 'KI-Herkunft prüfen', 'Archivierte Chats', 'Alle Chats archivieren', 'Alle Chats löschen']);
     assert.deepEqual(await texts(page, '#view-datenkontrollen .dc-row .kb-planned'), ['In Vorbereitung', 'In Vorbereitung']);
     const pageText = await page.textContent('#view-datenkontrollen');
     for (const gone of ['Modell für alle verbessern', 'Netzwerkzugriff', 'Work zurücksetzen']) assert.ok(!pageText.includes(gone), gone);
@@ -143,13 +148,33 @@ const texts = (page, sel) => page.$$eval(sel, l => l.map(x => x.textContent.trim
     await context.close();
 
     // Nothing to do; a phone.
-    ({context, page, errors} = await open(browser, {summary: {active: 0, archived: 0, locked: 0}}, {width: 390, height: 844}));
+    ({context, page, errors, st} = await open(browser, {summary: {active: 0, archived: 0, locked: 0}}, {width: 390, height: 844}));
     await until(page, () => document.getElementById('dcArchivedNote').textContent !== 'Wird geladen …');
     assert.equal(await page.textContent('#dcArchivedNote'), 'Keine archivierten Chats.');
     assert.equal(await page.textContent('#dcDeleteNote'), 'Keine Chats.');
     assert.equal(await page.isDisabled('#dcArchiveAll'), true);
     assert.equal(await page.isDisabled('#dcDeleteAll'), true);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
+    for (const [result, text] of [
+      [{marked:true,valid:true,publisher_trust:'unverified',method:'C2PA',sha256:'fixture-hash'},'Die Herausgeberidentität ist nicht extern bestätigt.'],
+      [{marked:true,valid:false},'Die Kennzeichnung ist ungültig'],
+      [{marked:false,valid:false},'Das beweist nicht, dass die Datei ohne KI entstand.'],
+      [{marked:false,valid:false,status:'matched_prior_output'},'Die Bildpixel stimmen mit einer signierten Ausgabe deines Kontos überein.'],
+      [{marked:false,valid:false,status:'matched_prior_reply'},'Das ist ein Verlaufsabgleich, keine Signatur dieser Datei']
+    ]) {
+      st.originResult=result;
+      await page.setInputFiles('#originCheckFile',{name:'private-input.png',mimeType:'image/png',buffer:Buffer.from('PRIVATE_FILE_BYTES')});
+      await page.waitForFunction(expected => document.getElementById('originCheckResult').textContent.includes(expected),text);
+      assert.equal(st.originChecks.at(-1).csrf,'origin-token','inspection keeps CSRF');
+      assert(st.originChecks.at(-1).body.includes('PRIVATE_FILE_BYTES'),'selected file goes to the private server endpoint');
+      assert.equal(await page.isVisible('#originCheckSave'),true,'result download is available');
+      assert(!(await page.textContent('#originCheckResult')).includes('private-input.png'),'filename is not echoed into the result');
+    }
+    const pendingDownload=page.waitForEvent('download');
+    await page.click('#originCheckSave');
+    const download=await pendingDownload;
+    assert.equal(download.suggestedFilename(),'coreai-herkunftspruefung.json');
+    assert.equal(JSON.parse(fs.readFileSync(await download.path(),'utf8')).status,'matched_prior_reply');
     if (shots) await page.screenshot({path: path.join(shots, 'data-controls-phone.png')});
     assert.deepEqual(errors, []);
     await context.close();
