@@ -35,6 +35,7 @@ Mutation checks run locally: offline test fails without the text "Speichern fehl
 Registered in both preflights (file lists, offline check after the chat check, Playwright block after the chat block; skip = warn in Compose, ok in Native), REQUIRED_TESTS and CI operations-browser.
 scripts/appearance-ui-selftest.cjs and scripts/admin-websearch-ui-selftest.cjs now open a de-DE browser: they check German texts ("Farbe", "Gespeichert") and failed in a browser whose language is English.
 Full run (scratchpad list of 102 node, PHP and Python selftests): 98 passed at once; the 4 that failed (appearance-ui, admin-websearch-ui, ui-language-core, ui-language-core-ui) pass after the fixes above, run again on their own together with all ui-language tests, profile-stats-ui and update-ui.
+After the merge with main 0.8.87: 105 selftests (the list plus reasoning-slider-browser, general-controls and content-origin), 104 passed. scripts/content-origin-selftest.py needs the c2pa SDK: in a scratch venv with c2pa-python 0.39.1 (tools/requirements-origin.txt) 16 of 17 pass; test_root_worker_identity_handoff starts the interpreter as UID 33, which cannot read the scratch venv here. CI runs it in the PHP container.
 Gates: see the PR. No assertion removed. Full host preflight pending.
 
 Still German in English mode (next phases):
