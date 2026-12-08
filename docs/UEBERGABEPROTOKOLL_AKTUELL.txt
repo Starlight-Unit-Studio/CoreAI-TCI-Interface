@@ -1,4 +1,16 @@
 COREAI: TCI INTERFACE // CURRENT WORK STATUS 08.12.2026
+Source version: 0.8.85; base main: 0.8.84 (PR #458).
+The chat page and the project file editor in English: Commit, branches,
+revisions, merge, commands, processes; names, paths, commands, output and
+version descriptions kept as written (data-no-translate).
+Copy button in code blocks, research chip and browser notification English.
+Texts with line breaks keep their lines (prompt with a numbered list).
+English file: 1990 texts and 323 patterns in js/coreui-ui-lang-en.js.
+Record: docs/UEBERGABEPROTOKOLL_0_8_85.txt.
+Next: Settings, Admin Core and the remaining pages; then back to the issues
+and leaving the beta. Further language packs have a lower priority.
+--- PREVIOUS STATE ---
+COREAI: TCI INTERFACE // CURRENT WORK STATUS 08.12.2026
 Source version: 0.8.84; base main: 0.8.83 (PR #456).
 Core install, Manage Cores, Core licence, Core library, update window and
 CoreAI Update card, image viewer and editor in English.

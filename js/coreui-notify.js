@@ -179,9 +179,12 @@
       var limit = data && data.answer_seconds ? Number(data.answer_seconds) : 45;
       var channels = data && data.prefs ? String(data.prefs.answers || '') : 'push';
       if (sub || seconds < limit || channels.indexOf('push') < 0) return false;
-      var title = String(info.name || 'Mara') + ' hat geantwortet';
+      // 0.8.85: a system notification is outside the page, so it gets the interface language here.
+      var ui = window.CoreUIUiLanguage;
+      var uiText = function (text) { return ui && typeof ui.t === 'function' ? ui.t(text) : text; };
+      var title = uiText(String(info.name || 'Mara') + ' hat geantwortet');
       var body = String(info.text || '').replace(/```[\s\S]*?```/g, ' ').replace(/[*_`#>|]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 160);
-      var options = {body: body || 'Deine Antwort ist fertig.', tag: 'coreai-answers-' + String(info.sessionId || ''),
+      var options = {body: body || uiText('Deine Antwort ist fertig.'), tag: 'coreai-answers-' + String(info.sessionId || ''),
         icon: './images/watermark_logo.png', data: {url: './app.html?session=' + encodeURIComponent(String(info.sessionId || ''))}};
       var viaWorker = navigator.serviceWorker && navigator.serviceWorker.getRegistration
         ? navigator.serviceWorker.getRegistration('./') : Promise.resolve(null);

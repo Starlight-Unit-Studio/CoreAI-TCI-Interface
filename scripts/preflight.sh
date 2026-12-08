@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.84: Core install, Core library, update window and card, image viewer and editor in English.
+# CoreAI: TCI Interface 0.8.85: the chat page and the project file editor in English.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -149,6 +149,8 @@ UI_FILES=(
   scripts/ui-language-work-ui-selftest.cjs
   scripts/ui-language-core-selftest.cjs
   scripts/ui-language-core-ui-selftest.cjs
+  scripts/ui-language-chat-selftest.cjs
+  scripts/ui-language-chat-ui-selftest.cjs
   scripts/settings-navigation-foundation-selftest.cjs
   scripts/settings-tabs-ui-selftest.cjs
   scripts/theme-preferences-selftest.cjs
@@ -2433,6 +2435,13 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     else
       fail 'Interface language: Core install, library, update and image editor translation self-test failed.'
     fi
+    # 0.8.85: every German text of the chat page's modules (chat logic, projects and their file editor, chat
+    # menus and dialogs, shortcuts, research, voice and composer) has an English text; Commit only in the files.
+    if node "$PROJECT_ROOT/scripts/ui-language-chat-selftest.cjs" >/dev/null 2>&1; then
+      ok 'Interface language: the chat page and the project file editor have English texts; names, paths, commands and German kept.'
+    else
+      fail 'Interface language: chat page and project file editor translation self-test failed.'
+    fi
     if node "$PROJECT_ROOT/scripts/reasoning-effort-ui-selftest.cjs" >/dev/null 2>&1; then
       ok 'Reasoning effort: chat levels, real persistence and binary Core fallback verified.'
     else
@@ -2672,6 +2681,18 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
       fi
     else
       warn 'Interface language: English Core install, library, update and image editor UI test skipped (Playwright for Node.js is not installed).'
+    fi
+    # 0.8.85: the project file editor in English in a real browser: what people wrote stays as written.
+    if node -e "require('playwright')" >/dev/null 2>&1; then
+      ui_language_chat_ui=''
+      if ui_language_chat_ui="$(node "$PROJECT_ROOT/scripts/ui-language-chat-ui-selftest.cjs" 2>&1)"; then
+        ok 'Interface language: project file editor in English with Commit, branches, merge, commands and processes; names, paths and output kept, German again (browser).'
+      else
+        fail 'Interface language: English project file editor UI test failed.'
+        printf '%s\n' "$ui_language_chat_ui" | tail -n 5 >&2
+      fi
+    else
+      warn 'Interface language: English project file editor UI test skipped (Playwright for Node.js is not installed).'
     fi
     # 0.6.84: Settings > Profil overview (figures, raster, made, tools, insights); needs Playwright for Node.
     if node -e "require('playwright')" >/dev/null 2>&1; then

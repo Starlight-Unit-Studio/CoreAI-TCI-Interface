@@ -7,6 +7,13 @@
 })(typeof window !== 'undefined' ? window : null, function () {
   'use strict';
 
+  // 0.8.85: the copy button is CoreAI's own control inside Mara's answer, which js/coreui-ui-language.js
+  // leaves as written: its text follows the interface language when the block is drawn.
+  function uiText(text) {
+    var ui = typeof window !== 'undefined' && window.CoreUIUiLanguage;
+    return ui && typeof ui.t === 'function' ? ui.t(text) : text;
+  }
+
   var LANGUAGE_ALIASES = {
     js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript',
     ts: 'typescript', tsx: 'typescript',
@@ -504,16 +511,16 @@
       var copy = doc.createElement('button');
       copy.type = 'button';
       copy.className = 'md-code-copy';
-      copy.textContent = 'KOPIEREN';
-      copy.setAttribute('aria-label', 'Code kopieren');
+      copy.textContent = uiText('KOPIEREN');
+      copy.setAttribute('aria-label', uiText('Code kopieren'));
       copy.addEventListener('click', function () {
         copy.disabled = true;
         copyText(block.value, doc).then(function () {
-          copy.textContent = 'KOPIERT';
+          copy.textContent = uiText('KOPIERT');
         }).catch(function () {
-          copy.textContent = 'FEHLER';
+          copy.textContent = uiText('FEHLER');
         }).finally(function () {
-          setTimeout(function () { copy.disabled = false; copy.textContent = 'KOPIEREN'; }, 1400);
+          setTimeout(function () { copy.disabled = false; copy.textContent = uiText('KOPIEREN'); }, 1400);
         });
       });
       toolbar.appendChild(language);

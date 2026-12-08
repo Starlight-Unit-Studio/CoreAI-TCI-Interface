@@ -394,7 +394,10 @@
       row.appendChild(take);
       row.appendChild(note);
       take.addEventListener('click', function () {
-        var name = window.prompt('Projektname für die vorhandenen Dateien:', 'Mara-Projekt');
+        // 0.8.85: the suggested name follows the interface language; what the person types stays as typed.
+        var ui = window.CoreUIUiLanguage;
+        var name = window.prompt('Projektname für die vorhandenen Dateien:',
+          ui && typeof ui.t === 'function' ? ui.t('Mara-Projekt') : 'Mara-Projekt');
         if (name === null) return;
         name = String(name).trim();
         if (!name) { note.textContent = 'Bitte einen Projektnamen eingeben.'; return; }
