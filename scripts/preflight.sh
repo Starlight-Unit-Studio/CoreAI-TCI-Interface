@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.91: binary Off/Normal thinking slider.
+# CoreAI: TCI Interface 0.8.92: Admin Core in English.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -156,6 +156,8 @@ UI_FILES=(
   scripts/ui-language-settings-ui-selftest.cjs
   scripts/ui-language-settings2-selftest.cjs
   scripts/ui-language-settings2-ui-selftest.cjs
+  scripts/ui-language-admin-selftest.cjs
+  scripts/ui-language-admin-ui-selftest.cjs
   scripts/settings-navigation-foundation-selftest.cjs
   scripts/settings-tabs-ui-selftest.cjs
   scripts/theme-preferences-selftest.cjs
@@ -2483,6 +2485,13 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     else
       fail 'Interface language: settings part 2 translation self-test failed.'
     fi
+    # 0.8.92: Admin Core: every German text of the page and its scripts has an English text; German figures
+    # the English way; what people wrote and what a test run recorded stays as written.
+    if node "$PROJECT_ROOT/scripts/ui-language-admin-selftest.cjs" >/dev/null 2>&1; then
+      ok 'Interface language: Admin Core has English texts; figures in English form, names, notices, facts, log lines and test run records kept as written.'
+    else
+      fail 'Interface language: Admin Core translation self-test failed.'
+    fi
     if node "$PROJECT_ROOT/scripts/reasoning-effort-ui-selftest.cjs" >/dev/null 2>&1; then
       ok 'Reasoning effort: chat levels, real persistence and binary Core fallback verified.'
     else
@@ -2759,6 +2768,19 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
       fi
     else
       warn 'Interface language: English settings part 2 UI test skipped (Playwright for Node.js is not installed).'
+    fi
+    # 0.8.92: Admin Core in English in a real browser: no German left, nothing the same in both languages
+    # that should not be, people's words and test run records kept, the confirmation phrase German, German again.
+    if node -e "require('playwright')" >/dev/null 2>&1; then
+      ui_language_admin_ui=''
+      if ui_language_admin_ui="$(node "$PROJECT_ROOT/scripts/ui-language-admin-ui-selftest.cjs" 2>&1)"; then
+        ok 'Interface language: Admin Core in English with overview, users, access, operation, samples, fallback search, email, A/B test, removal, memory, lore, log and audit; names kept, German again (browser).'
+      else
+        fail 'Interface language: English Admin Core UI test failed.'
+        printf '%s\n' "$ui_language_admin_ui" | tail -n 5 >&2
+      fi
+    else
+      warn 'Interface language: English Admin Core UI test skipped (Playwright for Node.js is not installed).'
     fi
     if node -e "require('playwright')" >/dev/null 2>&1; then
       if reasoning_slider_test="$(node "$PROJECT_ROOT/scripts/reasoning-slider-browser-selftest.cjs" 2>&1)"; then

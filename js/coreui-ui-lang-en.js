@@ -1046,8 +1046,8 @@
     // Settings > General > Language.
     'Automatisch erkennen': 'Detect automatically',
     'Deutsch': 'German',
-    'Die Auswahl wirkt sofort und bleibt in diesem Browser gespeichert. Englisch gilt für die Chatseite und alle Einstellungen; weitere Seiten folgen. Maras Antwortsprache bleibt separat.':
-      'The choice takes effect at once and is saved in this browser. English covers the chat page and all of Settings; more pages follow. Mara\'s answer language stays separate.',
+    'Die Auswahl wirkt sofort und bleibt in diesem Browser gespeichert. Englisch gilt für die Chatseite, alle Einstellungen und den Admin Core; weitere Seiten folgen. Maras Antwortsprache bleibt separat.':
+      'The choice takes effect at once and is saved in this browser. English covers the chat page, all of Settings and Admin Core; more pages follow. Mara\'s answer language stays separate.',
     // 0.8.83: the work steps (js/coreui-work-events.js). Step titles come from the server and stay
     // stored in German; they are translated where they are shown. Mara's own notes, page titles,
     // file names and the technical values in the details are never translated.
@@ -3491,6 +3491,509 @@
     'Stand vor den Revisionen': 'As it was before revisions',
     'Ordner': 'Folder',
     'Inhalt': 'Content',
+    // Admin Core page (0.8.92): admin/index.html and its scripts (js/admin.js, the free fallback search, the
+    // SMTP card, the voice and image samples, the image A/B test and uninstalling CoreAI). The owner and admins
+    // see the whole administration in English; names, emails, facts, lore, log lines and test data stay as written.
+    'Admin-Kategorien öffnen': 'Open admin categories',
+    'Kennzahlen': 'Key figures',
+    'E-Mail oder Name suchen …': 'Search email or name …',
+    'ohne Grenze': 'no limit',
+    'Schlüssel einfügen': 'Paste key',
+    'Liste filtern': 'Filter list',
+    'Liste der externen Cores filtern': 'Filter the list of external Cores',
+    'Angebotene externe Cores': 'External Cores on offer',
+    'Core-Name von Hand, zum Beispiel gpt-4o-mini': 'Core name by hand, for example gpt-4o-mini',
+    'Core-Name von Hand': 'Core name by hand',
+    'Stimmen': 'Voices',
+    'Bildkandidaten': 'Image candidates',
+    'Vergleich der Text-Encoder': 'Comparison of the text encoders',
+    'Memory durchsuchen …': 'Search memory …',
+    'Lore-Auszüge durchsuchen …': 'Search lore excerpts …',
+    'Fehlerprotokoll': 'Error log',
+    'Berechtigung wird geprüft ...': 'Checking permission ...',
+    'Diese Verwaltung ist nur für Inhaber und Admin-Konten vorgesehen. Der Server prüft jede Aktion separat.':
+      'This administration is only for the owner and admin accounts. The server checks every action separately.',
+    'ZURÜCK ZU DEN EINSTELLUNGEN': 'BACK TO SETTINGS',
+    'Übersicht öffnen': 'Open overview',
+    'Benutzer': 'Users',
+    'Zugang und Schutz': 'Access and protection',
+    'Betrieb': 'Operation',
+    'Protokoll': 'Log',
+    'Verwaltung': 'Administration',
+    'Die Verwaltungsbereiche werden nach Berechtigungsprüfung geladen.': 'The administration areas load after the permission check.',
+    'Angemeldet als': 'Signed in as',
+    'Dieser Bereich verwaltet ausschließlich das eigene CoreAI: TCI Interface-Schema.': 'This area manages only the CoreAI: TCI Interface schema.',
+    'BENUTZER': 'USERS',
+    'LORE-CHUNKS': 'LORE CHUNKS',
+    'NUTZER-RAG-CHUNKS': 'USER RAG CHUNKS',
+    'BROWSER AKTIV': 'BROWSER ACTIVE',
+    'ISOLATION AKTIV': 'ISOLATION ACTIVE',
+    'Game, Homepage, Global-Chat und Repack-Admin werden von hier aus nicht angesprochen.': 'The game, homepage, global chat and repack admin are not touched from here.',
+    'Benutzer und Rollen': 'Users and roles',
+    'Rollen: Inhaber, Admin und Nutzer. Gäste bleiben Gäste und nutzen den Standard-Core. Die Cores der TCI stehen allen Konten offen; fremde Cores außerhalb von CoreAI gibt der Inhaber unter CORES pro Konto frei.':
+      'Roles: owner, admin and user. Guests stay guests and use the standard Core. The Cores of the TCI are open to every account; the owner grants Cores from outside CoreAI per account under CORES.',
+    'NEUES KONTO': 'NEW ACCOUNT',
+    'Benutzer anlegen': 'Create user',
+    'ANZEIGENAME': 'DISPLAY NAME',
+    'LOGIN-E-MAIL': 'LOGIN EMAIL',
+    'STARTPASSWORT': 'INITIAL PASSWORD',
+    'BENUTZER ANLEGEN': 'CREATE USER',
+    'Das Konto erhält automatisch ein eigenes Profil, einen privaten Operator und funktionierende Sitzungen.':
+      'The account automatically gets its own profile, a private operator and working sessions.',
+    'ALLE KONTEN': 'ALL ACCOUNTS',
+    'Konten und Sperren': 'Accounts and bans',
+    'SPERRE BIS': 'BANNED UNTIL',
+    'AKTION': 'ACTION',
+    'Wer hereinkommt und wie Gäste begrenzt werden. Speichern sichert auch die Einstellungen unter Betrieb.':
+      'Who gets in and how guests are limited. Saving also saves the settings under Operation.',
+    'Registrierung und Gäste': 'Registration and guests',
+    'ÖFFENTLICHE REGISTRIERUNG': 'PUBLIC REGISTRATION',
+    'Besucher können sich selbst ein Konto anlegen.': 'Visitors can create an account themselves.',
+    'GAST-ZUGANG': 'GUEST ACCESS',
+    '"Als Gast chatten" auf der Anmeldeseite, ohne Konto und mit begrenzten Nachrichten.': '"Chat as a guest" on the sign-in page, without an account and with limited messages.',
+    'NACHRICHTEN PRO GAST': 'MESSAGES PER GUEST',
+    'So viele Nachrichten hat ein Gastkonto insgesamt.': 'This is how many messages a guest account has in total.',
+    'SCHUTZ': 'PROTECTION',
+    'Missbrauchsschutz': 'Abuse protection',
+    'GÄSTE PRO NETZWERK UND TAG': 'GUESTS PER NETWORK AND DAY',
+    'Neue Gastkonten aus demselben Netzwerk innerhalb von 24 Stunden.': 'New guest accounts from the same network within 24 hours.',
+    'GAST-NACHRICHTEN PRO TAG': 'GUEST MESSAGES PER DAY',
+    'Für alle Gäste zusammen. 0 heißt ohne Grenze.': 'For all guests together. 0 means no limit.',
+    'Kurze Rechenaufgabe im Browser bei Gast-Zugang und Registrierung. Selbst gehostet, ohne Dritte.':
+      'A short sum to solve in the browser for guest access and registration. Self-hosted, without third parties.',
+    'GASTRECHTE': 'GUEST RIGHTS',
+    'Funktionen für Gäste': 'Features for guests',
+    'Die globalen Werkzeugschalter unter Betrieb bleiben die Obergrenze. Diese Schalter gelten zusätzlich nur für Gastkonten.':
+      'The global tool switches under Operation stay the upper limit. These switches apply on top, to guest accounts only.',
+    'Gastkonten dürfen normale Websuchen ausführen.': 'Guest accounts may run normal web searches.',
+    'Gastkonten dürfen Webseiten im Recherche-Werkzeug besuchen.': 'Guest accounts may visit web pages in the research tool.',
+    'Gastkonten dürfen die vorhandene geschützte Berechnungsumgebung verwenden.': 'Guest accounts may use the protected calculation environment.',
+    'BILDER GENERIEREN': 'GENERATE IMAGES',
+    'Gastkonten dürfen Bilder erzeugen, sofern die globale Bildgenerierung eingeschaltet ist.':
+      'Guest accounts may create images, as long as image generation is switched on globally.',
+    'BILDER PRO GAST UND TAG': 'IMAGES PER GUEST AND DAY',
+    'Standard: 3 erfolgreich gespeicherte Bilder pro Server-Kalendertag. 0 deaktiviert. Mehrfachaufträge zählen jedes Bild einzeln.':
+      'Default: 3 successfully saved images per server calendar day. 0 turns it off. Jobs with several images count each image.',
+    'SCHUTZ VOR MEHRFACH-GÄSTEN': 'PROTECTION AGAINST REPEAT GUESTS',
+    'Wartung, Standards für neue Konten, Werkzeuge und der optionale externe Adapter. Speichern sichert auch Zugang und Schutz.':
+      'Maintenance, defaults for new accounts, tools and the optional external adapter. Saving also saves Access and protection.',
+    'WARTUNG': 'MAINTENANCE',
+    'Wartungsmodus': 'Maintenance mode',
+    'WARTUNGSMODUS': 'MAINTENANCE MODE',
+    'Nur die Verwaltung kann chatten; alle anderen sehen die Wartungsmeldung.': 'Only the administration can chat; everyone else sees the maintenance message.',
+    'WARTUNGSMELDUNG': 'MAINTENANCE MESSAGE',
+    'STANDARDS': 'DEFAULTS',
+    'Neue Konten': 'New accounts',
+    'MEMORY STANDARDMÄSSIG AN': 'MEMORY ON BY DEFAULT',
+    'Neue Konten nutzen das Langzeitgedächtnis von Anfang an.': 'New accounts use the long-term memory from the start.',
+    'SYSTEM-PROMPT-LIMIT': 'SYSTEM PROMPT LIMIT',
+    'Höchstlänge des eigenen System-Prompts in Zeichen.': 'Maximum length of an own system prompt in characters.',
+    'SPEICHER PRO KONTO (GB)': 'STORAGE PER ACCOUNT (GB)',
+    'Gilt sofort für alle Konten außer dem Inhaber: Uploads und Bilder von Mara. Leer oder 0 heißt ohne Grenze. Einzelne Konten können unter Benutzer > Limits abweichen.':
+      'Applies at once to every account except the owner: uploads and images from Mara. Empty or 0 means no limit. Single accounts can differ under Users > Limits.',
+    'MARAS DATEIEN AUFBEWAHREN': 'KEEP MARA\'S FILES',
+    'Dateien, die Mara erstellt, werden nach dieser Zeit gelöscht. Behaltene Dateien (Favoriten) und Dateien in Projekt-Chats bleiben. Im Chat steht danach, dass die Datei gelöscht wurde.':
+      'Files Mara creates are deleted after this time. Kept files (favourites) and files in project chats stay. The chat then says that the file was deleted.',
+    'Unbegrenzt': 'Unlimited',
+    'WERKZEUGPFAD': 'TOOL PATH',
+    'SCHNELLE WEB-SUCHE': 'QUICK WEB SEARCH',
+    'Suchergebnisse über SearXNG direkt in der Antwort.': 'Search results through SearXNG straight in the answer.',
+    'TIEFE BROWSER-RECHERCHE': 'DEEP BROWSER RESEARCH',
+    'Deine CoreAI öffnet Webseiten im Live-Browser und prüft mehrere Quellen.': 'Your CoreAI opens web pages in the live browser and checks several sources.',
+    'ISOLIERTES PYTHON': 'ISOLATED PYTHON',
+    'Rechnen und Auswerten in einer abgeschotteten Umgebung.': 'Calculating and analysing in a sealed-off environment.',
+    'BILDER ERZEUGEN': 'CREATE IMAGES',
+    'Deine CoreAI malt Bilder auf Wunsch, eins nach dem anderen in ihrer Warteschlange (512 × 512 etwa eine Minute).':
+      'Your CoreAI paints images on request, one after another in her queue (512 × 512 takes about a minute).',
+    'Externer Adapter': 'External adapter',
+    'Eine OpenAI-kompatible API, zum Beispiel für einen Gegentest mit einem Cloud-Core. Die hier angebotenen Cores stehen im Core-Menü des Chats unter EXTERNE CORES, mit demselben Prompt und denselben Werkzeugen. Der Inhaber nutzt alle; andere Konten nur die, die er ihnen unter Benutzer > FREIGABEN gibt; Gäste nie. Einrichten kann den Adapter nur der Inhaber.':
+      'An OpenAI-compatible API, for example to cross-check with a cloud Core. The Cores offered here are in the chat\'s Core menu under EXTERNAL CORES, with the same prompt and the same tools. The owner uses all of them; other accounts only those the owner grants them under Users > ACCESS; guests never. Only the owner can set up the adapter.',
+    'EXTERNEN ADAPTER AKTIVIEREN': 'TURN ON THE EXTERNAL ADAPTER',
+    'Prompts gehen dann an diesen Anbieter; Hören, Live-Gespräch und Browser bleiben lokal.': 'Prompts then go to this provider; listening, live conversation and the browser stay local.',
+    'BASE-URL': 'BASE URL',
+    'HTTPS, oder http nur zu diesem Rechner (127.0.0.1, localhost).': 'HTTPS, or http only to this computer (127.0.0.1, localhost).',
+    'API-SCHLÜSSEL': 'API KEY',
+    'Einfach hier einfügen. Er wird verschlüsselt gespeichert und nie wieder angezeigt; nur der Inhaber kann ihn setzen oder entfernen.':
+      'Just paste it here. It is stored encrypted and never shown again; only the owner can set or remove it.',
+    'SCHLÜSSEL SPEICHERN': 'SAVE KEY',
+    'SCHLÜSSEL ENTFERNEN': 'REMOVE KEY',
+    'Welche Cores des Anbieters CoreAI anbietet (höchstens 50). Mit Base-URL und Schlüssel lädt CORES VOM ANBIETER LADEN seine Liste.':
+      'Which of the provider\'s Cores CoreAI offers (50 at most). With a base URL and a key, LOAD CORES FROM THE PROVIDER loads its list.',
+    'CORES VOM ANBIETER LADEN': 'LOAD CORES FROM THE PROVIDER',
+    'ADAPTER SPEICHERN': 'SAVE ADAPTER',
+    'VERBINDUNG PRÜFEN': 'CHECK CONNECTION',
+    'Externer Adapter wird geprüft …': 'Checking the external adapter …',
+    'Kostenlose Ausweichsuche': 'Free fallback search',
+    'Findet SearXNG nichts, wird es abgewiesen oder ist es nicht erreichbar, fragt deine CoreAI diese Dienste, bevor sie in Wikipedia nachschlägt: im Chat, bei der Browser-Recherche und bei Deep Research. Nur mit einem kostenlosen Konto ohne Zahlungsmittel nutzen und bei Tavily kein Pay-as-you-go einschalten. Gesendet werden nur die Suchwörter. Jede Anfrage wird vorher gezählt; ist die Grenze erreicht, fragt CoreAI den Dienst nicht mehr, bis ältere Anfragen aus den 31 Tagen herausfallen. Die Schlüssel werden verschlüsselt gespeichert und nie wieder angezeigt; einrichten kann das nur der Inhaber.':
+      'If SearXNG finds nothing, is turned away or cannot be reached, your CoreAI asks these services before she looks it up in Wikipedia: in the chat, in browser research and in Deep Research. Only use them with a free account without a means of payment, and do not switch on pay-as-you-go at Tavily. Only the search words are sent. Every request is counted first; once the limit is reached, CoreAI no longer asks the service until older requests drop out of the 31 days. The keys are stored encrypted and never shown again; only the owner can set this up.',
+    'Tavily (kostenloser Plan)': 'Tavily (free plan)',
+    'Tavily wird geprüft …': 'Checking Tavily …',
+    'TAVILY NUTZEN': 'USE TAVILY',
+    'Eine Suche kostet einen Credit; der kostenlose Plan hat 1000 im Monat ohne Karte. Beim Speichern prüft CoreAI über Tavilys Verbrauchsabfrage (kostet keinen Credit), dass der Schlüssel gilt und kein Pay-as-you-go eingeschaltet ist. Höchstens 1000 in 31 Tagen.':
+      'A search costs one credit; the free plan has 1000 a month without a card. When saving, CoreAI checks through Tavily\'s usage query (it costs no credit) that the key is valid and no pay-as-you-go is switched on. 1000 in 31 days at most.',
+    'GRENZE IN 31 TAGEN': 'LIMIT IN 31 DAYS',
+    'Ollama-Websuche (kostenloses Konto)': 'Ollama web search (free account)',
+    'Ollama-Websuche wird geprüft …': 'Checking Ollama web search …',
+    'OLLAMA-WEBSUCHE NUTZEN': 'USE OLLAMA WEB SEARCH',
+    'Mit dem API-Schlüssel eines kostenlosen ollama.com-Kontos. Ollama nennt für die Websuche keine feste Zahl; die Grenze hier hält die Anfragen klein. Die Prüfung ist eine echte Suche und zählt mit.':
+      'With the API key of a free ollama.com account. Ollama names no fixed number for its web search; the limit here keeps the requests few. The check is a real search and counts.',
+    'E-MAIL-VERSAND': 'SENDING EMAIL',
+    'SMTP-Server': 'SMTP server',
+    'Damit CoreAI E-Mail-Benachrichtigungen verschicken kann. Das Passwort wird verschlüsselt gespeichert, nie wieder angezeigt und bleibt erhalten, solange das Feld leer bleibt. Steht der Versand in der Serverkonfiguration, gilt diese und ist hier nur zu sehen.':
+      'So that CoreAI can send email notifications. The password is stored encrypted, never shown again and kept as long as the field stays empty. If sending is set in the server configuration, that applies and is only shown here.',
+    'E-Mail-Versand wird geprüft …': 'Checking email sending …',
+    'SMTP-SERVER': 'SMTP SERVER',
+    'VERSCHLÜSSELUNG': 'ENCRYPTION',
+    'STARTTLS (Port 587)': 'STARTTLS (port 587)',
+    'SSL/TLS (Port 465)': 'SSL/TLS (port 465)',
+    'Keine (nur lokales Netz)': 'None (local network only)',
+    'mail|BENUTZER': 'USERNAME',
+    'ABSENDERADRESSE': 'SENDER ADDRESS',
+    'ABSENDERNAME': 'SENDER NAME',
+    'SMTP SPEICHERN': 'SAVE SMTP',
+    'TESTMAIL SENDEN': 'SEND TEST MAIL',
+    'STIMMPROBEN': 'VOICE SAMPLES',
+    'Stimme der TCI': 'Voice of the TCI',
+    'TESTLAUF': 'TEST RUN',
+    'Hörproben aus dem Stimmtest (P20.0): jede Stimme spricht dieselben Sätze. Echtzeitfaktor unter 1 heißt schneller als gesprochen. Nur Stimmen mit freier Lizenz kommen für die TCI infrage.':
+      'Listening samples from the voice test (P20.0): every voice speaks the same sentences. A real-time factor below 1 means faster than spoken. Only voices with a free licence are an option for the TCI.',
+    'Noch kein Stimmtest auf diesem Server. Starten mit:': 'No voice test on this server yet. Start it with:',
+    'Beim ersten Mal dauert es 20 bis 40 Minuten, danach etwa 15. Die Ergebnisse erscheinen hier.': 'The first time takes 20 to 40 minutes, after that about 15. The results appear here.',
+    'Engines, Kerne und Ladezeiten': 'Engines, CPU cores and load times',
+    'BILDPROBEN': 'IMAGE SAMPLES',
+    'Bildgenerierung': 'Image generation',
+    'Testbilder aus dem Bildtest (P20.5): jeder Kandidat erzeugt dieselben Prompts mit demselben Seed auf der CPU dieses Servers. Gezeigt werden die Zeit je Bild, der höchste Arbeitsspeicher und die Lizenz der Gewichte. Antippen öffnet ein Bild in voller Größe.':
+      'Test images from the image test (P20.5): every candidate makes the same prompts with the same seed on this server\'s CPU. Shown are the time per image, the highest memory use and the licence of the weights. Tap an image to open it in full size.',
+    'Noch kein Bildtest auf diesem Server. Starten mit:': 'No image test on this server yet. Start it with:',
+    'Beim ersten Mal baut der Test stable-diffusion.cpp für diese CPU und lädt etwa 20 GB Gewichte. Die Ergebnisse erscheinen hier.':
+      'The first time, the test builds stable-diffusion.cpp for this CPU and downloads about 20 GB of weights. The results appear here.',
+    'Dateien, Lizenzen und Server': 'Files, licences and server',
+    'DIAGNOSE · NUR INHABER': 'DIAGNOSIS · OWNER ONLY',
+    '4B-Encoder A/B-Test': '4B encoder A/B test',
+    'Zwei echte Bildberechnungen auf diesem Server: zuerst Qwen3-4B Q8_0, danach Magic Uncensored 4B Q8_0. Beide erhalten denselben festen Test-Prompt, Seed 420561 und 512 × 512 Pixel. Die globale Core-Auswahl bleibt unverändert, nichts neu heruntergeladen und kein Testbild im Benutzerkonto gespeichert. Währenddessen ist der Bilddienst belegt.':
+      'Two real image calculations on this server: first Qwen3-4B Q8_0, then Magic Uncensored 4B Q8_0. Both get the same fixed test prompt, seed 420561 and 512 × 512 pixels. The global Core choice stays as it is, nothing is downloaded again and no test image is saved in a user account. The image service is busy meanwhile.',
+    'A/B-TEST STARTEN': 'START A/B TEST',
+    'TEST ABBRECHEN': 'CANCEL TEST',
+    'STATUS LADEN': 'LOAD STATUS',
+    'Diagnose wird geprüft.': 'Checking the diagnosis.',
+    'Originaler Text-Encoder': 'Original text encoder',
+    'Q8_0 Text-Encoder, gleiche FLUX.2-4B-Gewichte': 'Q8_0 text encoder, same FLUX.2-4B weights',
+    'CoreAI deinstallieren': 'Uninstall CoreAI',
+    'Nur für Inhaber. CoreAI-Docker-Dienste und die eigenen Update-Dienste werden beendet. Die gesamte Installation einschließlich Konten, Datenbank und Uploads bleibt als privates Archiv unter /opt/ erhalten. Andere Apps, Ollama und globale Webserver bleiben unverändert.':
+      'Owner only. The CoreAI Docker services and CoreAI\'s own update services are stopped. The whole installation including accounts, database and uploads is kept as a private archive under /opt/. Other apps, Ollama and global web servers stay unchanged.',
+    'AKTUELLES INHABER-PASSWORT': 'CURRENT OWNER PASSWORD',
+    // The phrase to type stays German: the server compares it word for word.
+    'ZUR BESTÄTIGUNG COREAI ENTFERNEN EINGEBEN': 'TYPE COREAI ENTFERNEN TO CONFIRM',
+    'COREAI DEINSTALLIEREN': 'UNINSTALL COREAI',
+    'Hostdienst wird geprüft.': 'Checking the host service.',
+    'KEIN KOMPATIBILITÄTSVERSPRECHEN': 'NO COMPATIBILITY PROMISE',
+    'Der lokale Ollama-Pfad mit Gemma 4 bleibt der Referenzbetrieb.': 'The local Ollama path with Gemma 4 stays the reference setup.',
+    'Alle Fakten aller Bereiche: global, pro Konto und pro Charakter.': 'All facts of all scopes: global, per account and per character.',
+    'Fakt anlegen oder ändern': 'Create or change a fact',
+    'FAKT': 'FACT',
+    'USER-ID': 'USER ID',
+    'CHARAKTER-ID': 'CHARACTER ID',
+    'NEUER FAKT': 'NEW FACT',
+    'Alle Fakten': 'All facts',
+    'ALLE SCOPES': 'ALL SCOPES',
+    'FILTERN': 'FILTER',
+    'RAG-Lore und Kanon': 'RAG lore and canon',
+    'Das globale Studio-Wissen, in dem die TCI für alle Konten nachschlägt.': 'The global studio knowledge the TCI looks things up in for every account.',
+    'KANON': 'CANON',
+    'Quellen und Abschnitte': 'Sources and sections',
+    'ALLE QUELLEN': 'ALL SOURCES',
+    'IMPORT ÜBER SSH': 'IMPORT OVER SSH',
+    'Neuindizierung bleibt bewusst ein kontrollierter Terminal-Schritt über tools/ingest_docx_knowledge.php. Diese Seite führt keine Dateipfade außerhalb des Pakets aus.':
+      'Re-indexing deliberately stays a controlled terminal step through tools/ingest_docx_knowledge.php. This page runs no file paths outside the package.',
+    'Die letzten Zeilen des CoreAI: TCI Interface-Fehlerprotokolls.': 'The last lines of the CoreAI: TCI Interface error log.',
+    'LEEREN': 'CLEAR',
+    'PROTOKOLL WIRD GELADEN...': 'LOADING THE LOG...',
+    'Admin-Audit': 'Admin audit',
+    'Jede Änderung in der Verwaltung mit Konto und Zeitpunkt.': 'Every change in the administration with account and time.',
+    // js/admin.js
+    'Kein Zugriff auf die Verwaltung.': 'No access to the administration.',
+    'Klassisch: zentrierte Karte, Studio-Logo und ursprünglicher Hintergrund.': 'Classic: centred card, studio logo and original background.',
+    'Standard: Begrüßung nach Tageszeit und Name.': 'Default: greeting by time of day and name.',
+    'Vorgaben gespeichert.': 'Defaults saved.',
+    // The button that loads the overview again.
+    'AKTUALISIEREN': 'REFRESH',
+    'INAKTIV': 'INACTIVE',
+    'AKTIV BIS ZUR DEAKTIVIERUNG': 'ACTIVE UNTIL DISABLED',
+    'Dauer: 0 bis 10080 ganze Minuten.': 'Duration: 0 to 10080 whole minutes.',
+    'Alle anderen Anmeldungen beenden, einschließlich weiterer Admin-Geräte und Gäste?': 'End all other logins, including other admin devices and guests?',
+    'ALLE Anmeldungen einschließlich dieser Anmeldung beenden?': 'End ALL logins, including this one?',
+    'Standard-Core': 'standard Core',
+    'alle (Inhaber)': 'all (owner)',
+    'nur Inhaber': 'owner only',
+    'Das Passwort braucht mindestens 12 Zeichen.': 'The password needs at least 12 characters.',
+    'Das ist keine gültige E-Mail.': 'That is not a valid email.',
+    'Der Anzeigename darf nicht leer sein.': 'The display name must not be empty.',
+    'Diese E-Mail gehört schon zu einem anderen Konto.': 'This email already belongs to another account.',
+    'Gäste haben kein Passwort und keine eigene E-Mail.': 'Guests have no password and no email of their own.',
+    'Dieses Konto ist geschützt.': 'This account is protected.',
+    'Das eigene Passwort und die eigenen Geräte stehen im Tab Konto.': 'Your own password and devices are in the Account tab.',
+    'Für das eigene Konto gelten die globalen Schalter unter Betrieb.': 'For your own account the global switches under Operation apply.',
+    'Nachrichten pro Tag: eine Zahl von 1 bis 100000, oder leer für ohne Grenze.': 'Messages per day: a number from 1 to 100000, or empty for no limit.',
+    'Dieses Kontextfenster gibt es nicht.': 'This context window does not exist.',
+    'Migration 021 fehlt noch. Bitte das Update einspielen.': 'Migration 021 is still missing. Please install the update.',
+    'Migration 039 fehlt noch. Bitte das Update einspielen.': 'Migration 039 is still missing. Please install the update.',
+    'Speicher: eine Zahl in GB (bis 10240), 0 für ohne Grenze, oder leer für den Standard aller Konten.':
+      'Storage: a number in GB (up to 10240), 0 for no limit, or empty for the default of all accounts.',
+    'Migration 031 fehlt noch. Bitte das Update einspielen.': 'Migration 031 is still missing. Please install the update.',
+    'Diesen Plan gibt es nicht.': 'This plan does not exist.',
+    'Kein Plan: Werkzeuge und Limits bleiben, wie sie sind.': 'No plan: tools and limits stay as they are.',
+    'Name und E-Mail': 'Name and email',
+    'Gäste behalten ihre automatische Kennung; nur der Name ist änderbar.': 'Guests keep their automatic identifier; only the name can be changed.',
+    'NAME UND E-MAIL SPEICHERN': 'SAVE NAME AND EMAIL',
+    'Passwort und Anmeldungen': 'Password and logins',
+    'Dein eigenes Passwort und deine Geräte verwaltest du im Tab Konto.': 'You manage your own password and devices in the Account tab.',
+    'Ein neues Passwort meldet das Konto auf allen Geräten ab.': 'A new password signs the account out on every device.',
+    'mindestens 12 Zeichen': 'at least 12 characters',
+    'PASSWORT SETZEN': 'SET PASSWORD',
+    'ALLE GERÄTE ABMELDEN': 'SIGN OUT ALL DEVICES',
+    'Haken weg sperrt ein Werkzeug nur für dieses Konto. Was unter Betrieb aus ist, bleibt für alle aus.':
+      'Unticking locks a tool for this account only. What is off under Operation stays off for everyone.',
+    'WERKZEUGE SPEICHERN': 'SAVE TOOLS',
+    'alle Werkzeuge erlaubt.': 'all tools allowed.',
+    'Leer heißt ohne eigene Grenze. Das Tageslimit zählt 24 Stunden ab der ersten Nachricht.': 'Empty means no limit of its own. The daily limit counts 24 hours from the first message.',
+    'NACHRICHTEN PRO TAG': 'MESSAGES PER DAY',
+    'GRÖSSTES KONTEXTFENSTER': 'LARGEST CONTEXT WINDOW',
+    'Standard: ohne Grenze': 'Default: no limit',
+    'SPEICHER (GB)': 'STORAGE (GB)',
+    'Leer: Standard aller Konten. 0: ohne Grenze.': 'Empty: the default of all accounts. 0: no limit.',
+    'LIMITS SPEICHERN': 'SAVE LIMITS',
+    'Eine Vorlage setzt Werkzeuge und Limits. Einzelne Änderungen danach bleiben möglich, der Plan heißt dann "angepasst". Alle Pläne sind kostenlos.':
+      'A template sets tools and limits. Single changes afterwards stay possible; the plan is then called "adjusted". All plans are free.',
+    'PLAN ÜBERNEHMEN': 'APPLY PLAN',
+    'kein Plan mehr, Werkzeuge und Limits bleiben.': 'no plan any more, tools and limits stay.',
+    'Das Konto arbeitet gerade (laufende Antwort, Browser oder Python). Kurz warten und erneut löschen.':
+      'The account is busy (an answer, the browser or Python is running). Wait a moment and delete again.',
+    'Dieses Konto ist geschützt und kann nicht gelöscht werden.': 'This account is protected and cannot be deleted.',
+    'Das eigene Konto kann hier nicht gelöscht werden.': 'Your own account cannot be deleted here.',
+    'Die eingetippte Bestätigung stimmt nicht.': 'The typed confirmation does not match.',
+    'Das Konto gibt es nicht mehr.': 'The account no longer exists.',
+    'Gelöscht werden alle Chats mit Nachrichten, Anhängen und Dateien, hochgeladenes Wissen, Erinnerungen deiner CoreAI an dieses Konto, Profil und Avatare, Einstellungen, Core-Freigaben und alle Anmeldungen. Das lässt sich nicht rückgängig machen. Im Audit bleibt nur ein Eintrag mit der E-Mail.':
+      'Deleted are all chats with messages, attachments and files, uploaded knowledge, your CoreAI\'s memories of this account, profile and avatars, settings, Core access and all logins. This cannot be undone. Only an entry with the email stays in the audit.',
+    'Zum Bestätigen eintippen:': 'Type to confirm:',
+    'Keine fremden Cores außerhalb von CoreAI in Ollama und keine externen Cores angeboten.': 'No Cores from outside CoreAI in Ollama and no external Cores on offer.',
+    'Ollama-Liste gerade nicht erreichbar; gezeigt werden nur bestehende Freigaben.': 'The Ollama list cannot be reached right now; only existing access grants are shown.',
+    'FREIGABEN SPEICHERN': 'SAVE ACCESS',
+    'ohne E-Mail': 'no email',
+    'Interner Sperrgrund:': 'Internal reason for the ban:',
+    'Diese Login-E-Mail ist bereits vergeben.': 'This login email is already taken.',
+    'Das Startpasswort muss mindestens 12 Zeichen lang sein.': 'The initial password must be at least 12 characters long.',
+    'Diese Rolle darf dein Administrationskonto nicht vergeben.': 'Your administration account may not give this role.',
+    'Memory gelöscht.': 'Memory deleted.',
+    'KEINE MEMORY-EINTRÄGE GEFUNDEN': 'NO MEMORY ENTRIES FOUND',
+    'Memory gespeichert.': 'Memory saved.',
+    'SCHUTZ VOR MEHRFACH-GÄSTEN AKTIV': 'PROTECTION AGAINST REPEAT GUESTS ACTIVE',
+    'BESUCHER-ADRESSE NICHT ERKENNBAR': 'VISITOR ADDRESS NOT RECOGNISABLE',
+    'Gäste aus demselben Netzwerk teilen sich ihr Kontingent für 24 Stunden; Browserdaten löschen bringt keine neuen Nachrichten. Ein Gerät kommt per Cookie in sein altes Gastkonto zurück.':
+      'Guests from the same network share their allowance for 24 hours; clearing browser data brings no new messages. A device gets back into its old guest account through a cookie.',
+    'Der Reverse-Proxy meldet die Adresse der Besucher nicht, alle kommen scheinbar vom selben Rechner. Bis das behoben ist, wirken nur Gerätemerkmal, Tagesgrenze und Stundenlimit. Im Proxy ergänzen: proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;':
+      'The reverse proxy does not pass on the visitors\' address; everyone seems to come from the same computer. Until this is fixed, only the device mark, the daily limit and the hourly limit work. Add to the proxy: proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;',
+    'Base-URL fehlt': 'base URL missing',
+    'Base-URL ungültig (HTTPS, oder http nur zu 127.0.0.1/localhost)': 'base URL not valid (HTTPS, or http only to 127.0.0.1/localhost)',
+    'API-Schlüssel fehlt (im Feld API-SCHLÜSSEL einfügen)': 'API key missing (paste it in the API KEY field)',
+    'gespeicherter API-Schlüssel nicht mehr lesbar (die Serverkonfiguration hat sich geändert); bitte neu einfügen':
+      'saved API key no longer readable (the server configuration has changed); please paste it again',
+    'noch kein externer Core angeboten (CORES VOM ANBIETER LADEN oder von Hand hinzufügen)': 'no external Core on offer yet (LOAD CORES FROM THE PROVIDER or add one by hand)',
+    'Gespeichert. Zum Ersetzen neuen Schlüssel einfügen': 'Saved. Paste a new key to replace it',
+    'Steht in der Serverkonfiguration (COREUI_EXTERNAL_API_KEY oder STU_EXTERNAL_API_KEY) und gilt vorrangig; hier nicht änderbar.':
+      'Set in the server configuration (COREUI_EXTERNAL_API_KEY or STU_EXTERNAL_API_KEY) and takes priority; it cannot be changed here.',
+    'Einfach hier einfügen. Er wird verschlüsselt gespeichert und nie wieder angezeigt.': 'Just paste it here. It is stored encrypted and never shown again.',
+    'Den Schlüssel setzt oder entfernt nur der Inhaber.': 'Only the owner sets or removes the key.',
+    'Ein Schlüssel ist gespeichert.': 'A key is saved.',
+    'Der Schlüssel muss 8 bis 400 Zeichen lang sein, ohne Leerzeichen.': 'The key must be 8 to 400 characters long, without spaces.',
+    'Der Schlüssel steht in der Serverkonfiguration und gilt dort.': 'The key is in the server configuration and applies there.',
+    'Nur der Inhaber kann den Schlüssel setzen oder entfernen.': 'Only the owner can set or remove the key.',
+    'Bitte zuerst einen Schlüssel einfügen.': 'Please paste a key first.',
+    'API-Schlüssel verschlüsselt gespeichert.': 'API key stored encrypted.',
+    'Den gespeicherten API-Schlüssel wirklich entfernen? Der externe Adapter ist dann aus, bis ein neuer eingefügt wird.':
+      'Really remove the saved API key? The external adapter is then off until a new one is pasted.',
+    'API-Schlüssel entfernt.': 'API key removed.',
+    'Sie stehen im Core-Menü des Chats unter EXTERNE CORES (der Inhaber sieht alle, andere Konten ihre Freigaben).':
+      'They are in the chat\'s Core menu under EXTERNAL CORES (the owner sees all of them, other accounts the ones granted to them).',
+    'Alle Konten nutzen ihre lokalen Cores.': 'All accounts use their local Cores.',
+    'Zum Nutzen den Schalter einschalten und ADAPTER SPEICHERN.': 'To use it, switch it on and press SAVE ADAPTER.',
+    'Bis dahin bleibt jedes Konto lokal.': 'Until then every account stays local.',
+    'Einrichten kann den Adapter nur der Inhaber.': 'Only the owner can set up the adapter.',
+    'nicht in der Liste des Anbieters': 'not in the provider\'s list',
+    'Kontext unbekannt': 'context unknown',
+    'Kontextfenster (Tokens, laut Anbieter)': 'Context window (tokens, as the provider says)',
+    'Die Base-URL braucht HTTPS (http nur zu 127.0.0.1 oder localhost).': 'The base URL needs HTTPS (http only to 127.0.0.1 or localhost).',
+    'Das Kontextfenster braucht eine ganze Tokenzahl von 256 bis 2147483647. Leer bedeutet unbekannt.':
+      'The context window needs a whole number of tokens from 256 to 2147483647. Empty means unknown.',
+    'Ein Core-Name darf nur Buchstaben, Ziffern und ._:/@+- enthalten (höchstens 153 Zeichen).': 'A Core name may only contain letters, digits and ._:/@+- (153 characters at most).',
+    'Höchstens 50 externe Cores.': '50 external Cores at most.',
+    'Externer Adapter gespeichert.': 'External adapter saved.',
+    'Der Anbieter ist nicht erreichbar (Adresse, DNS oder Netz).': 'The provider cannot be reached (address, DNS or network).',
+    'Der Anbieter lehnt den Schlüssel ab.': 'The provider refuses the key.',
+    'Der Anbieter bremst gerade (zu viele Anfragen oder kein Guthaben).': 'The provider is slowing down requests (too many requests or no credit).',
+    'Der Anbieter antwortet mit einem Fehler.': 'The provider answers with an error.',
+    'Der Anbieter zeigt keine Liste. Cores bitte von Hand hinzufügen.': 'The provider shows no list. Please add Cores by hand.',
+    'Lade die Cores des Anbieters …': 'Loading the provider\'s Cores …',
+    'Verbindung steht. Noch kein externer Core angeboten.': 'Connected. No external Core on offer yet.',
+    'Noch kein externer Core angeboten.': 'No external Core on offer yet.',
+    'Verbindung steht; alle angebotenen Cores stehen in der Liste des Anbieters.': 'Connected; all Cores on offer are in the provider\'s list.',
+    'Verbindung steht; der Anbieter zeigt keine Liste, die Cores werden beim ersten Chat geprüft.': 'Connected; the provider shows no list, the Cores are checked in the first chat.',
+    'Prüfe die Verbindung …': 'Checking the connection …',
+    'Runtime-Einstellungen gespeichert.': 'Runtime settings saved.',
+    'KEINE PROTOKOLLZEILEN': 'NO LOG LINES',
+    'Das CoreAI: TCI Interface-Fehlerprotokoll wirklich leeren?': 'Really clear the CoreAI: TCI Interface error log?',
+    'Anmeldung erforderlich.': 'Sign-in required.',
+    'Für dieses Konto ist die Verwaltung nicht freigegeben.': 'The administration is not open to this account.',
+    'Verwaltung derzeit nicht erreichbar.': 'The administration cannot be reached right now.',
+    // js/coreui-uninstall-admin.js
+    'Der Host-Deinstaller ist noch nicht eingerichtet. Nutze bei Bedarf den SSH-One-Liner.': 'The host uninstaller is not set up yet. Use the SSH one-liner if needed.',
+    'Die Deinstallation wurde bereits angefordert. Der Host-Dienst wird sie bearbeiten.': 'Uninstalling has already been requested. The host service will handle it.',
+    'Bereit. Die Daten werden in ein privates Archiv verschoben, nicht gelöscht.': 'Ready. The data is moved to a private archive, not deleted.',
+    'Bitte das eigene Passwort und COREAI ENTFERNEN exakt eingeben.': 'Please type your own password and COREAI ENTFERNEN exactly.',
+    'CoreAI und alle zugehörigen Dienste werden beendet. Daten bleiben im privaten Archiv unter /opt/ erhalten. Wirklich deinstallieren?':
+      'CoreAI and all its services will be stopped. The data stays in the private archive under /opt/. Really uninstall?',
+    'Anfrage wird übermittelt.': 'Sending the request.',
+    'Deinstallation angefordert. Der Webzugang endet, sobald der Host-Dienst CoreAI stoppt. Daten werden archiviert.':
+      'Uninstalling requested. Web access ends as soon as the host service stops CoreAI. The data is archived.',
+    // js/coreui-image-samples.js and js/coreui-voice-samples.js: the test runs (what the test wrote stays as written)
+    'Lizenz der Gewichte': 'Licence of the weights',
+    'LADEN': 'LOAD',
+    'nicht gemessen': 'not measured',
+    'Stimme und Gewichte frei lizenziert': 'Voice and weights under a free licence',
+    'Lizenz vor einer Auslieferung prüfen': 'Check the licence before shipping',
+    'ECHTZEITFAKTOR': 'REAL-TIME FACTOR',
+    'ERSTER TON': 'FIRST SOUND',
+    'Gewichte': 'Weights',
+    'Herkunft': 'Origin',
+    'Modell': 'Model',
+    'Kerne': 'CPU cores',
+    'Laden s': 'Load s',
+    'Aufwärmen s': 'Warm-up s',
+    'Echtzeitfaktor': 'Real-time factor',
+    'Erster Ton s': 'First sound s',
+    // js/coreui-image-ab.js
+    'Noch nicht gestartet': 'Not started yet',
+    'Bildberechnung läuft': 'Image calculation running',
+    'Bild erfolgreich erzeugt und PNG geprüft': 'Image created successfully and PNG checked',
+    'Bildberechnung fehlgeschlagen': 'Image calculation failed',
+    'Test nicht ausführbar': 'Test cannot run',
+    'Vom Inhaber abgebrochen': 'Cancelled by the owner',
+    'Gewichte laden': 'Loading weights',
+    'Prompt kodieren': 'Encoding the prompt',
+    'Pixel dekodieren': 'Decoding pixels',
+    'Bild speichern': 'Saving the image',
+    'Der Bilddienst ist bereits beschäftigt.': 'The image service is already busy.',
+    'Bilddienst nicht bereit.': 'Image service not ready.',
+    'Modellgewichte werden noch geladen.': 'The model weights are still loading.',
+    'Nicht genügend freier RAM.': 'Not enough free RAM.',
+    'Bildauftrag überschritt das Zeitlimit.': 'The image job went over its time limit.',
+    'Der Bildprozess überschritt sein Zeitlimit.': 'The image process went over its time limit.',
+    'Der sd-cli-Bildprozess wurde mit Fehler beendet.': 'The sd-cli image process ended with an error.',
+    'Der Bildprozess meldete eine technische Ausnahme.': 'The image process reported a technical exception.',
+    'Kein PNG erzeugt.': 'No PNG created.',
+    'PNG-Datei ist ungültig.': 'The PNG file is not valid.',
+    'Bild konnte nicht als 512 × 512 PNG bestätigt werden.': 'The image could not be confirmed as a 512 × 512 PNG.',
+    'Bilddienst während des Tests nicht erreichbar.': 'Image service unreachable during the test.',
+    'Der Bildauftrag ist nicht mehr vorhanden.': 'The image job no longer exists.',
+    'Testzeit überschritten, Auftrag beendet.': 'Test time exceeded, job ended.',
+    'Der Worker verwendet nicht den angeforderten Encoder.': 'The worker does not use the requested encoder.',
+    'Der Worker verwendet nicht das festgelegte 4B-Modell.': 'The worker does not use the set 4B model.',
+    'Magic 4B Q8_0 ist nicht installiert beziehungsweise nicht bereit.': 'Magic 4B Q8_0 is not installed or not ready.',
+    'Magic erfordert die bestätigte FLUX-Lizenz dieses Kontos.': 'Magic needs this account\'s accepted FLUX licence.',
+    'Bildgenerierung fehlgeschlagen.': 'Image generation failed.',
+    'Auftrag abgebrochen.': 'Job cancelled.',
+    'Beide Encoder funktionieren mit dem identischen FLUX.2-4B-Generator. Bitte anschließend die normale Chat-Ansteuerung prüfen.':
+      'Both encoders work with the identical FLUX.2-4B generator. Please check the normal chat control afterwards.',
+    'Qwen3 funktioniert, Magic scheitert. Der Fehler liegt wahrscheinlich im Magic-Pfad oder in dessen Kompatibilität.':
+      'Qwen3 works, Magic fails. The fault is probably in the Magic path or its compatibility.',
+    'Magic funktioniert, der ursprüngliche Qwen-Pfad scheitert. Der Qwen-Pfad muss geprüft werden.': 'Magic works, the original Qwen path fails. The Qwen path needs checking.',
+    'Beide Bildberechnungen sind fehlgeschlagen. Wahrscheinlich betrifft das Problem gemeinsame Komponenten oder die Serverressourcen.':
+      'Both image calculations failed. The problem probably lies in shared parts or the server\'s resources.',
+    'Der Vergleich ist unvollständig. Details zu den einzelnen Tests stehen darüber.': 'The comparison is incomplete. Details on each test are above.',
+    'Ein A/B-Test läuft bereits.': 'An A/B test is already running.',
+    'Eine andere Diagnoseabfrage ist gerade aktiv.': 'Another diagnosis request is active right now.',
+    'Der Diagnose-Status kann nicht gespeichert werden.': 'The diagnosis status cannot be saved.',
+    'Noch kein A/B-Test durchgeführt.': 'No A/B test run yet.',
+    'Test A läuft: Qwen3-4B.': 'Test A running: Qwen3-4B.',
+    'Test B läuft: Magic Uncensored.': 'Test B running: Magic Uncensored.',
+    'Test abgebrochen.': 'Test cancelled.',
+    'Vergleich abgeschlossen.': 'Comparison finished.',
+    'Das Smartphone kann die Seite verlassen; beim Zurückkehren wird der Lauf fortgesetzt.': 'The phone can leave the page; the run carries on on return.',
+    'Test A wird gestartet.': 'Starting test A.',
+    // js/coreui-admin-mail.js
+    'ohne Verschlüsselung': 'without encryption',
+    'Der SMTP-Server ist ungültig. Nur den Namen eintragen, zum Beispiel smtp.example.com.': 'The SMTP server is not valid. Enter only the name, for example smtp.example.com.',
+    'Der Port muss zwischen 1 und 65535 liegen.': 'The port must be between 1 and 65535.',
+    'Bitte eine Verschlüsselung wählen.': 'Please choose an encryption.',
+    'Der Benutzer ist zu lang oder enthält Zeilenumbrüche.': 'The username is too long or contains line breaks.',
+    'Das Passwort ist zu lang oder enthält Zeilenumbrüche.': 'The password is too long or contains line breaks.',
+    'Die Absenderadresse ist keine gültige E-Mail-Adresse.': 'The sender address is not a valid email address.',
+    'Der Absendername darf höchstens 100 Zeichen haben, ohne Anführungszeichen und spitze Klammern.': 'The sender name may have 100 characters at most, without quotation marks and angle brackets.',
+    'Ohne Verschlüsselung nur zu einem Server auf diesem Rechner oder im lokalen Netz.': 'Without encryption only to a server on this computer or in the local network.',
+    'Ohne Verschlüsselung werden weder Benutzer noch Passwort gesendet. Felder leeren oder STARTTLS beziehungsweise SSL/TLS wählen.':
+      'Without encryption neither username nor password is sent. Empty the fields or choose STARTTLS or SSL/TLS.',
+    'Bitte das Passwort eingeben. Bei einem neuen Server oder Benutzer ist es immer nötig.': 'Please enter the password. It is always needed for a new server or username.',
+    'Zum Passwort gehört ein Benutzer.': 'A password needs a username.',
+    'Der Versand steht in der Serverkonfiguration und lässt sich hier nicht ändern.': 'Sending is set in the server configuration and cannot be changed here.',
+    'Dein Konto hat keine E-Mail-Adresse, an die die Testmail gehen könnte.': 'Your account has no email address the test mail could go to.',
+    'Nur der Inhaber kann den E-Mail-Versand einrichten.': 'Only the owner can set up sending email.',
+    '•••••••• gespeichert': '•••••••• saved',
+    'Leer lassen behält das gespeicherte Passwort.': 'Leave empty to keep the saved password.',
+    'Ändern nur dort.': 'Change it only there.',
+    'Die Angaben dort sind unvollständig.': 'The details there are incomplete.',
+    'Das gespeicherte Passwort ist nicht mehr lesbar (Datenbank-Passwort des Servers geändert?). Bitte neu eingeben und speichern.':
+      'The saved password is no longer readable (the server\'s database password changed?). Please enter it again and save.',
+    'Noch nicht eingerichtet. Ohne SMTP-Server verschickt CoreAI keine E-Mails.': 'Not set up yet. Without an SMTP server CoreAI sends no emails.',
+    'Testmail wird gesendet …': 'Sending the test mail …',
+    'Wird gespeichert …': 'Saving …',
+    'Gespeichert. Mit TESTMAIL SENDEN prüfen, ob die Mail ankommt.': 'Saved. Check with SEND TEST MAIL that the mail arrives.',
+    'Bitte zuerst speichern. Die Testmail nutzt die gespeicherten Angaben.': 'Please save first. The test mail uses the saved details.',
+    'Bitte Posteingang und Spam-Ordner prüfen.': 'Please check the inbox and the spam folder.',
+    'SMTP-Einstellungen entfernen? Danach verschickt CoreAI keine E-Mails mehr.': 'Remove the SMTP settings? CoreAI then sends no more emails.',
+    'Entfernt.': 'Removed.',
+    // js/coreui-admin-websearch.js
+    'Die Ollama-Websuche': 'Ollama web search',
+    'die Ollama-Websuche': 'Ollama web search',
+    'Zum Einschalten bitte einen Schlüssel eingeben.': 'Please enter a key to switch it on.',
+    'Der Schlüssel hat nicht die erwartete Form. Tavily-Schlüssel beginnen mit tvly- und enthalten keine Leerzeichen.':
+      'The key does not have the expected form. Tavily keys start with tvly- and contain no spaces.',
+    'Der Dienst hat den Schlüssel abgelehnt. Bitte den Schlüssel prüfen.': 'The service refused the key. Please check the key.',
+    'Der gespeicherte Schlüssel ist nicht mehr lesbar (Datenbank-Passwort des Servers geändert?). Bitte neu eingeben.':
+      'The saved key is no longer readable (the server\'s database password changed?). Please enter it again.',
+    'In diesem Tavily-Konto ist Pay-as-you-go eingeschaltet. CoreAI nutzt nur Konten ohne Bezahloption; der Schlüssel wird nicht verwendet.':
+      'Pay-as-you-go is switched on in this Tavily account. CoreAI only uses accounts without a payment option; the key is not used.',
+    'Die Prüfung ist fehlgeschlagen; der Schlüssel bleibt gespeichert. Bitte später erneut versuchen.': 'The check failed; the key stays saved. Please try again later.',
+    'Die Grenze muss eine ganze Zahl zwischen 1 und 1000 sein.': 'The limit must be a whole number between 1 and 1000.',
+    'Die Grenze ist erreicht; CoreAI fragt den Dienst gerade nicht.': 'The limit is reached; CoreAI is not asking the service right now.',
+    'Der Dienst hat den Schlüssel abgelehnt. Bitte einen neuen Schlüssel speichern.': 'The service refused the key. Please save a new key.',
+    'Der Dienst meldet, dass das kostenlose Kontingent des Kontos aufgebraucht ist; CoreAI pausiert ihn.': 'The service reports that the account\'s free allowance is used up; CoreAI pauses it.',
+    'Der Dienst verlangt eine Bezahlung (HTTP 402): das Konto hat kein kostenloses Kontingent für die Websuche (mehr). CoreAI bezahlt nie und fragt den Dienst erst nach 24 Stunden wieder.':
+      'The service asks for payment (HTTP 402): the account has no free allowance for web search (any more). CoreAI never pays and only asks the service again after 24 hours.',
+    'Der Dienst meldet zu viele Anfragen; CoreAI pausiert ihn kurz.': 'The service reports too many requests; CoreAI pauses it for a moment.',
+    'Pay-as-you-go ist eingeschaltet; CoreAI nutzt diesen Schlüssel nicht.': 'Pay-as-you-go is switched on; CoreAI does not use this key.',
+    'Unbekannter Dienst.': 'Unknown service.',
+    'Das hat nicht geklappt. Details stehen im Fehlerprotokoll.': 'That did not work. The details are in the error log.',
+    'Nur der Inhaber kann die Ausweichsuche einrichten.': 'Only the owner can set up the fallback search.',
+    'Pay-as-you-go ist in diesem Tavily-Konto eingeschaltet.': 'Pay-as-you-go is switched on in this Tavily account.',
+    'CoreAI nutzt den Schlüssel nicht, bis es dort ausgeschaltet ist (dann VERBINDUNG PRÜFEN) oder ein anderer Schlüssel gespeichert ist.':
+      'CoreAI does not use the key until it is switched off there (then CHECK CONNECTION) or another key is saved.',
+    'Bitte einen neuen Schlüssel speichern.': 'Please save a new key.',
+    'Schlüssel gespeichert, ausgeschaltet.': 'Key saved, switched off.',
+    'Leer lassen behält den gespeicherten Schlüssel.': 'Leave empty to keep the saved key.',
+    'Grund: keine Antwort innerhalb der Wartezeit.': 'Reason: no answer within the waiting time.',
+    'Grund: der Servername ließ sich nicht auflösen (DNS).': 'Reason: the server name could not be resolved (DNS).',
+    'Grund: keine Verbindung zum Server.': 'Reason: no connection to the server.',
+    'Grund: die TLS-Verbindung ist fehlgeschlagen.': 'Reason: the TLS connection failed.',
+    'Grund: keine lesbare Antwort.': 'Reason: no readable answer.',
+    'Grund: PHP kann keine HTTPS-Anfrage senden (curl fehlt).': 'Reason: PHP cannot send an HTTPS request (curl is missing).',
+    'Die Anfrage wurde gezählt.': 'The request was counted.',
+    'Die Prüfung hat keinen Credit gekostet.': 'The check cost no credit.',
+    'Schlüssel gültig.': 'Key valid.',
+    'Die Prüfung zählt als eine Anfrage.': 'The check counts as one request.',
+    'Wird geprüft …': 'Checking …',
+    'Schlüssel bei Tavily geprüft und gespeichert.': 'Key checked at Tavily and saved.',
+    'Schlüssel gespeichert. VERBINDUNG PRÜFEN testet ihn mit einer echten Suche.': 'Key saved. CHECK CONNECTION tests it with a real search.',
+    'Bitte zuerst speichern. Die Prüfung nutzt den gespeicherten Schlüssel.': 'Please save first. The check uses the saved key.',
+    'Entfernt und ausgeschaltet.': 'Removed and switched off.',
     // @texts-end
   };
 
@@ -3553,6 +4056,38 @@
   var SKILL_WHO = {Inhaber: 'the owner', Admin: 'an admin', du: 'you', 'ein gelöschtes Konto': 'a deleted account'};
   function skillWho(name) { return SKILL_WHO[name] || name; }
   var SPEEDS = {flott: 'fast', mittel: 'medium', langsam: 'slow'};
+  // 0.8.92: Admin Core. A German date and time ("07.12.2026, 09:15 Uhr") without "Uhr"; a count with its word.
+  function adminWhen(text) { return String(text).replace(/ Uhr$/, ''); }
+  function adminCount(n, one, many) { return n + ' ' + (String(n) === '1' ? one : many); }
+  // What the external adapter still needs (EXTERNAL_MISSING in js/admin.js), joined with ", ": one of them
+  // has a comma of its own, so the known texts are taken whole first.
+  var ADMIN_MISSING = ['Base-URL ungültig (HTTPS, oder http nur zu 127.0.0.1/localhost)', 'Base-URL fehlt',
+    'API-Schlüssel fehlt (im Feld API-SCHLÜSSEL einfügen)',
+    'gespeicherter API-Schlüssel nicht mehr lesbar (die Serverkonfiguration hat sich geändert); bitte neu einfügen',
+    'noch kein externer Core angeboten (CORES VOM ANBIETER LADEN oder von Hand hinzufügen)'];
+  function adminMissing(text, t) {
+    var out = [];
+    while (text) {
+      var item = null;
+      for (var i = 0; i < ADMIN_MISSING.length; i++) if (text.indexOf(ADMIN_MISSING[i]) === 0) { item = ADMIN_MISSING[i]; break; }
+      if (item === null) { var cut = text.indexOf(', '); item = cut < 0 ? text : text.slice(0, cut); }
+      out.push(t(item));
+      text = text.slice(item.length).replace(/^, /, '');
+    }
+    return out.join(', ');
+  }
+  // The name of the external adapter: as the owner wrote it, or the German default name.
+  function adminLabel(label) { return label === 'OpenAI-kompatibel' ? 'OpenAI-compatible' : label; }
+  // "12 von 900 Anfragen in den letzten 31 Tagen" of the free fallback search (figures written the German way).
+  function adminUsage(used, cap, days) { return enDigits(used) + ' of ' + enDigits(cap) + ' requests in the last ' + days + ' days'; }
+  // What an error message in Admin Core starts with ("Benutzer: csrf_failed").
+  var ADMIN_PREFIX = {'Übersicht': 'Overview', Cores: 'Cores', Benutzer: 'Users', Benutzeranlage: 'Creating the user', 'Löschen': 'Deleting',
+    Freigaben: 'Access', Memory: 'Memory', Lore: 'Lore', Runtime: 'Runtime', Protokoll: 'Log', Audit: 'Audit', 'Externer Adapter': 'External adapter',
+    'Admin-Initialisierung': 'Admin start', 'Name und E-Mail': 'Name and email', Passwort: 'Password', Abmelden: 'Signing out', Werkzeuge: 'Tools',
+    Limits: 'Limits', Plan: 'Plan', 'Liste nicht geladen': 'List not loaded', 'Prüfung fehlgeschlagen': 'Check failed', Ausweichsuche: 'Fallback search',
+    'E-Mail-Versand': 'Sending email', 'A/B-Diagnose': 'A/B diagnosis', Bildproben: 'Image samples', Stimmproben: 'Voice samples',
+    'Anfrage abgelehnt': 'Request refused'};
+  var ADMIN_TOOLS = '(?:Websuche|Browser|Python|Bilder)';
   var patterns = [
     // Chat logic (js/console-app.js).
     [/^(.+) ist eine KI und kann Fehler machen\. Bricht ein Lauf ab, tippe unter der Antwort auf ↻\.$/, '$1 is an AI and can make mistakes. If a run breaks off, tap ↻ under the answer.'],
@@ -4002,6 +4537,8 @@
     }],
     [/^(\d+) von (\d+) (Projekt|Projekten)$/, function (m) { return m[1] + ' of ' + m[2] + (m[3] === 'Projekt' ? ' project' : ' projects'); }],
     [/^(\d+) Projekte$/, '$1 projects'],
+    // 0.8.92: the time a system notice has left (js/admin.js), before the status in capitals with a code below.
+    [/^AKTIV: noch (\d+:\d\d)$/, 'ACTIVE: $1 left'],
     // 0.8.88: Settings, part 1.
     // A status in capitals with a code after it ("BILDUPLOAD FEHLGESCHLAGEN: file_too_large"): the head is
     // translated, the code stays.
@@ -4327,6 +4864,174 @@
     [/^([\s\S]+[.!?]) ([A-ZÄÖÜ„][^.!?]*[.!?])$/, function (m, t) {
       var head = t(m[1]), tail = t(m[2]);
       return head !== m[1] && tail !== m[2] ? head + ' ' + tail : undefined;
+    }],
+    // Admin Core (0.8.92), js/admin.js: the system notice, accounts, plans, limits and access to Cores.
+    [/^(\d+) registrierte Anmeldungen beendet\. Ältere Sitzungen sind ebenfalls ungültig\.$/, function (m) {
+      return adminCount(m[1], 'registered login', 'registered logins') + ' ended. Older sessions are no longer valid either.';
+    }],
+    [/^FREIGABEN \((\d+)\)$/, 'ACCESS ($1)'],
+    [new RegExp('^(' + ADMIN_TOOLS + ') \\(global aus\\)$'), function (m, t) { return t(m[1]) + ' (off globally)'; }],
+    [/^bis (\d+[KM])$/, 'up to $1'],
+    [/^Standard: (\d+(?:,\d+)?) GB$/, function (m) { return 'Default: ' + enDigits(m[1]) + ' GB'; }],
+    [/^Belegt: (\d+(?:,\d+)?) GB\.$/, function (m) { return 'Used: ' + enDigits(m[1]) + ' GB.'; }],
+    [/^Aktive Anmeldungen: (\d+)\.$/, 'Active logins: $1.'],
+    [/^Heute gesendet: (\d+) von (\d+)\.$/, 'Sent today: $1 of $2.'],
+    // A plan in one line (planText): its name from the server stays.
+    [new RegExp('^([^:;]+): (keine Werkzeuge|' + ADMIN_TOOLS + '(?:, ' + ADMIN_TOOLS + ')*); (?:(\\d+) Nachrichten pro Tag|Nachrichten ohne Grenze); '
+      + '(?:Kontextfenster bis (\\d+[KM])|größtes Kontextfenster)\\.$'), function (m, t) {
+      var tools = m[2] === 'keine Werkzeuge' ? 'no tools' : m[2].split(', ').map(function (tool) { return t(tool); }).join(', ');
+      return m[1] + ': ' + tools + '; ' + (m[3] ? adminCount(m[3], 'message', 'messages') + ' per day' : 'no message limit') + '; '
+        + (m[4] ? 'context window up to ' + m[4] : 'largest context window') + '.';
+    }],
+    // "Konto 7: …" after a change to an account.
+    [/^Konto (\d+): ([\s\S]+)$/, function (m, t) { var rest = t(m[2]); return rest !== m[2] ? 'Account ' + m[1] + ': ' + rest : undefined; }],
+    [/^Name und E-Mail gespeichert\. Anmeldung ab jetzt mit (.+)\.$/, 'Name and email saved. From now on sign in with $1.'],
+    [/^neues Passwort gesetzt, (\d+) Anmeldungen beendet\.$/, function (m) { return 'new password set, ' + adminCount(m[1], 'login', 'logins') + ' ended.'; }],
+    [/^(\d+) Anmeldungen beendet\.$/, function (m) { return adminCount(m[1], 'login', 'logins') + ' ended.'; }],
+    [new RegExp('^gesperrt: (' + ADMIN_TOOLS + '(?:, ' + ADMIN_TOOLS + ')*)\\.$'), function (m, t) {
+      return 'locked: ' + m[1].split(', ').map(function (tool) { return t(tool); }).join(', ') + '.';
+    }],
+    [/^(?:(\d+) Nachrichten pro Tag|kein Tageslimit), (?:Kontextfenster bis (\d+[KM])|Kontextfenster ohne Grenze), (Speicher wie alle Konten|Speicher ohne Grenze|Speicher (\d+(?:,\d+)?) GB)\.$/, function (m) {
+      var storage = m[3] === 'Speicher wie alle Konten' ? 'storage like all accounts' : m[3] === 'Speicher ohne Grenze' ? 'no storage limit' : 'storage ' + enDigits(m[4]) + ' GB';
+      return (m[1] ? adminCount(m[1], 'message', 'messages') + ' per day' : 'no daily limit') + ', '
+        + (m[2] ? 'context window up to ' + m[2] : 'no context window limit') + ', ' + storage + '.';
+    }],
+    [/^Plan (.+) übernommen, Werkzeuge und Limits gesetzt\.$/, 'plan $1 applied, tools and limits set.'],
+    [/^Konto (.+) gelöscht: (\d+) Chats, (\d+) Nachrichten, (\d+) Dateien\.$/, function (m) {
+      return 'Account ' + m[1] + ' deleted: ' + adminCount(m[2], 'chat', 'chats') + ', ' + adminCount(m[3], 'message', 'messages') + ', '
+        + adminCount(m[4], 'file', 'files') + '.';
+    }],
+    [/^Konto (.+) endgültig löschen\?$/, 'Delete the account $1 for good?'],
+    [/^Bestätigung: (.+)$/, 'Confirmation: $1'],
+    [/^Fremde Cores außerhalb von CoreAI und externe Cores für (.+)\. Die Cores der TCI brauchen keine Freigabe\.$/, function (m) {
+      var who = /^Konto \d+$/.test(m[1]) ? 'account ' + m[1].slice(6) : m[1];
+      return 'Cores from outside CoreAI and external Cores for ' + who + '. The Cores of the TCI need no access.';
+    }],
+    [/^Freigaben für Benutzer (\d+) gespeichert\.$/, 'Access for user $1 saved.'],
+    [/^Benutzer (\d+) gespeichert\.$/, 'User $1 saved.'],
+    [/^Benutzer #(\d+) wurde mit eigenem CoreAI: TCI Interface-Profil angelegt\.$/, 'User #$1 was created with its own CoreAI: TCI Interface profile.'],
+    [/^Memory #(\d+) wirklich löschen\?$/, 'Really delete memory #$1?'],
+    [/^Protokoll geleert: (\d+) sichtbare Zeilen\.$/, function (m) { return 'Log cleared: ' + adminCount(m[1], 'visible line', 'visible lines') + '.'; }],
+    // The external adapter: its state sentence by sentence, the provider's list and the check.
+    [/^Kontextfenster für (.+) \(Betreiberangabe\)$/, 'Context window for $1 (operator value)'],
+    [/^Bereit: (.+) mit (?:1 externen Core|(\d+) externen Cores)\.$/, function (m) {
+      return 'Ready: ' + adminLabel(m[1]) + ' with ' + (m[2] ? m[2] + ' external Cores' : '1 external Core') + '.';
+    }],
+    [/^Zum Einschalten fehlt noch: ([\s\S]+)\.$/, function (m, t) { return 'Still missing to switch it on: ' + adminMissing(m[1], t) + '.'; }],
+    [/^Aus, aber eingerichtet \((?:1 externen Core|(\d+) externen Cores)\)\.$/, function (m) {
+      return 'Off, but set up (' + (m[1] ? m[1] + ' external Cores' : '1 external Core') + ').';
+    }],
+    [/^Eingeschaltet, aber noch nicht vollständig: ([\s\S]+)\.$/, function (m, t) { return 'Switched on, but not complete yet: ' + adminMissing(m[1], t) + '.'; }],
+    [/^Für die Liste fehlt noch: ([\s\S]+)\.$/, function (m, t) { return 'Still missing for the list: ' + adminMissing(m[1], t) + '.'; }],
+    [/^Welche Cores des Anbieters CoreAI anbietet \(höchstens 50\)\. Kontextfenster optional nach Anbieterangabe eintragen; leer bleibt unbekannt\. (?:(\d+) angeboten(?:, (\d+) beim Anbieter)?\. )?(Ändern wirkt nach ADAPTER SPEICHERN\.|Mit Base-URL und Schlüssel lädt CORES VOM ANBIETER LADEN seine Liste\.)$/, function (m) {
+      return 'Which of the provider\'s Cores CoreAI offers (50 at most). Context windows can be entered as the provider states them; empty stays unknown. '
+        + (m[1] ? m[1] + ' on offer' + (m[2] ? ', ' + m[2] + ' at the provider' : '') + '. ' : '')
+        + (m[3].indexOf('Ändern') === 0 ? 'Changes apply after SAVE ADAPTER.' : 'With a base URL and a key, LOAD CORES FROM THE PROVIDER loads its list.');
+    }],
+    [/^(\d+) Cores beim Anbieter\. Anhaken, was CoreAI anbieten soll, dann ADAPTER SPEICHERN\.$/, function (m) {
+      return adminCount(m[1], 'Core', 'Cores') + ' at the provider. Tick what CoreAI should offer, then SAVE ADAPTER.';
+    }],
+    [/^Verbindung steht, aber diese angebotenen Cores stehen nicht in der Liste des Anbieters: (.+)\. Bitte die Namen prüfen\.$/,
+      'Connected, but these Cores on offer are not in the provider\'s list: $1. Please check the names.'],
+    [/^Verbindung steht; der Anbieter listet (\d+) Cores\.$/, function (m) { return 'Connected; the provider lists ' + adminCount(m[1], 'Core', 'Cores') + '.'; }],
+    [/^Ergebnis: (\S+)$/, function (m, t) { return 'Result: ' + t(m[1]); }],
+    [/^([\s\S]+?) Der Adapter ist noch aus: zum Nutzen den Schalter einschalten und ADAPTER SPEICHERN\.$/, function (m, t) {
+      var head = t(m[1]);
+      return head !== m[1] ? head + ' The adapter is still off: to use it, switch it on and press SAVE ADAPTER.' : undefined;
+    }],
+    [/^([\s\S]+?) Anbieter: ([\s\S]+)$/, function (m, t) { var head = t(m[1]); return head !== m[1] ? head + ' Provider: ' + m[2] : undefined; }],
+    [/^([\s\S]+?) \(HTTP (\d{3})(?:, (\d+) ms)?\)$/, function (m, t) {
+      var head = t(m[1]);
+      return head !== m[1] ? head + ' (HTTP ' + m[2] + (m[3] ? ', ' + m[3] + ' ms' : '') + ')' : undefined;
+    }],
+    // The free fallback search (js/coreui-admin-websearch.js): usage, Tavily's own answer and why a check failed.
+    [/^(?:Tavily-Plan (.+?), )?(?:Verbrauch laut Tavily ([\d.]+) von ([\d.]+), )?(Pay-as-you-go eingeschaltet|kein Pay-as-you-go) \(geprüft am (.+?)\)\.$/, function (m) {
+      var line = (m[1] ? 'Tavily plan ' + m[1] + ', ' : '') + (m[2] ? 'usage according to Tavily ' + enDigits(m[2]) + ' of ' + enDigits(m[3]) + ', ' : '')
+        + (m[4] === 'kein Pay-as-you-go' ? 'no pay-as-you-go' : 'pay-as-you-go switched on') + ' (checked on ' + adminWhen(m[5]) + ').';
+      // A sentence of its own: it starts with a capital.
+      return line.charAt(0).toUpperCase() + line.slice(1);
+    }],
+    // A sentence about Tavily's own answer after the others: each on its own (it can start with "kein").
+    [/^([\s\S]+[.!?]) ((?:Tavily-Plan .+?, )?(?:Verbrauch laut Tavily [\d.]+ von [\d.]+, )?(?:Pay-as-you-go eingeschaltet|kein Pay-as-you-go) \(geprüft am .+?\)\.)$/, function (m, t) {
+      var head = t(m[1]);
+      return head !== m[1] ? head + ' ' + t(m[2]) : undefined;
+    }],
+    [/^Aktiv: ([\d.]+) von ([\d.]+) Anfragen in den letzten (\d+) Tagen\.$/, function (m) { return 'Active: ' + adminUsage(m[1], m[2], m[3]) + '.'; }],
+    [/^Grenze erreicht: ([\d.]+) von ([\d.]+) Anfragen in den letzten (\d+) Tagen\.$/, function (m) { return 'Limit reached: ' + adminUsage(m[1], m[2], m[3]) + '.'; }],
+    // The usage after a sentence: it starts with a figure, so the sentences are not split there.
+    [/^([\s\S]+?[.!?]) ([\d.]+) von ([\d.]+) Anfragen in den letzten (\d+) Tagen\.(?: ([\s\S]+))?$/, function (m, t) {
+      var head = t(m[1]), tail = m[5] ? t(m[5]) : '';
+      if (head === m[1] || (m[5] && tail === m[5])) return undefined;
+      return head + ' ' + adminUsage(m[2], m[3], m[4]) + '.' + (tail ? ' ' + tail : '');
+    }],
+    [/^(Tavily|Die Ollama-Websuche) hat den Schlüssel abgelehnt\.$/, function (m, t) { return t(m[1]) + ' refused the key.'; }],
+    [/^(Tavily|Die Ollama-Websuche) meldet, dass das kostenlose Kontingent des Kontos aufgebraucht ist\.$/, function (m, t) {
+      return t(m[1]) + ' reports that the account\'s free allowance is used up.';
+    }],
+    [/^(Tavily|Die Ollama-Websuche) meldet zu viele Anfragen\.$/, function (m, t) { return t(m[1]) + ' reports too many requests.'; }],
+    [/^Pause bis (\d\d\.\d\d\.\d{4}, \d\d:\d\d) Uhr\.$/, 'Paused until $1.'],
+    [/^Nicht eingerichtet\. Ohne Schlüssel fragt CoreAI (Tavily|die Ollama-Websuche) nie\.$/, function (m, t) { return 'Not set up. Without a key CoreAI never asks ' + t(m[1]) + '.'; }],
+    [/^CoreAI fragt (Tavily|die Ollama-Websuche) erst wieder, wenn ältere Anfragen herausfallen\.$/, function (m, t) {
+      return 'CoreAI only asks ' + t(m[1]) + ' again once older requests drop out.';
+    }],
+    [/^Schlüssel entfernen\? Danach fragt CoreAI (Tavily|die Ollama-Websuche) nicht mehr\.$/, function (m, t) { return 'Remove the key? CoreAI then no longer asks ' + t(m[1]) + '.'; }],
+    [/^Antwort des Dienstes: HTTP (\d{3})( \(Störung beim Dienst\)| \(Zahlung erforderlich\))?\.$/, function (m) {
+      return 'Answer from the service: HTTP ' + m[1] + (m[2] ? (m[2].indexOf('Zahlung') >= 0 ? ' (payment required)' : ' (fault at the service)') : '') + '.';
+    }],
+    [/^Grund: Verbindungsfehler \(curl (\d{1,3})\)\.$/, 'Reason: connection error (curl $1).'],
+    [/^Verbindung steht: (\d+) Treffer\.$/, function (m) { return 'Connected: ' + adminCount(m[1], 'result', 'results') + '.'; }],
+    // The SMTP card (js/coreui-admin-mail.js): the server and the user stay as written.
+    [/^Festgelegt in der Serverkonfiguration \(api\/config\.local\.php oder COREUI_SMTP_\*\): (\S+), (STARTTLS|SSL\/TLS|ohne Verschlüsselung)\.$/, function (m, t) {
+      return 'Set in the server configuration (api/config.local.php or COREUI_SMTP_*): ' + m[1] + ', ' + t(m[2]) + '.';
+    }],
+    [/^Eingerichtet: (\S+), (STARTTLS|SSL\/TLS|ohne Verschlüsselung)(?:, Anmeldung als (\S+?)|, ohne Anmeldung)\.$/, function (m, t) {
+      return 'Set up: ' + m[1] + ', ' + t(m[2]) + (m[3] ? ', signing in as ' + m[3] : ', without signing in') + '.';
+    }],
+    [/^Gespeichert am (\d\d\.\d\d\.\d{4}, \d\d:\d\d) Uhr\.$/, 'Saved on $1.'],
+    [/^Geht an (.+)$/, 'Goes to $1'],
+    [/^Testmail an (.+) gesendet\.$/, 'Test mail sent to $1.'],
+    // The image A/B test (js/coreui-image-ab.js): the parts of a test's line are joined with " · ".
+    [/^Phase: (Gewichte laden|Prompt kodieren|Bild berechnen|Pixel dekodieren|Bild speichern|Bild abgeschlossen)(?:, Schritt (\d+)\/(\d+))?$/, function (m, t) {
+      return 'Phase: ' + t(m[1]) + (m[2] ? ', step ' + m[2] + '/' + m[3] : '');
+    }],
+    [/^Laufzeit: ([\d.]+) s$/, 'Run time: $1 s'],
+    [/^RAM-Spitze: (\d+),(\d) GiB$/, 'RAM peak: $1.$2 GiB'],
+    [/^([\s\S]+?\.) Exitcode (-?\d+)\.(?: Typ: (.+)\.)?$/, function (m, t) {
+      var head = t(m[1]);
+      return head !== m[1] ? head + ' Exit code ' + m[2] + '.' + (m[3] ? ' Type: ' + m[3] + '.' : '') : undefined;
+    }],
+    [/^([\s\S]+?\.) Typ: (.+)\.$/, function (m, t) { var head = t(m[1]); return head !== m[1] ? head + ' Type: ' + m[2] + '.' : undefined; }],
+    // The voice and image samples (js/coreui-voice-samples.js, js/coreui-image-samples.js).
+    [/^(\d+) Schritte, (\d+) Threads$/, '$1 steps, $2 threads'],
+    [/^(\d+) Schritte$/, '$1 steps'],
+    [/^(\d+) Threads$/, '$1 threads'],
+    [/^(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+,\d+) (s|MB|GB|GiB)$/, function (m) { return enDigits(m[1]) + ' ' + m[2]; }],
+    [/^(.+) in voller Größe öffnen$/, 'Open $1 in full size'],
+    [/^Kein Bild: ([\s\S]+)$/, function (m, t) { return 'No image: ' + t(m[1]); }],
+    [/^Keine Bilder: ([\s\S]+)$/, function (m, t) { return 'No images: ' + t(m[1]); }],
+    [/^Keine Hörprobe: ([\s\S]+)$/, function (m, t) { return 'No sample: ' + t(m[1]); }],
+    [/^([\d.,]+) s gesamt, Schritte ([\d.,]+) s$/, function (m) { return enDigits(m[1]) + ' s in total, steps ' + enDigits(m[2]) + ' s'; }],
+    [/^Laden (\S+) s, Text (\S+) s, Schritte (\S+) s, Dekodieren (\S+) s, RAM (\S+) GB$/, function (m) {
+      return 'Load ' + enDigits(m[1]) + ' s, text ' + enDigits(m[2]) + ' s, steps ' + enDigits(m[3]) + ' s, decode ' + enDigits(m[4]) + ' s, RAM '
+        + enDigits(m[5]) + ' GB';
+    }],
+    [/^(\d\d\.\d\d\.\d{4}, \d\d:\d\d) Uhr \((\d+) von (\d+)\)$/, '$1 ($2 of $3)'],
+    [/^Lauf vom (\d\d\.\d\d\.\d{4}, \d\d:\d\d) Uhr: (\d+) von (\d+) Bildern erzeugt(?:, (\d+) Fehler \(siehe report\.md\))?\.$/, function (m) {
+      return 'Run of ' + m[1] + ': ' + m[2] + ' of ' + m[3] + ' images created' + (m[4] ? ', ' + adminCount(m[4], 'error', 'errors') + ' (see report.md)' : '') + '.';
+    }],
+    [/^Lauf vom (\d\d\.\d\d\.\d{4}, \d\d:\d\d) Uhr: (\d+) von (\d+) Stimmen gesprochen, Hörproben mit (\d+) Kernen(?:, (\d+) Fehler \(siehe report\.md\))?\.$/, function (m) {
+      return 'Run of ' + m[1] + ': ' + m[2] + ' of ' + m[3] + ' voices spoke, samples with ' + adminCount(m[4], 'CPU core', 'CPU cores')
+        + (m[5] ? ', ' + adminCount(m[5], 'error', 'errors') + ' (see report.md)' : '') + '.';
+    }],
+    [/^Satz (\d+) fehlt$/, 'Sentence $1 missing'],
+    [/^(.+), Satz (\d+) abspielen: (.+)$/, 'Play $1, sentence $2: $3'],
+    [/^([\s\S]+) \((\S+) s, Echtzeitfaktor (\S+)\)$/, function (m) { return m[1] + ' (' + enDigits(m[2]) + ' s, real-time factor ' + enDigits(m[3]) + ')'; }],
+    [/^Gesprochen als: ([\s\S]+)$/, 'Spoken as: $1'],
+    // An error in Admin Core after what it is about ("Benutzer: csrf_failed"): a code from the server stays.
+    [/^(Übersicht|Cores|Benutzer|Benutzeranlage|Löschen|Freigaben|Memory|Lore|Runtime|Protokoll|Audit|Externer Adapter|Admin-Initialisierung|Name und E-Mail|Passwort|Abmelden|Werkzeuge|Limits|Plan|Liste nicht geladen|Prüfung fehlgeschlagen|Ausweichsuche|E-Mail-Versand|A\/B-Diagnose|Bildproben|Stimmproben|Anfrage abgelehnt): ([\s\S]+)$/, function (m, t) {
+      var rest = t(m[2]);
+      if (rest === m[2] && !/^[A-Za-z0-9_.:\/-]+$/.test(m[2])) return undefined;
+      return ADMIN_PREFIX[m[1]] + ': ' + rest;
     }],
     // @patterns-end
     // Last: a count in brackets and parts joined by " · ", each part on its own.

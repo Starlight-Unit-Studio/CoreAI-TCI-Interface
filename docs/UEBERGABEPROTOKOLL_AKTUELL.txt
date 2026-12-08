@@ -1,3 +1,42 @@
+COREAI: TCI INTERFACE // ADMIN CORE IN ENGLISH // 08.12.2026
+Source version: 0.8.92; base main: 0.8.91 (67ed95a, PR #466).
+Main chronology: #462 = 0.8.87, #463 = 0.8.88, #464 = 0.8.89, #465 = 0.8.90, #466 = 0.8.91.
+
+Operator decision 08.12.2026 (unchanged): English is finished first (chat page done in 0.8.85, Settings in 0.8.88 and 0.8.89, Admin Core including image A/B test and image samples in this release, then sign-in, start and protocols pages with numeric dates). After that: issue #25 (browser plan), leaving beta, language packs (#49) last.
+
+This release covers admin/index.html and the scripts behind it: js/admin.js, js/coreui-uninstall-admin.js, js/coreui-image-ab.js, js/coreui-image-samples.js, js/coreui-voice-samples.js, js/coreui-admin-websearch.js and js/coreui-admin-mail.js. The user's 0.8.90 and 0.8.91 changes on main were merged in without conflicts before versioning.
+
+Principle unchanged: German stays the source text in the DOM and in PHP; js/coreui-ui-language.js translates when shown. What people wrote is never translated. What a voice or image test run recorded is kept as written; CoreAI's own labels and figures around it are translated.
+
+Kept as written (data-no-translate):
+- js/admin.js: written(tag, className, text). The account name and email and the character name in the user list ("ohne E-Mail" for an account without one is translated), the account name in the header identity (role translated), the name of a Core in the access list (" (extern)" is a separate text node), the account name in the delete row (code), memory facts and their line, lore sources, chunks and their line, audit entries, the owner's greeting in the appearance preview (the German default is translated), the system notice in its preview, the ban reason (the field's title).
+- Log: #logOutput carries data-ui-status while it shows CoreAI's own note ("PROTOKOLL WIRD GELADEN...", "KEINE PROTOKOLLZEILEN"); loadLogs removes it once log lines are shown, so the engine keeps them (pre without data-ui-status is a KEEP_INSIDE zone).
+- js/coreui-shell.js: the notice line on every page is the owner's own text and is marked.
+- js/coreui-voice-samples.js and js/coreui-image-samples.js: written(). Voice and model names, gender/model line, licences, origins, notes, the first cell of the table, captions, files, prompts (lang="en"), sentence topics and texts, engine notes.
+- admin/index.html: the commands sudo bash /opt/ember-coreui/scripts/tts-spike.sh and image-spike.sh carry translate="no".
+
+The uninstall phrase COREAI ENTFERNEN stays German (placeholder and label); the server compares it word for word.
+
+Removed: operationText(de, en) in js/admin.js. Its texts are in the English file now.
+
+Figures: enDigits for sizes, seconds and counts with German thousand separators (1.234 s, 1.204 von 900). data-ui-context="number" on the sample metrics and the voice table. data-ui-context="mail" on the SMTP form. adminWhen drops "Uhr" from a German date and time; numeric dates stay numeric (still German, as on all pages).
+
+Pattern order matters: the generic pattern for a label in capitals with a colon (0.8.88) keeps the rest untranslated, so specific patterns such as "AKTIV: noch 4:05" stand before it.
+
+English file (js/coreui-ui-lang-en.js): 3756 texts (+443), 582 patterns (+83). Section "Admin Core page (0.8.92): ..." before // @texts-end, helpers before var patterns, "Admin Core (0.8.92), js/admin.js: ..." in the patterns.
+
+Changed German text: only the language note below. admin/index.html writes "Benutzer &gt; Limits" in the source (shown the same).
+Language note under Allgemein > Sprache: "Englisch gilt für die Chatseite, alle Einstellungen und den Admin Core; weitere Seiten folgen."
+
+Tests:
+scripts/ui-language-admin-selftest.cjs (new, vm): the whole body of admin/index.html (277 texts) and the 7 scripts (491 German texts); built texts with examples (112); never shown with reason (10); exact results, figures, contexts, marks, log status, commands, notice line, confirmation phrase, German stays German, no operationText.
+scripts/ui-language-admin-ui-selftest.cjs (new, Playwright, de-DE browser with uiLanguage en, owner account): the real admin/index.html with stand-ins for auth, profile, public shell (active notice), health, update and every admin action used by the views. Views: Übersicht, Benutzer (settings, access, delete), Zugang und Schutz, Betrieb, Memory, Lore, Protokoll, Audit. No German on the visible page outside marked places, wanted texts word for word, kept texts, the same-in-both-languages check against German, German again, no page errors.
+Changed: external-provider-ui-selftest.cjs (marked Core names; de-DE browser), admin-mail-ui-selftest.cjs (de-DE browser), tts-spike-store-selftest.php and image-spike-store-selftest.php (translate="no"), ui-language-work-selftest.cjs (another unknown sentence for the half-English check, plus the now known text all English), ui-language-settings-selftest.cjs and ui-language-settings-ui-selftest.cjs (the language note).
+Mutation checks run locally (see CHANGELOG).
+Registered in both preflights (file lists, offline check after settings part 2, Playwright block after settings part 2; skip = warn in Compose, ok in Native), REQUIRED_TESTS and CI operations-browser.
+Gates and the full run: see the PR. No assertion removed. No migration, installer, Modelfile or Ollama change. Full host preflight pending.
+
+--- PREVIOUS STATE ---
 COREAI: TCI INTERFACE // BINARY THINKING SLIDER // 08.12.2026
 Source version: 0.8.91; base main: 0.8.90 (3928770, PR #465).
 Main chronology: #462 = 0.8.87, #463 = 0.8.88, #464 = 0.8.89,

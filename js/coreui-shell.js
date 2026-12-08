@@ -54,6 +54,8 @@
     readable.setAttribute('role','status'); readable.setAttribute('aria-live','polite');
     var track = document.createElement('span'); track.className = 'coreui-system-ticker-motion'; track.setAttribute('aria-hidden','true');
     moving = document.createElement('span'); moving.className = 'coreui-system-ticker-text';
+    // 0.8.92: the notice is the owner's own text and stays as written in every interface language.
+    ticker.setAttribute('data-no-translate', '');
     track.appendChild(moving); ticker.appendChild(track); ticker.appendChild(readable); document.body.appendChild(ticker);
     if (/\/login\.html$/.test(page) && new URL(root.location.href).searchParams.get('session') === 'ended') {
       var ended = document.createElement('p'); ended.className = 'coreui-session-ended'; ended.setAttribute('role','status');

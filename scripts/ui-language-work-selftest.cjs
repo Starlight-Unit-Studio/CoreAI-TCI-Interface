@@ -315,9 +315,11 @@ assert.equal(ui.translate('Schritt 2 von 6: Websuche', 'de'), 'Schritt 2 von 6: 
 assert.equal(en('Mara hat ihre eigene Notiz geschrieben.'), 'Mara hat ihre eigene Notiz geschrieben.');
 assert.equal(en('Ein Satz. Noch ein Satz.'), 'Ein Satz. Noch ein Satz.', 'sentences nobody knows stay as they are');
 // A text of several sentences is English only when every sentence is: "Aus." alone is known, the
-// rest is not, so the whole text stays German instead of "Off. Alle Konten ...".
+// rest is not, so the whole text stays German instead of "Off. Alle Konten ...". (0.8.92: Admin Core
+// knows "Alle Konten nutzen ihre lokalen Cores." now, so the unknown sentence is another one.)
 assert.equal(en('Aus'), 'Off');
-assert.equal(en('Aus. Alle Konten nutzen ihre lokalen Cores.'), 'Aus. Alle Konten nutzen ihre lokalen Cores.', 'no half-English sentences');
+assert.equal(en('Aus. Alle Konten nutzen ihre eigenen Lampen.'), 'Aus. Alle Konten nutzen ihre eigenen Lampen.', 'no half-English sentences');
+assert.equal(en('Aus. Alle Konten nutzen ihre lokalen Cores.'), 'Off. All accounts use their local Cores.', 'every sentence known: all English');
 assert.equal(en('Dokumente von Lena · 3 Dateien'), 'Documents by Lena · 3 Dateien', '"von" works inside one part, never across parts');
 
 // --- The page keeps what is not CoreAI's own text ---------------------------------------------

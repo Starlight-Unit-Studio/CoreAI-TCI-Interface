@@ -95,7 +95,7 @@ img_test(str_contains($settings, '<section class="settings-panel cfg-card wide g
 img_test(strpos($settings, 'id="imageSamplesCard"') > strpos($settings, 'id="view-admin-betrieb"') && strpos($settings, 'id="imageSamplesCard"') < strpos($settings, 'id="view-admin-memory"'),
   'card under Admin Core > Betrieb');
 img_test((bool)preg_match('~<script src="\.\./js/coreui-image-samples\.js\?v=\d+"></script>~', $settings), 'script loaded');
-img_test(str_contains($settings, '<code>sudo bash /opt/ember-coreui/scripts/image-spike.sh</code>'), 'how to start the test');
+img_test(str_contains($settings, '<code translate="no">sudo bash /opt/ember-coreui/scripts/image-spike.sh</code>'), 'how to start the test (0.8.92: never translated)');
 $js = $read('js/coreui-image-samples.js');
 img_test(!preg_match('~innerHTML\s*=(?!\s*\'\';)~', $js) && !str_contains($js, 'insertAdjacentHTML'), 'the card never injects HTML from the report');
 

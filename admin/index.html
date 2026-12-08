@@ -5,7 +5,7 @@
   <meta http-equiv="Content-Language" content="de-DE" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#f0f4fa" />
-  <meta name="application-version" content="0.8.91" />
+  <meta name="application-version" content="0.8.92" />
   <meta name="application-name" content="CoreAI: TCI Interface" />
   <meta name="robots" content="noindex,nofollow" />
   <title>CoreAI: TCI Interface - Admin Core</title>
@@ -13,13 +13,13 @@
   <link rel="stylesheet" href="../css/settings.css?v=0112815647300450179765735" />
   <link rel="stylesheet" href="../css/coreui-theme.css?v=0827871183944049859859030" />
   <link rel="stylesheet" href="../css/coreui-settings-theme.css?v=1142906450847234350551167" />
-  <script src="../js/console-gate.js?v=1052412191522926510946247"></script>
+  <script src="../js/console-gate.js?v=0115669456399836234428812"></script>
   <script src="../js/coreui-preferences.js?v=0640482205043228853645977"></script>
-  <script src="../js/coreui-ui-lang-en.js?v=1038010018376637426828695"></script>
+  <script src="../js/coreui-ui-lang-en.js?v=0890778918010557674794094"></script>
   <script src="../js/coreui-ui-language.js?v=0395556028538092055952119"></script>
   <link rel="stylesheet" href="../css/coreui-softglass.css?v=0264144380348717879683032" />
   <link rel="stylesheet" href="../css/coreui-shell.css?v=0509962867709226412469373" />
-  <script src="../js/coreui-shell.js?v=0640839419190670397914913" defer></script>
+  <script src="../js/coreui-shell.js?v=0808257179647433334213551" defer></script>
   <link rel="stylesheet" href="../css/coreui-login-layout.css?v=0741090078226157064030794" />
 </head>
 <body class="settings-body admin-settings-body">
@@ -66,7 +66,7 @@
       <div class="settings-title-block"><span class="settings-rune" aria-hidden="true">⌬</span>
         <div><div class="settings-kicker">TERRANISCHE SYSTEMKONFIGURATION</div><h1>ADMIN CORE</h1></div>
       </div>
-      <div class="settings-version">COREAI: TCI INTERFACE // v0.8.91</div>
+      <div class="settings-version">COREAI: TCI INTERFACE // v0.8.92</div>
     </header>
     <section class="cfg-admin-auth-gate settings-panel" id="adminAccessGate" role="status" aria-live="polite">
       <h2 id="adminAccessMessage">Berechtigung wird geprüft ...</h2>
@@ -300,7 +300,7 @@
                 <input id="promptLimit" type="number" min="500" max="12000" step="100" />
               </label>
               <label class="settings-field" for="storageLimitGb">
-                <span><strong>SPEICHER PRO KONTO (GB)</strong><small>Gilt sofort für alle Konten außer dem Inhaber: Uploads und Bilder von Mara. Leer oder 0 heißt ohne Grenze. Einzelne Konten können unter Benutzer > Limits abweichen.</small></span>
+                <span><strong>SPEICHER PRO KONTO (GB)</strong><small>Gilt sofort für alle Konten außer dem Inhaber: Uploads und Bilder von Mara. Leer oder 0 heißt ohne Grenze. Einzelne Konten können unter Benutzer &gt; Limits abweichen.</small></span>
                 <input id="storageLimitGb" type="number" min="0" max="10240" step="0.5" placeholder="ohne Grenze" />
               </label>
               <label class="settings-field" for="artifactRetentionDays">
@@ -407,7 +407,7 @@
               </header>
               <p class="cfg-card-note">Damit CoreAI E-Mail-Benachrichtigungen verschicken kann. Das Passwort wird verschlüsselt gespeichert, nie wieder angezeigt und bleibt erhalten, solange das Feld leer bleibt. Steht der Versand in der Serverkonfiguration, gilt diese und ist hier nur zu sehen.</p>
               <p class="mail-status" id="mailStatus" role="status" aria-live="polite">E-Mail-Versand wird geprüft …</p>
-              <form class="admin-form mail-form" id="mailForm" novalidate>
+              <form class="admin-form mail-form" id="mailForm" data-ui-context="mail" novalidate>
                 <label class="settings-field">SMTP-SERVER<input id="mailHost" type="text" maxlength="253" autocomplete="off" spellcheck="false" placeholder="smtp.example.com" /></label>
                 <label class="settings-field">VERSCHLÜSSELUNG<select id="mailSecurity"><option value="starttls">STARTTLS (Port 587)</option><option value="tls">SSL/TLS (Port 465)</option><option value="none">Keine (nur lokales Netz)</option></select></label>
                 <label class="settings-field">PORT<input id="mailPort" type="number" min="1" max="65535" step="1" placeholder="587" /></label>
@@ -433,7 +433,7 @@
               <p class="cfg-card-note">Hörproben aus dem Stimmtest (P20.0): jede Stimme spricht dieselben Sätze. Echtzeitfaktor unter 1 heißt schneller als gesprochen. Nur Stimmen mit freier Lizenz kommen für die TCI infrage.</p>
               <div class="tts-empty" id="ttsEmpty" hidden>
                 <p>Noch kein Stimmtest auf diesem Server. Starten mit:</p>
-                <code>sudo bash /opt/ember-coreui/scripts/tts-spike.sh</code>
+                <code translate="no">sudo bash /opt/ember-coreui/scripts/tts-spike.sh</code>
                 <p>Beim ersten Mal dauert es 20 bis 40 Minuten, danach etwa 15. Die Ergebnisse erscheinen hier.</p>
               </div>
               <div class="tts-body" id="ttsBody" hidden>
@@ -457,7 +457,7 @@
               <p class="cfg-card-note">Testbilder aus dem Bildtest (P20.5): jeder Kandidat erzeugt dieselben Prompts mit demselben Seed auf der CPU dieses Servers. Gezeigt werden die Zeit je Bild, der höchste Arbeitsspeicher und die Lizenz der Gewichte. Antippen öffnet ein Bild in voller Größe.</p>
               <div class="tts-empty" id="imageEmpty" hidden>
                 <p>Noch kein Bildtest auf diesem Server. Starten mit:</p>
-                <code>sudo bash /opt/ember-coreui/scripts/image-spike.sh</code>
+                <code translate="no">sudo bash /opt/ember-coreui/scripts/image-spike.sh</code>
                 <p>Beim ersten Mal baut der Test stable-diffusion.cpp für diese CPU und lädt etwa 20 GB Gewichte. Die Ergebnisse erscheinen hier.</p>
               </div>
               <div class="tts-body" id="imageBody" hidden>
@@ -578,7 +578,7 @@
           </header>
           <div class="cfg-cards">
             <section class="settings-panel cfg-card wide" aria-label="Fehlerprotokoll">
-              <pre class="log-output" id="logOutput">PROTOKOLL WIRD GELADEN...</pre>
+              <pre class="log-output" id="logOutput" data-ui-status>PROTOKOLL WIRD GELADEN...</pre>
             </section>
           </div>
         </section>
@@ -604,12 +604,12 @@
   </div>
   <script src="../js/coreui-settings-menu.js?v=0905731306422182746103357"></script>
   <script src="../js/coreui-settings-tabs.js?v=0131180580469642779294886"></script>
-  <script src="../js/admin.js?v=0532205360458608535985089"></script>
+  <script src="../js/admin.js?v=0286151952437741696514865"></script>
   <script src="../js/coreui-uninstall-admin.js?v=0649467011918338769260080"></script>
-  <script src="../js/coreui-image-samples.js?v=0039842433260514192405892"></script>
+  <script src="../js/coreui-image-samples.js?v=0608430115226648333059897"></script>
   <script src="../js/coreui-image-ab.js?v=0824271967402670437164877"></script>
   <script src="../js/coreui-admin-mail.js?v=0629149284541751668734734"></script>
   <script src="../js/coreui-admin-websearch.js?v=0736083165482633375874533"></script>
-  <script src="../js/coreui-voice-samples.js?v=0351976589027105808587511"></script>
+  <script src="../js/coreui-voice-samples.js?v=0278037950254427350622906"></script>
 </body>
 </html>
