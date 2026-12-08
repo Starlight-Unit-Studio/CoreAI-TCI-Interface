@@ -1,0 +1,28 @@
+COREAI: TCI INTERFACE // CORE WINDOWS, UPDATE AND IMAGE EDITOR IN ENGLISH // 08.12.2026
+Source version: 0.8.84; base main: 0.8.83, merge c7fd2788 (PR #456).
+
+Operator priority: UI translations before Playwright turbo and issue #25. This release covers the Core install window, Manage Cores, the Core licence window, the Core library, the update window and the CoreAI Update card, the image viewer and the image editor.
+
+Principle unchanged: German stays the source text in the DOM and in PHP; js/coreui-ui-language.js translates when shown. Server messages (api/core_install.php, api/installed_cores.php, api/update_store.php and others) stay German.
+
+Engine (js/coreui-ui-language.js):
+- Context keys: contextOf(element) reads the closest [data-ui-context]; translate(text, lang, context) looks up "context|text" first, then the plain text. Text nodes use the parent's context, attributes the element's. js/coreui-update.js frame() sets data-ui-context="update" on #coreaiUpdate. Keys: update|Wiederholen (Retry), update|Sichern (Back up), update|Laden (Download), update|Neustart (Restart). Without context: Wiederholen = Redo (image editor); Sichern, Laden, Neustart have no plain English text (Sichern is Commit in the project files, still German).
+- KEEP_INSIDE: pre:not([data-ui-status]) instead of pre. app.html: #coreGeneratorLicenseText carries data-ui-status (initial "Lädt die Lizenz …"). js/coreui-core-install.js licenseText(value, status) sets the mark for the status lines and removes it before the licence text (removeAttribute guarded for the vm test DOM).
+- SKIP: .cu-notes > :not(.cu-more) (the update's change notes stay as written; the window's own line under them is translated).
+
+English file (js/coreui-ui-lang-en.js): 1793 texts (+337), 264 patterns (+70). Sections before // @texts-end: Core install and manage, library, update (window, wait, card, store messages), image editor and viewer labels. Helpers enNum (9,6 -> 9.6) and SPEEDS after own(). Patterns before // @patterns-end; "X (N von M): step" now precedes the result-line pattern; the update summary with a second sentence starting with a number has its own pattern.
+
+Tests:
+scripts/ui-language-core-selftest.cjs (new, vm): string literals of 5 JS and 8 PHP files (comments stripped, HTML split), German by umlauts, a stop word list (extended by the words the browser test found) or German suffixes. 482 texts: translated with no German left, or PARTS (84 fragments with examples of the whole text, aliases point to the entry holding the examples), or NOT_SHOWN (FLUX edit instruction, file names, env var, error code), or the update STEPS in context. Hardware row labels from $row()/'label'=> in api/core_install.php. Exact table, two meanings, host updater English kept, no half-English sentence, German kept, source asserts for the marks.
+scripts/ui-language-core-ui-selftest.cjs (new, Playwright, de-DE browser with uiLanguage en): page with the real markup cut out of app.html (#coreInstall, #coreGeneratorLicense, #coreLibrary) and settings.html (#updateCard), real scripts and stylesheets, stand-in server for api/update.php and api/user_settings.php. Update window (offer, Later, failure after reload, wait with steps), card, Core install check, Manage Cores with a running update, licence (status line while the request is held, then the licence text exactly as written and the mark gone), library (search, detail, confirm, installed, remove), image viewer (details), image editor. Every window is read in English, then German, then English again: a text equal in both is German left over unless SAME (signs, numbers with units, model and version names, pGen names) or SHARED (Ollama, Update, Download, tier names and others) or listed as written by Ollama/Hugging Face. Then back to German, no page errors.
+Found by the browser test: Bildbetrachter, Vollbildmodus, Dateiinformationen, "Zoom N Prozent, umschalten"; a wider literal scan added Zoomstufe umschalten, Unerwarteter Dateityp, Ausgabe, Zeichenfarbe #hex, Vollbild verlassen.
+scripts/update-ui-selftest.cjs: page opened with locale de-DE (it checks the German texts; in an en-US browser the window is English now). No assertion changed.
+Mutation checks run locally: offline test fails without a row label text, the update context key, the Technisch pattern, with a new German text, without the notes skip, with every pre kept, without the licence mark in app.html, without enNum. Browser test fails without the viewer label, the update context, the notes skip, the status pre, the licence mark removal, the editor text "Ausgabe".
+Registered in both preflights (file lists, offline check after the work steps check, Playwright block after the work steps block; skip = warn in Compose, ok in Native), REQUIRED_TESTS and CI operations-browser.
+Gates and the node selftest suite: see the PR. No assertion removed. Full host preflight pending.
+
+Still German in English mode (next phases):
+Project file editor, Settings, Admin Core (including admin image A/B test and image samples), login/index/protocols pages; numeric de-DE dates.
+After English: multi-language engine and language packs (Arabic, Catalan, Chinese Traditional and Simplified, Czech, Danish, Dutch, Finnish, French, Irish, Hebrew, Hungarian, Italian, Japanese, Korean, Norwegian, Portuguese BR and PT, Spanish and Latin America, Turkish, Russian, Ukrainian).
+
+No migration, installer, Modelfile or Ollama change.

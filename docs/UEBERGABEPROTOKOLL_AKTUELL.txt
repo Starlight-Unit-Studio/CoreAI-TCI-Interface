@@ -1,4 +1,15 @@
 COREAI: TCI INTERFACE // CURRENT WORK STATUS 08.12.2026
+Source version: 0.8.84; base main: 0.8.83 (PR #456).
+Core install, Manage Cores, Core licence, Core library, update window and
+CoreAI Update card, image viewer and editor in English.
+Licence text and update change notes kept; sizes the English way (9.6 GB).
+Context keys: Wiederholen is Retry in the update window, Redo in the editor.
+English file: 1793 texts and 264 patterns in js/coreui-ui-lang-en.js.
+Record: docs/UEBERGABEPROTOKOLL_0_8_84.txt.
+Next: project file editor, Settings, Admin Core and the remaining pages,
+then language packs for further languages.
+--- PREVIOUS STATE ---
+COREAI: TCI INTERFACE // CURRENT WORK STATUS 08.12.2026
 Source version: 0.8.83; base main: 0.8.82 (PR #455).
 Work steps of an answer in English: titles, notes, counters, live line,
 task list, web list and detail labels; translated only when shown.

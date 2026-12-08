@@ -25,10 +25,15 @@
     '.project-source-filetext strong', '.project-nav-locked-chat',
     // 0.8.83: in the work steps, web page titles and addresses, file names and the technical values
     // of a step's details. Mara's own notes carry data-no-translate (js/coreui-work-events.js).
-    '.work-site-title', '.work-site-host', '.work-research-url', '.work-source-file', '.work-task-name', '.work-flow dd'
+    '.work-site-title', '.work-site-host', '.work-research-url', '.work-source-file', '.work-task-name', '.work-flow dd',
+    // 0.8.84: the change notes in the update window come from the CHANGELOG and stay as written;
+    // only the window's own line under them ("Weitere Änderungen stehen im CHANGELOG.") is translated.
+    '.cu-notes > :not(.cu-more)'
   ].join(',');
   // Fields and code: what is typed or shown inside stays, their placeholder and label are translated.
-  var KEEP_INSIDE = 'textarea, pre, [contenteditable="true"], [contenteditable=""]';
+  // 0.8.84: a pre marked data-ui-status holds CoreAI's own status text for a moment ("Lädt die Lizenz …")
+  // and is translated; once the page puts the real text in, the mark goes and the text stays as written.
+  var KEEP_INSIDE = 'textarea, pre:not([data-ui-status]), [contenteditable="true"], [contenteditable=""]';
   var original = new WeakMap();   // node -> the German text
   var written = new WeakMap();    // node -> the text this file last wrote
   var attrOriginal = new WeakMap(); // element -> {attribute: German text}
@@ -106,10 +111,21 @@
     return null;
   }
 
-  function translate(text, lang) {
+  // 0.8.84: a word with two meanings gets a context. Inside an element with data-ui-context="update"
+  // the key "update|Wiederholen" (Retry) comes before "Wiederholen" (Redo in the image editor).
+  function contextOf(element) {
+    var holder = element && element.closest && element.closest('[data-ui-context]');
+    return holder ? String(holder.getAttribute('data-ui-context') || '') : '';
+  }
+
+  function translate(text, lang, context) {
     lang = lang || current();
     var value = String(text === null || text === undefined ? '' : text);
     if (lang === 'de' || !locales[lang]) return value;
+    if (context) {
+      var inContext = exact(context + '|' + value.replace(/\s+/g, ' ').trim(), lang);
+      if (inContext !== null) return value.match(/^\s*/)[0] + inContext + value.match(/\s*$/)[0];
+    }
     var store = cache[lang] || (cache[lang] = {count: 0, map: {}});
     var hit;
     if (own(store.map, value)) hit = store.map[value];
@@ -137,7 +153,7 @@
     var now = node.nodeValue;
     if (!original.has(node) || written.get(node) !== now) original.set(node, now);
     var source = original.get(node);
-    var next = lang === 'de' ? source : translate(source, lang);
+    var next = lang === 'de' ? source : translate(source, lang, contextOf(node.parentElement));
     if (next !== now) node.nodeValue = next;
     written.set(node, next);
   }
@@ -152,7 +168,7 @@
     if (!keep) { keep = {}; attrOriginal.set(element, keep); }
     if (!last) { last = {}; attrWritten.set(element, last); }
     if (!own(keep, name) || last[name] !== now) keep[name] = now;
-    var next = lang === 'de' ? keep[name] : translate(keep[name], lang);
+    var next = lang === 'de' ? keep[name] : translate(keep[name], lang, contextOf(element));
     last[name] = next;
     if (next !== now) element.setAttribute(name, next);
   }

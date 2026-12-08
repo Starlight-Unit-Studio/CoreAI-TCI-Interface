@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.83: work steps in English (titles, notes, counters, live line, typed notes).
+# CoreAI: TCI Interface 0.8.84: Core install, Core library, update window and card, image viewer and editor in English.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -130,6 +130,8 @@ UI_FILES=(
   scripts/ui-language-en-ui-selftest.cjs
   scripts/ui-language-work-selftest.cjs
   scripts/ui-language-work-ui-selftest.cjs
+  scripts/ui-language-core-selftest.cjs
+  scripts/ui-language-core-ui-selftest.cjs
   scripts/settings-navigation-foundation-selftest.cjs
   scripts/settings-tabs-ui-selftest.cjs
   scripts/theme-preferences-selftest.cjs
@@ -2112,6 +2114,13 @@ if command -v php >/dev/null 2>&1; then
     else
       fail 'Interface language: work steps translation self-test failed.'
     fi
+    # 0.8.84: every text of the Core install window, the Core library, the update window and card, the image
+    # viewer and the image editor has an English text; words with two meanings, numbers and names checked.
+    if node "$PROJECT_ROOT/scripts/ui-language-core-selftest.cjs" >/dev/null 2>&1; then
+      ok 'Interface language: Core install, Core library, update window and card, image viewer and editor have English texts; names and German kept.'
+    else
+      fail 'Interface language: Core install, library, update and image editor translation self-test failed.'
+    fi
     if node "$PROJECT_ROOT/scripts/reasoning-effort-ui-selftest.cjs" >/dev/null 2>&1; then
       ok 'Reasoning effort: chat levels, real persistence and binary Core fallback verified.'
     else
@@ -2339,6 +2348,18 @@ if command -v php >/dev/null 2>&1; then
       fi
     else
       ok 'Interface language: English work steps UI test skipped (Playwright for Node.js is not installed).'
+    fi
+    # 0.8.84: those windows in English in a real browser: licence text and change notes untouched.
+    if node -e "require('playwright')" >/dev/null 2>&1; then
+      ui_language_core_ui=''
+      if ui_language_core_ui="$(node "$PROJECT_ROOT/scripts/ui-language-core-ui-selftest.cjs" 2>&1)"; then
+        ok 'Interface language: Core install, licence, Core library, update window and card, image viewer and editor in English, licence text and change notes kept, German again (browser).'
+      else
+        fail 'Interface language: English Core install, library, update and image editor UI test failed.'
+        printf '%s\n' "$ui_language_core_ui" | tail -n 5 >&2
+      fi
+    else
+      ok 'Interface language: English Core install, library, update and image editor UI test skipped (Playwright for Node.js is not installed).'
     fi
     # 0.6.84: Settings > Profil overview (figures, raster, made, tools, insights); needs Playwright for Node.
     if node -e "require('playwright')" >/dev/null 2>&1; then

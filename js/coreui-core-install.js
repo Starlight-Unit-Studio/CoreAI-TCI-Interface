@@ -116,6 +116,14 @@
 
     // The original license is fetched only when its dialog opens. Server-side
     // acceptance is bound to that exact text via SHA-256.
+    // 0.8.84: while the licence block shows a status text, it is marked so the interface language
+    // translates it; the licence itself is shown exactly as written (js/coreui-ui-language.js).
+    function licenseText(value, status) {
+      if (!licenseEl.Text) return;
+      if (status) licenseEl.Text.setAttribute('data-ui-status', '');
+      else if (typeof licenseEl.Text.removeAttribute === 'function') licenseEl.Text.removeAttribute('data-ui-status');
+      text(licenseEl.Text, value);
+    }
     function closeLicense() {
       if (!licenseEl.Root || licenseEl.Root.hidden) return;
       licenseEl.Root.hidden = true;
@@ -129,7 +137,7 @@
       state.licenseLoaded = false;
       state.licenseBusy = true;
       licenseEl.Root.hidden = false;
-      text(licenseEl.Text, 'Lädt den vollständigen Original-Lizenztext …');
+      licenseText('Lädt den vollständigen Original-Lizenztext …', true);
       text(licenseEl.Note, '');
       if (licenseEl.Check) { licenseEl.Check.checked = false; licenseEl.Check.disabled = true; }
       if (licenseEl.Accept) { licenseEl.Accept.disabled = true; licenseEl.Accept.textContent = 'Lizenz akzeptieren'; }
@@ -144,7 +152,7 @@
         state.licenseHash = license.sha256;
         state.licenseLoaded = true;
         state.licenseAccepted = license.accepted === true;
-        text(licenseEl.Text, license.text);
+        licenseText(license.text, false);
         text(licenseEl.Note, state.licenseAccepted
           ? 'Diese Lizenzfassung hast du für dein Benutzerkonto bereits akzeptiert.'
           : 'Bitte lies den Originaltext und bestätige anschließend die Zustimmung.');
@@ -156,7 +164,7 @@
       }).catch(function (error) {
         state.licenseLoaded = false;
         text(licenseEl.Note, ERRORS[error.code] || 'Lizenz konnte nicht geladen werden. Bitte erneut öffnen.');
-        text(licenseEl.Text, 'Original-Lizenztext nicht verfügbar.');
+        licenseText('Original-Lizenztext nicht verfügbar.', true);
       }).then(function () { state.licenseBusy = false; });
     }
     function acceptLicense() {

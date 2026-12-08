@@ -114,8 +114,7 @@ const SAME = new Set(['CoreAI', 'CoreAI: TCI Interface', 'NARU-YONE', 'IRENU-ATH
   'Shift+Enter', 'Ollama', 'Hugging Face', 'Ollama + Hugging Face', 'PGEN CORE', 'QUANTUM GEN ENGINE', 'pGen Engine Standard (4B)',
   'pGen Engine Magic (4B)', 'pGen Engine Standard (9B)', 'pGen Engine Magic (9B)', 'UPDATES', 'AUTO-UPDATE', '(OPTIONAL)',
   'FLUX Non-Commercial License v2.1', '.md', 'COREAI // WORKSPACE', 'Text', 'Android (Chrome):', 'Computer:',
-  'Navigation', '© 2023-2026 Patrick Schildgen · Starlight Unit Studios', '> Text', '[Text](https://…)', '`Code`', '```', '##', '######', '| A | B |', '| --- | --- |', '---', '\\*', '/komprimieren', '+',
-  'Lädt die Lizenz …' /* inside the licence text block, which is shown as written */]);
+  'Navigation', '© 2023-2026 Patrick Schildgen · Starlight Unit Studios', '> Text', '[Text](https://…)', '`Code`', '```', '##', '######', '| A | B |', '| --- | --- |', '---', '\\*', '/komprimieren', '+']);
 const missing = [];
 for (const text of found) {
   if (!text || !/[A-Za-zÄÖÜäöüß]{2}/.test(text) || SAME.has(text) || /^TERRA-NET MATRIX \/\/ N-73 \/\/ v\d+\.\d+\.\d+$/.test(text)) continue;
