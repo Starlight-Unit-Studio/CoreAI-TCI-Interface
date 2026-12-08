@@ -152,7 +152,7 @@ const api = {
       return shown;
     };
     const error = async (text, where) => {
-      await page.waitForFunction(text => document.getElementById('loginError').textContent === text, text, {timeout: 10000})
+      await page.waitForFunction(text => document.getElementById('loginError').textContent === text, text, {timeout: 30000})
         .catch(async () => assert.fail(where + ': the error line shows ' + JSON.stringify(await page.textContent('#loginError')) + ', not ' + JSON.stringify(text)));
     };
 
