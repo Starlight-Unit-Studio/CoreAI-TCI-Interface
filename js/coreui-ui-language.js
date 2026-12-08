@@ -19,7 +19,8 @@
     '.msg-markdown', '.msg-row.user .msg-bubble', '.msg-row.ember:not(.is-failed) .msg-bubble:not(.msg-deep-research)',
     '.thinking-body', '.msg-core-persona', '.msg-operator-persona', '.msg-file-name', '.attach-name:not(#attachUploadName)',
     '.ember-suggested-reply', '.session-item-title', '.sc-switch-item > span',
-    '.dr-step-text', '.dr-report-title', '.dr-toc-link', '.dr-src', '.dr-src-domain', '.dr-chip',
+    // 0.8.85: the chip "3 mehr" after the domains is CoreAI's own text.
+    '.dr-step-text', '.dr-report-title', '.dr-toc-link', '.dr-src', '.dr-src-domain', '.dr-chip:not(.dr-chip-more)',
     '#projectHomeName', '#projectHomeDescription', '#projectHomeBreadcrumbName', '.project-pinned-open .project-nav-label',
     '.project-directory-copy strong', '.project-chat-result-main strong', '.project-chat-result-main small:not(.project-chat-result-when)',
     '.project-source-filetext strong', '.project-nav-locked-chat',
@@ -96,16 +97,22 @@
       if (hit !== null) return tries[i][1] + hit + tries[i][2];
     }
     var patterns = locales[lang] && locales[lang].patterns || [];
-    for (i = 0; i < 2; i++) {
-      if (!tries[i][0] || (i > 0 && tries[i][0] === key)) continue;
+    // 0.8.85: a text with line breaks (a prompt with a numbered list) is first matched as written,
+    // so its English text keeps the lines; then as one line, like every other text.
+    var raw = String(text).trim();
+    var shapes = raw !== key && raw.indexOf('\n') !== -1 ? [[raw, '', ''], tries[0], tries[1]] : [tries[0], tries[1]];
+    var seen = [];
+    for (i = 0; i < shapes.length; i++) {
+      if (!shapes[i][0] || seen.indexOf(shapes[i][0]) !== -1) continue;
+      seen.push(shapes[i][0]);
       for (var j = 0; j < patterns.length; j++) {
-        var match = patterns[j][0].exec(tries[i][0]);
+        var match = patterns[j][0].exec(shapes[i][0]);
         if (!match) continue;
         var rule = patterns[j][1];
         var made = typeof rule === 'function'
           ? rule(match, function (inner) { return translate(inner, lang); })
-          : tries[i][0].replace(patterns[j][0], rule);
-        if (typeof made === 'string') return tries[i][1] + made;
+          : shapes[i][0].replace(patterns[j][0], rule);
+        if (typeof made === 'string') return shapes[i][1] + made;
       }
     }
     return null;

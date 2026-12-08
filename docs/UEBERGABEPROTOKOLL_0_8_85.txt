@@ -1,0 +1,38 @@
+COREAI: TCI INTERFACE // CHAT PAGE AND PROJECT FILE EDITOR IN ENGLISH // 08.12.2026
+Source version: 0.8.85; base main: 0.8.84, merge 9ba8378e (PR #458).
+
+Operator decision 08.12.2026: English is finished first (this release, then Settings in two releases, then Admin Core including image A/B test and image samples, then sign-in, start and protocols pages with numeric dates). After that the work returns to the open issues (#25 browser plan, Playwright turbo) and the plan to leave the beta. Further language packs have a lower priority and come after that.
+
+This release covers the project file editor and the remaining texts of the chat page (app.html and its modules).
+
+Principle unchanged: German stays the source text in the DOM and in PHP; js/coreui-ui-language.js translates when shown. What people wrote is never translated.
+
+Project file editor (js/coreui-project-files.js):
+- panel.setAttribute('data-ui-context', 'files'). Key files|Sichern = Commit. Terms: Arbeitsstand = branch, Stand = revision, Zusammenführen = Merge, Verlauf = History, ungesichert = uncommitted, ungespeichert = unsaved, Arbeitsumgebung = Environment.
+- asWritten(node) sets data-no-translate on: file and folder names, paths (title, list, search results, change lists, conflicts), run and process commands, code lines of search hits and diffs, branch names, version descriptions (commit view and log), the error message and source of a preview page. uiText() translates the cut marker of stored output ("… older output is no longer stored …") when it is written into the output.
+- Preview errors are built from parts (message span, " · ", source span, ", Zeile N"). vcsShowFile(..., written) marks a title that is a version description.
+- The two answers to a preview page's request ("Diese Anfrage geht in der Vorschau nicht.", "Zu viele Anfragen gleichzeitig.") go to that page's own code and stay German.
+
+Rest of the chat page:
+- js/coreui-markdown.js: the copy button of a code block sits inside .msg-markdown (never translated); its labels (KOPIEREN, KOPIERT, FEHLER, Code kopieren) go through uiText() when drawn. Keys KOPIEREN = COPY, KOPIERT = COPIED.
+- js/coreui-ui-language.js SKIP: '.dr-chip:not(.dr-chip-more)' (domains stay, the chip "3 mehr" is translated).
+- js/coreui-notify.js: the browser notification title and body go through uiText() (a system notification is outside the page). Server Web Push texts (api/notifications_store.php) are still German.
+- js/coreui-artifacts.js: the prompt's suggested project name goes through ui.t('Mara-Projekt') (Mara project); what the person types stays.
+- New texts and patterns: "Fertiges Bild N", "Chataktionen: X", "fertig" (final, project plan), "Mara arbeitet. Zum aktuellen Fortschritt springen", "Vorschau von X" (Preview of, no longer Preview by), storage full with English sizes (enNum).
+
+Engine (js/coreui-ui-language.js, lookup):
+- A text with line breaks is first matched against the patterns as written (trimmed), then as one line like every other text. The prompt "Chat zu einem Projekt hinzufügen ... \n0. Kein Projekt\n1. ..." matched never before because the line breaks were joined; now its English text keeps the list. Exact keys are looked up as before.
+
+English file (js/coreui-ui-lang-en.js): 1990 texts (+197), 323 patterns (+59). Sections before // @texts-end: "0.8.85: the project file editor" and "0.8.85: the rest of the chat page". The voice note pattern ("... Sie liegt unter Einstellungen > Stimme ...") returns nothing unless the sentence before it has an English text (never half English).
+
+Tests:
+scripts/ui-language-chat-selftest.cjs (new, vm): string literals of the 33 chat page scripts (comments stripped, "\n" read as a space, HTML split only on real tags so the conflict marker sentences "<<<<<<<" stay whole). 1195 texts: translated with no German left (project files with the files context), or PARTS (179 fragments with examples of the whole text, aliases point to the entry holding the examples; examples use names with German words to show they stay), or NOT_SHOWN (12, with reasons), or SAME (Chat, Chats); the code highlighting word lists in js/coreui-markdown.js are recognised as code. EXPECT table, Commit only in the files, no half-English voice note, what people wrote kept, German kept, source asserts for the marks.
+scripts/ui-language-chat-ui-selftest.cjs (new, Playwright, de-DE browser with uiLanguage en): the real editor with the language engine and a stand-in api/project_files.php. Views: file list, file with history, comparison, versions, a version, a merge with a conflict, a command with the environment, processes; each read in English, then German, then English again (KEEP = the engine's own rules: [data-no-translate], pre, textarea). A text equal in both languages is German left over unless it is a number, a size, a file kind (JS, MD) or a shared word; names people gave are taken out before the German check. A branch called "Verlauf" stays "Verlauf". The delete dialog is English with the name as written. Back to German, Sichern again, no page errors.
+Mutation checks run locally: offline test fails without the KOPIEREN text, the chip SKIP, a path mark, the copy button or notification translation, the line break rule, the "Vorschau von" pattern, or with a changed German text. Browser test fails without files|Sichern, without the branch name mark, without the process command mark, without a conflict text.
+Registered in both preflights (file lists, offline check after the Core check, Playwright block after the Core block; skip = warn in Compose, ok in Native), REQUIRED_TESTS and CI operations-browser.
+All 98 existing node selftests pass. Gates: see the PR. No assertion removed. Full host preflight pending.
+
+Still German in English mode (next phases):
+Settings, Admin Core (including admin image A/B test and image samples), sign-in, start and protocols pages; server Web Push texts; numeric de-DE dates (dates and 8.192 tokens are still written the German way).
+
+No migration, installer, Modelfile or Ollama change.

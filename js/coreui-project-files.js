@@ -10,12 +10,17 @@
  * Files of the project as a tree, search in names and content, a text editor
  * for single files, the history of a file with a comparison and restore, new
  * file, rename, delete and the current state as a ZIP. The server owns every
- * check (api/project_files.php); this module only shows and sends. */
+ * check (api/project_files.php); this module only shows and sends.
+ * 0.8.85: in another interface language js/coreui-ui-language.js translates the editor's own texts.
+ *   The panel carries data-ui-context="files" (Sichern is Commit here); what people and Mara wrote
+ *   (paths, file and folder names, commands, version descriptions, branch names, lines of code,
+ *   messages of a preview page) carries data-no-translate and stays as written. */
 (function () {
   'use strict';
   var panel = document.getElementById('projectFilesPanel');
   if (!panel) return;
   var API = './api/project_files.php';
+  panel.setAttribute('data-ui-context', 'files');
   var root = document.createElement('div');
   root.className = 'project-files';
   panel.appendChild(root);
@@ -101,6 +106,9 @@
     if (text !== undefined) node.textContent = text;
     return node;
   }
+  // 0.8.85: written by a person or Mara, never translated.
+  function asWritten(node) { node.setAttribute('data-no-translate', ''); return node; }
+  function uiText(text) { var ui = window.CoreUIUiLanguage; return ui && typeof ui.t === 'function' ? ui.t(text) : text; }
   function button(label, cls, handler, attrs) {
     var b = el('button', cls, label);
     b.type = 'button';
@@ -379,7 +387,16 @@
     previewErrors.hidden = !list.length;
     previewErrors.textContent = '';
     list.forEach(function (e) {
-      previewErrors.appendChild(el('li', '', e.message + (e.source ? ' · ' + e.source + (e.line ? ', Zeile ' + e.line : '') : '')));
+      // The page's own message stays as written; CoreAI's "Fehler" and ", Zeile" are translated.
+      var item = el('li', '');
+      if (e.message) item.appendChild(asWritten(el('span', '', e.message)));
+      else item.appendChild(document.createTextNode('Fehler'));
+      if (e.source) {
+        item.appendChild(document.createTextNode(' · '));
+        item.appendChild(asWritten(el('span', '', e.source)));
+        if (e.line) item.appendChild(document.createTextNode(', Zeile ' + e.line));
+      }
+      previewErrors.appendChild(item);
     });
   }
   function renderPreview() {
@@ -588,7 +605,7 @@
     if (r) {
       var status = el('p', 'project-run-status ' + runBadge(r));
       status.setAttribute('role', 'status');
-      status.appendChild(el('code', '', r.command));
+      status.appendChild(asWritten(el('code', '', r.command)));
       status.appendChild(el('span', '', ' · ' + runLine(r)));
       runBox.appendChild(status);
       if (r.stdout) runBox.appendChild(outputBlock('Ausgabe', r.stdout, 'is-stdout'));
@@ -602,7 +619,7 @@
       state.run.list.forEach(function (item) {
         var b = button('', 'project-run-item ' + runBadge(item) + (r && r.id === item.id ? ' is-current' : ''), function () { showRun(item.id); },
           { 'data-run': String(item.id) });
-        b.appendChild(el('code', '', item.command));
+        b.appendChild(asWritten(el('code', '', item.command)));
         b.appendChild(el('small', '', runLine(item) + (item.from_chat ? ' · von Mara' : '')));
         list.appendChild(b);
       });
@@ -666,7 +683,8 @@
     if (!s.current || s.current.id !== id) { s.current = null; s.since = 0; procShown = ''; }
     return getJson({ project_id: state.project, proc: id, since: s.since }).then(function (d) {
       var p = d.proc, before = s.current;
-      var text = (p.output_cut && s.since > 0 ? '\n[… ältere Ausgabe ist nicht mehr gespeichert …]\n' : '') + (p.output || '');
+      // The output stays as written; only CoreAI's own note in it follows the interface language.
+      var text = (p.output_cut && s.since > 0 ? '\n[' + uiText('… ältere Ausgabe ist nicht mehr gespeichert …') + ']\n' : '') + (p.output || '');
       procShown = (p.output_from === 0 || s.since === 0 ? '' : procShown) + text;
       if (procShown.length > 200000) procShown = procShown.slice(-150000);
       s.since = p.output_end; s.current = p; s.error = '';
@@ -783,7 +801,7 @@
       var status = el('div', 'project-run-status project-proc-status ' + procBadge(p));
       status.setAttribute('role', 'status');
       var line = el('p', '');
-      line.appendChild(el('code', '', p.command));
+      line.appendChild(asWritten(el('code', '', p.command)));
       line.appendChild(el('span', '', ' · ' + procLine(p)));
       status.appendChild(line);
       if (active) {
@@ -825,7 +843,7 @@
       s.list.forEach(function (item) {
         var b = button('', 'project-run-item project-proc-item ' + procBadge(item) + (p && p.id === item.id ? ' is-current' : ''),
           function () { showProc(item.id); }, { 'data-proc': String(item.id) });
-        b.appendChild(el('code', '', item.command));
+        b.appendChild(asWritten(el('code', '', item.command)));
         b.appendChild(el('small', '', procLine(item)));
         list.appendChild(b);
       });
@@ -942,13 +960,13 @@
     }).catch(function (e) { state.vcs.error = message(e); renderVcs(); });
   }
   // One file compared between two states: [from, to] are a version id, 'work' or null (not there).
-  function vcsShowFile(path, from, to, title) {
+  function vcsShowFile(path, from, to, title, written) {
     var get = function (which) {
       if (which === null) return Promise.resolve({ exists: false, content: '' });
       return getJson({ project_id: state.project, vcs_file: which, path: path }).then(function (d) { return d.file; });
     };
     Promise.all([get(from), get(to)]).then(function (both) {
-      state.vcs.view = { kind: 'file', path: path, title: title, before: both[0], after: both[1], back: state.vcs.view };
+      state.vcs.view = { kind: 'file', path: path, title: title, written: !!written, before: both[0], after: both[1], back: state.vcs.view };
       renderVcs();
     }).catch(function (e) { state.vcs.error = message(e); renderVcs(); });
   }
@@ -957,7 +975,12 @@
   function vcsFileView(v) {
     var fbox = el('div', 'project-vcs-view project-file-compare');
     var fhead = el('div', 'project-file-compare-head');
-    fhead.appendChild(el('strong', '', v.path + ' · ' + v.title));
+    // The path, and a version's description as the title, stay as written.
+    var ftitle = el('strong', '');
+    ftitle.appendChild(asWritten(el('span', '', v.path)));
+    ftitle.appendChild(document.createTextNode(' · '));
+    ftitle.appendChild(v.written ? asWritten(el('span', '', v.title)) : el('span', '', v.title));
+    fhead.appendChild(ftitle);
     var ops = diffLines(lines(v.before.content), lines(v.after.content));
     if (ops) {
       fhead.appendChild(el('span', 'project-diff-count', '+' + ops.filter(function (o) { return o.t === '+'; }).length
@@ -1002,7 +1025,7 @@
         var item = el('div', 'project-vcs-conflict' + (choice ? ' is-solved' : ''));
         item.setAttribute('data-conflict', c.path);
         var top = el('div', 'project-vcs-conflict-head');
-        top.appendChild(el('code', '', c.path));
+        top.appendChild(asWritten(el('code', '', c.path)));
         top.appendChild(el('small', '', KIND[c.kind] + (c.count > 1 ? ' (' + c.count + ' Stellen)' : '')));
         if (c.ours !== null && c.theirs !== null) {
           top.appendChild(button('Vergleichen', 'project-files-secondary', function () {
@@ -1067,7 +1090,7 @@
       (changes[kind] || []).forEach(function (path) {
         var item = el('li', 'is-' + kind);
         var b = button('', 'project-vcs-change', function () { onPick(path, kind); }, { 'data-path': path });
-        b.appendChild(el('code', '', path));
+        b.appendChild(asWritten(el('code', '', path)));
         b.appendChild(el('small', '', CHANGE[kind]));
         item.appendChild(b);
         list.appendChild(item);
@@ -1115,7 +1138,7 @@
     d.branches.forEach(function (b) {
       var row = el('div', 'project-vcs-branch' + (b.active ? ' is-active' : ''));
       row.setAttribute('data-branch', b.name);
-      row.appendChild(el('code', '', b.name));
+      row.appendChild(asWritten(el('code', '', b.name)));
       row.appendChild(el('small', '', (b.active ? 'aktiv' : '') + (b.unsaved ? (b.active ? ' · ' : '') + 'ungesicherte Änderungen' : '')));
       if (!b.active) {
         var sw = button('Wechseln', 'project-files-secondary', function () { vcsSwitch(b); }, { 'data-switch': b.name });
@@ -1184,12 +1207,12 @@
     if (v && v.kind === 'commit') {
       var cbox = el('div', 'project-vcs-view');
       var chead = el('div', 'project-file-compare-head');
-      chead.appendChild(el('strong', '', '„' + v.commit.message + '“'));
+      chead.appendChild(asWritten(el('strong', '', '„' + v.commit.message + '“')));
       chead.appendChild(button('Schließen', 'project-files-secondary', function () { s.view = null; renderVcs(); }));
       cbox.appendChild(chead);
       if (v.changes.clean) cbox.appendChild(el('p', 'project-files-hint', 'Diese Version hat nichts geändert.'));
       else cbox.appendChild(changeList(v.changes, function (path, kind) {
-        vcsShowFile(path, kind === 'added' ? null : v.commit.parent_id, kind === 'deleted' ? null : v.commit.id, '„' + v.commit.message + '“');
+        vcsShowFile(path, kind === 'added' ? null : v.commit.parent_id, kind === 'deleted' ? null : v.commit.id, '„' + v.commit.message + '“', true);
       }));
       vcsBox.appendChild(cbox);
     } else if (v && v.kind === 'file') {
@@ -1205,7 +1228,7 @@
       var row = el('div', 'project-vcs-commit' + (i === 0 ? ' is-head' : ''));
       row.setAttribute('data-commit', String(c.id));
       var text = el('div', 'project-vcs-commit-text');
-      text.appendChild(el('span', '', c.message));
+      text.appendChild(asWritten(el('span', '', c.message)));
       text.appendChild(el('small', '', AUTHOR[c.author] + ' · ' + when(c.created_at) + ' · ' + (c.files_count === 1 ? '1 Datei' : c.files_count + ' Dateien')
         + (c.merge_parent_id ? ' · Zusammenführung' : '') + (i === 0 ? ' · neueste' : '')));
       row.appendChild(text);
@@ -1230,7 +1253,7 @@
     } else if (!state.preview.proc && data.coreaiPreview === 'open' && typeof data.path === 'string' && pages().indexOf(data.path) >= 0) {
       openPreview(data.path);
     } else if (data.coreaiPreview === 'error' && state.preview.errors.length < MAX_PREVIEW_ERRORS) {
-      state.preview.errors.push({ message: String(data.message || 'Fehler').slice(0, 300),
+      state.preview.errors.push({ message: String(data.message || '').slice(0, 300),
         source: String(data.source || '').slice(0, 200), line: Number(data.line) || 0 });
       showPreviewErrors();
     }
@@ -1279,7 +1302,7 @@
     row.style.setProperty('--depth', depth);
     row.appendChild(el('span', 'project-file-kind', kind(f.path)));
     var text = el('span', 'project-file-text');
-    text.appendChild(el('strong', '', f.path.split('/').pop()));
+    text.appendChild(asWritten(el('strong', '', f.path.split('/').pop())));
     text.appendChild(el('small', '', size(f.size_bytes) + ' · Stand ' + f.revision + ' · ' + when(f.updated_at)));
     row.appendChild(text);
     return row;
@@ -1292,7 +1315,7 @@
         { 'aria-expanded': String(open), 'data-folder': folder.key });
       head.style.setProperty('--depth', depth);
       head.appendChild(el('span', 'project-folder-chevron', open ? '▾' : '▸'));
-      head.appendChild(el('span', 'project-folder-name', name));
+      head.appendChild(asWritten(el('span', 'project-folder-name', name)));
       into.appendChild(head);
       if (open) renderTree(folder, depth + 1, into);
     });
@@ -1346,11 +1369,11 @@
       if (!state.results.length) list.appendChild(el('p', 'project-files-empty', 'Nichts gefunden.'));
       state.results.forEach(function (r) {
         var item = button('', 'project-search-result', function () { openFile(r.path); }, { 'data-path': r.path });
-        item.appendChild(el('strong', '', r.path));
+        item.appendChild(asWritten(el('strong', '', r.path)));
         r.lines.forEach(function (l) {
           var line = el('span', 'project-search-line');
           line.appendChild(el('span', 'project-search-number', 'Zeile ' + l.line));
-          line.appendChild(el('code', '', l.text));
+          line.appendChild(asWritten(el('code', '', l.text)));
           item.appendChild(line);
         });
         list.appendChild(item);
@@ -1424,7 +1447,7 @@
     row.appendChild(el('span', 'project-diff-num', op.a === null ? '' : String(op.a)));
     row.appendChild(el('span', 'project-diff-num', op.b === null ? '' : String(op.b)));
     row.appendChild(el('span', 'project-diff-sign', op.t === ' ' ? '' : op.t === '-' ? '−' : '+'));
-    row.appendChild(el('code', 'project-diff-text', op.text));
+    row.appendChild(asWritten(el('code', 'project-diff-text', op.text)));
     return row;
   }
   function renderFile() {
@@ -1432,7 +1455,7 @@
     var head = el('div', 'project-file-head');
     head.appendChild(button('← Alle Dateien', 'project-files-back', backToList));
     var title = el('div', 'project-file-title');
-    title.appendChild(el('strong', '', f.path));
+    title.appendChild(asWritten(el('strong', '', f.path)));
     title.appendChild(el('small', '', size(f.size_bytes) + ' · Stand ' + f.revision + ' · ' + when(f.updated_at) + (dirty() ? ' · ungespeichert' : '')));
     head.appendChild(title);
     root.appendChild(head);
