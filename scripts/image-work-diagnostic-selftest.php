@@ -6,6 +6,9 @@ function image_diag_check(bool $ok, string $message): void {
   if (!$ok) throw new RuntimeException($message);
 }
 
+image_diag_check(coreui_image_failure_work_meta(['error'=>'image_failed'], ['image_encoder'=>'qwen3-4b-abliterated-q8_0'])['image_encoder'] === 'qwen3-4b-abliterated-q8_0',
+  'public Magic identity survives safe work diagnostics');
+
 $progress = ['reason'=>'image_sampling','step'=>2,'steps'=>4,
   'prompt'=>'SECRET', 'reference'=>'/srv/private/a.png'];
 $exit = coreui_image_failure_work_meta(

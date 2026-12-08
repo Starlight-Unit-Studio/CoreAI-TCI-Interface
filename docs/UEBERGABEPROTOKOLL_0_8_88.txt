@@ -1,0 +1,43 @@
+COREAI: TCI INTERFACE // SETTINGS IN ENGLISH, PART 1 // 08.12.2026
+Source version: 0.8.88; base main: 0.8.87 (PR #462).
+
+Operator decision 08.12.2026 (unchanged): English is finished first (chat page done in 0.8.85, Settings in two releases, then Admin Core including image A/B test and image samples, then sign-in, start and protocols pages with numeric dates). After that the work returns to the open issues (#25 browser plan, Playwright turbo) and the plan to leave the beta. Further language packs have a lower priority.
+
+This release covers Settings up to Benachrichtigungen: settings.html from <body> to the section view-sicherheit plus the footer, and the scripts settings.js, coreui-context-slider.js, coreui-account-settings.js, coreui-settings-menu.js, coreui-settings-tabs.js, coreui-profile-crop.js, coreui-profile-editors.js, coreui-personalization-settings.js, coreui-notify-settings.js, coreui-profile-stats.js and coreui-update.js. Part 2 (0.8.89): Sicherheit, Archivierte Chats, Stimme, Speicher, Pets, Tastatur, Nutzung, Datenkontrollen, Passwörter, the planned Teams/Integrations/Programming pages and their scripts (skills, usage, storage, security, browser logins, data controls, archived chats, pets, voice, origin check, qr).
+
+Principle unchanged: German stays the source text in the DOM and in PHP; js/coreui-ui-language.js translates when shown. What people wrote is never translated.
+
+Kept as written (data-no-translate):
+- settings.js: asWritten(node, written) helper. Memory fact <p>, the chat title of a memory origin (now a <q>, see below), the knowledge source title when the source has one, the chosen knowledge file name, Mara's name in the summary, the Core's name in the health card. With written === false the mark is removed, so a German default text ("Noch kein Name") is translated.
+- coreui-account-settings.js: written(node, yes): the name and the username when set; "Nicht für Gäste" and "Update fehlt (Migration 031)" are not marked.
+- coreui-profile-stats.js: the name in the overview head when display_name is set; the name of a file Mara made.
+- settings.html: #acctEmail, #pzSummaryText, #pzSummaryList.
+- The footer link "Datenschutz" (lang="de") beside "Privacy" (lang="en") stays as it is.
+
+Memory origin: the title stands in a <q> element (asWritten), so the browser draws the quotation marks of the page language (de: „…“, en: “…”). textContent no longer holds quotation marks; scripts/settings-tabs-ui-selftest.cjs checks the text without them plus the <q> elements.
+
+Figures: enDigits(text) swaps "." and "," between digits (32.768 -> 32,768; 18,5 -> 18.5). Patterns use it for the context slider, plans, profile stats and day tooltips. The engine translates no text without letters; new: in an element with data-ui-context="number" a letterless text goes to the locale's number function (en: enDigits). settings.html sets it on #poTools and #poInsights. Without the context "4.321" or an IP address stays as it is.
+
+Engine (js/coreui-ui-language.js, translate): the number context, before the context lookup. Nothing else changed.
+
+English file (js/coreui-ui-lang-en.js): 2639 texts (+643), 382 patterns (+59). Sections "Settings page (0.8.88): …" before // @texts-end and "0.8.88: Settings, part 1." in the patterns. Helpers: enDigits, ctxWord (context slider words), planTools (the tools of a plan from api/account_page_store.php, joined with ", " and " und "; unknown names make the pattern fall through). Generic patterns: a status in capitals with a code ("BILDUPLOAD FEHLGESCHLAGEN: file_too_large", head translated, code kept) and a sentence with a code in brackets ("… (file_too_large)", "(unbekannt)" -> "(unknown)"). "Referenzfoto entfernt." is matched before the older file name rule. Singular forms: "1 message", "1 token", "1 image · 1 file". Core tier names ("TCI Core Schnell") have no English text: they stay as written, as on the Core windows (scripts/ui-language-core-ui-selftest.cjs checks it). The CoreAI Update card uses the update patterns of 0.8.84; no second copy of them.
+
+Texts changed in German too: the note under KI-Profil > Sprache now says "Die Sprache der Knöpfe und Menüs wählst du unter Allgemein." (was "Knöpfe und Menüs bleiben vorerst deutsch."; scripts/account-language-selftest.php checks it); the note under Allgemein > Sprache says "Englisch gilt für die Chatseite und die ersten Einstellungsseiten; weitere Seiten folgen."
+
+Merged with main 0.8.87 (PR #461 content signing, PR #462 thinking slider): their texts ("Gering", "Max", "Core-Werkseinstellung") and the aria-valuetext attribute in the engine stay; the second copy of "Gering" from this release is taken out (same English text). This release was prepared as 0.8.86 and is numbered 0.8.88 after them.
+
+Fixed while testing: the line "Auf diesem Server gerade für alle aus: …" showed "undefined" for a tool name the file did not know; "1 Nachrichten" in a day tooltip was "1 messages". The full run also found two copies of update card patterns that came before the 0.8.84 ones ("„Später“ aktiv ... Manuell aktualisieren ist möglich." read "1 more minutes" with straight quotation marks) and an English name for "TCI Core Schnell"; both are taken out, the 0.8.84 results are back.
+
+Tests:
+scripts/ui-language-settings-selftest.cjs (new, vm): the part-1 slice of settings.html (506 texts; SAME words like Skills, Push, CoreAI, Mara; KEPT the German privacy link) and the string literals of the 11 scripts (521 German texts). German finder as in the chat test plus capitals ("PROFILFEHLER:", "CHARAKTER"), a single capitalised word and short forms ("Mo.", "Std."); code words (Accept, Escape, Enter, Tab, Home, End, Dark, POST, HTTP, header names) are left out. PARTS (135 fragments with examples of the whole text), NOT_SHOWN (10, with reasons: personalization option values, view names, the motif file name, the update steps checked by the Core test), SAME words. Plan texts of api/account_page_store.php (every server literal must be in an example), tool and thinking labels of api/usage_store.php, the device name of api/auth_session_store.php. EXPECT table, number context, people's words kept, German kept, source asserts for every mark.
+scripts/ui-language-settings-ui-selftest.cjs (new, Playwright, de-DE browser with uiLanguage en and expert mode on): the real settings.html with stand-ins for auth, user_settings (general, context_model), profile (view=account), profile_stats, health, knowledge, memories, personalization, memory_summary, notifications, update (snoozed, so no reminder window), account_security, admin. Visits start, anzeige, profil, ki-profil, personalisierung (opens the summary dialog), wissen, memory, konto (opens the plan page), system, benachrichtigungen; scope = .settings-header, #cfgNav, the view and .settings-footer; KEEP = [data-no-translate], fields, pre, contenteditable and lang="de" elements below html. People's words: name "Hell", email with ü, username hell, fact "Abbrechen", chat "Speichern", source "Einstellungen", German summary. Day tooltips checked for English day names, figures and singular. Back to German: nav, notifications, profile figures German again, the name and the fact unchanged.
+Mutation checks run locally: offline test fails without the text "Speichern fehlgeschlagen", without the memory fact mark, with the old note; browser test fails without the number context on #poInsights, without the mark on the memory chat title, without the mark on the account name.
+Registered in both preflights (file lists, offline check after the chat check, Playwright block after the chat block; skip = warn in Compose, ok in Native), REQUIRED_TESTS and CI operations-browser.
+scripts/appearance-ui-selftest.cjs and scripts/admin-websearch-ui-selftest.cjs now open a de-DE browser: they check German texts ("Farbe", "Gespeichert") and failed in a browser whose language is English.
+Full run (scratchpad list of 102 node, PHP and Python selftests): 98 passed at once; the 4 that failed (appearance-ui, admin-websearch-ui, ui-language-core, ui-language-core-ui) pass after the fixes above, run again on their own together with all ui-language tests, profile-stats-ui and update-ui.
+Gates: see the PR. No assertion removed. Full host preflight pending.
+
+Still German in English mode (next phases):
+The skill lists and the skill editor (js/coreui-skills-settings.js), Settings from Sicherheit on (0.8.89), Admin Core (including admin image A/B test and image samples), sign-in, start and protocols pages; server Web Push texts; numeric de-DE dates (07.12.2026, 08.12.26, 09:00 stay as they are).
+
+No migration, installer, Modelfile or Ollama change.

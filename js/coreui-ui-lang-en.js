@@ -776,6 +776,10 @@
     'Aus': 'Off',
     'An': 'On',
     'Normal': 'Normal',
+    'Core-Werkseinstellung': 'Core default',
+    'Normal · Core-Werkseinstellung': 'Normal · Core default',
+    'Werkseinstellung verwenden': 'Use Core default',
+    'Keine wählbaren Denkstufen gemeldet. Normal verwendet die Core-Werkseinstellung.': 'No selectable thinking levels reported. Normal uses the Core default.',
     'Lädt …': 'Loading …',
     'Core-Einstellungen sind derzeit nicht erreichbar.': 'Core settings cannot be reached right now.',
     'Nur die vom aktuellen Core unterstützten Stufen. Gilt für deine nächste Nachricht.': 'Only the levels the current Core supports. Applies to your next message.',
@@ -785,6 +789,8 @@
     'Die Denkstufe konnte nicht gespeichert werden.': 'The thinking level could not be saved.',
     'Bitte erneut versuchen.': 'Please try again.',
     'Niedrig': 'Low',
+    'Gering': 'Low',
+    'Max': 'Max',
     'Mittel': 'Medium',
     'Hoch': 'High',
     'Sehr hoch': 'Very high',
@@ -2058,7 +2064,7 @@
     'Nachrichteneditor': 'Message editor',
     'Aktion fehlgeschlagen: unbekannter Fehler': 'Action failed: unknown error',
     '1 Projekt': '1 project',
-    // Settings page (0.8.86): header, navigation and General.
+    // Settings page (0.8.88): header, navigation and General.
     'TERRANISCHE SYSTEMKONFIGURATION': 'TERRAN SYSTEM CONFIGURATION',
     'Einstellungskategorien öffnen': 'Open settings categories',
     'Schnellzugriffe Einstellungen': 'Settings shortcuts',
@@ -2078,7 +2084,7 @@
     'Core-Standard': 'Core default',
     'Die verfügbaren Werte werden direkt vom aktiven Ollama-Core abgefragt. Der Denk-Schalter im Chat bleibt weiterhin aktiv.': 'The available values come straight from the active Ollama Core. The thinking switch in the chat stays active.',
 
-    // Settings page (0.8.86): Appearance.
+    // Settings page (0.8.88): Appearance.
     'Design, Schrift und Lesbarkeit deines CoreAI. Die Auswahl wird in diesem Browser gespeichert und ändert weder Core noch Konto.': 'Design, font and readability of your CoreAI. The choice is saved in this browser and changes neither the Core nor the account.',
     'FARBSCHEMA AUSWÄHLEN': 'CHOOSE COLOUR SCHEME',
     'Geräteeinstellung übernehmen': 'Use the device setting',
@@ -2159,7 +2165,7 @@
     'LIVE-BROWSER-BILDFOLGE': 'LIVE BROWSER FRAME SEQUENCE',
     'Alle empfangenen Playwright-Frames nacheinander wiedergeben.': 'Play every received Playwright frame in order.',
 
-    // Settings page (0.8.86): Profile.
+    // Settings page (0.8.88): Profile.
     'So erscheinen du und deine CoreAI im Chat. Login, Identität und Datenzuordnung bleiben unverändert.': 'This is how you and your CoreAI appear in the chat. Login, identity and data assignment stay unchanged.',
     'Profil bearbeiten': 'Edit profile',
     'Öffentliches Profil (in Vorbereitung)': 'Public profile (coming later)',
@@ -2216,7 +2222,7 @@
     'Freier Rufname in deinem Konto. Identität, Sicherheit und Datenzuordnung bleiben unverändert.': 'A free name in your account. Identity, security and data assignment stay unchanged.',
     'MARA-PROFIL SPEICHERN': 'SAVE MARA\'S PROFILE',
 
-    // Settings page (0.8.86): AI profile.
+    // Settings page (0.8.88): AI profile.
     'Wie deine CoreAI für dich arbeitet. Die verständlichen Einstellungen einschließlich des smarten Kontextfenster-Sliders sind immer sichtbar. Der Expertenmodus ergänzt technische Rohparameter.': 'How your CoreAI works for you. The plain settings, including the smart context window slider, are always visible. Expert mode adds raw technical parameters.',
     'SERVERSEITIG SPEICHERN': 'SAVE ON THE SERVER',
     'PERSÖNLICHKEIT': 'PERSONALITY',
@@ -2239,7 +2245,7 @@
     'geschätzt: wird für diesen Core ermittelt': 'estimate: being worked out for this Core',
     'Schätzung für diesen Core, abhängig von tatsächlicher Kontextnutzung und System. Eine Änderung gilt ab dem nächsten Auftrag; ein laufender Arbeitsweg behält seinen Wert.': 'Estimate for this Core, depending on the actual context use and the system. A change applies from the next task on; a running work path keeps its value.',
 
-    // Settings page (0.8.86): Personalization.
+    // Settings page (0.8.88): Personalization.
     'Wie Mara sich an dich erinnert, wie sie dir schreibt und was sie dabei nutzen darf. Alles gilt nur für dein Konto; das Betreiber-Modelfile und die Sicherheitsregeln bleiben unverändert.': 'How Mara remembers you, how she writes to you and what she may use for it. Everything applies only to your account; the operator Modelfile and the safety rules stay unchanged.',
     'Einstellungen werden geladen …': 'Loading settings …',
     'Mara-Erinnerung': 'Mara\'s memory',
@@ -2329,7 +2335,7 @@
     'Alle Erinnerungen, die Mara über dich gespeichert hat, werden endgültig gelöscht, und die Erinnerung wird ausgeschaltet. Globale Fakten der Verwaltung bleiben erhalten. Das lässt sich nicht rückgängig machen.': 'All memories Mara has saved about you are deleted for good, and memory is turned off. Global facts from the administration are kept. This cannot be undone.',
     'LÖSCHEN UND AUSSCHALTEN': 'DELETE AND TURN OFF',
 
-    // Settings page (0.8.86): Knowledge, Skills and Memory.
+    // Settings page (0.8.88): Knowledge, Skills and Memory.
     'Mein Wissen': 'My knowledge',
     'Deine Uploads und Abschnitte sind nur für dein Konto sichtbar. Das globale Studio-Wissen bleibt davon getrennt. Beim Löschen werden Quelle, Datei und alle Abschnitte entfernt.': 'Your uploads and sections are only visible to your account. The global studio knowledge stays separate. Deleting removes the source, the file and all sections.',
     'QUELLEN LADEN': 'LOAD SOURCES',
@@ -2367,7 +2373,7 @@
     'FAKT SPEICHERN': 'SAVE FACT',
     'Gespeicherte Fakten': 'Saved facts',
 
-    // Settings page (0.8.86): Account.
+    // Settings page (0.8.88): Account.
     'KONTO UND ZUGRIFF': 'ACCOUNT AND ACCESS',
     'Name, Benutzername, E-Mail und dein Plan. Passwort und Geräte findest du unter Sicherheit, den Export unter Datenkontrollen.': 'Name, username, email and your plan. You find the password and devices under Security, the export under Data controls.',
     'Name bearbeiten': 'Edit name',
@@ -2386,7 +2392,7 @@
     'Verwende 3 bis 20 Kleinbuchstaben, Zahlen, Punkte, Unterstriche oder Bindestriche.': 'Use 3 to 20 lower-case letters, numbers, dots, underscores or hyphens.',
     'BENUTZERNAMEN ÄNDERN': 'CHANGE USERNAME',
 
-    // Settings page (0.8.86): System.
+    // Settings page (0.8.88): System.
     'KERN': 'CORE',
     'Zustand der Kernmodule und Informationen zu CoreAI: TCI Interface.': 'State of the core modules and information about CoreAI: TCI Interface.',
     'NEU PRÜFEN': 'CHECK AGAIN',
@@ -2397,7 +2403,7 @@
     'CoreAI: TCI Interface ist Teil der Quantum-Softwarefamilie. Eigenständiges, isoliertes WebUI, in dem Mara als einheitliche TCI über das E.M.B.E.R.-Framework arbeitet.': 'CoreAI: TCI Interface is part of the Quantum software family. A standalone, isolated web UI in which Mara works as one TCI through the E.M.B.E.R. framework.',
     '© 2023-2026 Patrick Schildgen · Starlight Unit Studios. Alle Rechte vorbehalten.': '© 2023-2026 Patrick Schildgen · Starlight Unit Studios. All rights reserved.',
 
-    // Settings page (0.8.86): Notifications.
+    // Settings page (0.8.88): Notifications.
     'PERSÖNLICH // BENACHRICHTIGUNGEN': 'PERSONAL // NOTIFICATIONS',
     'Wähle, worüber dich CoreAI per Push auf deinen Geräten oder per E-Mail informiert.': 'Choose what CoreAI tells you about by push on your devices or by email.',
     'Dieses Gerät': 'This device',
@@ -2434,7 +2440,7 @@
     'Workspace-Anfragen': 'Workspace requests',
     'Erhalte E-Mails, wenn ein Workspace-Mitglied eine Verbindung anfordert.': 'Get emails when a workspace member requests a connection.',
     'Kategorien mit „In Vorbereitung“ gehören zu Funktionen, die CoreAI noch nicht hat; sie senden nichts.': 'Categories marked "Coming later" belong to features CoreAI does not have yet; they send nothing.',
-    // Settings page (0.8.86): what js/settings.js shows.
+    // Settings page (0.8.88): what js/settings.js shows.
     'GESPEICHERT': 'SAVED',
     'LOKAL GESPEICHERT': 'SAVED LOCALLY',
     'ALLE KERNMODULE BEREIT': 'ALL CORE MODULES READY',
@@ -2474,7 +2480,6 @@
     'Gäste können keinen automatischen Core-Wechsel auslösen.': 'Guests cannot trigger an automatic Core switch.',
     'Bei komplexen reinen Textaufgaben wird eine bereits installierte, höhere Mara-Core-Stufe verwendet, falls vorhanden. Deine manuelle Auswahl bleibt erhalten.': 'For complex text-only tasks a higher Mara Core level that is already installed is used, if there is one. Your manual choice is kept.',
     'Core-Standard (Denken an/aus)': 'Core default (thinking on/off)',
-    'Gering': 'Low',
     'Der aktuelle Core bietet keine benannten Aufwandsstufen. Der vorhandene Denken-Schalter im Chat bleibt voll funktionsfähig.': 'The current Core offers no named effort levels. The thinking switch in the chat keeps working fully.',
     'Reasoning-Fähigkeiten nicht erreichbar.': 'Reasoning capabilities unreachable.',
     'ALLGEMEIN SERVERSEITIG GESPEICHERT': 'GENERAL SAVED ON THE SERVER',
@@ -2561,7 +2566,7 @@
     'ANZEIGE-STANDARD WIEDERHERGESTELLT': 'APPEARANCE DEFAULT RESTORED',
     'Kategorien öffnen': 'Open categories',
 
-    // Settings page (0.8.86): the context window slider (js/coreui-context-slider.js).
+    // Settings page (0.8.88): the context window slider (js/coreui-context-slider.js).
     'nicht anwendbar': 'not applicable',
     'wird ermittelt': 'being worked out',
     'nicht schätzbar': 'cannot be estimated',
@@ -2574,7 +2579,7 @@
     'RAM-Bedarf derzeit nicht zuverlässig schätzbar': 'RAM need cannot be estimated reliably at the moment',
     'Speicherbedarf derzeit nicht zuverlässig schätzbar': 'memory need cannot be estimated reliably at the moment',
 
-    // Settings page (0.8.86): Account (js/coreui-account-settings.js and api/account_page_store.php).
+    // Settings page (0.8.88): Account (js/coreui-account-settings.js and api/account_page_store.php).
     'Bitte einen Namen eingeben.': 'Please enter a name.',
     'Dieser Benutzername ist reserviert.': 'This username is reserved.',
     'Dieser Benutzername ist schon vergeben.': 'This username is already taken.',
@@ -2610,7 +2615,7 @@
     'Recherche im Browser': 'Research in the browser',
     'Bilderstellung': 'Image creation',
 
-    // Settings page (0.8.86): Personalization (js/coreui-personalization-settings.js).
+    // Settings page (0.8.88): Personalization (js/coreui-personalization-settings.js).
     'Voreingestellter Stil und Tonfall': 'The preset style and tone',
     'Professionell': 'Professional',
     'Ausgereift und präzise': 'Polished and precise',
@@ -2671,7 +2676,7 @@
     'Das Foto konnte nicht entfernt werden.': 'The photo could not be removed.',
     'Das Foto konnte nicht gespeichert werden.': 'The photo could not be saved.',
 
-    // Settings page (0.8.86): Notifications (js/coreui-notify-settings.js).
+    // Settings page (0.8.88): Notifications (js/coreui-notify-settings.js).
     'Push braucht eine sichere Verbindung (HTTPS).': 'Push needs a secure connection (HTTPS).',
     'Dieser Browser unterstützt keine Push-Benachrichtigungen.': 'This browser does not support push notifications.',
     'Auf iPhone und iPad funktioniert Push nur, wenn CoreAI über „Zum Home-Bildschirm“ geöffnet wird.': 'On iPhone and iPad, push only works when CoreAI is opened from "Add to Home Screen".',
@@ -2692,7 +2697,7 @@
     'PUSH HIER AUSGESCHALTET': 'PUSH OFF HERE',
     'TEST NICHT ZUGESTELLT': 'TEST NOT DELIVERED',
 
-    // Settings page (0.8.86): the profile overview (js/coreui-profile-stats.js).
+    // Settings page (0.8.88): the profile overview (js/coreui-profile-stats.js).
     'Höchster Tag': 'Peak day',
     'Ohne Denken': 'No thinking',
     'Mär': 'Mar',
@@ -2711,7 +2716,7 @@
     'Aktive Tage': 'Active days',
     'Die Profilübersicht konnte nicht geladen werden.': 'The profile overview could not be loaded.',
 
-    // Settings page (0.8.86): the crop window (js/coreui-profile-crop.js).
+    // Settings page (0.8.88): the crop window (js/coreui-profile-crop.js).
     'Bild zuschneiden': 'Crop picture',
     'Foto mit verschiebbarem Zuschneidebereich': 'Photo with a movable crop area',
     'Zuschnittformat': 'Crop format',
@@ -2755,7 +2760,7 @@
   function own(object, key) { return Object.prototype.hasOwnProperty.call(object, key); }
   // 0.8.84: a German number with a decimal comma ("9,6") as English writes it ("9.6").
   function enNum(text) { return String(text).replace(/(\d),(\d)/g, '$1.$2'); }
-  // 0.8.86: a German number the English way ("32.768" is 32,768 and "18,5" is 18.5).
+  // 0.8.88: a German number the English way ("32.768" is 32,768 and "18,5" is 18.5).
   function enDigits(text) { return String(text).replace(/(\d)([.,])(?=\d)/g, function (x, d, s) { return d + (s === '.' ? ',' : '.'); }); }
   // A value of the context window slider: "Core-Standard", "32.768 Tokens", "32K".
   function ctxWord(text) {
@@ -3046,7 +3051,7 @@
     }],
     [/^Entfernt (.+)\. Wer diesen Core gewählt hat, chattet danach mit dem Standard-Core\.$/, 'Removes $1. Anyone who chose this Core then chats with the default Core.'],
     [/^(.+): aktive Variante$/, '$1: active variant'],
-    // 0.8.86: a reference photo removed in Settings > Personalisierung (before the file names below).
+    // 0.8.88: a reference photo removed in Settings > Personalisierung (before the file names below).
     [/^(Referenzfoto|Ganzkörper-Referenzfoto) entfernt\.$/, function (m) { return (m[1] === 'Referenzfoto' ? 'Reference photo' : 'Full-body reference photo') + ' removed.'; }],
     [/^([^\s,]+(?:, [^\s,]+)*) entfernt\.$/, '$1 removed.'],
     [/^Nicht alles ließ sich entfernen: (.*)\.$/, 'Not everything could be removed: $1.'],
@@ -3222,7 +3227,7 @@
     }],
     [/^(\d+) von (\d+) (Projekt|Projekten)$/, function (m) { return m[1] + ' of ' + m[2] + (m[3] === 'Projekt' ? ' project' : ' projects'); }],
     [/^(\d+) Projekte$/, '$1 projects'],
-    // 0.8.86: Settings, part 1.
+    // 0.8.88: Settings, part 1.
     // A status in capitals with a code after it ("BILDUPLOAD FEHLGESCHLAGEN: file_too_large"): the head is
     // translated, the code stays.
     [/^([A-ZÄÖÜ][A-ZÄÖÜ0-9 \/-]*[A-ZÄÖÜ]): ([\s\S]+)$/, function (m, t) { var head = t(m[1]); return head !== m[1] ? head + ': ' + m[2] : undefined; }],
@@ -3344,7 +3349,7 @@
   ];
 
   var locales = root.CoreUIUiLocales = root.CoreUIUiLocales || {};
-  // 0.8.86: a figure on its own, in an element with data-ui-context="number" ("4.321" becomes "4,321").
+  // 0.8.88: a figure on its own, in an element with data-ui-context="number" ("4.321" becomes "4,321").
   var locale = {name: 'English', texts: texts, patterns: patterns, number: enDigits};
   if (root.CoreUIUiLanguage && typeof root.CoreUIUiLanguage.register === 'function') root.CoreUIUiLanguage.register('en', locale);
   else locales.en = locale;

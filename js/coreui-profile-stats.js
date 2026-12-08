@@ -78,7 +78,7 @@
   function renderHead(profile) {
     profile = profile || {};
     var name = profile.display_name || 'Profil';
-    // 0.8.86: the person's name is never translated; "Profil" is (js/coreui-ui-language.js).
+    // 0.8.88: the person's name is never translated; "Profil" is (js/coreui-ui-language.js).
     var head = $('profileOverviewName');
     if (profile.display_name) head.setAttribute('data-no-translate', ''); else head.removeAttribute('data-no-translate');
     head.textContent = name;

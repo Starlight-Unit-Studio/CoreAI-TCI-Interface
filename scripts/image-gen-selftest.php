@@ -828,6 +828,18 @@ img_gen_test(count($llmDetails) === 1
   && $llmDetails[0]['model_license'] === 'FLUX Non-Commercial License v2.1'
   && $llmDetails[0]['sha256'] === str_repeat('b', 64),
   'PNG provenance attributes licensed Ponpoke text encoder to correct source and SHA');
+$publicMagicMeta = [
+  'text_encoder'=>'qwen3-4b-abliterated-q8_0',
+  'encoder_source'=>'bartowski/mlabonne_Qwen3-4B-abliterated-GGUF',
+  'encoder_revision'=>str_repeat('c',40), 'encoder_sha256'=>str_repeat('d',64),
+];
+$publicMagic = coreui_image_provenance($publicMagicMeta, $registry);
+$publicLlm = array_values(array_filter($publicMagic['model']['components'], static fn(array $part):bool=>$part['role']==='llm'))[0];
+img_gen_test($publicLlm['repository'] === $publicMagicMeta['encoder_source'] && $publicLlm['sha256'] === str_repeat('d',64)
+  && $publicLlm['model_license'] === 'Apache-2.0', 'public 4B Magic records its actual source, hash and encoder licence');
+img_gen_test(coreui_image_encoder_component(array_replace($publicMagicMeta,['encoder_source'=>'/private/key']))===null
+  && coreui_image_encoder_component(array_replace($publicMagicMeta,['encoder_revision'=>'invalid']))===null,
+  'untrusted source paths and invalid source revisions are rejected');
 $embedded = coreui_image_png_embed_provenance(img_gen_png(48, 48),
   ['width'=>48, 'height'=>48, 'seed'=>7,'seconds'=>61.8,
    'size'=>'normal','reference_count'=>2,'created_at'=>'2026-11-08T12:30:00+00:00',

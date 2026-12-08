@@ -17,6 +17,7 @@ $http = static function(string $method, string $path, ?array $body = null, int $
   ], ''];
   if ($method === 'POST' && $path === '/jobs') {
     $case = ($body['user_license_accepted'] ?? false) === true ? 'ponpoke' : 'qwen';
+    ab_check(($body['mode'] ?? '') === ($case === 'ponpoke' ? 'magic' : 'standard'), 'A/B requests explicit encoder mode');
     $id = $case === 'qwen' ? str_repeat('a', 32) : str_repeat('b', 32);
     $queue[$case] = $id;
     return [202, ['job'=>['id'=>$id,'model'=>COREUI_IMAGE_AB_MODEL,
@@ -38,6 +39,9 @@ $http = static function(string $method, string $path, ?array $body = null, int $
   throw new RuntimeException('Unexpected HTTP ' . $method . ' ' . $path);
 };
 
+$publicMagic = coreui_image_ab_launch('ponpoke', static fn($method,$path,$body,$timeout) => [202,['job'=>[
+  'id'=>str_repeat('c',32),'model'=>COREUI_IMAGE_AB_MODEL,'text_encoder'=>'qwen3-4b-abliterated-q8_0']]]);
+ab_check($publicMagic['state']==='running' && $publicMagic['encoder']==='qwen3-4b-abliterated-q8_0', 'A/B accepts and retains the actual public Magic encoder');
 $state = coreui_image_ab_start(coreui_image_ab_empty(), $http);
 ab_check($state['state'] === 'running' && $state['active'] === 'qwen', 'first test must use Qwen');
 ab_check(($seen[1][2]['model'] ?? '') === COREUI_IMAGE_AB_MODEL

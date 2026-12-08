@@ -258,7 +258,7 @@ const smallText = page => page.evaluate(() => {
       ['PERSÖNLICH // REL.4', 'HERKUNFT UNBEKANNT (ÄLTERER EINTRAG)']]);
     assert.deepEqual(await page.$$eval('#memoryList .memory-origin a', links => links.map(a => [a.getAttribute('href'), a.textContent])),
       [['./app.html?session=cs_tee12345', 'Teeküche']], 'only the existing, active chat is a link');
-    // 0.8.86: a chat title stands in a <q>, kept as written; the browser sets the quotation marks of the page's
+    // 0.8.88: a chat title stands in a <q>, kept as written; the browser sets the quotation marks of the page's
     // language (German here: „Teeküche“).
     assert.deepEqual(await page.$$eval('#memoryList .memory-origin q[data-no-translate]', titles => titles.map(q => q.textContent)),
       ['Teeküche', 'Altes Projekt'], 'chat titles in quotation marks, as written');

@@ -529,6 +529,9 @@ chmod 0770 \
 chmod 0750 "$PROJECT_ROOT/var"
 chmod 0640 "$CONFIG_FILE"
 chmod 0750 "$PROJECT_ROOT/scripts/install-native.sh" "$PROJECT_ROOT/scripts/preflight-native.sh" 2>/dev/null || true
+if ! runuser -u www-data -- php "$PROJECT_ROOT/scripts/content-origin-runtime-check.php"; then
+  die 'Content origin signing is unavailable for PHP. Check the installed signing runtime and identity permissions.'
+fi
 
 systemctl daemon-reload
 systemctl enable --now ember-coreui-python.service

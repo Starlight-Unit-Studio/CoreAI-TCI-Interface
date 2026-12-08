@@ -1,0 +1,39 @@
+COREAI: TCI INTERFACE // THINKING SLIDER AND PUBLIC MAGIC 4B // 08.12.2026
+Source version: 0.8.87; base main: 0.8.86, merge 3143893 (PR #461).
+Main chronology checked through #460 (0.8.85) and #461 (0.8.86). No newer main found at preparation.
+
+Requested: an ordered thinking slider, Normal/factory default locked and muted
+for Cores without named levels; working uncensored Magic 4B without HF login.
+
+Composer: actual range input with canonical capability order, live preview,
+commit through existing account APIs, error rollback, separate factory reset,
+Escape/outside click and selected-Core reload. Missing/fixed capabilities do
+not create selectable levels or write settings. Existing account preferences
+are retained. The backend reports a factory position only when explicitly
+advertised. Language translation also covers aria-valuetext.
+
+Magic 4B: the original Ponpoke Q8 source is gated; listed public copies only
+have Q4. Fresh preparation therefore uses a distinct public abliterated
+Qwen3-4B Q8_0 encoder, with exact source/revision/hash/size pins. It is not a
+Ponpoke repack. Existing verified local encoders still win. 4B/9B routing,
+Standard encoders, image runtime pins and account licence gates are preserved.
+No external account or secret is introduced. Actual source identity reaches
+PNG provenance and work diagnostics. A/B requests explicit encoder modes.
+
+Real anonymous file download and SHA-256 verification performed. The exact
+CoreAI sd-cli commit d30854463dbc75fb3671209b79016bb0d8ac321e was built locally.
+A real 256px/4-step fox illustration succeeded (6 CPU threads, seed 42, mmap,
+149.31 seconds, peak RSS 7308.5 MB). This is compatibility evidence on a test
+machine, not a production hardware minimum or target-server acceptance.
+The 512px/4-step run with mmap also succeeded and was visually inspected:
+275.09 seconds, peak RSS 7833.3 MB, PNG 344358 bytes. An earlier run without
+mmap reached VAE decoding but was killed (SIGKILL) in this approximately 10 GB
+executor. Runtime flags are unchanged; these checks do not replace the target
+server's generation and preflight acceptance. No image weights or generated
+test assets are committed.
+
+Both preflights, required test registration and CI include the affected
+regressions. Local lint, PHP/Python/Node and actual browser checks are recorded
+in the PR. Full target-host preflight and live generation after update remain
+pending. No migration, Modelfile/SYSTEM, context budget, queue, port or visible
+AI-disclosure policy change.

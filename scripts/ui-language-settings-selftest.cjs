@@ -1,5 +1,5 @@
 'use strict';
-// CoreAI 0.8.86: Settings in English, part 1, without a browser.
+// CoreAI 0.8.88: Settings in English, part 1, without a browser.
 // The settings page up to and including Benachrichtigungen (the header, the category list, Allgemein,
 // Darstellung, Profil, KI-Profil, Personalisierung, Wissen, Skills, Memory, Konto, System and
 // Benachrichtigungen, the crop window and the footer) and the scripts behind it. Every German text in
@@ -278,7 +278,7 @@ const PARTS = {
   'Läuft seit': ['Läuft seit 3:05 Min. Die Seite lädt danach von selbst neu.'],
   'Min. Die Seite lädt danach von selbst neu.': 'Läuft seit',
   'Letztes Update fehlgeschlagen:': ['Letztes Update fehlgeschlagen: siehe Update-Protokoll.'],
-  'Neue Version': ['Neue Version 0.8.86 verfügbar.', 'Neue Version 0.8.86 verfügbar. Zuletzt geprüft: 08.12.26, 09:00.'],
+  'Neue Version': ['Neue Version 0.8.88 verfügbar.', 'Neue Version 0.8.88 verfügbar. Zuletzt geprüft: 08.12.26, 09:00.'],
   'verfügbar.': 'Neue Version',
   'Zuletzt geprüft:': ['CoreAI ist aktuell. Zuletzt geprüft: 08.12.26, 09:00.', 'CoreAI ist aktuell. Prüfung läuft ...'],
   '„Später“ aktiv: automatischer Start und Erinnerungsfenster pausieren noch etwa': [
@@ -423,7 +423,7 @@ const EXPECT = [
   ['TEST AN 1 GERÄT GESENDET', 'TEST SENT TO 1 DEVICE'],
   ['Verfügbare Aufwandsstufen für deinen Core. Denken aus im Chat hat immer Vorrang. Es werden keine unbekannten Stufen an Ollama gesendet.',
     'Available effort levels for your Core. Thinking off in the chat always comes first. No unknown levels are sent to Ollama.'],
-  // The note on the interface language (0.8.86).
+  // The note on the interface language (0.8.88).
   ['Die Auswahl wirkt sofort und bleibt in diesem Browser gespeichert. Englisch gilt für die Chatseite und die ersten Einstellungsseiten; weitere Seiten folgen. Maras Antwortsprache bleibt separat.',
     'The choice takes effect at once and is saved in this browser. English covers the chat page and the first settings pages; more pages follow. Mara\'s answer language stays separate.'],
   ['Hauptsprache für die Antworten deiner CoreAI und das Vorlesen. Schreibst du in einer anderen Sprache, antwortet deine CoreAI in dieser. Die Sprache der Knöpfe und Menüs wählst du unter Allgemein.',

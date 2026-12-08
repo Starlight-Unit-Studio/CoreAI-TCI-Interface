@@ -52,12 +52,12 @@ function coreui_general_thinking_capabilities(string $model, ?array $show = null
   $thinking = $show['thinking'] ?? null;
   $values = is_array($thinking) && is_array($thinking['values'] ?? null) ? $thinking['values'] : [];
   $names = [];
-  foreach ($values as $value) {
-    if (is_string($value) && in_array($value, ['low', 'medium', 'high', 'max'], true)
-      && !in_array($value, $names, true)) $names[] = $value;
+  foreach (['low', 'medium', 'high', 'max'] as $value) {
+    if (in_array($value, $values, true)) $names[] = $value;
   }
   $result = [
     'levels' => $names,
+    'default_level' => in_array($thinking['default'] ?? null, $names, true) ? $thinking['default'] : null,
     'supports_on_off' => in_array(true, $values, true) && in_array(false, $values, true),
     'metadata_available' => is_array($thinking) && is_array($thinking['values'] ?? null),
   ];

@@ -57,7 +57,7 @@ const HARNESS = `<!doctype html><html lang="de" data-coreui-ui-lang="de"><head><
 </body></html>`;
 
 async function openSettings(browser, viewport) {
-  // 0.8.86: a German browser, because the test checks the German texts (Settings has English texts now).
+  // 0.8.88: a German browser, because the test checks the German texts (Settings has English texts now).
   const context = await browser.newContext({viewport: viewport || {width: 1280, height: 900}, acceptDownloads: true, locale: 'de-DE'});
   // HTTPS like on the server: only a secure page has navigator.clipboard.
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], {origin: 'https://coreui.test'});

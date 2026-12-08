@@ -11,22 +11,22 @@
   />
   <meta name="theme-color" content="#f0f4fa" />
   <meta name="color-scheme" content="light" />
-  <meta name="application-version" content="0.8.86" />
+  <meta name="application-version" content="0.8.88" />
   <meta name="application-name" content="CoreAI: TCI Interface" />
   <meta name="robots" content="noindex,nofollow" />
   <title>CoreAI: TCI Interface | Quantum Software</title>
   <link rel="stylesheet" href="./css/coreui-pet-dock.css?v=1199506425745626191060358" />
-  <link rel="stylesheet" href="./css/console.css?v=1066775394026101937777231" />
+  <link rel="stylesheet" href="./css/console.css?v=0733367599300353686955064" />
   <link rel="stylesheet" href="./css/artifacts.css?v=1106895216248541275647153" />
   <link rel="stylesheet" href="./css/coreui-update.css?v=0362480532788383300048352" />
   <link rel="stylesheet" href="./css/coreui-theme.css?v=0827871183944049859859030" />
   <link rel="stylesheet" href="./css/coreui-image-viewer.css?v=0313973833849871527956213" />
   <link rel="stylesheet" href="./css/coreui-chat-tci-layout.css?v=0692552423704018413771136" />
   <link rel="stylesheet" href="./css/coreui-feedback.css?v=0248446518621718122238802" />
-  <script src="./js/console-gate.js?v=0524107858475773628176015"></script>
+  <script src="./js/console-gate.js?v=0312226522720046537786865"></script>
   <script src="./js/coreui-preferences.js?v=0640482205043228853645977"></script>
-  <script src="./js/coreui-ui-lang-en.js?v=1000014446020859334836002"></script>
-  <script src="./js/coreui-ui-language.js?v=0154530808829751071954921"></script>
+  <script src="./js/coreui-ui-lang-en.js?v=0971966044448983239135649"></script>
+  <script src="./js/coreui-ui-language.js?v=0395556028538092055952119"></script>
   <link rel="stylesheet" href="./css/coreui-projects.css?v=0373731059562503901913215" />
   <link rel="stylesheet" href="./css/coreui-project-files.css?v=0170985091358670413778928" />
   <link rel="stylesheet" href="./css/coreui-chat-dev.css?v=0971660196149793029923006" />
@@ -160,7 +160,7 @@
         <div class="brand-copy">
           <div class="brand-kicker">QUANTUM SOFTWARE</div>
           <div class="brand-title">COREAI:<span class="brand-product-part">TCI INTERFACE</span></div>
-          <div class="brand-signature">TERRA-NET MATRIX // N-73 // v0.8.86</div>
+          <div class="brand-signature">TERRA-NET MATRIX // N-73 // v0.8.88</div>
         </div>
       </div>
 
@@ -521,8 +521,21 @@
           <small>Für die nächste Antwort</small>
         </div>
         <p class="reason-effort-intro" id="reasonEffortIntro">Deine CoreAI denkt vor der Antwort nach: gründlicher, aber langsamer. Gilt ab der nächsten Nachricht, für alle deine Chats.</p>
-        <div class="reason-effort-options" id="reasonEffortOptions"
-          role="radiogroup" aria-labelledby="reasonEffortTitle"></div>
+        <div class="reason-effort-options" id="reasonEffortOptions">
+          <div class="reason-effort-readout">
+            <strong id="reasonEffortValue">Normal</strong>
+            <small id="reasonEffortFactory">Core-Werkseinstellung</small>
+          </div>
+          <div class="reason-effort-range">
+            <div class="reason-effort-ticks" id="reasonEffortTicks" aria-hidden="true"></div>
+            <input class="reason-effort-slider" id="reasonEffortSlider" type="range"
+              min="0" max="2" step="1" value="1" disabled
+              aria-labelledby="reasonEffortTitle" aria-describedby="reasonEffortNote">
+          </div>
+          <div class="reason-effort-scale" id="reasonEffortScale" aria-hidden="true"></div>
+          <button class="reason-effort-default" id="reasonEffortDefault" type="button"
+            aria-pressed="true">Werkseinstellung verwenden</button>
+        </div>
         <p class="reason-effort-note" id="reasonEffortNote"></p>
         <p class="core-mode-status" id="reasonEffortStatus" role="status" aria-live="polite"></p>
       </div>
@@ -789,7 +802,7 @@
   <script src="./js/coreui-time.js?v=0700070417263562213164853"></script>
   <script src="./js/console-app.js?v=0327496704672747448517819"></script>
   <script src="./js/coreui-core-mode.js?v=1176498285030553510098858"></script>
-  <script src="./js/coreui-reasoning-effort.js?v=0460931670262011947396865"></script>
+  <script src="./js/coreui-reasoning-effort.js?v=0168443619418265334446269"></script>
   <script src="./js/coreui-core-install.js?v=1197647757990397031457051"></script>
   <script src="./js/coreui-model-library.js?v=0099315985023196018470478"></script>
   <script src="./js/coreui-artifacts.js?v=0316725983778485936007010"></script>

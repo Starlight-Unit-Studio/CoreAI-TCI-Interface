@@ -28,7 +28,11 @@ CONTEXT_CONSUMER_TESTS = (
 )
 REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     "scripts/image-gen-selftest.php",
+    "scripts/pgen-selftest.py",
+    "scripts/reasoning-effort-ui-selftest.cjs",
+    "scripts/reasoning-slider-browser-selftest.cjs",
     "scripts/content-origin-selftest.py",
+    "scripts/content-origin-runtime-check.php",
     "scripts/content-origin-images-selftest.php",
     "scripts/content-origin-text-selftest.php",
     "scripts/composer-intent-selftest.php",
@@ -131,6 +135,9 @@ def verify_ci(root: Path) -> list[str]:
     package_test = "scripts/preflight-package-selftest.py"
     if not (root / package_test).is_file() or not re.search(r"(?m)^\s+python3 " + re.escape(package_test) + r"\s*$", ci):
         failures.append("CI: packaged preflight regression is not executed")
+    deployment_test = "scripts/content-origin-deployment-selftest.py"
+    if not (root / deployment_test).is_file() or not re.search(r"(?m)^\s+python3 " + re.escape(deployment_test) + r" coreai-origin-php-test\s*$", ci):
+        failures.append("CI: content origin deployment regression is not executed")
     return failures
 
 

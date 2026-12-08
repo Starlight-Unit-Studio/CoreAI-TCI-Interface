@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/image_encoder.php';
 
 /**
  * Safe, deterministic diagnostics for a failed image request.
@@ -80,7 +81,7 @@ function coreui_image_failure_work_meta(array $result, array $progress = []): ar
   if (in_array(($progress['model'] ?? ''), ['flux2-klein-4b', 'flux2-klein-9b'], true)) {
     $meta['model'] = $progress['model'];
   }
-  if (in_array(($progress['image_encoder'] ?? ''), ['original', 'ponpoke-uncensored-q8_0'], true)) {
+  if (in_array(($progress['image_encoder'] ?? ''), COREUI_IMAGE_ENCODERS, true)) {
     $meta['image_encoder'] = $progress['image_encoder'];
   }
   return $meta;

@@ -1,4 +1,4 @@
-// CoreAI 0.8.86: Settings in English, part 1, in a real browser (Playwright).
+// CoreAI 0.8.88: Settings in English, part 1, in a real browser (Playwright).
 //   node scripts/ui-language-settings-ui-selftest.cjs
 // The real settings.html with its scripts and stylesheets; the server is a stand-in. The interface
 // language is English in a de-DE browser. Visited: Allgemein, Darstellung, Profil (with the overview),
@@ -91,7 +91,7 @@ const api = {
   'profile.php': url => url.searchParams.get('view') === 'account' ? {ok: true, csrf_token: 'tok', account: ACCOUNT}
     : {ok: true, csrf_token: 'tok', profile: {display_name: NAME, assistant_name: 'Mara', avatars: {}}},
   'profile_stats.php': () => STATS,
-  'health.php': () => ({ok: true, version: '0.8.86', model: 'ember-core:e4b', checks: {database: true, schema: true, ollama: true, storage: true}}),
+  'health.php': () => ({ok: true, version: '0.8.88', model: 'ember-core:e4b', checks: {database: true, schema: true, ollama: true, storage: true}}),
   'knowledge.php': () => ({ok: true, csrf_token: 'tok', sources: [{uuid: 'a', title: SOURCE, original_name: 'einstellungen.pdf', chunk_count: 12,
     file_size: 182000, status: 'ready', created_at: '2026-12-01 09:00:00'}], totals: {sources: 1, chunks: 12, global_chunks: 310}}),
   'memories.php': () => ({ok: true, origin_ready: true, items: [
@@ -119,9 +119,9 @@ const api = {
     push: {available: true, public_key: 'BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8',
       devices: [{id: 3, key: 'aaaaaaaaaaaaaaaa', label: 'Windows / Firefox', created_at: '2026-11-01 10:00:00'}]},
     email: {available: true, address: EMAIL}}),
-  'update.php': () => ({ok: true, running: false, state: 'idle', phase: '', version: '0.8.86', owner: true, csrf_token: 'tok',
+  'update.php': () => ({ok: true, running: false, state: 'idle', phase: '', version: '0.8.88', owner: true, csrf_token: 'tok',
     update: {installed: true, state: 'idle', phase: '', running: false, queued_seconds: 0, stalled: false, message: '', available: true,
-      current_version: '0.8.86', current_commit: 'aaaaaaa', latest_version: '0.8.87', latest_commit: 'bbbbbbb', notes: '', checked_at: '2026-12-08T08:00:00Z',
+      current_version: '0.8.88', current_commit: 'aaaaaaa', latest_version: '0.8.87', latest_commit: 'bbbbbbb', notes: '', checked_at: '2026-12-08T08:00:00Z',
       check_error: '', checking: false, started_at: '', finished_at: '', from_version: '', to_version: '', restart_ollama: false, auto_enabled: false,
       // "Später" was chosen: no reminder window over the page, and the card says so.
       snooze_until: Math.floor(Date.now() / 1000) + 25 * 60}}),

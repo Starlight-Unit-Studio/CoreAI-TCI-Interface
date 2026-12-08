@@ -12,7 +12,7 @@
 (function (root) {
   'use strict';
   var locales = root.CoreUIUiLocales = root.CoreUIUiLocales || {};
-  var ATTRS = ['placeholder', 'title', 'aria-label'];
+  var ATTRS = ['placeholder', 'title', 'aria-label', 'aria-valuetext'];
   // Places that hold what people, Mara or a Core wrote. Their text stays as it is.
   var SKIP = [
     'script', 'style', 'noscript', '[translate="no"]', '[data-no-translate]',
@@ -129,7 +129,7 @@
     lang = lang || current();
     var value = String(text === null || text === undefined ? '' : text);
     if (lang === 'de' || !locales[lang]) return value;
-    // 0.8.86: a figure on its own ("4.321") in an element with data-ui-context="number" is written the
+    // 0.8.88: a figure on its own ("4.321") in an element with data-ui-context="number" is written the
     // way the language writes figures ("4,321"). Other texts without letters stay as they are.
     if (context === 'number' && !LETTER.test(value) && typeof locales[lang].number === 'function') {
       var figure = locales[lang].number(value);

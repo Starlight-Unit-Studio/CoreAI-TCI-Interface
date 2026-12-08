@@ -75,7 +75,7 @@
   function render() {
     var a = state.account;
     if (!a) return;
-    // 0.8.86: a name and a username are never translated; "Ohne Namen" is (js/coreui-ui-language.js).
+    // 0.8.88: a name and a username are never translated; "Ohne Namen" is (js/coreui-ui-language.js).
     written($('acctName'), !!a.display_name).textContent = a.display_name || 'Ohne Namen';
     var user = $('acctUsername');
     var userEdit = $('acctUsernameEdit');

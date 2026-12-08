@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Verified, locally pinned Hugging Face replacements for pGen text encoders.
 
-The upstream Ponpoke repositories are gated. Prefer verified public Q8_0
-repack sources where available, with no private HF token required. Keep old
-verified downloads and never silently downgrade to Q4.
+The upstream Ponpoke repositories are gated. Use verified public Q8_0
+sources without a private HF token. The 4B alternative is an abliterated
+Qwen3-4B, not a Ponpoke repack. Keep verified legacy downloads and precision.
 """
 from __future__ import annotations
 
@@ -27,9 +27,12 @@ SOURCES = {
         'flux2-klein-9b-uncensored-q8_0.gguf',
     ),
 }
-# Publicly listed Q8_0 repacks descended from the same 9B Ponpoke encoder.
-# No verified public 4B Q8_0 source is currently listed.
+# Public 4B abliterated source and Q8_0 repacks of the 9B Ponpoke encoder.
 PUBLIC_SOURCES = {
+    'flux2-klein-4b': (
+        ('bartowski/mlabonne_Qwen3-4B-abliterated-GGUF',
+         'mlabonne_Qwen3-4B-abliterated-Q8_0.gguf'),
+    ),
     'flux2-klein-9b': (
         ('WANG-CC/flux2-klein-9b-uncensored-text-encoder-Q8_0-GGUF',
          'flux2-klein-9b-uncensored-text-encoder-q8_0.gguf'),
@@ -37,6 +40,30 @@ PUBLIC_SOURCES = {
          'flux2-klein-9b-uncensored-text-encoder-q8_0.gguf'),
     ),
 }
+
+# This exact public 4B encoder is pinned and tested with CoreAI's sd-cli.
+# It has its own upstream identity; it must never be labelled as Ponpoke.
+PUBLIC_PINS = {
+    PUBLIC_SOURCES['flux2-klein-4b'][0]: {
+        'revision': '22253b429533b604f50239136fc6b03300bd9ac6',
+        'sha256': 'cc86a17b751cc6246c4477d01da39d57b7707d4c5c2c9c06fdfaeb5a9c14b5bd',
+        'size': 4280405024,
+        'upstream_repo': 'mlabonne/Qwen3-4B-abliterated',
+        'encoder_id': 'qwen3-4b-abliterated-q8_0',
+        'encoder_license': 'Apache-2.0',
+    },
+}
+
+
+def encoder_details(profile: str, repo: str = '', filename: str = '') -> dict:
+    source = (repo, filename) if repo else SOURCES[profile]
+    if source not in _sources(profile):
+        raise ValueError('untrusted_encoder_source')
+    pin = PUBLIC_PINS.get(source)
+    return {key: pin[key] for key in ('upstream_repo', 'encoder_id', 'encoder_license')} if pin else {
+        'upstream_repo': SOURCES[profile][0], 'encoder_id': 'ponpoke-uncensored-q8_0',
+        'encoder_license': LICENSE,
+    }
 
 
 def _sources(profile: str) -> tuple[tuple[str, str], ...]:
@@ -143,6 +170,9 @@ def verified(models: Path, profile: str) -> Path | None:
             return None
         if not SHA.fullmatch(record.get('sha256', '')) or not isinstance(record.get('size'), int):
             return None
+        pin = PUBLIC_PINS.get(source)
+        if pin and any(record.get(key) != pin[key] for key in ('revision', 'sha256', 'size')):
+            return None
         if target.stat().st_size != record['size']:
             return None
         return target if _sha_file(target) == record['sha256'] else None
@@ -151,6 +181,9 @@ def verified(models: Path, profile: str) -> Path | None:
 
 def _download_verified(models: Path, profile: str, repo: str,
                        filename: str, info: dict, token: str) -> Path:
+    pin = PUBLIC_PINS.get((repo, filename))
+    if pin and any(info.get(key) != pin[key] for key in ('revision', 'sha256', 'size')):
+        raise RuntimeError('Pinned public encoder metadata mismatch')
     if info['size'] < 1024 * 1024 or info['size'] > 20 * 1024 ** 3:
         raise RuntimeError('Unplausible Groesse des Text-Encoders')
     target, lock = _paths(models, profile, repo, filename)
@@ -184,7 +217,7 @@ def _download_verified(models: Path, profile: str, repo: str,
         raise RuntimeError('Ponpoke-Datei unvollstaendig oder SHA-256 ungueltig')
     os.replace(part, target)
     record = {'repo': repo, 'filename': filename, 'license': LICENSE,
-              'upstream_repo': SOURCES[profile][0],
+              **encoder_details(profile, repo, filename),
               'revision': info['revision'], 'sha256': info['sha256'],
               'size': info['size']}
     draft = lock.with_name(lock.name + '.part')
@@ -211,7 +244,10 @@ def install(models: Path, profile: str, token: str | None = None) -> Path:
     for repo, filename in _sources(profile):
         use_token = ''
         try:
-            info = _head(repo, filename, '')
+            pin = PUBLIC_PINS.get((repo, filename))
+            info = _head(repo, filename, '', pin['revision']) if pin else _head(repo, filename, '')
+            if pin and any(info.get(key) != pin[key] for key in ('revision', 'sha256', 'size')):
+                raise RuntimeError('Pinned public encoder metadata mismatch')
         except RuntimeError as anonymous_error:
             # Only the canonical gated publisher may receive the token.
             if repo != SOURCES[profile][0] or not token:
@@ -228,5 +264,5 @@ def install(models: Path, profile: str, token: str | None = None) -> Path:
         except (RuntimeError, OSError, urllib.error.URLError) as error:
             errors.append(repo + ': ' + str(error))
     if profile == 'flux2-klein-4b' and not token:
-        raise RuntimeError('Ponpoke 4B Q8_0: Originalquelle zugriffsgeschuetzt; kein verifizierter oeffentlicher Q8_0-Spiegel. Standard-Encoder bleibt aktiv.')
+        raise RuntimeError('Magic 4B Q8_0: verified public encoder download unavailable; ' + '; '.join(errors)[:320])
     raise RuntimeError('Ponpoke Q8_0 nicht verfuegbar: ' + '; '.join(errors)[:320])

@@ -258,7 +258,7 @@
     return value;
   }
 
-  // 0.8.86: what a person wrote (a name, an address, a memory fact, a source title, a Core name) is
+  // 0.8.88: what a person wrote (a name, an address, a memory fact, a source title, a Core name) is
   // never translated (js/coreui-ui-language.js skips [data-no-translate]); a German default text is.
   function asWritten(node, written) {
     if (!node) return node;
@@ -904,7 +904,7 @@
     if (origin.kind === 'chat') {
       var chat = origin.chat;
       if (chat && chat.id) {
-        // 0.8.86: the title as written, in a <q>: the browser sets the quotation marks of the page's
+        // 0.8.88: the title as written, in a <q>: the browser sets the quotation marks of the page's
         // language („Titel“ in German, “Title” in English).
         var title = asWritten(document.createElement('q'));
         title.textContent = chat.title || 'Chat';

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.86: settings in English, part 1 (General to Notifications).
+# CoreAI: TCI Interface 0.8.88: settings in English, part 1 (General to Notifications).
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -119,6 +119,7 @@ UI_FILES=(
   js/coreui-settings-tabs.js
   scripts/send-shortcut-selftest.cjs
   scripts/reasoning-effort-ui-selftest.cjs
+  scripts/reasoning-slider-browser-selftest.cjs
   js/coreui-reasoning-effort.js
   js/coreui-send-keys.js
   js/coreui-ui-language.js
@@ -475,12 +476,14 @@ UI_FILES=(
   tools/image/adopt_spike.py
   config/image/mara-image.json
   api/image_gen.php
+  api/image_encoder.php
   api/image_disclosure.php
   api/image_reference_consistency.php
   docker/image/Dockerfile
   database/migrations/026_image_tool.sql
   scripts/image-service-selftest.py
   scripts/image-gen-selftest.php
+  scripts/pgen-selftest.py
   api/content_origin.php
   api/content_origin_images.php
   api/content_origin_text.php
@@ -498,6 +501,7 @@ UI_FILES=(
   tools/content_origin/artifacts.py
   tools/requirements-origin.txt
   scripts/content-origin-selftest.py
+  scripts/content-origin-runtime-check.php
   scripts/image-store-diagnostic-selftest.php
   api/image_ab_diagnostic.php
   js/coreui-image-ab.js
@@ -1490,6 +1494,12 @@ if command -v php >/dev/null 2>&1; then
 
   # 0.6.39 (P20.5 C): Mara’s images in the chat: marker, work loop step, keeping the image for
   # the account, cancel, history, deletion with the chat, switches under Betrieb and per account.
+  if origin_runtime="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/content-origin-runtime-check.php" 2>&1)"; then
+    ok 'Content origin runtime: PHP can sign and verify using the persistent installation identity.'
+  else
+    fail "Content origin runtime: ${origin_runtime:-Unknown error}"
+  fi
+
   if origin_test="$(runuser -u www-data -- "$PROJECT_ROOT/var/origin-venv/bin/python" -I "$PROJECT_ROOT/scripts/content-origin-selftest.py" 2>&1)"; then
     ok 'Content origin: real signatures, tampering, private keys, exact source files and final artifact hashes verified.'
   else
@@ -1506,6 +1516,12 @@ if command -v php >/dev/null 2>&1; then
     ok 'Text origin history: exact replies, account isolation, locked and deleted chats verified.'
   else
     fail "Text origin history self-test: ${origin_text_test:-Unknown error}"
+  fi
+
+  if pgen_test="$(python3 -I "$PROJECT_ROOT/scripts/pgen-selftest.py" 2>&1)"; then
+    ok 'Image profiles: public pinned 4B Q8, legacy encoders, 4B/9B routing and licence isolation verified.'
+  else
+    fail "Image profile self-test: ${pgen_test:-Unknown error}"
   fi
 
   image_gen_test=''
@@ -2132,7 +2148,7 @@ if command -v php >/dev/null 2>&1; then
     else
       fail 'Interface language: chat page and project file editor translation self-test failed.'
     fi
-    # 0.8.86: Settings part 1 (up to Benachrichtigungen): every German text of the page and its scripts has an
+    # 0.8.88: Settings part 1 (up to Benachrichtigungen): every German text of the page and its scripts has an
     # English text; German figures the English way; what people wrote stays as written.
     if node "$PROJECT_ROOT/scripts/ui-language-settings-selftest.cjs" >/dev/null 2>&1; then
       ok 'Interface language: settings part 1 (General to Notifications) has English texts; figures in English form, names, facts and sources kept.'
@@ -2391,7 +2407,7 @@ if command -v php >/dev/null 2>&1; then
     else
       ok 'Interface language: English project file editor UI test skipped (Playwright for Node.js is not installed).'
     fi
-    # 0.8.86: Settings part 1 in English in a real browser: no German left, people's words kept, German again.
+    # 0.8.88: Settings part 1 in English in a real browser: no German left, people's words kept, German again.
     if node -e "require('playwright')" >/dev/null 2>&1; then
       ui_language_settings_ui=''
       if ui_language_settings_ui="$(node "$PROJECT_ROOT/scripts/ui-language-settings-ui-selftest.cjs" 2>&1)"; then
@@ -2402,6 +2418,15 @@ if command -v php >/dev/null 2>&1; then
       fi
     else
       ok 'Interface language: English settings part 1 UI test skipped (Playwright for Node.js is not installed).'
+    fi
+    if node -e "require('playwright')" >/dev/null 2>&1; then
+      if reasoning_slider_test="$(node "$PROJECT_ROOT/scripts/reasoning-slider-browser-selftest.cjs" 2>&1)"; then
+        ok 'Thinking slider: mobile and desktop, supported ordered levels, saving, rollback, factory default and muted fixed Core verified in browser.'
+      else
+        fail "Thinking slider browser self-test: ${reasoning_slider_test:-Unknown error}"
+      fi
+    else
+      warn 'Thinking slider browser test skipped (Playwright for Node.js is not installed).'
     fi
     # 0.6.84: Settings > Profil overview (figures, raster, made, tools, insights); needs Playwright for Node.
     if node -e "require('playwright')" >/dev/null 2>&1; then

@@ -113,7 +113,7 @@ function server(level, start) {
 
 async function open(browser, level, start, viewport) {
   const srv = server(level, start);
-  // 0.8.86: a German browser, because the test checks the German texts ("Gespeichert." has an English text now).
+  // 0.8.88: a German browser, because the test checks the German texts ("Gespeichert." has an English text now).
   const page = await browser.newPage({viewport: viewport || {width: 1440, height: 900}, locale: 'de-DE'});
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
