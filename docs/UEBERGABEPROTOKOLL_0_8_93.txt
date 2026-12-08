@@ -1,0 +1,30 @@
+COREAI: TCI INTERFACE // SIGN-IN, START AND PROTOCOLS PAGES IN ENGLISH, NUMERIC DATES // 08.12.2026
+Source version: 0.8.93; base main: 0.8.92 (3794cc7, PR #467).
+Main chronology: #463 = 0.8.88, #464 = 0.8.89, #465 = 0.8.90, #466 = 0.8.91, #467 = 0.8.92.
+
+Operator decision 08.12.2026 (unchanged): English is finished first (chat page done in 0.8.85, Settings in 0.8.88 and 0.8.89, Admin Core in 0.8.92, sign-in, start and protocols pages with numeric dates in this release). After that: issue #25 (browser plan), leaving beta, language packs (#49) last.
+
+This release covers login.html (with js/coreui-login-security.js, js/coreui-captcha.js, js/coreui-login-layout.js and js/coreui-login-stage.js), index.html and protocols.html, and numeric dates on every page. Every page of the interface is English now; still German: Web Push notifications and emails sent by the server (api/mail_template.php writes lang="de").
+
+Principle unchanged: German stays the source text in the DOM; js/coreui-ui-language.js translates when shown. What people wrote is never translated.
+
+Numeric dates (British, dd/mm/yyyy, zero-padded):
+- js/coreui-ui-language.js translate(): a letterless text goes to locales[lang].date(text); a string result replaces it (surrounding white space kept). After lookup, a translated text goes through locales[lang].dates(found). German ('de') is returned before both.
+- js/coreui-ui-lang-en.js: DE_DATE, enDates (day 1-31, month 1-12, a two-digit year only after dd.mm), DATE_ONLY and enDate (a date, optionally with a time before or after it). Registered as date: enDate, dates: enDates. Patterns drop "Uhr" after a time and after a date with time.
+- Untranslated German text is never changed; a date the engine does not know as part of a translated text stays German only in German.
+
+Kept as written (data-no-translate): #loginMaraGreeting (js/coreui-login-stage.js writes it per language), .proto-entry-title on the protocols page. Written per language by their scripts (unchanged): the greetings and NO HTTPS/OHNE HTTPS in js/coreui-login-stage.js, the session-ended notice in js/coreui-shell.js.
+
+Fixed: index.html set a global "var status", which is window.status (a string), so the splash statuses never reached the page in either language. The script is wrapped in an IIFE and shows msgs[i] before counting, so all four statuses appear; the total time is unchanged (4 x 380 ms, then 400 ms).
+
+English file (js/coreui-ui-lang-en.js): 3810 texts (+54), 589 patterns (+7). Section "Sign-in, start and protocols pages (0.8.93)" before // @texts-end; the patterns before // @patterns-end.
+
+Changed German text: only the language note under Allgemein > Sprache: "Englisch gilt für alle Seiten der Oberfläche; Benachrichtigungen und E-Mails vom Server folgen."
+
+Tests:
+scripts/ui-language-login-selftest.cjs (new, vm): the bodies of the three pages (56 texts) and their inline scripts plus the four login scripts (110 German texts); built texts with examples (9); texts written per language with the English twin checked (5); exact results, dates on their own and inside a text, versions/figures/addresses kept, number context, German stays German, engine and language file hooks, marks, the splash script scope.
+scripts/ui-language-login-ui-selftest.cjs (new, Playwright, de-DE browser with uiLanguage en): stand-ins for auth.php (me, captcha, register, guest, login, mfa_verify, mfa_email, passkey_options), console_sessions.php and public_shell.php. A real captcha task (answer 160000 of 200000) shows the progress. A requestAnimationFrame watcher records what the buttons, the error line, the MFA note and the splash show while the page is English. Views: index.html statuses, login.html (errors, passkey, second step, email code, recovery, sign-up, guest), login.html?session=ended, protocols.html (chats, empty, error), German again.
+Changed: ui-language-chat-ui, ui-language-core-ui, ui-language-settings, ui-language-settings-ui, ui-language-settings2, ui-language-admin and ui-language-admin-ui expect English dates as dd/mm/yyyy (German expectations unchanged); ui-language-settings and ui-language-settings-ui check the new language note.
+Mutation checks run locally (see CHANGELOG).
+Registered in both preflights (file lists, offline check after Admin Core, Playwright block after Admin Core; skip = warn in Compose, ok in Native), REQUIRED_TESTS and CI operations-browser.
+Gates and the full run: see the PR. No assertion removed. No migration, installer, Modelfile or Ollama change. Full host preflight pending.

@@ -221,7 +221,7 @@ const withoutNames = text => NAMES.reduce((rest, name) => rest.split(name).join(
 
     // --- The file list: folder and file names stay -------------------------------------------------
     let view = await english('the file list');
-    has(view.shown, ['2 files · 12 KB of 10.0 MB', '245 B · Revision 3 · 17.11.2026, 09:00'], 'the file list');
+    has(view.shown, ['2 files · 12 KB of 10.0 MB', '245 B · Revision 3 · 17/11/2026, 09:00'], 'the file list');
     has(view.german, ['2 Dateien · 12 KB von 10,0 MB', '245 B · Stand 3 · 17.11.2026, 09:00'], 'the German file list');
     has(view.wrote, ['Übersicht', 'notizen.md', 'app.js'], 'the file list');
 
@@ -232,8 +232,8 @@ const withoutNames = text => NAMES.reduce((rest, name) => rest.split(name).join(
     await page.click('text=History');
     await page.waitForSelector('[data-revision="2"]');
     view = await english('a file with its history');
-    has(view.shown, ['Revision 3 (current)', 'Revision 2', 'Built by Mara · 16.11.2026, 18:00 · 245 B', 'The last 3 revisions are kept.',
-      'Content of src/app.js', 'Newly created · 16.11.2026, 17:00 · 245 B · formerly src/alt-übersicht.js'], 'the history');
+    has(view.shown, ['Revision 3 (current)', 'Revision 2', 'Built by Mara · 16/11/2026, 18:00 · 245 B', 'The last 3 revisions are kept.',
+      'Content of src/app.js', 'Newly created · 16/11/2026, 17:00 · 245 B · formerly src/alt-übersicht.js'], 'the history');
     has(view.wrote, ['src/app.js'], 'the file title');
     await page.click('[data-revision="2"]');
     await page.waitForSelector('.project-diff-row');

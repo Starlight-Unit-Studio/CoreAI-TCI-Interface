@@ -39,10 +39,10 @@
   </script>
   <link rel="stylesheet" href="./css/console.css?v=1120699859132688114611234" />
   <link rel="stylesheet" href="./css/coreui-theme.css?v=0827871183944049859859030" />
-  <script src="./js/console-gate.js?v=0115669456399836234428812"></script>
+  <script src="./js/console-gate.js?v=0178562483793652988120132"></script>
   <script src="./js/coreui-preferences.js?v=0640482205043228853645977"></script>
-  <script src="./js/coreui-ui-lang-en.js?v=0890778918010557674794094"></script>
-  <script src="./js/coreui-ui-language.js?v=0395556028538092055952119"></script>
+  <script src="./js/coreui-ui-lang-en.js?v=0459776093685930807654903"></script>
+  <script src="./js/coreui-ui-language.js?v=0809143000417607672201611"></script>
   <link rel="stylesheet" href="./css/coreui-softglass.css?v=0264144380348717879683032" />
   <link rel="stylesheet" href="./css/coreui-shell.css?v=0509962867709226412469373" />
   <script src="./js/coreui-shell.js?v=0808257179647433334213551" defer></script>
@@ -58,33 +58,33 @@
     <div class="splash-bar">
       <div class="splash-bar-fill" id="splashBar"></div>
     </div>
-    <div class="splash-copyright">© 2023-2026 Patrick Schildgen · Starlight Unit Studios // CoreAI: TCI Interface v0.8.92</div>
+    <div class="splash-copyright">© 2023-2026 Patrick Schildgen · Starlight Unit Studios // CoreAI: TCI Interface v0.8.93</div>
   </div>
   <script>
-    var msgs = [
-      'TERRA-NET VERBINDUNG…',
-      'COREAI VERBINDEN…',
-      'SICHERHEITSPROTOKOLL AKTIV…',
-      'BEREIT.'
-    ];
-    var i = 0;
-    var bar = document.getElementById('splashBar');
-    var status = document.getElementById('splashStatus');
-    var pct = 0;
-    var iv = setInterval(function() {
-      i++;
-      pct = Math.min(100, Math.round((i / msgs.length) * 100));
-      bar.style.width = pct + '%';
-      if (i < msgs.length) {
-        status.textContent = msgs[i];
-      }
-      if (i >= msgs.length) {
-        clearInterval(iv);
-        setTimeout(function() {
-          location.href = 'login.html';
-        }, 400);
-      }
-    }, 380);
+    // 0.8.93: in its own scope. A global "var status" is the browser's window.status, which keeps only a
+    // string, so the statuses below never reached the page. Every status is shown now, the first one included.
+    (function() {
+      var msgs = [
+        'TERRA-NET VERBINDUNG…',
+        'COREAI VERBINDEN…',
+        'SICHERHEITSPROTOKOLL AKTIV…',
+        'BEREIT.'
+      ];
+      var i = 0;
+      var bar = document.getElementById('splashBar');
+      var status = document.getElementById('splashStatus');
+      var iv = setInterval(function() {
+        if (i < msgs.length) status.textContent = msgs[i];
+        i++;
+        bar.style.width = Math.min(100, Math.round((i / msgs.length) * 100)) + '%';
+        if (i >= msgs.length) {
+          clearInterval(iv);
+          setTimeout(function() {
+            location.href = 'login.html';
+          }, 400);
+        }
+      }, 380);
+    })();
   </script>
 </body>
 </html>

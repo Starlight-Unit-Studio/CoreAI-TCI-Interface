@@ -402,10 +402,10 @@ const EXPECT = [
   ['Möglicherweise zu wenig RAM für diese Einstellung (verfügbar etwa 12,5 GB). Nichts wird gesperrt; im Zweifel ein kleineres Fenster wählen.',
     'Possibly too little RAM for this setting (about 12.5 GB available). Nothing is blocked; if in doubt, choose a smaller window.'],
   ['Bis zu 1.000 Nachrichten pro Tag', 'Up to 1,000 messages a day'],
-  ['Mo., 07.12.2026: Woche: 12.400 Tokens', 'Mon, 07.12.2026: week: 12,400 tokens'],
+  ['Mo., 07.12.2026: Woche: 12.400 Tokens', 'Mon, 07/12/2026: week: 12,400 tokens'],
   ['1,2 Mio.', '1.2 m'],
-  ['So., 06.12.2026: 1 Nachrichten', 'Sun, 06.12.2026: 1 message'],
-  ['Sa., 05.12.2026: bis hier: 1 Tokens', 'Sat, 05.12.2026: so far: 1 token'],
+  ['So., 06.12.2026: 1 Nachrichten', 'Sun, 06/12/2026: 1 message'],
+  ['Sa., 05.12.2026: bis hier: 1 Tokens', 'Sat, 05/12/2026: so far: 1 token'],
   ['1 Bilder · 1 Dateien', '1 image · 1 file'],
   ['44 Bilder · 9 Dateien', '44 images · 9 files'],
   // Plans.
@@ -418,16 +418,16 @@ const EXPECT = [
   ['Auf diesem Server gerade für alle aus: Websuche, Bilderstellung.', 'Off for everyone on this server right now: web search and image creation.'],
   // Profile, memory, devices.
   ['@lena · Nutzer · dabei seit Dezember 2026', '@lena · User · member since December 2026'],
-  ['PERSÖNLICH // REL.5 // 21.11.2026', 'PERSONAL // REL.5 // 21.11.2026'],
+  ['PERSÖNLICH // REL.5 // 21.11.2026', 'PERSONAL // REL.5 // 21/11/2026'],
   ['AUS DEM ARCHIVIERTEN CHAT', 'FROM THE ARCHIVED CHAT'],
-  ['ZULETZT AKTIV: 07.12.2026, 08:00:00 // LÄUFT AB: 06.01.2027, 08:00:00', 'LAST ACTIVE: 07.12.2026, 08:00:00 // EXPIRES: 06.01.2027, 08:00:00'],
+  ['ZULETZT AKTIV: 07.12.2026, 08:00:00 // LÄUFT AB: 06.01.2027, 08:00:00', 'LAST ACTIVE: 07/12/2026, 08:00:00 // EXPIRES: 06/01/2027, 08:00:00'],
   ['Unbekanntes Geraet / Firefox', 'Unknown device / Firefox'],
   ['TEST AN 1 GERÄT GESENDET', 'TEST SENT TO 1 DEVICE'],
   ['Verfügbare Aufwandsstufen für deinen Core. Denken aus im Chat hat immer Vorrang. Es werden keine unbekannten Stufen an Ollama gesendet.',
     'Available effort levels for your Core. Thinking off in the chat always comes first. No unknown levels are sent to Ollama.'],
   // The note on the interface language (0.8.88; 0.8.92 with Admin Core).
-  ['Die Auswahl wirkt sofort und bleibt in diesem Browser gespeichert. Englisch gilt für die Chatseite, alle Einstellungen und den Admin Core; weitere Seiten folgen. Maras Antwortsprache bleibt separat.',
-    'The choice takes effect at once and is saved in this browser. English covers the chat page, all of Settings and Admin Core; more pages follow. Mara\'s answer language stays separate.'],
+  ['Die Auswahl wirkt sofort und bleibt in diesem Browser gespeichert. Englisch gilt für alle Seiten der Oberfläche; Benachrichtigungen und E-Mails vom Server folgen. Maras Antwortsprache bleibt separat.',
+    'The choice takes effect at once and is saved in this browser. English covers every page of the interface; notifications and emails from the server follow. Mara\'s answer language stays separate.'],
   ['Hauptsprache für die Antworten deiner CoreAI und das Vorlesen. Schreibst du in einer anderen Sprache, antwortet deine CoreAI in dieser. Die Sprache der Knöpfe und Menüs wählst du unter Allgemein.',
     'Main language for your CoreAI\'s answers and for reading aloud. If you write in another language, your CoreAI answers in that one. You choose the language of buttons and menus under General.']
 ];

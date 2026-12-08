@@ -1046,8 +1046,8 @@
     // Settings > General > Language.
     'Automatisch erkennen': 'Detect automatically',
     'Deutsch': 'German',
-    'Die Auswahl wirkt sofort und bleibt in diesem Browser gespeichert. Englisch gilt für die Chatseite, alle Einstellungen und den Admin Core; weitere Seiten folgen. Maras Antwortsprache bleibt separat.':
-      'The choice takes effect at once and is saved in this browser. English covers the chat page, all of Settings and Admin Core; more pages follow. Mara\'s answer language stays separate.',
+    'Die Auswahl wirkt sofort und bleibt in diesem Browser gespeichert. Englisch gilt für alle Seiten der Oberfläche; Benachrichtigungen und E-Mails vom Server folgen. Maras Antwortsprache bleibt separat.':
+      'The choice takes effect at once and is saved in this browser. English covers every page of the interface; notifications and emails from the server follow. Mara\'s answer language stays separate.',
     // 0.8.83: the work steps (js/coreui-work-events.js). Step titles come from the server and stay
     // stored in German; they are translated where they are shown. Mara's own notes, page titles,
     // file names and the technical values in the details are never translated.
@@ -3994,6 +3994,69 @@
     'Schlüssel gespeichert. VERBINDUNG PRÜFEN testet ihn mit einer echten Suche.': 'Key saved. CHECK CONNECTION tests it with a real search.',
     'Bitte zuerst speichern. Die Prüfung nutzt den gespeicherten Schlüssel.': 'Please save first. The check uses the saved key.',
     'Entfernt und ausgeschaltet.': 'Removed and switched off.',
+    // Sign-in, start and protocols pages (0.8.93): login.html with js/coreui-login-security.js, index.html and
+    // protocols.html. Mara's greeting on the sign-in page is chosen per language by js/coreui-login-stage.js.
+    // login.html
+    'So nennt dich deine CoreAI': 'What your CoreAI calls you',
+    'ZWEITER SCHRITT': 'SECOND STEP',
+    'CODE PER E-MAIL SENDEN': 'SEND CODE BY EMAIL',
+    'CODE PER E-MAIL': 'CODE BY EMAIL',
+    'WIEDERHERSTELLUNGSCODE': 'RECOVERY CODE',
+    'Die Sicherheitsprüfung fehlt. Bitte noch einmal versuchen.': 'The security check is missing. Please try again.',
+    'Die Sicherheitsprüfung ist fehlgeschlagen. Bitte noch einmal versuchen.': 'The security check failed. Please try again.',
+    'Die Sicherheitsprüfung ist abgelaufen. Bitte noch einmal versuchen.': 'The security check has expired. Please try again.',
+    'Die Sicherheitsprüfung wurde schon benutzt. Bitte noch einmal versuchen.': 'The security check has already been used. Please try again.',
+    'Die Sicherheitsprüfung ließ sich nicht lösen. Bitte Seite neu laden.': 'The security check could not be solved. Please reload the page.',
+    // The button while the browser solves the check ("SICHERHEITSPRÜFUNG …", "SICHERHEITSPRÜFUNG 42 %").
+    'SICHERHEITSPRÜFUNG': 'SECURITY CHECK',
+    'Bitte E-Mail und Passwort eingeben.': 'Please enter your email and password.',
+    'Passwort zu kurz (min. 8 Zeichen).': 'Password too short (at least 8 characters).',
+    'Die Passwörter stimmen nicht überein.': 'The passwords do not match.',
+    'ERSTELLE KONTO': 'CREATING ACCOUNT',
+    'Für diese E-Mail gibt es schon ein Konto. Bitte einloggen.': 'There is already an account for this email. Please sign in.',
+    'Die Registrierung ist gerade geschlossen.': 'Registration is closed right now.',
+    'Ungültige E-Mail-Adresse.': 'Invalid email address.',
+    'Zu viele Versuche. Bitte warten.': 'Too many attempts. Please wait.',
+    'Wartungsmodus: gerade keine neuen Konten.': 'Maintenance mode: no new accounts right now.',
+    'Verbindungsfehler. Server nicht erreichbar.': 'Connection error. Server not reachable.',
+    'STARTE GAST-ZUGANG': 'STARTING GUEST ACCESS',
+    'Der Gast-Zugang ist gerade geschlossen.': 'Guest access is closed right now.',
+    'Gerade sind sehr viele Gäste da. Bitte später noch einmal versuchen.': 'There are a lot of guests right now. Please try again later.',
+    'Die Gast-Nachrichten für dein Netzwerk sind für heute aufgebraucht.': 'The guest messages for your network are used up for today.',
+    'Der Gast-Zugang ist für heute ausgelastet.': 'Guest access is fully used for today.',
+    'Mit einem eigenen Konto geht es sofort weiter.': 'With your own account you can carry on at once.',
+    'Dieser Gast-Zugang ist gesperrt.': 'This guest access is blocked.',
+    'Wartungsmodus: gerade kein Gast-Zugang.': 'Maintenance mode: no guest access right now.',
+    'Für dieses Konto ist die erweiterte Kontosicherheit aktiv: Anmeldung nur mit Passkey oder Sicherheitsschlüssel.':
+      'Advanced account security is on for this account: sign-in only with a passkey or security key.',
+    'E-Mail oder Passwort falsch.': 'Wrong email or password.',
+    // js/coreui-login-security.js
+    'Gib den 6-stelligen Code aus deiner Authenticator-App ein.': 'Enter the 6-digit code from your authenticator app.',
+    'Wir schicken dir einen 6-stelligen Code per E-Mail.': 'We will send you a 6-digit code by email.',
+    'Gib einen deiner Wiederherstellungscodes ein (zum Beispiel abcde-fghjk). Jeder Code gilt einmal.':
+      'Enter one of your recovery codes (for example abcde-fghjk). Each code works once.',
+    'Der Code stimmt nicht.': 'The code is not correct.',
+    'Die Anmeldung ist abgelaufen. Bitte das Passwort noch einmal eingeben.': 'The sign-in has expired. Please enter the password again.',
+    'Bitte kurz warten, bevor ein neuer Code verschickt wird.': 'Please wait a moment before a new code is sent.',
+    'Der E-Mail-Code ist gerade nicht verfügbar.': 'The email code is not available right now.',
+    'Dieser Passkey gehört zu keinem Konto auf diesem Server.': 'This passkey belongs to no account on this server.',
+    'Der Passkey konnte nicht bestätigt werden.': 'The passkey could not be confirmed.',
+    'Passkeys sind auf diesem Server nicht eingerichtet.': 'Passkeys are not set up on this server.',
+    'Wartungsmodus: gerade keine Anmeldung.': 'Maintenance mode: no sign-in right now.',
+    'Bitte den Code eingeben.': 'Please enter the code.',
+    'PASSKEY WIRD GEPRÜFT': 'CHECKING PASSKEY',
+    'Die Anmeldung mit Passkey wurde abgebrochen.': 'Signing in with a passkey was cancelled.',
+    'Die Anmeldung mit Passkey hat nicht geklappt.': 'Signing in with a passkey did not work.',
+    // index.html: the start screen before the sign-in page.
+    'TERRA-NET VERBINDUNG': 'TERRA-NET CONNECTION',
+    'COREAI VERBINDEN': 'CONNECTING COREAI',
+    'SICHERHEITSPROTOKOLL AKTIV': 'SECURITY PROTOCOL ACTIVE',
+    // protocols.html
+    'EINSATZ-PROTOKOLLE': 'MISSION LOGS',
+    'LADE ARCHIV': 'LOADING ARCHIVE',
+    'KEINE PROTOKOLLE VORHANDEN.': 'NO LOGS YET.',
+    'VERBINDUNGSFEHLER.': 'CONNECTION ERROR.',
+    'SESSION-ID': 'SESSION ID',
     // @texts-end
   };
 
@@ -4024,6 +4087,24 @@
     Januar: 'January', Februar: 'February', 'März': 'March', April: 'April', Mai: 'May', Juni: 'June', Juli: 'July', August: 'August',
     September: 'September', Oktober: 'October', November: 'November', Dezember: 'December'};
   function deMonth(name) { return DE_MONTHS[name] || name; }
+  // 0.8.93: numeric dates the British way. "07.12.2026" and "8.12.2026" become "07/12/2026" and "08/12/2026";
+  // a year with two figures only when day and month have two ("07.12.26"), so a version such as "1.2.26" stays.
+  // Day 1 to 31 and month 1 to 12, so a figure such as "1.234.567" stays too. Times stay as they are (24 hours).
+  var DE_DATE = /(^|[^\d.])(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})(?!\.?\d)/g;
+  function enDates(text) {
+    return String(text).replace(DE_DATE, function (all, before, day, month, year) {
+      if (year.length === 2 && (day.length !== 2 || month.length !== 2)) return all;
+      if (Number(day) < 1 || Number(day) > 31 || Number(month) < 1 || Number(month) > 12) return all;
+      return before + (day.length === 1 ? '0' : '') + day + '/' + (month.length === 1 ? '0' : '') + month + '/' + year;
+    });
+  }
+  // A date on its own, with or without a time before or after it ("8.12.2026, 21:06:15", "14:32, 07.12.26").
+  var DATE_ONLY = /^(?:\d{1,2}:\d\d(?::\d\d)?, )?\d{1,2}\.\d{1,2}\.(?:\d{4}|\d{2})(?:, \d{1,2}:\d\d(?::\d\d)?)?$/;
+  function enDate(text) {
+    if (!DATE_ONLY.test(text)) return undefined;
+    var shown = enDates(text);
+    return shown !== text ? shown : undefined;
+  }
   // A value of the context window slider: "Core-Standard", "32.768 Tokens", "32K".
   function ctxWord(text) {
     if (text === 'Core-Standard') return 'Core default';
@@ -5033,6 +5114,20 @@
       if (rest === m[2] && !/^[A-Za-z0-9_.:\/-]+$/.test(m[2])) return undefined;
       return ADMIN_PREFIX[m[1]] + ': ' + rest;
     }],
+    // Sign-in page (0.8.93): when a guest may try again, how long a blocked account waits, tries left, the mail code.
+    [/^Wieder möglich ab (\d{1,2}:\d\d) Uhr\.$/, 'Possible again from $1.'],
+    [/^SICHERHEITSPRÜFUNG (\d{1,2}) %$/, 'SECURITY CHECK $1 %'],
+    [/^Zu viele falsche Passwörter für dieses Konto\. Bitte in (\d+) Minuten noch einmal versuchen\.$/, function (m) {
+      return 'Too many wrong passwords for this account. Please try again in ' + adminCount(m[1], 'minute', 'minutes') + '.';
+    }],
+    [/^Noch (\d+) Versuche?\.$/, function (m) { return adminCount(m[1], 'attempt', 'attempts') + ' left.'; }],
+    // The address the code went to stays as it is.
+    [/^Code an (.+) gesendet\. Er gilt 10 Minuten\.$/, function (m) {
+      return 'Code sent to ' + (m[1] === 'deine E-Mail-Adresse' ? 'your email address' : m[1]) + '. It is valid for 10 minutes.';
+    }],
+    // 0.8.93: a numeric date with a time and "Uhr" on its own ("07.12.2026, 09:15 Uhr", "09:15 Uhr").
+    [/^(\d{1,2}\.\d{1,2}\.(?:\d{4}|\d{2})(?:, \d{1,2}:\d\d)?) Uhr$/, function (m) { return enDates(m[1]); }],
+    [/^(\d{1,2}:\d\d) Uhr$/, '$1'],
     // @patterns-end
     // Last: a count in brackets and parts joined by " · ", each part on its own.
     // 0.8.83: not across sentences or parts joined by " · " ("Projektdateien · 2 von 3 fertig").
@@ -5060,7 +5155,8 @@
 
   var locales = root.CoreUIUiLocales = root.CoreUIUiLocales || {};
   // 0.8.88: a figure on its own, in an element with data-ui-context="number" ("4.321" becomes "4,321").
-  var locale = {name: 'English', texts: texts, patterns: patterns, number: enDigits};
+  // 0.8.93: numeric dates on their own (date) and inside a translated text (dates) the British way.
+  var locale = {name: 'English', texts: texts, patterns: patterns, number: enDigits, date: enDate, dates: enDates};
   if (root.CoreUIUiLanguage && typeof root.CoreUIUiLanguage.register === 'function') root.CoreUIUiLanguage.register('en', locale);
   else locales.en = locale;
 })(typeof window !== 'undefined' ? window : this);

@@ -222,3 +222,5 @@ jobs:
       - run: node scripts/ui-language-settings2-ui-selftest.cjs
       - run: node scripts/ui-language-admin-selftest.cjs
       - run: node scripts/ui-language-admin-ui-selftest.cjs
+      - run: node scripts/ui-language-login-selftest.cjs
+      - run: node scripts/ui-language-login-ui-selftest.cjs

@@ -272,12 +272,12 @@ const api = {
       && /Researcher/.test(document.getElementById('view-admin-betrieb').textContent) && !document.getElementById('imageAbCard').hidden);
     await settle();
     const ops = await check('admin-betrieb', [
-      'Run of 05.12.2026, 10:15: 1 of 2 images created, 1 error (see report.md).', '8 steps, 16 threads', '1,234 s in total, steps 1,100 s', '7.8 GB',
-      'No image: out_of_memory', 'Run of 04.12.2026, 15:30: 1 of 2 voices spoke, samples with 4 CPU cores, 1 error (see report.md).', '0.21', '1.2 s', '1,912 MB',
+      'Run of 05/12/2026, 10:15: 1 of 2 images created, 1 error (see report.md).', '8 steps, 16 threads', '1,234 s in total, steps 1,100 s', '7.8 GB',
+      'No image: out_of_memory', 'Run of 04/12/2026, 15:30: 1 of 2 voices spoke, samples with 4 CPU cores, 1 error (see report.md).', '0.21', '1.2 s', '1,912 MB',
       'Sentence 1 missing', 'Off. All accounts use their local Cores. Still missing to switch it on: base URL missing, API key missing (paste it in the API KEY field), '
         + 'no external Core on offer yet (LOAD CORES FROM THE PROVIDER or add one by hand).',
-      'Active: 1,204 of 900 requests in the last 31 days. Tavily plan Researcher, usage according to Tavily 1,204 of 2,000, no pay-as-you-go (checked on 07.12.2026, 09:15).',
-      'Not set up. Without a key CoreAI never asks Ollama web search.', 'Set up: smtp.example.com:587, STARTTLS, signing in as coreai@example.com. Saved on 09.11.2026, 10:30.',
+      'Active: 1,204 of 900 requests in the last 31 days. Tavily plan Researcher, usage according to Tavily 1,204 of 2,000, no pay-as-you-go (checked on 07/12/2026, 09:15).',
+      'Not set up. Without a key CoreAI never asks Ollama web search.', 'Set up: smtp.example.com:587, STARTTLS, signing in as coreai@example.com. Saved on 09/11/2026, 10:30.',
       'Image created successfully and PNG checked · Run time: 62.3 s · RAM peak: 9.4 GiB', 'Ready. The data is moved to a private archive, not deleted.',
       'TYPE COREAI ENTFERNEN TO CONFIRM'],
       [GREETING, 'Z-Image-Turbo (6B, Q8_0)', 'Kerstin', 'Begrüßung:', 'Hallo, ich bin Mara. Schön, dass du da bist.']);
@@ -328,6 +328,6 @@ const api = {
     await browser.close();
   }
   console.log('CoreAI Admin Core in English in a browser: overview, users with settings, access and deleting, access and protection, operation with the '
-    + 'samples, the fallback search, email, the A/B test and removing CoreAI, Memory, Lore, Protokoll and Audit in English, German figures the '
+    + 'samples, the fallback search, email, the A/B test and removing CoreAI, memory, lore, log and audit in English, German figures the '
     + 'English way, what people wrote and what a test run recorded kept, the confirmation phrase German, German again OK');
 })().catch(error => { console.error('CoreAI Admin Core in English FAIL: ' + (error && error.stack || error)); process.exit(1); });

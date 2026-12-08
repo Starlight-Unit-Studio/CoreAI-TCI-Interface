@@ -259,7 +259,8 @@ function server() {
     await settle();
     shown = await english('#updateCard', '', 'the CoreAI Update card');
     has(shown, ['OWNER ONLY', 'CoreAI Update', 'INSTALLED', 'ON MAIN', 'AUTOMATIC UPDATES', 'CHECK NOW', 'OPEN UPDATE WINDOW'], 'the card');
-    assert.ok(shown.some(text => /^New version 0\.8\.85 available\. Last checked: [\d.]+, [\d:]+\.$/.test(text)), 'the card state in English');
+    // 0.8.93: the date of the last check the British way ("08/12/26, 09:00").
+    assert.ok(shown.some(text => /^New version 0\.8\.85 available\. Last checked: \d\d\/\d\d\/\d\d, \d\d:\d\d\.$/.test(text)), 'the card state in English');
     assert.ok(shown.some(text => /^“Later” is on: the automatic start and the reminder window stay paused for about 25 more minutes\. Updating manually is possible\.$/.test(text)),
       'the paused hint in English: ' + JSON.stringify(shown));
 
@@ -273,7 +274,7 @@ function server() {
     has(shown, ['Update failed', 'Retry', 'Preflight failed: 2 checks red.'], 'the failed update window');
     assert.ok(!shown.includes('Redo'), 'no Redo in the update window');
     shown = await english('#updateCard', '', 'the card after a failed update');
-    assert.ok(shown.some(text => /^Last update failed: Preflight failed: 2 checks red\. Last checked: [\d.]+, [\d:]+\.$/.test(text)),
+    assert.ok(shown.some(text => /^Last update failed: Preflight failed: 2 checks red\. Last checked: \d\d\/\d\d\/\d\d, \d\d:\d\d\.$/.test(text)),
       'the host\'s English message kept in the card');
     has(shown, ['Off by default. When on, CoreAI installs new GitHub merges after the regular check. For that the database is backed up and services are restarted.'],
       'the card');
@@ -313,7 +314,7 @@ function server() {
       'Ollama 0.11.2 is too old for the optional online features (from 0.12.0). Please update Ollama on the server.'], 'Manage Cores');
     assert.ok(shown.some(text => /^Note: gemma4:e2b is only a second name for gemma4:e4b\. An update downloads the real e2b \(about 7\.5 GB\)\.$/.test(text)),
       'the second name note in English: ' + JSON.stringify(shown.filter(text => /gemma4:e2b/.test(text))));
-    assert.ok(shown.some(text => /^Last checked: [\d.]+, [\d:]+\. Next auto-update from [\d.]+, [\d:]+\. An update checks Core Schnell, Core Normal\.$/.test(text)),
+    assert.ok(shown.some(text => /^Last checked: \d\d\/\d\d\/\d{4}, \d\d:\d\d\. Next auto-update from \d\d\/\d\d\/\d{4}, \d\d:\d\d\. An update checks Core Schnell, Core Normal\.$/.test(text)),
       'the update plan in English: ' + JSON.stringify(shown));
     srv.install = null;
 
