@@ -4213,6 +4213,48 @@
     return 'Das kam nicht an. Bitte versuche es noch einmal.';
   }
 
+  // 0.8.94: Mara's browser changes things on a website only with the person's say. The server keeps
+  // every answer (api/console_browse_write.php); a confirmation counts once, for exactly what the
+  // card shows, and is sealed for the browser of this pause.
+  var BROWSE_WRITE_VERBS = {submit: 'Absenden', publish: 'Veröffentlichen', send: 'Senden', save: 'Speichern',
+    'delete': 'Löschen', upload: 'Hochladen', accept: 'Zustimmen'};
+  var BROWSE_WRITE_ARM_MS = 1000;
+
+  function browseWriteTitle(wait) {
+    var host = String((wait && wait.host) || '') || 'dieser Seite';
+    if (!wait || wait.kind !== 'write_commit') return 'Änderungen auf ' + host + ' erlauben?';
+    return (BROWSE_WRITE_VERBS[wait.action] || 'Ausführen') + ' auf ' + host + '?';
+  }
+
+  function browseWriteError(error) {
+    var code = String((error && error.message) || '');
+    if (code === 'browse_write_not_waiting' || code === 'browse_job_not_found') return 'Diese Anfrage ist schon vorbei.';
+    if (code === 'browse_write_expired') return 'Diese Anfrage ist abgelaufen. Nichts wurde ausgeführt.';
+    if (code === 'browse_write_site_gone') return 'Die Erlaubnis für diese Seite ist vorbei. Nichts wurde ausgeführt.';
+    if (code === 'browse_write_not_allowed') return 'Dieser Auftrag darf nichts ändern.';
+    if (code === 'browse_handoff_unavailable' || code === 'browse_write_migration_required') {
+      return 'Die sichere Übergabe ist gerade nicht verfügbar. Nichts wurde ausgeführt.';
+    }
+    return browseInputError(error);
+  }
+
+  function postBrowseWrite(jobId, sessionId, seq, body) {
+    var payload = {session_id: String(sessionId || ''), job_id: jobId | 0, seq: seq | 0};
+    Object.keys(body || {}).forEach(function (key) { payload[key] = body[key]; });
+    return fetch(API_BASE + '/console_browse_write.php', {
+      method: 'POST',
+      credentials: 'include',
+      cache: 'no-store',
+      headers: {'Content-Type': 'application/json', 'X-CoreUI-CSRF': state.csrfToken},
+      body: JSON.stringify(payload)
+    }).then(function (response) {
+      return response.json().catch(function () { return {}; }).then(function (data) {
+        if (!response.ok || !data || !data.ok) throw new Error((data && data.error) || ('HTTP ' + response.status));
+        return data;
+      });
+    });
+  }
+
   // 0.8.57: Antworten des Passwortmanagers auf der Anmeldekarte.
   function browsePwmError(error, host) {
     var code = String((error && error.message) || '');
@@ -4291,6 +4333,8 @@
     var loginBox, loginForm, loginFields, loginSite, loginTitle, loginNote, loginState, loginGo, loginSelf, loginSkip;
     var veil, veilText, steerBar, steerForm, steerText, steerSkip, steerDone, steerState;
     var loginKeep, loginRemember, loginPwm, loginOwn, loginOwnText, steerKeep, steerRemember, steerCode;
+    var writeBox, writeTitle, writePage, writeText, writeTarget, writeLabel, writeFields, writeYes, writeNo, writeStop;
+    var writeArmed = 0;       // 0.8.94: a confirmation counts only after the card was visible a moment
     // 0.5.79: kompakt im Chat, auf Wunsch gross. 0.8.55: gross heisst ueber dem Chat (wie in der
     // Vorlage). Die Karte selbst wandert in die Ebene und danach an ihren Platz zurueck, so bleiben
     // Stream, Bilder und Cursor dieselben.
@@ -4403,6 +4447,21 @@
       steerKeep       = panel.querySelector('.browse-steer-keep');
       steerRemember   = panel.querySelector('.browse-steer-remember');
       steerCode       = panel.querySelector('.browse-steer-code');
+      writeBox        = panel.querySelector('.browse-live-write');
+      writeTitle      = panel.querySelector('.browse-write-title');
+      writePage       = panel.querySelector('.browse-write-page');
+      writeText       = panel.querySelector('.browse-write-text');
+      writeTarget     = panel.querySelector('.browse-write-target');
+      writeLabel      = panel.querySelector('.browse-write-label');
+      writeFields     = panel.querySelector('.browse-write-fields');
+      writeYes        = panel.querySelector('.browse-write-yes');
+      writeNo         = panel.querySelector('.browse-write-no');
+      writeStop       = panel.querySelector('.browse-write-stop');
+      if (writeYes) writeYes.addEventListener('click', function () {
+        decideWrite(waitNow && waitNow.kind === 'write_commit' ? 'confirm' : 'allow');
+      });
+      if (writeNo) writeNo.addEventListener('click', function () { decideWrite('deny'); });
+      if (writeStop) writeStop.addEventListener('click', function () { decideWrite('stop'); });
       if (sizeButton) sizeButton.addEventListener('click', function (event) {
         if (event && event.stopPropagation) event.stopPropagation();
         setExpanded(!panel.classList.contains('expanded'));
@@ -4537,7 +4596,9 @@
       panel.classList.toggle('person-busy', personBusy);
       Array.prototype.forEach.call(panel.querySelectorAll(
         '.browse-live-login button, .browse-live-login input, .browse-live-veil button, .browse-live-steer button, .browse-live-steer input'
+        + ', .browse-live-write button'
       ), function (el) { el.disabled = personBusy; });
+      if (!personBusy && writeYes && Date.now() < writeArmed) writeYes.disabled = true;
     }
 
     // Klicks, Tasten, Text und Scrollen, waehrend die Person steuert. Eine abgelaufene Pause meldet
@@ -4559,6 +4620,91 @@
         setPersonBusy(false);
         showPersonState(browseInputError(error), true);
       });
+    }
+
+    // 0.8.94: the write card. Site, page, button and field contents come from the page: text, never
+    // markup, and never translated.
+    function clearWrite() {
+      writeArmed = 0;
+      if (writeFields) { writeFields.textContent = ''; writeFields.hidden = true; }
+      if (writeLabel) writeLabel.textContent = '';
+      if (writeTarget) writeTarget.hidden = true;
+    }
+
+    function fillWrite(d) {
+      clearWrite();
+      var commit = d.kind === 'write_commit';
+      var host = String(d.host || '');
+      if (writeTitle) writeTitle.textContent = browseWriteTitle(d);
+      if (writePage) writePage.textContent = String(d.page || d.origin || '');
+      if (writeText) {
+        writeText.textContent = commit
+          ? assistant + ' führt das genau einmal aus, nur mit diesem Inhalt.'
+          : assistant + ' möchte auf ' + (host || 'dieser Seite') + ' Felder ausfüllen und Auswahlen treffen. Was andere sehen'
+            + ' (Absenden, Veröffentlichen, Löschen), bestätigst du jedes Mal einzeln. Die Erlaubnis gilt nur für diese Seite'
+            + ' und höchstens 30 Minuten.';
+      }
+      if (writeTarget && writeLabel && commit && d.label) {
+        writeLabel.textContent = String(d.label);
+        writeTarget.hidden = false;
+      }
+      var fields = commit && Array.isArray(d.fields) ? d.fields : [];
+      if (writeFields && fields.length) {
+        fields.forEach(function (field) {
+          var item = document.createElement('li');
+          var said = document.createElement('span');
+          said.setAttribute('data-no-translate', '');
+          var name = document.createElement('strong');
+          name.textContent = String(field.label || '') || '·';
+          var value = document.createElement('span');
+          value.className = 'browse-write-value';
+          var preview = String(field.preview || '');
+          value.textContent = preview || '(leer)';
+          said.appendChild(name);
+          said.appendChild(value);
+          item.appendChild(said);
+          var length = Number(field.length) || 0;
+          if (length > preview.length) {
+            var more = document.createElement('small');
+            more.textContent = length + ' Zeichen insgesamt';
+            item.appendChild(more);
+          }
+          writeFields.appendChild(item);
+        });
+        writeFields.hidden = false;
+      }
+      if (writeYes) writeYes.textContent = commit ? (BROWSE_WRITE_VERBS[d.action] || 'Ausführen') : 'Erlauben';
+      if (writeNo) writeNo.textContent = commit ? 'Nicht ausführen' : 'Nicht erlauben';
+      if (writeStop) writeStop.hidden = !commit;
+      // A double click on the site card must not land on the confirmation that appears in its place.
+      writeArmed = Date.now() + BROWSE_WRITE_ARM_MS;
+      if (writeYes) {
+        writeYes.disabled = true;
+        var seq = Number(d.seq) || 0;
+        setTimeout(function () {
+          if (waitNow && Number(waitNow.seq) === seq && !personBusy && writeYes) writeYes.disabled = false;
+        }, BROWSE_WRITE_ARM_MS + 20);
+      }
+    }
+
+    function decideWrite(decision) {
+      var d = waitNow;
+      if (!d || personBusy || (d.kind !== 'write_site' && d.kind !== 'write_commit')) return;
+      if ((decision === 'allow' || decision === 'confirm') && Date.now() < writeArmed) return;
+      var busy = {
+        allow: 'Erlaubt. ' + assistant + ' bereitet die Änderungen vor …',
+        confirm: 'Bestätigt. ' + assistant + ' führt es genau einmal aus …',
+        stop: 'Schreiben beendet. ' + assistant + ' ändert in diesem Auftrag nichts mehr …'
+      }[decision] || (d.kind === 'write_commit'
+        ? 'Nicht ausgeführt. ' + assistant + ' macht ohne diese Änderung weiter …'
+        : 'Nicht erlaubt. ' + assistant + ' ändert hier nichts …');
+      setPersonBusy(true);
+      showPersonState(busy, false);
+      postBrowseWrite(jobId, sessionId, Number(d.seq) || 0, {write_id: Number(d.write_id) || 0, decision: decision})
+        .catch(function (error) {
+          setPersonBusy(false);
+          showPersonState(browseWriteError(error), true);
+        });
     }
 
     function clearLogin() {
@@ -4794,7 +4940,16 @@
       if (!d) return;
       panel.classList.add('person');
       panel.classList.toggle('steering', steering);
-      if (head) head.textContent = steering ? 'DU STEUERST' : d.kind === 'login' ? 'ANMELDUNG' : 'AKTION';
+      var write = d.kind === 'write_site' || d.kind === 'write_commit';
+      if (head) {
+        head.textContent = steering ? 'DU STEUERST' : d.kind === 'login' ? 'ANMELDUNG'
+          : d.kind === 'write_site' ? 'ERLAUBNIS' : d.kind === 'write_commit' ? 'BESTÄTIGUNG' : 'AKTION';
+      }
+      if (writeBox) {
+        if (write && (fresh || writeBox.hidden)) fillWrite(d);
+        if (!write) clearWrite();
+        writeBox.hidden = !write;
+      }
       var login = d.kind === 'login' && !steering;
       if (loginBox) {
         if (login && (fresh || loginBox.hidden)) fillLogin(d);
@@ -4857,6 +5012,8 @@
       closePwm();
       if (loginOwn) loginOwn.hidden = true;
       if (loginBox) loginBox.hidden = true;
+      clearWrite();
+      if (writeBox) writeBox.hidden = true;
       if (veil) veil.hidden = true;
       if (steerBar) steerBar.hidden = true;
       if (steerText) steerText.value = '';
@@ -5316,6 +5473,24 @@
       +   '</div>'
       +   BROWSE_PWM_BOX
       +   '<p class="browse-person-state browse-login-state" role="status" hidden></p>'
+      + '</section>'
+      // 0.8.94: Mara asks before she changes anything on a site, and before every action others see.
+      + '<section class="browse-live-write" aria-label="Änderung im Browser" hidden>'
+      +   '<div class="browse-write-head">'
+      +     '<span class="browse-write-mark" aria-hidden="true">◇</span>'
+      +     '<span class="browse-write-heading"><strong class="browse-write-title"></strong>'
+      +       '<small class="browse-write-page" data-no-translate></small></span>'
+      +     '<span class="browse-wait-time"></span>'
+      +   '</div>'
+      +   '<p class="browse-write-text"></p>'
+      +   '<p class="browse-write-target" hidden><span>Knopf</span> <strong class="browse-write-label" data-no-translate></strong></p>'
+      +   '<ul class="browse-write-fields" hidden></ul>'
+      +   '<div class="browse-write-actions">'
+      +     '<button type="button" class="browse-write-yes">Erlauben</button>'
+      +     '<button type="button" class="browse-write-no">Nicht erlauben</button>'
+      +     '<button type="button" class="browse-write-stop" hidden>Schreiben beenden</button>'
+      +   '</div>'
+      +   '<p class="browse-person-state browse-write-state" role="status" hidden></p>'
       + '</section>'
       + '<section class="browse-live-steer" aria-label="Browser steuern" hidden>'
       +   '<p class="browse-steer-hint"><strong>Du steuerst den Browser.</strong> <span class="browse-steer-note"></span></p>'

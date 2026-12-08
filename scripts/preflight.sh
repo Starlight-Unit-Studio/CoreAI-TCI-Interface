@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.93: sign-in, start and protocols pages in English, numeric dates the British way.
+# CoreAI: TCI Interface 0.8.94: permission before Mara's browser changes things on a website (prepared, not yet reachable).
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -426,6 +426,7 @@ UI_FILES=(
   database/migrations/063_context_snapshots.sql
   database/migrations/064_task_goals.sql
   database/migrations/065_task_jobs.sql
+  database/migrations/066_browse_write.sql
   api/console_task_journal.php
   scripts/task-journal-selftest.php
   scripts/task-goals-selftest.php
@@ -664,6 +665,9 @@ UI_FILES=(
   scripts/browse-input-selftest.php
   scripts/browse-sessions-selftest.py
   scripts/browse-logins-selftest.php
+  scripts/browse-write-selftest.py
+  scripts/browse-write-selftest.php
+  scripts/browse-write-ui-selftest.cjs
   scripts/web-search-selftest.php
   scripts/progressive-web-search-selftest.php
   scripts/web-search-fallback-selftest.php
@@ -688,6 +692,9 @@ UI_FILES=(
   api/browse_sessions.php
   api/browse_pwm.php
   api/console_browse_pwm.php
+  api/browse_write.php
+  api/console_browse_write.php
+  tools/coreai_browse_write.py
   api/browse_logins.php
   js/coreui-browser-logins.js
   api/core_install.php
@@ -893,6 +900,19 @@ if browse_sessions_rules="$(COREAI_BROWSE_LIVE=0 python3 "$PROJECT_ROOT/scripts/
   fi
 else
   fail "Saved browser sign-in rules self-test failed: $(printf '%s\n' "$browse_sessions_rules" | tail -n 3)"
+fi
+
+# 0.8.94: Mara changes things in the browser only with permission. Actions, fingerprint, write card,
+# answers and the write gate (site asked once, every commit confirmed once, nothing sent twice).
+browse_write_rules=''
+if browse_write_rules="$(COREAI_BROWSE_LIVE=0 python3 "$PROJECT_ROOT/scripts/browse-write-selftest.py" 2>&1)"; then
+  if printf '%s' "$browse_write_rules" | grep -q 'skipped here'; then
+    warn 'Browser write rules checked; the write gate skipped on this host (Python package cryptography missing); the browser worker test runs it.'
+  else
+    ok 'Browser write gate: site permission, single-use confirmation, same content only, no second submission and a log without values verified.'
+  fi
+else
+  fail "Browser write gate self-test failed: $(printf '%s\n' "$browse_write_rules" | tail -n 3)"
 fi
 
 # 0.7.77 (P10 B): project runs in the worker; with Docker and the sandbox image real runs in the sandbox.
@@ -2294,6 +2314,15 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     fail "Browser handoff endpoint self-test: $(printf '%s\n' "$browse_input_test" | tail -n 3)"
   fi
 
+  # 0.8.94: write permission endpoint. Own job and chat, write jobs only, current card, single-use
+  # confirmation code (only its hash stored), revocation and a log without values.
+  browse_write_test=''
+  if browse_write_test="$(compose exec -T php php scripts/browse-write-selftest.php 2>&1)"; then
+    ok 'Browser write endpoint: method, CSRF, owner, chat, Playwright permission, write jobs only, current card, single-use code (hash only), stop and a log without values verified.'
+  else
+    fail "Browser write endpoint self-test: $(printf '%s\n' "$browse_write_test" | tail -n 3)"
+  fi
+
   # 0.8.57: Settings > Passwords and the password managers on the sign-in card, with stand-in managers.
   browse_logins_test=''
   if browse_logins_test="$(compose exec -T php php scripts/browse-logins-selftest.php 2>&1)"; then
@@ -2378,6 +2407,12 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
       ok 'Saved sign-ins (real Chromium run): kept only on request, loaded on the next task, sign-in service along, guests and revoked sign-ins excluded.'
     else
       fail "Saved sign-ins live test: $(printf '%s\n' "$browse_sessions_live" | tail -n 3)"
+    fi
+    browse_write_live=''
+    if browse_write_live="$(compose exec -T -e COREAI_BROWSE_LIVE=1 browse python3 scripts/browse-write-selftest.py 2>&1)"; then
+      ok 'Browser write gate (browser worker container): site permission, single-use confirmation, no second submission and a log without values.'
+    else
+      fail "Browser write gate live test: $(printf '%s\n' "$browse_write_live" | tail -n 3)"
     fi
     web_providers_worker=''
     if web_providers_worker="$(compose exec -T -e COREAI_BROWSE_LIVE=1 browse python3 scripts/web-search-providers-selftest.py 2>&1)"; then
@@ -2615,6 +2650,18 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
       fi
     else
       warn 'Browser takeover: UI test skipped (Playwright for Node.js is not installed).'
+    fi
+    # 0.8.94: the write cards (permission for the site, confirmation of each submission).
+    if node -e "require('playwright')" >/dev/null 2>&1; then
+      browse_write_ui=''
+      if browse_write_ui="$(node "$PROJECT_ROOT/scripts/browse-write-ui-selftest.cjs" 2>&1)"; then
+        ok 'Browser write cards: site permission and confirmation with the exact content, no confirmation by a double click, stop, German and English, day/night and phone verified.'
+      else
+        fail 'Browser write cards: UI test failed.'
+        printf '%s\n' "$browse_write_ui" | tail -n 5 >&2
+      fi
+    else
+      warn 'Browser write cards: UI test skipped (Playwright for Node.js is not installed).'
     fi
     # 0.8.57: Settings > Passwörter (saved sign-ins of Mara's browser, password managers).
     if node -e "require('playwright')" >/dev/null 2>&1; then

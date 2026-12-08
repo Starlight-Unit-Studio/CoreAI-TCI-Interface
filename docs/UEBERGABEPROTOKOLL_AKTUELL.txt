@@ -1,3 +1,46 @@
+COREAI: TCI INTERFACE // PERMISSION BEFORE MARA'S BROWSER CHANGES THINGS ON A WEBSITE (PREPARED) // 08.12.2026
+Source version: 0.8.94; base main: 0.8.93 (d55aecb2, PR #468).
+Main chronology: #464 = 0.8.89, #465 = 0.8.90, #466 = 0.8.91, #467 = 0.8.92, #468 = 0.8.93.
+
+Operator decision 08.12.2026: English is done (0.8.85 to 0.8.93). Now issue #25 (browser plan) in three parts; the operator commissioned part 1 ("ok ja fang mit teil 1 an"), which includes migration 066. Then leaving beta, language packs (#49) last.
+
+Part 1 (this release): server-side write permission bound to account, job and origin; a fresh single-use confirmation before every final action; a redacted log; revocation when the origin changes; no duplicate submission after a timeout, an error or a restart. Prepared and not reachable: nothing sets stu_ember_browse_jobs.write_scope yet, so WriteGate.enabled() is false for every job and the worker behaves as in 0.8.93.
+Part 2 (next): set write_scope='write' when the person chooses a changing task in the composer (the choice, the server check of Research permission, the job insert), and let the worker's type/select/check/click actions use the gate: draft_ok(url) before typing on a site, site(url, title) to ask, left_origin(url) after every navigation, classify(label, kind, info) for each click/submit, commit(url, action, label, fields, perform, reread, title) for every commit. Uploads come with part 2.
+Part 3: the acceptance cases on real sites (forum reply, a draft saved, a delete refused, a payment refused, a timeout without a second submission).
+
+Data (migration 066, idempotent):
+- stu_ember_browse_jobs.write_scope VARCHAR(16) NULL ('write' only; NULL for every research job).
+- stu_ember_browse_writes: kind 'site' (asked -> granted / denied / revoked / expired) and 'commit' (asked -> confirmed / denied / revoked / expired; confirmed -> running -> done / failed / unclear). run_key (the worker run), wait_seq (the pause it belongs to), action, label, page (no query string), fields_json (label, length, SHA-256 per field, never a value), fingerprint, reason, confirm_hash (SHA-256 of the one-time code), times.
+- stu_ember_browse_write_log: job, user, write id, origin, event, redacted detail. Never values, codes, passwords or query strings.
+- Deleted with the chat (api/console_session_store.php, errors 42S02 ignored before 066) and with the account (api/account_delete.php).
+
+PHP (api/browse_write.php, endpoint api/console_browse_write.php, allowlisted in both nginx templates):
+- Inputs: write_allow, write_deny, write_stop as {"id": n} (stop may carry id 0 = everything), write_confirm sealed {"id","code"} for the pause key (coreui_browse_handoff_seal).
+- Checks: POST + CSRF, signed in, Research (Playwright) of the account, own job in a console chat of the same session, job running, write_scope 'write', the current pause (wait_seq, not expired), the request is the one the card shows, the decision fits the kind. Status map: 400 invalid decision, 403 not allowed, 404 not found, 409 not waiting / site gone / expired, 503 sealing unavailable (browse_handoff_unavailable), 500 browse_write_failed (class only, no message).
+- allow: granted for 1800 s. confirm: 32 random bytes, base64url (43 chars), confirm_hash = sha256, expires 120 s, code sealed and woken as input. stop: revokes every open request of the job and wakes a waiting worker (write_stop, id 0). GET ?job_id&session_id: the job's log.
+- api/console_browse_stream.php: wait kinds write_site / write_commit go out through coreui_browse_write_public (id, origin, host, page, action, label, fields with preview and length, seconds_left, seq).
+
+Python (tools/coreai_browse_write.py; worker wiring in tools/ember_browse_worker.py):
+- Pure: origin, page, redact (same results as PHP, checked by the test), classify -> read / draft / commit / forbidden (financial, sign-in, sign-up and cancel words, protected fields, login/payment/signup forms are forbidden; search forms are read; an unknown submit is commit 'submit'), fingerprint, stored_fields, card_info, parse_event.
+- WriteGate(conn, job, pause, run_key, ...): enabled, draft_ok, left_origin, site, commit. commit: refuses without a granted site (no_site), finds the same fingerprint running/done/unclear (duplicate), asks, waits for the sealed code, consumes it in one UPDATE confirmed -> running (hash, run_key, fingerprint, expires_at, and the site still granted for the same origin through a derived-table subquery, MariaDB-safe) and clears confirm_hash, re-reads the page (changed -> revoked page_changed), runs perform() once: "done"/"failed" as returned, anything else or an exception is "unclear". Returns done, failed, unclear, denied, stopped, expired, changed, duplicate, no_site or not_allowed.
+- WRITE_RUN_KEY per worker start; recover() at start (running -> unclear with a log line; asked/confirmed/granted of other runs -> expired); finish_job() at the end of each job. Both inside try blocks that log the class name only.
+- Constants: SITE_SECONDS 1800, CONFIRM_SECONDS 120, ASK_SECONDS 300, MAX_FIELDS 12, MAX_PREVIEW 300.
+
+UI (js/console-app.js in openBrowseWindow; css/console.css, css/coreui-theme.css, css/coreui-softglass.css):
+- section .browse-live-write under the preview: mark, title, page (data-no-translate), time left, text, target (Knopf + the page's button, data-no-translate), fields (label and preview as text in a data-no-translate span, "N Zeichen insgesamt" when longer), buttons yes / no / stop (stop only on the action card).
+- BROWSE_WRITE_ARM_MS = 1000: yes stays disabled and decideWrite ignores allow/confirm until the card was visible that long (a double click on the site card cannot confirm the action card).
+- POST body {session_id, job_id, seq, write_id, decision}; X-CoreUI-CSRF header. Busy and error texts per decision; endWait clears the card.
+- English in js/coreui-ui-lang-en.js: 17 texts, 10 patterns (3827 texts, 599 patterns).
+
+Tests:
+scripts/browse-write-selftest.php (new): pure rules; the real endpoint in child processes against SQLite (DATE_ADD/NOW translated), jobs 50 to 58, every refusal, allow, confirm (sealed code opened, hash only), site gone, deny, stop from the card and at any time, the log through GET, a database error through a SQLite trigger; wiring (both preflights, migration in the file lists).
+scripts/browse-write-selftest.py (new): rules, PHP parity, worker wiring; the gate with the real DbHandoff and a stand-in person acting on sleep ticks (needs cryptography; COREAI_BROWSE_LIVE=1 makes it required); a round trip through the real PHP endpoint when PHP with pdo_sqlite and sodium is there.
+scripts/browse-write-ui-selftest.cjs (new, Playwright): both cards, requests, the double click and a forced early click, refusals, stop, close, refresh, every verb, English, day/night x desktop/phone (overflow, 40 px buttons, contrast >= 4.5).
+scripts/ui-language-chat-selftest.cjs: the new built texts with examples.
+Registered: both preflights (file lists; offline Python check after saved sign-ins; PHP check before saved sign-ins; Playwright block after the takeover test, skip = warn in Compose, ok in Native; the Python test also in the browser worker), REQUIRED_TESTS, CI (own step after the free search fallbacks with cryptography; sodium named in setup-php; the UI test in operations-browser).
+Local verification: migration 066 and the gate's statements on MariaDB 10.11 (66 migrations, 066 twice); mutation checks listed in the CHANGELOG. Gates and the full run: see the PR. No assertion removed. No installer, Modelfile or Ollama change. Full host preflight pending.
+
+--- PREVIOUS STATE ---
 COREAI: TCI INTERFACE // SIGN-IN, START AND PROTOCOLS PAGES IN ENGLISH, NUMERIC DATES // 08.12.2026
 Source version: 0.8.93; base main: 0.8.92 (3794cc7, PR #467).
 Main chronology: #463 = 0.8.88, #464 = 0.8.89, #465 = 0.8.90, #466 = 0.8.91, #467 = 0.8.92.

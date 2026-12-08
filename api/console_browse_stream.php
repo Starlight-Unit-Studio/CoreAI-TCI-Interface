@@ -16,12 +16,16 @@ declare(strict_types=1);
 // 0.8.56: wait meldet, dass Mara auf die Person wartet (Anmeldekarte, "Aktion erforderlich",
 // Uebernahme), mit Seite, Feldnamen und Restzeit, nie mit einem Wert oder dem Schluessel. Waehrend
 // die Person steuert, fragt der Stream alle 350 ms, damit ihre Klicks schnell im Bild sind.
+//
+// 0.8.94: wait meldet auch die Schreibanfragen (write_site, write_commit) mit Seite, Knopf und
+// dem, was Mara in die Felder geschrieben hat (api/browse_write.php).
 // ─────────────────────────────────────────────────────────────────────────────
 
 define('STU_CHAT_LIB', 1);
 require __DIR__ . '/chat.php';
 require_once __DIR__ . '/browse_handoff.php';
 require_once __DIR__ . '/browse_sessions.php';
+require_once __DIR__ . '/browse_write.php';
 
 @ini_set('zlib.output_compression', '0');
 @ini_set('output_buffering', '0');
@@ -243,8 +247,14 @@ while (!connection_aborted() && (time() - $startTs) < $MAX_SECS) {
     $status = (string)($row['status'] ?? '');
     if ($status === 'running' && $withWait) {
       $kind = isset($row['wait_kind']) ? (string)$row['wait_kind'] : '';
-      $public = $kind !== '' ? coreui_browse_handoff_public($kind, (string)($row['wait_info'] ?? ''),
-        (int)($row['wait_seq'] ?? 0), (int)($row['wait_left'] ?? 0), $canRemember, $managerCount) : null;
+      // 0.8.94: a write request (site permission or one action others see) has its own card.
+      if (in_array($kind, COREUI_BROWSE_WRITE_WAIT_KINDS, true)) {
+        $public = coreui_browse_write_public($kind, (string)($row['wait_info'] ?? ''),
+          (int)($row['wait_seq'] ?? 0), (int)($row['wait_left'] ?? 0));
+      } else {
+        $public = $kind !== '' ? coreui_browse_handoff_public($kind, (string)($row['wait_info'] ?? ''),
+          (int)($row['wait_seq'] ?? 0), (int)($row['wait_left'] ?? 0), $canRemember, $managerCount) : null;
+      }
       $waitKind = $public['kind'] ?? null;
       $signature = $public ? $public['kind'] . '|' . $public['seq'] : '';
       // Bei jeder Aenderung und alle 15 s (Restzeit, haelt die Karte am Leben).

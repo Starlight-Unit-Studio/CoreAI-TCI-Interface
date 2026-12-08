@@ -425,6 +425,20 @@ function coreui_console_session_delete_tx(PDO $pdo, int $uid, string $sessionId,
   } catch (PDOException $e) {
     if ((string)$e->getCode() !== '42S02') throw $e;
   }
+  // 0.8.94: write requests and the write log of the chat's browser jobs (before migration 066 the
+  // tables do not exist).
+  foreach (['stu_ember_browse_writes', 'stu_ember_browse_write_log'] as $writeTable) {
+    try {
+      $stWrites = $pdo->prepare(
+        "DELETE w FROM {$writeTable} w
+           JOIN stu_ember_browse_jobs j ON j.id=w.job_id
+          WHERE j.channel='console' AND j.recipient_uid=? AND j.session_id=?"
+      );
+      $stWrites->execute([$uid, $sessionId]);
+    } catch (PDOException $e) {
+      if ((string)$e->getCode() !== '42S02') throw $e;
+    }
+  }
 
   $stDeleteJobs = $pdo->prepare(
     "DELETE FROM stu_ember_browse_jobs

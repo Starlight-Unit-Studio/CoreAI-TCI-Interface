@@ -214,6 +214,17 @@ html[data-coreui-theme="dark"] .browse-login-safe,
 html[data-coreui-theme="dark"] .browse-login-field span,
 html[data-coreui-theme="dark"] .browse-steer-note,
 html[data-coreui-theme="dark"] .browse-person-state { color: #a9b6cc; }
+/* 0.8.94: the write card at night. */
+html[data-coreui-theme="dark"] .browse-live-write { background: rgba(226, 155, 57, .07); border-color: rgba(226, 155, 57, .42); }
+html[data-coreui-theme="dark"] .browse-write-mark,
+html[data-coreui-theme="dark"] .browse-write-fields li,
+html[data-coreui-theme="dark"] .browse-write-no { background: rgba(14, 24, 41, .92); color: var(--txt); border-color: var(--line-strong); }
+html[data-coreui-theme="dark"] .browse-write-mark { color: var(--amb); }
+html[data-coreui-theme="dark"] .browse-write-stop { background: transparent; border-color: transparent; color: #a9b6cc; }
+html[data-coreui-theme="dark"] .browse-write-page,
+html[data-coreui-theme="dark"] .browse-write-target span,
+html[data-coreui-theme="dark"] .browse-write-fields strong,
+html[data-coreui-theme="dark"] .browse-write-fields small { color: #a9b6cc; }
 /* 0.8.57: password manager, "Angemeldet bleiben" and the question about the CoreAI password at night. */
 html[data-coreui-theme="dark"] .browse-pwm,
 html[data-coreui-theme="dark"] .browse-login-own,

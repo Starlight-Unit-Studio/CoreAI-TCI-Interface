@@ -318,7 +318,7 @@ html[data-coreui-skin="softglass"] .browse-live::before,html[data-coreui-skin="s
 html[data-coreui-skin="softglass"] .browse-live-stage{clip-path:none;border-radius:var(--sg-radius)}
 html[data-coreui-skin="softglass"] .browse-live-icon{clip-path:none;border-radius:50%}
 html[data-coreui-skin="softglass"] .browse-live-size,html[data-coreui-skin="softglass"] .browse-live-state{border-radius:999px}
-html[data-coreui-skin="softglass"] .browse-live-login,html[data-coreui-skin="softglass"] .browse-live-steer{clip-path:none;border-radius:var(--sg-radius)}
+html[data-coreui-skin="softglass"] .browse-live-login,html[data-coreui-skin="softglass"] .browse-live-steer,html[data-coreui-skin="softglass"] .browse-live-write{clip-path:none;border-radius:var(--sg-radius)}
 html[data-coreui-skin="softglass"] .browse-veil-go,html[data-coreui-skin="softglass"] .browse-login-go,html[data-coreui-skin="softglass"] .browse-steer-done,html[data-coreui-skin="softglass"] .browse-login-self,html[data-coreui-skin="softglass"] .browse-steer-send,html[data-coreui-skin="softglass"] .browse-steer-keys button{clip-path:none;border-radius:999px}
 html[data-coreui-skin="softglass"] .browse-login-field input,html[data-coreui-skin="softglass"] .browse-steer-text{border-radius:12px}
 html[data-coreui-skin="softglass"] .browse-login-site{clip-path:none;border-radius:50%}

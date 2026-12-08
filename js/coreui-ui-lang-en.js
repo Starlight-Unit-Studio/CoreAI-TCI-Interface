@@ -596,6 +596,24 @@
     'Nach unten scrollen': 'Scroll down',
     'Code aus Passwortmanager': 'Code from password manager',
     'Kontrolle zurückgeben': 'Hand back control',
+    // 0.8.94: the write card (Mara asks before she changes anything on a site).
+    'Änderung im Browser': 'Change in the browser',
+    'ERLAUBNIS': 'PERMISSION',
+    'BESTÄTIGUNG': 'CONFIRMATION',
+    'Knopf': 'Button',
+    'Erlauben': 'Allow',
+    'Nicht erlauben': 'Do not allow',
+    'Nicht ausführen': 'Do not do it',
+    'Schreiben beenden': 'Stop writing',
+    'Absenden': 'Submit',
+    'Veröffentlichen': 'Publish',
+    'Zustimmen': 'Agree',
+    '(leer)': '(empty)',
+    'Diese Anfrage ist schon vorbei.': 'This request is already over.',
+    'Diese Anfrage ist abgelaufen. Nichts wurde ausgeführt.': 'This request has expired. Nothing was done.',
+    'Die Erlaubnis für diese Seite ist vorbei. Nichts wurde ausgeführt.': 'The permission for this site is over. Nothing was done.',
+    'Dieser Auftrag darf nichts ändern.': 'This task may not change anything.',
+    'Die sichere Übergabe ist gerade nicht verfügbar. Nichts wurde ausgeführt.': 'The secure handover is not available right now. Nothing was done.',
     'coreui://browser/verbinden': 'coreui://browser/connect',
     'Ember hat nicht geantwortet.': 'No answer arrived.',
     'storage.php Fehler': 'storage.php error',
@@ -4218,6 +4236,23 @@
     [/^(.+) macht ohne Anmeldung weiter …$/, '$1 continues without signing in …'],
     [/^(.+) macht ohne diese Prüfung weiter …$/, '$1 continues without this check …'],
     [/^Bei (.+) anmelden$/, 'Sign in to $1'],
+    // 0.8.94: the write card.
+    [/^Änderungen auf (.+) erlauben\?$/, function (m, t) { return 'Allow changes on ' + t(m[1]) + '?'; }],
+    [/^(Absenden|Veröffentlichen|Senden|Speichern|Löschen|Hochladen|Zustimmen|Ausführen) auf (.+)\?$/, function (m, t) {
+      return t(m[1]) + ' on ' + t(m[2]) + '?';
+    }],
+    [/^(.+) möchte auf (.+) Felder ausfüllen und Auswahlen treffen\. Was andere sehen \(Absenden, Veröffentlichen, Löschen\), bestätigst du jedes Mal einzeln\. Die Erlaubnis gilt nur für diese Seite und höchstens 30 Minuten\.$/,
+      function (m, t) {
+        return m[1] + ' wants to fill in fields and make choices on ' + t(m[2]) + '. Anything others see (submitting, publishing, deleting) '
+          + 'you confirm one at a time. The permission holds for this site only and for 30 minutes at most.';
+      }],
+    [/^(.+) führt das genau einmal aus, nur mit diesem Inhalt\.$/, '$1 does this exactly once, with exactly this content.'],
+    [/^(\d+) Zeichen insgesamt$/, '$1 characters in total'],
+    [/^Erlaubt\. (.+) bereitet die Änderungen vor …$/, 'Allowed. $1 is preparing the changes …'],
+    [/^Bestätigt\. (.+) führt es genau einmal aus …$/, 'Confirmed. $1 does it exactly once …'],
+    [/^Schreiben beendet\. (.+) ändert in diesem Auftrag nichts mehr …$/, 'Writing stopped. $1 changes nothing more in this task …'],
+    [/^Nicht ausgeführt\. (.+) macht ohne diese Änderung weiter …$/, 'Not done. $1 continues without this change …'],
+    [/^Nicht erlaubt\. (.+) ändert hier nichts …$/, 'Not allowed. $1 changes nothing here …'],
     [/^Das ist dein CoreAI-Passwort\. Soll es wirklich an (.+) gehen\?$/, function (m, t) { return 'This is your CoreAI password. Should it really go to ' + t(m[1]) + '?'; }],
     [/^Den aktuellen Code von „([\s\S]+)“ in die Seite tippen\? Klicke vorher in das Code-Feld\.$/, 'Type the current code of “$1” into the page? Click into the code field first.'],
     [/^Anmeldung bei (.+) mit „([\s\S]+)“ ausfüllen\? Die Werte gehen verschlüsselt direkt an den Browser\.$/,

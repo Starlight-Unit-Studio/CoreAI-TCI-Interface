@@ -303,7 +303,26 @@ const PARTS = {
   'Es bleiben die letzten': ['Es bleiben die letzten 20 Stände.'],
   'Stände.': 'Es bleiben die letzten',
   'Inhalt von': ['Inhalt von src/app.js'],
-  'Ungespeicherte Änderungen an „': ['Ungespeicherte Änderungen an „src/app.js“ verwerfen?']
+  'Ungespeicherte Änderungen an „': ['Ungespeicherte Änderungen an „src/app.js“ verwerfen?'],
+  // 0.8.94: the write cards of Mara's browser.
+  'Änderungen auf': ['Änderungen auf forum.example erlauben?', 'Änderungen auf dieser Seite erlauben?'],
+  'auf': ['Senden auf forum.example?', 'Löschen auf forum.example?', 'Ausführen auf dieser Seite?'],
+  'führt das genau einmal aus, nur mit diesem Inhalt.': ['Mara führt das genau einmal aus, nur mit diesem Inhalt.'],
+  'möchte auf': ['Mara möchte auf forum.example Felder ausfüllen und Auswahlen treffen. Was andere sehen (Absenden, Veröffentlichen, Löschen),'
+    + ' bestätigst du jedes Mal einzeln. Die Erlaubnis gilt nur für diese Seite und höchstens 30 Minuten.'],
+  'Felder ausfüllen und Auswahlen treffen. Was andere sehen': 'möchte auf',
+  '(Absenden, Veröffentlichen, Löschen), bestätigst du jedes Mal einzeln. Die Erlaubnis gilt nur für diese Seite': 'möchte auf',
+  'und höchstens 30 Minuten.': 'möchte auf',
+  'Zeichen insgesamt': ['900 Zeichen insgesamt'],
+  'bereitet die Änderungen vor …': ['Erlaubt. Mara bereitet die Änderungen vor …'],
+  'Bestätigt.': ['Bestätigt. Mara führt es genau einmal aus …'],
+  'führt es genau einmal aus …': 'Bestätigt.',
+  'Schreiben beendet.': ['Schreiben beendet. Mara ändert in diesem Auftrag nichts mehr …'],
+  'ändert in diesem Auftrag nichts mehr …': 'Schreiben beendet.',
+  'Nicht ausgeführt.': ['Nicht ausgeführt. Mara macht ohne diese Änderung weiter …'],
+  'macht ohne diese Änderung weiter …': 'Nicht ausgeführt.',
+  'Nicht erlaubt.': ['Nicht erlaubt. Mara ändert hier nichts …'],
+  'ändert hier nichts …': 'Nicht erlaubt.'
 };
 // German texts the page never shows, with the reason.
 const NOT_SHOWN = {
