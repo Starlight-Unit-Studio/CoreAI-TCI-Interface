@@ -113,7 +113,7 @@ const SAME = new Set(['CoreAI', 'CoreAI: TCI Interface', 'NARU-YONE', 'IRENU-ATH
   'LOCAL', 'CHANNEL // CONSOLE', 'TRANSMISSION', 'PRIVATE CORE LINK', 'Core', 'CORE', 'Status', 'Name', 'Chats', 'Filter', 'Code', 'Enter',
   'Shift+Enter', 'Ollama', 'Hugging Face', 'Ollama + Hugging Face', 'PGEN CORE', 'QUANTUM GEN ENGINE', 'pGen Engine Standard (4B)',
   'pGen Engine Magic (4B)', 'pGen Engine Standard (9B)', 'pGen Engine Magic (9B)', 'UPDATES', 'AUTO-UPDATE', '(OPTIONAL)',
-  'FLUX Non-Commercial License v2.1', '.md', 'COREAI // WORKSPACE', 'Text', 'Android (Chrome):', 'Computer:',
+  'FLUX Non-Commercial License v2.1', 'Normal', '.md', 'COREAI // WORKSPACE', 'Text', 'Android (Chrome):', 'Computer:',
   'Navigation', '© 2023-2026 Patrick Schildgen · Starlight Unit Studios', '> Text', '[Text](https://…)', '`Code`', '```', '##', '######', '| A | B |', '| --- | --- |', '---', '\\*', '/komprimieren', '+']);
 const missing = [];
 for (const text of found) {

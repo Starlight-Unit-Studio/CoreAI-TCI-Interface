@@ -1,5 +1,5 @@
 /* Owner-only image A/B diagnosis. Entirely inside CoreAI Admin Core:
- * a fixed 512px prompt, serial Qwen3 vs Ponpoke runs; never edits global pGen.
+ * a fixed 512px prompt, serial Qwen3 vs Magic runs; never edits global pGen.
  */
 (function () {
   'use strict';
@@ -48,16 +48,16 @@
     diagnostic_timeout: 'Testzeit überschritten, Auftrag beendet.',
     diagnostic_encoder_mismatch: 'Der Worker verwendet nicht den angeforderten Encoder.',
     diagnostic_model_mismatch: 'Der Worker verwendet nicht das festgelegte 4B-Modell.',
-    ponpoke_not_ready: 'Ponpoke 4B Q8_0 ist nicht installiert beziehungsweise nicht bereit.',
-    license_accept_required: 'Ponpoke erfordert die bestätigte FLUX-Lizenz dieses Kontos.',
+    ponpoke_not_ready: 'Magic 4B Q8_0 ist nicht installiert beziehungsweise nicht bereit.',
+    license_accept_required: 'Magic erfordert die bestätigte FLUX-Lizenz dieses Kontos.',
     image_failed: 'Bildgenerierung fehlgeschlagen.',
     cancelled: 'Auftrag abgebrochen.'
   };
   var verdicts = {
     pending: '',
     both_passed: 'Beide Encoder funktionieren mit dem identischen FLUX.2-4B-Generator. Bitte anschließend die normale Chat-Ansteuerung prüfen.',
-    ponpoke_path_suspected: 'Qwen3 funktioniert, Ponpoke scheitert. Der Fehler liegt wahrscheinlich im Ponpoke-Pfad oder in dessen Kompatibilität.',
-    qwen_path_failed: 'Ponpoke funktioniert, der ursprüngliche Qwen-Pfad scheitert. Der Qwen-Pfad muss geprüft werden.',
+    ponpoke_path_suspected: 'Qwen3 funktioniert, Magic scheitert. Der Fehler liegt wahrscheinlich im Magic-Pfad oder in dessen Kompatibilität.',
+    qwen_path_failed: 'Magic funktioniert, der ursprüngliche Qwen-Pfad scheitert. Der Qwen-Pfad muss geprüft werden.',
     both_failed: 'Beide Bildberechnungen sind fehlgeschlagen. Wahrscheinlich betrifft das Problem gemeinsame Komponenten oder die Serverressourcen.',
     incomplete: 'Der Vergleich ist unvollständig. Details zu den einzelnen Tests stehen darüber.'
   };
@@ -98,7 +98,7 @@
       }
       parts.push(detail);
     }
-    if (entry.encoder) parts.push('Encoder: ' + (entry.encoder === 'original' ? 'Qwen3' : 'Ponpoke Q8_0'));
+    if (entry.encoder) parts.push('Encoder: ' + (entry.encoder === 'original' ? 'Qwen3' : entry.encoder === 'qwen3-4b-abliterated-q8_0' ? 'Magic 4B Q8_0' : 'Magic Q8_0'));
     if (entry.seconds != null) parts.push('Laufzeit: ' + entry.seconds + ' s');
     if (entry.peak_rss_mb != null) parts.push('RAM-Spitze: ' +
       (Number(entry.peak_rss_mb) / 1024).toFixed(1).replace('.', ',') + ' GiB');
@@ -127,7 +127,7 @@
     document.getElementById('imageAbPonpoke').classList.toggle('failed',
       !!(data.cases && data.cases.ponpoke && data.cases.ponpoke.state === 'failed'));
     var mode = data.state === 'idle' ? 'Noch kein A/B-Test durchgeführt.' :
-      running ? (data.active === 'qwen' ? 'Test A läuft: Qwen3-4B.' : 'Test B läuft: Ponpoke Uncensored.') :
+      running ? (data.active === 'qwen' ? 'Test A läuft: Qwen3-4B.' : 'Test B läuft: Magic Uncensored.') :
       data.state === 'cancelled' ? 'Test abgebrochen.' : 'Vergleich abgeschlossen.';
     status.textContent = mode + (running ? ' Das Smartphone kann die Seite verlassen; beim Zurückkehren wird der Lauf fortgesetzt.' : '');
     verdict.textContent = verdicts[data.comparison] || '';

@@ -29,7 +29,7 @@ const states = [
      ponpoke:{state:'not_started'}}},
   {state:'running',active:'ponpoke',comparison:'pending',
    cases:{qwen:{state:'success',seconds:62.3,peak_rss_mb:9600,png_valid:true},
-     ponpoke:{state:'running',phase:'load',encoder:'ponpoke-uncensored-q8_0'}}},
+     ponpoke:{state:'running',phase:'load',encoder:'qwen3-4b-abliterated-q8_0'}}},
   {state:'completed',active:'',comparison:'ponpoke_path_suspected',
    cases:{qwen:{state:'success',seconds:62.3,peak_rss_mb:9600,png_valid:true},
      ponpoke:{state:'failed',error_code:'image_worker_exit',exit_code:137,
@@ -74,9 +74,10 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   timers.pop()();
   await flush();
   assert.match(nodes.imageAbPonpokeState.textContent,/Bildberechnung läuft/,'second step tracked');
+  assert.match(nodes.imageAbPonpokeState.textContent,/Encoder: Magic 4B Q8_0/,'public encoder identity is visible');
   timers.pop()();
   await flush();
-  assert.match(nodes.imageAbVerdict.textContent,/Qwen3 funktioniert, Ponpoke scheitert/,'meaningful interpretation');
+  assert.match(nodes.imageAbVerdict.textContent,/Qwen3 funktioniert, Magic scheitert/,'meaningful interpretation');
   assert.match(nodes.imageAbPonpokeState.textContent,/Exitcode 137/,'real worker error visible');
   assert.equal(nodes.imageAbStart.disabled,false,'rerun possible after complete');
   assert.equal(nodes.imageAbCancel.hidden,true,'cancel control hidden after complete');

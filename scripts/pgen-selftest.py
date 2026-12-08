@@ -55,7 +55,7 @@ with tempfile.TemporaryDirectory(prefix='pgen-selftest-') as name:
     assert profiles.load_registry(file, base, spike)['model']['id'] == profiles.QUALITY
     # Public 9B Q8 is downloaded without operator HF credentials; a user
     # license receipt remains a separate prerequisite for image inference.
-    # The original 4B Q8 stays gated until an authorized public Q8 exists.
+    # A pinned public abliterated Qwen3-4B supplies Magic without an account.
     # Original Ponpoke encoder sources are immutable and separately pinned.
     import hashlib
     ponpoke = worker.PONPOKE
@@ -99,6 +99,38 @@ with tempfile.TemporaryDirectory(prefix='pgen-selftest-') as name:
         head.assert_called_once_with(public_repo, public_name, '')
         download.assert_called_once_with(model_dir, profiles.QUALITY, public_repo, public_name,
                                          public_info, '')
+    # New 4B installations use this exact public Q8, never a private token.
+    public4 = ponpoke.PUBLIC_SOURCES[profiles.STANDARD][0]
+    pin4 = ponpoke.PUBLIC_PINS[public4]
+    assert pin4['encoder_id'] == 'qwen3-4b-abliterated-q8_0'
+    assert pin4['upstream_repo'] == 'mlabonne/Qwen3-4B-abliterated'
+    info4 = {key:pin4[key] for key in ('revision','sha256','size')}
+    info4.update(url='https://cas-bridge.xethub.hf.co/fixture', requires_token=False)
+    with mock.patch.object(ponpoke, '_head', return_value=info4) as head, \
+         mock.patch.object(ponpoke, '_download_verified', return_value=tmp/'public4.gguf') as download:
+        assert ponpoke.install(model_dir, profiles.STANDARD, token='private-test-token-never-send') == tmp/'public4.gguf'
+        head.assert_called_once_with(*public4, '', pin4['revision'])
+        download.assert_called_once_with(model_dir, profiles.STANDARD, *public4, info4, '')
+    def wrong_pin(repo, filename, token, revision='main'):
+        if repo == public4[0]:return dict(info4,sha256='0'*64)
+        raise RuntimeError('gated')
+    with mock.patch.object(ponpoke, '_head', side_effect=wrong_pin), mock.patch.object(ponpoke, '_download_verified') as download:
+        try:ponpoke.install(model_dir,profiles.STANDARD,token='')
+        except RuntimeError:pass
+        else:raise AssertionError('changed public pin accepted')
+        download.assert_not_called()
+    # Pinned cached credentials are checked against the exact approved revision too.
+    fixture=b'public-4b-encoder-fixture';digest=hashlib.sha256(fixture).hexdigest()
+    fixture_pin=dict(pin4,sha256=digest,size=len(fixture))
+    cache=tmp/'public4-cache';target,record=ponpoke._paths(cache,profiles.STANDARD,*public4)
+    target.parent.mkdir(parents=True);target.write_bytes(fixture)
+    locked=dict(repo=public4[0],filename=public4[1],license=ponpoke.LICENSE,
+        revision=pin4['revision'],sha256=digest,size=len(fixture))
+    with mock.patch.dict(ponpoke.PUBLIC_PINS,{public4:fixture_pin}):
+        record.write_text(json.dumps(locked))
+        assert ponpoke.verified(cache,profiles.STANDARD)==target
+        record.write_text(json.dumps(dict(locked,revision='b'*40)))
+        assert ponpoke.verified(cache,profiles.STANDARD) is None
     # 4B does NOT silently switch to 9B, Q4 or the operator's private token.
     with mock.patch.object(ponpoke, '_head', side_effect=RuntimeError('gated')) as head:
         try:
@@ -107,7 +139,8 @@ with tempfile.TemporaryDirectory(prefix='pgen-selftest-') as name:
             assert '4B Q8_0' in str(error)
         else:
             raise AssertionError('gated 4B must not be reported ready')
-        head.assert_called_once_with(*ponpoke.SOURCES[profiles.STANDARD], '')
+        head.assert_has_calls([mock.call(*public4, '', pin4['revision']),
+            mock.call(*ponpoke.SOURCES[profiles.STANDARD], '')])
     # An existing legacy lock is verified and reused without network calls.
     existing_dir = tmp / 'existing-models'
     old_target, old_lock = ponpoke._paths(existing_dir, profiles.STANDARD)
@@ -169,6 +202,13 @@ with tempfile.TemporaryDirectory(prefix='pgen-selftest-') as name:
     assert job4['text_encoder'] == 'ponpoke-uncensored-q8_0'
     assert job9['text_encoder'] == 'ponpoke-uncensored-q8_0'
     job4['state'] = 'done'
+    svc.ponpoke_metadata[profiles.STANDARD]={'repo':public4[0],'filename':public4[1],**pin4}
+    public_job=svc.create('a cartoon fox','normal',42,model_id=profiles.STANDARD,
+        user_license_accepted=True,encoder_mode='magic')
+    assert public_job['text_encoder']=='qwen3-4b-abliterated-q8_0'
+    assert public_job['encoder_source']==public4[0] and public_job['encoder_sha256']==pin4['sha256']
+    assert svc.command(public_job,'a cartoon fox')[four_args.index('--llm')+1]=='ponpoke-4b-q8_0.gguf'
+    public_job['state']='done'
     unlicensed = svc.create('baseline', 'normal', 41, model_id=profiles.STANDARD,
                            user_license_accepted=False)
     assert svc.command(unlicensed, 'baseline')[svc.command(unlicensed, 'baseline').index('--llm') + 1] == 'qwen4.gguf', (

@@ -1,7 +1,7 @@
 /* CoreAI 0.6.75: real, per-account Denkaufwand below the composer.
  * Uses the same General API and the existing Core Thinking switch.
  * No synthetic levels: named efforts are offered ONLY when /api/show lists
- * them for the active, authorized Core. Boolean-only models use An/Aus.
+ * them for the active, authorized Core. Cores without named levels display a locked factory-default slider.
  * Does not touch Modelfiles, num_ctx, model queues, or other accounts.
  */
 (function () {
@@ -16,54 +16,97 @@
     var label = doc.getElementById('reasonEffortLabel');
     var note = doc.getElementById('reasonEffortNote');
     var status = doc.getElementById('reasonEffortStatus');
-    if (!trigger || !menu || !list || !label || typeof fetchFn !== 'function') return null;
+    var slider = doc.getElementById('reasonEffortSlider');
+    var value = doc.getElementById('reasonEffortValue');
+    var factory = doc.getElementById('reasonEffortFactory');
+    var reset = doc.getElementById('reasonEffortDefault');
+    var ticks = doc.getElementById('reasonEffortTicks');
+    var scale = doc.getElementById('reasonEffortScale');
+    if (!trigger || !menu || !list || !label || !slider || !value || !reset || !ticks || !scale || typeof fetchFn !== 'function') return null;
     var state = {busy: false, loading: true, ready: false, available: false, levels: [],
-      level: '', csrf: '', core: '', sequence: 0, error: ''};
+      level: '', factoryLevel: '', csrf: '', core: '', sequence: 0, error: '', pending: null};
     function thinking() {
       return mode && typeof mode.state === 'function' ? mode.state().thinking !== false : true;
     }
+    function adjustable() { return state.ready && state.available && state.levels.length > 0; }
+    function choices() { return ['off'].concat(state.levels); }
     function selected() {
+      if (!adjustable()) return '';
+      if (state.pending !== null) return state.pending;
       if (!thinking()) return 'off';
-      if (!state.available || !state.levels.length) return 'on';
       return state.levels.indexOf(state.level) !== -1 ? state.level : '';
     }
     function title(key) {
-      return key === 'off' ? 'Aus' : key === 'on' ? 'An'
-        : key === '' ? 'Normal' : (LABEL[key] || 'Normal');
+      return key === 'off' ? 'Aus' : key === '' ? 'Normal' : (LABEL[key] || 'Normal');
+    }
+    function showValue(key) {
+      value.textContent = title(key);
+      if (factory) factory.hidden = key !== '';
+      slider.setAttribute('aria-valuetext', key === '' ? 'Normal · Core-Werkseinstellung' : title(key));
+      reset.setAttribute('aria-pressed', key === '' ? 'true' : 'false');
+    }
+    function paint(key) {
+      var items = choices(), position = items.indexOf(key === '' ? state.factoryLevel : key);
+      var percent = !adjustable() ? 50 : position < 0 ? 0 : 100 * position / (items.length - 1);
+      slider.setAttribute('style', '--effort-fill: ' + percent + '%');
+      slider.setAttribute('data-default', key === '' ? 'true' : 'false');
+      slider.setAttribute('data-unpositioned', adjustable() && key === '' && position < 0 ? 'true' : 'false');
+      showValue(key);
     }
     function render() {
-      var active = selected();
+      var active = selected(), enabled = adjustable();
       label.textContent = state.loading ? 'Lädt …' : title(active);
       trigger.disabled = !state.ready || state.busy;
       trigger.setAttribute('aria-label', 'Denken: ' + label.textContent + '. Stufe auswählen');
-      while (list.firstChild) list.removeChild(list.firstChild);
-      var choices = state.available && state.levels.length
-        ? ['off', ''].concat(ORDER.filter(function (x) { return state.levels.indexOf(x) !== -1; }))
-        : ['off', 'on'];
-      choices.forEach(function (choice) {
-        var btn = doc.createElement('button');
-        btn.type = 'button';
-        btn.className = 'reason-effort-option';
-        btn.setAttribute('role', 'radio');
-        btn.setAttribute('aria-checked', active === choice ? 'true' : 'false');
-        btn.disabled = state.loading || state.busy;
-        btn.setAttribute('data-level', choice);
-        var dot = doc.createElement('span');
-        dot.className = 'reason-effort-dot';
-        dot.setAttribute('aria-hidden', 'true');
-        var text = doc.createElement('span');
-        text.textContent = title(choice);
-        btn.appendChild(dot);
-        btn.appendChild(text);
-        btn.addEventListener('click', function () { return choose(choice); });
-        list.appendChild(btn);
+      slider.disabled = !enabled || state.loading || state.busy;
+      slider.min = '0';
+      slider.max = enabled ? String(choices().length - 1) : '2';
+      slider.step = '1';
+      slider.value = enabled ? String(Math.max(0, choices().indexOf(active === '' ? state.factoryLevel : active))) : '1';
+      slider.setAttribute('aria-disabled', slider.disabled ? 'true' : 'false');
+      reset.disabled = !enabled || state.loading || state.busy || active === '';
+      reset.hidden = !enabled;
+      // Factory default has no invented position among increasing effort levels.
+      // Its thumb is hidden until a real level is chosen; the reset stays separate.
+      paint(active);
+      while (ticks.firstChild) ticks.removeChild(ticks.firstChild);
+      while (scale.firstChild) scale.removeChild(scale.firstChild);
+      (enabled ? choices() : ['']).forEach(function (choice, index, items) {
+        var mark = doc.createElement('span');
+        mark.setAttribute('style', 'left: ' + (items.length === 1 ? 50 : 100 * index / (items.length - 1)) + '%');
+        ticks.appendChild(mark);
+        var caption = doc.createElement('span');
+        caption.textContent = title(choice);
+        scale.appendChild(caption);
       });
       if (note) note.textContent = !state.ready ? 'Core-Einstellungen sind derzeit nicht erreichbar.'
-        : state.levels.length && state.available
-          ? 'Nur die vom aktuellen Core unterstützten Stufen. Gilt für deine nächste Nachricht.'
-          : 'Dieser Core bietet keine benannten Denkstufen. Denken an/aus funktioniert weiterhin.';
+        : enabled ? 'Nur die vom aktuellen Core unterstützten Stufen. Gilt für deine nächste Nachricht.'
+          : 'Keine wählbaren Denkstufen gemeldet. Normal verwendet die Core-Werkseinstellung.';
       if (status) status.textContent = state.error || '';
     }
+    slider.addEventListener('input', function () {
+      if (slider.disabled || !adjustable()) return;
+      var key = choices()[Number(slider.value)];
+      if (typeof key === 'string') paint(key);
+    });
+    slider.addEventListener('change', function () {
+      if (slider.disabled || !adjustable()) return;
+      var key = choices()[Number(slider.value)];
+      if (typeof key === 'string') choose(key);
+    });
+    slider.addEventListener('pointerup', function () {
+      // Selecting the first stop from an unspecified factory default can leave
+      // the native numeric value unchanged, so no change event would fire.
+      if (!slider.disabled && adjustable() && selected() === '') choose(choices()[Number(slider.value)]);
+    });
+    slider.addEventListener('keydown', function (event) {
+      if (!slider.disabled && adjustable() && selected() === ''
+          && (event.key === 'Home' || event.key === 'ArrowLeft')) {
+        event.preventDefault();
+        choose(choices()[0]);
+      }
+    });
+    reset.addEventListener('click', function () { return choose(''); });
     function request(url, body) {
       var init = {credentials: 'include', cache: 'no-store', method: body ? 'POST' : 'GET',
         headers: {'Accept': 'application/json'}};
@@ -94,13 +137,15 @@
         state.csrf = String(data.csrf_token || '');
         var named = data.reasoning && Array.isArray(data.reasoning.levels) ? data.reasoning.levels : [];
         state.levels = ORDER.filter(function (x) { return named.indexOf(x) !== -1; });
+        var declaredDefault = data.reasoning && data.reasoning.default_level;
+        state.factoryLevel = state.levels.indexOf(declaredDefault) !== -1 ? declaredDefault : '';
         state.level = data.general && typeof data.general.thinking_level === 'string'
           ? data.general.thinking_level : '';
         state.loading = false;
         render();
       }).catch(function () {
         if (seq !== state.sequence) return;
-        // Keep the existing binary Thinking control usable even when
+        // Keep the menu reachable, but never invent selectable levels when
         // the model-capabilities endpoint is temporarily unreachable.
         state.ready = !!(mode && mode.state && mode.state().loaded);
         state.available = false;
@@ -111,19 +156,20 @@
       });
     }
     function choose(key) {
-      if (!state.ready || state.busy) return Promise.resolve(false);
+      if (!adjustable() || state.loading || state.busy) return Promise.resolve(false);
       var instance = mode || window.CoreUICoreMode && window.CoreUICoreMode.instance;
       if (!instance || typeof instance.setThinking !== 'function') return Promise.resolve(false);
-      if (key !== 'off' && key !== 'on' && key !== '' && state.levels.indexOf(key) === -1)
+      if (key !== 'off' && key !== '' && state.levels.indexOf(key) === -1)
         return Promise.resolve(false);
       state.busy = true;
+      state.pending = key;
       state.error = '';
       render();
       var action;
-      if (key === 'off' || key === 'on') {
+      if (key === 'off') {
         // Reuse the existing account Thinking API and its established rollback.
-        action = instance.setThinking(key === 'on').then(function (actual) {
-          if (actual !== (key === 'on')) throw new Error('thinking_not_saved');
+        action = instance.setThinking(false).then(function (actual) {
+          if (actual !== false) throw new Error('thinking_not_saved');
           return true;
         });
       } else if (!state.available) {
@@ -140,7 +186,6 @@
           });
       }
       return action.then(function () {
-        close(false);
         return reload().then(function () { return true; });
       }).catch(function (error) {
         state.error = error && error.message === 'thinking_level_not_supported'
@@ -149,6 +194,7 @@
         return reload().then(function () { state.error = 'Bitte erneut versuchen.'; return false; });
       }).then(function (ok) {
         state.busy = false;
+        state.pending = null;
         render();
         return ok;
       });

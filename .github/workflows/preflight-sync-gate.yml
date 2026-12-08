@@ -105,7 +105,10 @@ jobs:
           php scripts/content-origin-images-selftest.php
           php scripts/content-origin-text-selftest.php
           python3 -I scripts/content-origin-selftest.py
+          php -l api/image_encoder.php
           php -l api/image_gen.php
+          php scripts/general-controls-selftest.php
+          python3 -I scripts/pgen-selftest.py
           php -l api/image_png_metadata.php
           php -l api/image_disclosure.php
           php -l api/console_composer_intent.php
@@ -197,6 +200,8 @@ jobs:
       - run: node scripts/login-stage-selftest.cjs
       - run: node scripts/owner-appearance-ui-selftest.cjs
       - run: node scripts/composer-menu-ui-selftest.cjs
+      - run: node scripts/reasoning-effort-ui-selftest.cjs
+      - run: node scripts/reasoning-slider-browser-selftest.cjs
       - run: node scripts/image-editor-ui-selftest.cjs
       - run: node scripts/admin-websearch-ui-selftest.cjs
       - run: node scripts/failed-turn-history-ui-selftest.cjs

@@ -12,7 +12,7 @@
 (function (root) {
   'use strict';
   var locales = root.CoreUIUiLocales = root.CoreUIUiLocales || {};
-  var ATTRS = ['placeholder', 'title', 'aria-label'];
+  var ATTRS = ['placeholder', 'title', 'aria-label', 'aria-valuetext'];
   // Places that hold what people, Mara or a Core wrote. Their text stays as it is.
   var SKIP = [
     'script', 'style', 'noscript', '[translate="no"]', '[data-no-translate]',

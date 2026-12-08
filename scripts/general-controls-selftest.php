@@ -15,8 +15,10 @@ general_test(coreui_general_defaults() === ['auto_higher_core'=>false, 'thinking
 $yes = coreui_general_thinking_capabilities('gemma4:e4b', [
   'thinking'=>['values'=>['medium','low','high','not-a-real-level','medium'], 'default'=>'medium']
 ]);
-general_test($yes['levels'] === ['medium','low','high'] && $yes['metadata_available'],
-  'only actual Ollama-declared named levels, stable and unique');
+general_test($yes['levels'] === ['low','medium','high'] && $yes['metadata_available'] && $yes['default_level'] === 'medium',
+  'only actual Ollama-declared named levels, increasing order, unique and declared default');
+$unknownDefault = coreui_general_thinking_capabilities('gemma4:e4b', ['thinking'=>['values'=>['high','low'], 'default'=>'medium']]);
+general_test($unknownDefault['default_level'] === null, 'unsupported factory defaults do not invent a slider position');
 $bool = coreui_general_thinking_capabilities('gemma4:e4b', ['thinking'=>['values'=>[true,false]]]);
 general_test($bool['levels'] === [] && $bool['supports_on_off'], 'binary thinking is not mislabeled as 6 levels');
 $none = coreui_general_thinking_capabilities('gemma4:e4b', []);

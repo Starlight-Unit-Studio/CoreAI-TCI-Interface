@@ -10,7 +10,7 @@
 
 **TCI Cores are defaults, not an exclusive model requirement.** CoreAI supports other compatible Ollama models, including **language models from Hugging Face that have been installed through Ollama**. The owner can select installed models and grant access to individual models for other accounts. Model format, capabilities and permissions still matter. No separate application framework needs to be installed.
 
-**Current source version: `0.8.86`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
+**Current source version: `0.8.87`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
 
 **Animated chat companion:** Mara's OpenPet v2 Pet uses distinct work, waiting, review, completion, failure and interaction animations; tap to wave, double tap to jump, drag for directional movement, and (on desktop) move the pointer nearby for idle gaze. Other compatible Pet formats remain supported.
 
@@ -59,7 +59,7 @@ This is an inventory of **implemented, user-facing functions**, not a claim that
 - Answer questions, explain complex topics, translate, summarize, draft, revise and discuss text or code with a selected **TCI Core or other compatible, authorized Ollama model**.
 - Use every saved private chat as a complete working environment: **Entwicklung** beside the chat tool tabs opens a modal with the same editor, preview, terminal, development server and Git-style file history as the Project page. An ordinary chat receives a private hidden source workspace; it is not converted into a visible Project, and its normal memory scope stays unchanged. Projects remain optional organization. No separate Chat/Work switch.
 - Open a personalized welcome screen with starter prompts; a conversation is not stored until its first message or attachment.
-- Select a **TCI Core or another installed and authorized model**, including compatible Hugging Face models imported through Ollama, separately from **Thinking**; supported model-dependent options apply to subsequent turns.
+- Select a **TCI Core or another installed and authorized model**, including compatible Hugging Face models imported through Ollama, separately from **Thinking**; supported model-dependent options apply to subsequent turns. The composer uses a slider for named thinking levels in increasing order. **Use Core default** resets the effort separately. Cores without named levels show a locked, muted **Normal** control; the UI does not invent levels. A reported factory level positions the default only when it is actually supported.
 - Let the operator configure which installed Original/Uncensored Ollama tag backs a TCI tier in **Manage Cores**. The chat menu lists one row per TCI tier **and separately named permitted models where available**.
 - Optionally route eligible complex private text turns to a higher allowed local Core, subject to permissions and availability.
 - Run a **bounded tool-and-result loop**: pick an allowed action, examine its real result, refine the task and decide whether another step is needed.
@@ -145,7 +145,7 @@ This is an inventory of **implemented, user-facing functions**, not a claim that
 
 - **See and discuss images** through compatible multimodal Cores, including attached photos and user-created graphics.
 - Generate one, two or four images with the **optional CPU FLUX.2-klein/pGen service**, when enabled and permitted.
-- Choose separately among **pGen Standard/Magic 4B or 9B** profiles when available; 9B and Magic have hardware, weight and/or individual license requirements.
+- Choose separately among **pGen Standard/Magic 4B or 9B** profiles when available; 9B and Magic have hardware, weight and/or individual license requirements. Magic 4B can prepare a pinned public **abliterated Qwen3-4B Q8_0** encoder without a Hugging Face account or token. Previously verified encoders are retained. The source, revision, checksum and source licence are recorded accurately; [encoder details and validation](docs/architecture/IMAGE_MAGIC_ENCODERS.md) explain the distinction from the legacy Ponpoke source.
 - Use model-specific text encoders; unavailable Magic assets never silently become Standard or bypass a user license.
 - Display actual image progress, completion and diagnostic errors, preserve original images and offer gallery previews/downloads. When a finished image cannot be saved, the work timeline names the cause (image folder missing, image folder not writable for the web server, file not written, database entry failed); both preflights check that PHP may write `var/console_media/images`, and every install and update gives that folder back to the web server.
 - Edit generated or uploaded images with text/guidance shapes where supported; **not pixel-perfect inpainting**.

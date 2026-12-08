@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/image_encoder.php';
 
 /**
  * Self-contained PNG metadata writer for generated CoreAI images.
@@ -101,17 +102,10 @@ function coreui_image_provenance(array $meta, array $registry = []): array {
     ];
   }
   $encoder = (string)($meta['text_encoder'] ?? 'original');
-  if ($encoder === 'ponpoke-uncensored-q8_0'
-      && preg_match('~^ponpoke/flux2-klein-(?:4b|9b)-uncensored-text-encoder$~D', (string)($meta['encoder_source'] ?? '')) === 1
-      && preg_match('~^[0-9a-f]{40}$~D', (string)($meta['encoder_revision'] ?? '')) === 1
-      && preg_match('~^[0-9a-f]{64}$~D', (string)($meta['encoder_sha256'] ?? '')) === 1) {
+  $actualEncoder = coreui_image_encoder_component($meta);
+  if ($actualEncoder !== null) {
     foreach ($components as &$component) {
-      if ($component['role'] === 'llm') {
-        $component['repository'] = (string)$meta['encoder_source'];
-        $component['revision'] = (string)$meta['encoder_revision'];
-        $component['sha256'] = (string)$meta['encoder_sha256'];
-        $component['model_license'] = 'FLUX Non-Commercial License v2.1';
-      }
+      if ($component['role'] === 'llm') $component = array_replace($component, $actualEncoder);
     }
     unset($component);
   }

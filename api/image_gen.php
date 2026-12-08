@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/image_encoder.php';
 
 require_once __DIR__ . '/image_reference_consistency.php';
 require_once __DIR__ . '/image_png_metadata.php';
@@ -424,7 +425,7 @@ function coreui_image_progress_meta(array $job): array {
   $model = (string)($job['model'] ?? '');
   if (in_array($model, ['flux2-klein-4b','flux2-klein-9b'], true)) $meta['model'] = $model;
   $encoder = (string)($job['text_encoder'] ?? '');
-  if (in_array($encoder, ['original','ponpoke-uncensored-q8_0'], true)) $meta['image_encoder'] = $encoder;
+  if (in_array($encoder, COREUI_IMAGE_ENCODERS, true)) $meta['image_encoder'] = $encoder;
   $refs = $job['reference_count'] ?? null;
   if (is_numeric($refs)) $meta['reference_count'] = max(0, min(20, (int)$refs));
   // Only bounded measurements from the local worker. No log, prompt or private

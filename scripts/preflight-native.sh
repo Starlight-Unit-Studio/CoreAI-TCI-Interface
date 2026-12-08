@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.86: persistent content signing in the PHP deployment.
+# CoreAI: TCI Interface 0.8.87: ordered thinking slider and public uncensored 4B Q8 encoder.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -119,6 +119,7 @@ UI_FILES=(
   js/coreui-settings-tabs.js
   scripts/send-shortcut-selftest.cjs
   scripts/reasoning-effort-ui-selftest.cjs
+  scripts/reasoning-slider-browser-selftest.cjs
   js/coreui-reasoning-effort.js
   js/coreui-send-keys.js
   js/coreui-ui-language.js
@@ -473,12 +474,14 @@ UI_FILES=(
   tools/image/adopt_spike.py
   config/image/mara-image.json
   api/image_gen.php
+  api/image_encoder.php
   api/image_disclosure.php
   api/image_reference_consistency.php
   docker/image/Dockerfile
   database/migrations/026_image_tool.sql
   scripts/image-service-selftest.py
   scripts/image-gen-selftest.php
+  scripts/pgen-selftest.py
   api/content_origin.php
   api/content_origin_images.php
   api/content_origin_text.php
@@ -1513,6 +1516,12 @@ if command -v php >/dev/null 2>&1; then
     fail "Text origin history self-test: ${origin_text_test:-Unknown error}"
   fi
 
+  if pgen_test="$(python3 -I "$PROJECT_ROOT/scripts/pgen-selftest.py" 2>&1)"; then
+    ok 'Image profiles: public pinned 4B Q8, legacy encoders, 4B/9B routing and licence isolation verified.'
+  else
+    fail "Image profile self-test: ${pgen_test:-Unknown error}"
+  fi
+
   image_gen_test=''
   if image_gen_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/image-gen-selftest.php" 2>&1)"; then
     ok 'Images in chat: markers, work step, per-account storage, cancel, history, delete and toggles verified.'
@@ -2388,6 +2397,15 @@ if command -v php >/dev/null 2>&1; then
       fi
     else
       ok 'Interface language: English project file editor UI test skipped (Playwright for Node.js is not installed).'
+    fi
+    if node -e "require('playwright')" >/dev/null 2>&1; then
+      if reasoning_slider_test="$(node "$PROJECT_ROOT/scripts/reasoning-slider-browser-selftest.cjs" 2>&1)"; then
+        ok 'Thinking slider: mobile and desktop, supported ordered levels, saving, rollback, factory default and muted fixed Core verified in browser.'
+      else
+        fail "Thinking slider browser self-test: ${reasoning_slider_test:-Unknown error}"
+      fi
+    else
+      warn 'Thinking slider browser test skipped (Playwright for Node.js is not installed).'
     fi
     # 0.6.84: Settings > Profil overview (figures, raster, made, tools, insights); needs Playwright for Node.
     if node -e "require('playwright')" >/dev/null 2>&1; then
