@@ -783,7 +783,7 @@
     'Core-Werkseinstellung': 'Core default',
     'Normal · Core-Werkseinstellung': 'Normal · Core default',
     'Werkseinstellung verwenden': 'Use Core default',
-    'Keine wählbaren Denkstufen gemeldet. Normal verwendet die Core-Werkseinstellung.': 'No selectable thinking levels reported. Normal uses the Core default.',
+    'Keine wählbaren Denkstufen gemeldet. Du kannst zwischen Aus und Normal wechseln.': 'No selectable thinking levels reported. You can switch between Off and Normal.',
     'Lädt …': 'Loading …',
     'Core-Einstellungen sind derzeit nicht erreichbar.': 'Core settings cannot be reached right now.',
     'Nur die vom aktuellen Core unterstützten Stufen. Gilt für deine nächste Nachricht.': 'Only the levels the current Core supports. Applies to your next message.',

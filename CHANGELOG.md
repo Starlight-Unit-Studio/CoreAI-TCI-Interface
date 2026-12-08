@@ -1,5 +1,11 @@
 # CoreAI: TCI Interface
 
+## 0.8.91 - Off and Normal for Cores without named thinking levels
+
+- Keep the composer thinking slider movable when the selected Core reports no named effort levels. Offer exactly Off and Normal with muted styling, a visible thumb and the actual saved account state.
+- Save both binary choices through the existing per-account thinking API. Keep the saved named effort for later Core changes; binary interaction does not require the optional General schema or invent effort levels. A capability lookup failure leaves the existing account switch usable when account settings are already loaded.
+- Cover mobile touch, desktop pointer, keyboard, CSRF writes, reload persistence, failed-save rollback, language changes and switching back to a named-effort Core. Retain the named slider's ordering, preview, separate factory reset and authorization paths.
+
 ## 0.8.90 - Standalone chat GGUF selection and local Ollama failure diagnosis
 
 - Exclude known DFlash/DFlash2 draft files, multimodal projectors, MTP companion heads, tokenizers and importance matrices from standalone Hugging Face chat installation. Keep valid main models with MTP branding and existing installed identifiers. Revalidate installation eligibility against stale detail metadata.
