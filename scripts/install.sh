@@ -910,6 +910,9 @@ if ! wait_healthy php 45; then
   compose logs --tail=100 php >&2 || true
   die 'The isolated CoreAI: TCI Interface PHP service did not become healthy.'
 fi
+if ! compose exec -T -u 33:33 php php scripts/content-origin-runtime-check.php; then
+  die 'Content origin signing is unavailable in the PHP service. Check the dedicated identity mount and PHP ownership.'
+fi
 if ! wait_http "http://127.0.0.1:$HTTP_PORT/api/health.php" 45; then
   compose logs --tail=100 web php >&2 || true
   die 'The CoreAI: TCI Interface health check failed.'

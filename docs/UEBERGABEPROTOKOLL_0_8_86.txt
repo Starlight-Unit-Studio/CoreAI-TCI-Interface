@@ -1,0 +1,40 @@
+COREAI: TCI INTERFACE // PERSISTENT CONTENT SIGNING // 08.12.2026
+Source version: 0.8.86; base main: 0.8.85, merge 86b159c (PR #460).
+
+Main chronology was checked through #449 (0.8.78), #450 (0.8.79), #451
+(0.8.80), #454 (0.8.81), #455 (0.8.82), #456 (0.8.83), #458 (0.8.84)
+and #460 (0.8.85). The new UI translation commits are retained.
+
+Reported symptom: all image settings fail after 4/4 inference steps and phase
+done. The 0.8.78 PHP service mounted the application tree read-only without
+a writable content-origin identity bind. Python worker had the bind, PHP did
+not. The signing bridge therefore withheld completed images.
+
+Fix: compose.yaml gives only the persistent identity directory to PHP as a
+writable bind. Source remains read-only. No unsigned fallback or identity
+replacement. Both installers and both deployment preflights run the new
+scripts/content-origin-runtime-check.php as the PHP account, with the real
+configuration and installation identity. It signs/verifies synthetic pixels,
+uses no model/database, publishes no media and keeps existing keys intact.
+
+Regression: scripts/content-origin-deployment-selftest.py resolves the actual
+Compose volumes, runs the actual PHP image with read-only application source,
+rejects missing/read-only identity mounts, signs as UID 33, verifies private
+key permissions, and checks the identical key across container recreation.
+Offline SDK tests still use private temporary fixtures and now also test the
+runtime check twice, an unwritable directory and a missing interpreter.
+CI and both preflight registries are updated. The deploy test is CI-only;
+it requires Docker and does not belong in the Native host preflight.
+
+Validation status is recorded in the PR. Full target-host preflight and real
+image generation are pending; CI is not a host acceptance result. The user's
+additional preflight failure was reproduced: the free-search self-test used
+a fixed Python ciphertext but the deployed database password overrode the
+environment test value. The offline test now defines its matching fixture
+constant before loading configuration. The packaged export tests a different
+installed password, the original failing mutation and unchanged local config.
+Production cryptography and stored keys are unchanged.
+The backend pipeline sample now searches museums instead of weather, so
+its existing local web stand-in covers the route without external geocoding.
+Offline CI uses a refused proxy for external traffic, with localhost exempt. No model, ports, database,
+Modelfile, visible disclosure policy or translations changed.

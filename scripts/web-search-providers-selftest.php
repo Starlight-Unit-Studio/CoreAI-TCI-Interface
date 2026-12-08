@@ -8,6 +8,9 @@ declare(strict_types=1);
 // 401/403/429/432/433, keys sealed and never sent back, a Tavily account with pay-as-you-go
 // refused, the same rows and sealed keys as the Python workers, and the wiring into the chat.
 if (PHP_SAPI !== 'cli') exit(1);
+// Match the fixed Python ciphertext even when an installed config.local.php
+// supplies the real server password before environment defaults are applied.
+define('STU_DB_PASS', 'websearch-selftest-pass');
 putenv('COREUI_DB_PASS=websearch-selftest-pass');
 $root = dirname(__DIR__);
 $tmp = sys_get_temp_dir() . '/coreai-websearch-providers-' . bin2hex(random_bytes(4));

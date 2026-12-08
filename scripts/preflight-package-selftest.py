@@ -142,6 +142,31 @@ def main():
         require(php is not None, "PHP CLI is required for packaged consumer regressions")
         require(shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None,
                 "ffmpeg and ffprobe are required for real packaged audio/video fixtures")
+        # A deployed config takes precedence over environment defaults. Offline
+        # encryption fixtures must bind their own constant before loading it.
+        local_config = exported / "api/config.local.php"
+        # Match the installer's unguarded define, not a more forgiving test loader.
+        installed_config = "<?php\ndefine('STU_DB_PASS', 'deployed-password-fixture');\n"
+        local_config.write_text(installed_config, encoding="utf-8")
+        providers = exported / "scripts/web-search-providers-selftest.php"
+        original_providers = providers.read_text(encoding="utf-8")
+        try:
+            checked = subprocess.run([php, str(providers)], cwd=exported, text=True,
+                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+            require(checked.returncode == 0 and "hard 31-day limits, pauses, sealed keys OK" in checked.stdout,
+                    "search key fixtures use the installation password:\n" + checked.stdout[-2000:])
+            edited = original_providers.replace("define('STU_DB_PASS', 'websearch-selftest-pass');", "")
+            require(edited != original_providers, "search encryption fixture isolation is missing")
+            providers.write_text(edited, encoding="utf-8")
+            negative = subprocess.run([php, str(providers)], cwd=exported, text=True,
+                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+            require(negative.returncode == 1 and "Python-sealed key opens in PHP" in negative.stdout,
+                    "installed-config search regression must detect the original key mismatch")
+            require(local_config.read_text(encoding="utf-8") == installed_config,
+                    "offline key tests must not modify the installation configuration")
+        finally:
+            providers.write_text(original_providers, encoding="utf-8")
+            local_config.unlink()
         for name in CONSUMERS:
             result = subprocess.run([php, "-d", "display_errors=stderr",
                                      str(exported / ("scripts/" + name + "-selftest.php"))],
@@ -150,7 +175,7 @@ def main():
             require(result.returncode == 0, name + " failed in the package:\n" + result.stdout[-2000:])
             require("audio not run" not in result.stdout, "packaged audio test skipped real fixtures")
         require(not (exported / ".github").exists(), "packaged consumers recreated repository metadata")
-    print("CoreAI packaged preflight: installer export without repository metadata, strict CI negatives, required runtime files and five real PHP consumers verified")
+    print("CoreAI packaged preflight: installer export, strict CI negatives, isolated search key fixtures with installed configuration, required runtime files and five real PHP consumers verified")
     return 0
 
 

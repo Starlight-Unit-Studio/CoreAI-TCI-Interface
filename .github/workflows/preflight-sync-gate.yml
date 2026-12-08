@@ -15,6 +15,7 @@ jobs:
           docker build -t coreai-origin-worker-test -f docker/pyworker/Dockerfile .
       - name: Exercise SDK, PHP bridge and Docker CLI inside the built images
         run: |
+          python3 scripts/content-origin-deployment-selftest.py coreai-origin-php-test
           docker run --rm --user 33:33 -v "$GITHUB_WORKSPACE:/var/www/coreui:ro" coreai-origin-php-test /opt/coreai-origin/bin/python -I scripts/content-origin-selftest.py
           docker run --rm -v "$GITHUB_WORKSPACE:/var/www/coreui:ro" coreai-origin-php-test /opt/coreai-origin/bin/python -I scripts/content-origin-selftest.py OriginTests.test_root_worker_identity_handoff
           docker run --rm --user 33:33 -v "$GITHUB_WORKSPACE:/var/www/coreui:ro" coreai-origin-php-test php scripts/content-origin-images-selftest.php
@@ -85,6 +86,15 @@ jobs:
             php -l "$file"
           done
       - name: Offline preflight regression suite (no production database)
+        env:
+          HTTP_PROXY: http://127.0.0.1:9
+          HTTPS_PROXY: http://127.0.0.1:9
+          ALL_PROXY: http://127.0.0.1:9
+          http_proxy: http://127.0.0.1:9
+          https_proxy: http://127.0.0.1:9
+          all_proxy: http://127.0.0.1:9
+          NO_PROXY: 127.0.0.1,localhost
+          no_proxy: 127.0.0.1,localhost
         run: |
           set -eu
           COREUI_SELFTEST_DB=0 php scripts/external-provider-selftest.php

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.85: the chat page and the project file editor in English.
+# CoreAI: TCI Interface 0.8.86: persistent content signing in the PHP deployment.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -496,6 +496,7 @@ UI_FILES=(
   tools/content_origin/artifacts.py
   tools/requirements-origin.txt
   scripts/content-origin-selftest.py
+  scripts/content-origin-runtime-check.php
   scripts/image-store-diagnostic-selftest.php
   api/image_ab_diagnostic.php
   js/coreui-image-ab.js
@@ -1488,6 +1489,12 @@ if command -v php >/dev/null 2>&1; then
 
   # 0.6.39 (P20.5 C): Mara’s images in the chat: marker, work loop step, keeping the image for
   # the account, cancel, history, deletion with the chat, switches under Betrieb and per account.
+  if origin_runtime="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/content-origin-runtime-check.php" 2>&1)"; then
+    ok 'Content origin runtime: PHP can sign and verify using the persistent installation identity.'
+  else
+    fail "Content origin runtime: ${origin_runtime:-Unknown error}"
+  fi
+
   if origin_test="$(runuser -u www-data -- "$PROJECT_ROOT/var/origin-venv/bin/python" -I "$PROJECT_ROOT/scripts/content-origin-selftest.py" 2>&1)"; then
     ok 'Content origin: real signatures, tampering, private keys, exact source files and final artifact hashes verified.'
   else

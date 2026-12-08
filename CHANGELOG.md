@@ -1,5 +1,13 @@
 # CoreAI: TCI Interface
 
+## 0.8.86 - Restore image finalisation with the persistent signing identity
+
+- Give PHP a dedicated writable bind mount for `var/content-origin`. The application source remains read-only. Without this mount, a completed image could not receive its mandatory provenance signature and was withheld with `image_failed`.
+- Both installers and both preflights now sign and verify a synthetic image as the PHP service account, using the installed runtime and persistent installation identity. A missing runtime or unwritable identity blocks acceptance with actionable English diagnostics. Offline fixtures retain their separate temporary keys.
+- Isolate the free-search encryption self-test from an installed server password. Its fixed Python ciphertext now uses the matching test constant before configuration loads. A packaged-installation regression reproduces the original failure with a different local password and verifies the configuration remains untouched. Production key derivation and stored credentials are unchanged.
+- Keep the backend pipeline regression offline: ordinary search through its loopback stand-in replaces a weather query that triggered external geocoding. The offline CI suite refuses external proxy traffic while retaining local test servers and all existing assertions.
+- Add a deployment regression using the resolved Compose mounts and the built PHP image: missing/read-only identity mounts fail, UID 33 signs successfully, keys remain mode 0600, and recreating the container preserves the identity. Cover runtime checks, missing Python and unwritable directories in the real SDK suite. No signing bypass, model change or UI-language rollback.
+
 ## 0.8.85 - The chat page and the project file editor in English
 
 - In English, the project file editor is translated: the file list and search, a file with its history and a comparison, saving, renaming, deleting and restoring, the preview, commands with their output and the environment line, running processes, versions with working states, a version and what it changed, and merging with its conflicts and resolutions, including every dialog. The editor uses its own words: "Sichern" is Commit (only here, through data-ui-context="files"; in the update window it stays Back up), a working state is a branch, a "Stand" is a revision, "Zusammenführen" is Merge. German numbers are written the English way (12.4 KB, 3.4 s).
