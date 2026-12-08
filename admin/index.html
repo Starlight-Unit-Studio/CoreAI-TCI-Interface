@@ -5,7 +5,7 @@
   <meta http-equiv="Content-Language" content="de-DE" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#f0f4fa" />
-  <meta name="application-version" content="0.8.91" />
+  <meta name="application-version" content="0.8.92" />
   <meta name="application-name" content="CoreAI: TCI Interface" />
   <meta name="robots" content="noindex,nofollow" />
   <title>CoreAI: TCI Interface - Admin Core</title>
@@ -66,7 +66,7 @@
       <div class="settings-title-block"><span class="settings-rune" aria-hidden="true">⌬</span>
         <div><div class="settings-kicker">TERRANISCHE SYSTEMKONFIGURATION</div><h1>ADMIN CORE</h1></div>
       </div>
-      <div class="settings-version">COREAI: TCI INTERFACE // v0.8.91</div>
+      <div class="settings-version">COREAI: TCI INTERFACE // v0.8.92</div>
     </header>
     <section class="cfg-admin-auth-gate settings-panel" id="adminAccessGate" role="status" aria-live="polite">
       <h2 id="adminAccessMessage">Berechtigung wird geprüft ...</h2>
@@ -300,7 +300,7 @@
                 <input id="promptLimit" type="number" min="500" max="12000" step="100" />
               </label>
               <label class="settings-field" for="storageLimitGb">
-                <span><strong>SPEICHER PRO KONTO (GB)</strong><small>Gilt sofort für alle Konten außer dem Inhaber: Uploads und Bilder von Mara. Leer oder 0 heißt ohne Grenze. Einzelne Konten können unter Benutzer > Limits abweichen.</small></span>
+                <span><strong>SPEICHER PRO KONTO (GB)</strong><small>Gilt sofort für alle Konten außer dem Inhaber: Uploads und Bilder von Mara. Leer oder 0 heißt ohne Grenze. Einzelne Konten können unter Benutzer &gt; Limits abweichen.</small></span>
                 <input id="storageLimitGb" type="number" min="0" max="10240" step="0.5" placeholder="ohne Grenze" />
               </label>
               <label class="settings-field" for="artifactRetentionDays">
@@ -407,7 +407,7 @@
               </header>
               <p class="cfg-card-note">Damit CoreAI E-Mail-Benachrichtigungen verschicken kann. Das Passwort wird verschlüsselt gespeichert, nie wieder angezeigt und bleibt erhalten, solange das Feld leer bleibt. Steht der Versand in der Serverkonfiguration, gilt diese und ist hier nur zu sehen.</p>
               <p class="mail-status" id="mailStatus" role="status" aria-live="polite">E-Mail-Versand wird geprüft …</p>
-              <form class="admin-form mail-form" id="mailForm" novalidate>
+              <form class="admin-form mail-form" id="mailForm" data-ui-context="mail" novalidate>
                 <label class="settings-field">SMTP-SERVER<input id="mailHost" type="text" maxlength="253" autocomplete="off" spellcheck="false" placeholder="smtp.example.com" /></label>
                 <label class="settings-field">VERSCHLÜSSELUNG<select id="mailSecurity"><option value="starttls">STARTTLS (Port 587)</option><option value="tls">SSL/TLS (Port 465)</option><option value="none">Keine (nur lokales Netz)</option></select></label>
                 <label class="settings-field">PORT<input id="mailPort" type="number" min="1" max="65535" step="1" placeholder="587" /></label>
@@ -433,7 +433,7 @@
               <p class="cfg-card-note">Hörproben aus dem Stimmtest (P20.0): jede Stimme spricht dieselben Sätze. Echtzeitfaktor unter 1 heißt schneller als gesprochen. Nur Stimmen mit freier Lizenz kommen für die TCI infrage.</p>
               <div class="tts-empty" id="ttsEmpty" hidden>
                 <p>Noch kein Stimmtest auf diesem Server. Starten mit:</p>
-                <code>sudo bash /opt/ember-coreui/scripts/tts-spike.sh</code>
+                <code translate="no">sudo bash /opt/ember-coreui/scripts/tts-spike.sh</code>
                 <p>Beim ersten Mal dauert es 20 bis 40 Minuten, danach etwa 15. Die Ergebnisse erscheinen hier.</p>
               </div>
               <div class="tts-body" id="ttsBody" hidden>
@@ -457,7 +457,7 @@
               <p class="cfg-card-note">Testbilder aus dem Bildtest (P20.5): jeder Kandidat erzeugt dieselben Prompts mit demselben Seed auf der CPU dieses Servers. Gezeigt werden die Zeit je Bild, der höchste Arbeitsspeicher und die Lizenz der Gewichte. Antippen öffnet ein Bild in voller Größe.</p>
               <div class="tts-empty" id="imageEmpty" hidden>
                 <p>Noch kein Bildtest auf diesem Server. Starten mit:</p>
-                <code>sudo bash /opt/ember-coreui/scripts/image-spike.sh</code>
+                <code translate="no">sudo bash /opt/ember-coreui/scripts/image-spike.sh</code>
                 <p>Beim ersten Mal baut der Test stable-diffusion.cpp für diese CPU und lädt etwa 20 GB Gewichte. Die Ergebnisse erscheinen hier.</p>
               </div>
               <div class="tts-body" id="imageBody" hidden>
@@ -578,7 +578,7 @@
           </header>
           <div class="cfg-cards">
             <section class="settings-panel cfg-card wide" aria-label="Fehlerprotokoll">
-              <pre class="log-output" id="logOutput">PROTOKOLL WIRD GELADEN...</pre>
+              <pre class="log-output" id="logOutput" data-ui-status>PROTOKOLL WIRD GELADEN...</pre>
             </section>
           </div>
         </section>

@@ -115,7 +115,8 @@ function server(level, start) {
 
 async function open(browser, level, start, viewport) {
   const srv = server(level, start || {});
-  const page = await browser.newPage({viewport: viewport || {width: 1440, height: 900}});
+  // 0.8.92: a German browser, because Admin Core now follows the browser language and this test checks German texts.
+  const page = await browser.newPage({viewport: viewport || {width: 1440, height: 900}, locale: 'de-DE'});
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.route('http://coreui.test/**', route => srv.route(route));
@@ -343,7 +344,9 @@ async function coreMenu() {
     await page.waitForSelector('.model-access-toggle');
     await page.click('.model-access-toggle');
     await page.waitForSelector('.model-access-row');
-    assert.deepEqual(await page.$$eval('.model-access-row .model-access-choice span', s => s.map(x => x.textContent)), ['cloud-core-1 (extern)', 'llama3.2:latest']);
+    // 0.8.92: the name of a Core is marked as written; " (extern)" follows it as CoreAI's own text.
+    assert.deepEqual(await page.$$eval('.model-access-row .model-access-choice', s => s.map(x => x.textContent)), ['cloud-core-1 (extern)', 'llama3.2:latest']);
+    assert.deepEqual(await page.$$eval('.model-access-row .model-access-choice [data-no-translate]', s => s.map(x => x.textContent)), ['cloud-core-1', 'llama3.2:latest']);
     assert.match(await page.textContent('.model-access-row .model-access-note'), /Fremde Cores außerhalb von CoreAI und externe Cores für Nutzer/);
     await page.check('.model-access-row input[value="llama3.2:latest"]');
     await page.click('.model-access-row .settings-action');

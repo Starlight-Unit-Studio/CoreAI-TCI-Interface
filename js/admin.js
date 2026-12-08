@@ -76,6 +76,14 @@
     return node;
   }
 
+  // 0.8.92: what a person or the server wrote (a name, an email, a fact, a lore text, an audit entry) stays as it is
+  // when the page is shown in another language.
+  function written(tag, className, text) {
+    var node = el(tag, className, text);
+    node.setAttribute('data-no-translate', '');
+    return node;
+  }
+
   function tabs() {
     return window.CoreAISettingsTabs && window.CoreAISettingsTabs.instance;
   }
@@ -148,10 +156,12 @@
     var classic = document.getElementById('ownerLoginLayout').value === 'classic';
     document.getElementById('ownerLoginPreview').setAttribute('data-layout', classic ? 'classic' : 'stage');
     document.getElementById('ownerLoginPreviewText').textContent = classic
-      ? operationText('Klassisch: zentrierte Karte, Studio-Logo und ursprünglicher Hintergrund.', 'Classic: centered card, studio logo and original background.')
-      : operationText('Terra-Net: Mara, Konsole und Funktionskacheln neben der Anmeldung.', 'Terra-Net: Mara, console and feature tiles beside sign-in.');
-    document.getElementById('ownerWelcomePreview').textContent = document.getElementById('ownerWelcomeGreeting').value
-      || operationText('Standard: Begrüßung nach Tageszeit und Name.', 'Default: greeting by local time and name.');
+      ? 'Klassisch: zentrierte Karte, Studio-Logo und ursprünglicher Hintergrund.'
+      : 'Terra-Net: Mara, Konsole und Funktionskacheln neben der Anmeldung.';
+    var welcome = document.getElementById('ownerWelcomePreview');
+    var greeting = document.getElementById('ownerWelcomeGreeting').value;
+    welcome.textContent = '';
+    welcome.appendChild(greeting ? written('span', '', greeting) : document.createTextNode('Standard: Begrüßung nach Tageszeit und Name.'));
   }
   function loadOwnerAppearance() {
     var card = document.getElementById('ownerAppearance');
@@ -165,19 +175,18 @@
   function saveOwnerAppearance() {
     post('appearance_save', {login_layout:document.getElementById('ownerLoginLayout').value,
       welcome_greeting:document.getElementById('ownerWelcomeGreeting').value})
-      .then(function () { previewOwnerAppearance(); show(operationText('Vorgaben gespeichert.', 'Defaults saved.')); })
+      .then(function () { previewOwnerAppearance(); show('Vorgaben gespeichert.'); })
       .catch(function (error) { show(error.message, true); });
   }
 
   var noticeState = null, noticeServerClock = 0, noticeReceivedAt = 0;
-  function operationText(de, en) { return window.CoreUIUiLanguage && window.CoreUIUiLanguage.current() === 'en' ? en : de; }
   function renderNoticeStatus() {
     var status = document.getElementById('systemNoticeStatus');
     if (!status || !noticeState) return;
     var left = noticeState.expires_at ? Math.max(0, Math.ceil((noticeState.expires_at * 1000 - noticeServerClock - (performance.now() - noticeReceivedAt)) / 1000)) : null;
-    status.textContent = !noticeState.active || left === 0 ? operationText('INAKTIV', 'INACTIVE')
-      : (left === null ? operationText('AKTIV BIS ZUR DEAKTIVIERUNG', 'ACTIVE UNTIL DISABLED')
-        : operationText('AKTIV: noch ', 'ACTIVE: ') + Math.floor(left / 60) + ':' + String(left % 60).padStart(2,'0'));
+    status.textContent = !noticeState.active || left === 0 ? 'INAKTIV'
+      : (left === null ? 'AKTIV BIS ZUR DEAKTIVIERUNG'
+        : 'AKTIV: noch ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2,'0'));
   }
   function noticeResponse(data, fill) {
     noticeState = data.notice;
@@ -196,12 +205,14 @@
       .catch(function (error) { show(error.message, true); });
   }
   function previewNotice() {
-    document.getElementById('systemNoticePreview').textContent = document.getElementById('systemNoticeText').value;
+    var preview = document.getElementById('systemNoticePreview');
+    preview.textContent = '';
+    preview.appendChild(written('span', '', document.getElementById('systemNoticeText').value));
   }
   function publishNotice() {
     var minutes = Number(document.getElementById('systemNoticeMinutes').value);
     if (!Number.isInteger(minutes) || minutes < 0 || minutes > 10080) {
-      show(operationText('Dauer: 0 bis 10080 ganze Minuten.', 'Duration: 0 to 10080 whole minutes.'), true); return;
+      show('Dauer: 0 bis 10080 ganze Minuten.', true); return;
     }
     post('notice_publish', {text:document.getElementById('systemNoticeText').value, minutes:minutes})
       .then(function (data) { noticeResponse(data, true); if (window.CoreUIShell) window.CoreUIShell.refresh(); })
@@ -214,12 +225,12 @@
   }
   function revokeLogins() {
     var keep = document.getElementById('keepCurrentLogin').checked;
-    var message = keep ? operationText('Alle anderen Anmeldungen beenden, einschließlich weiterer Admin-Geräte und Gäste?', 'End all other logins, including other admin devices and guests?')
-      : operationText('ALLE Anmeldungen einschließlich dieser Anmeldung beenden?', 'End ALL logins, including this login?');
+    var message = keep ? 'Alle anderen Anmeldungen beenden, einschließlich weiterer Admin-Geräte und Gäste?'
+      : 'ALLE Anmeldungen einschließlich dieser Anmeldung beenden?';
     if (!window.confirm(message)) return;
     var button = document.getElementById('revokeAllLogins'); button.disabled = true;
     post('sessions_revoke', {confirm:'REVOKE',keep_current:keep}).then(function (data) {
-      var text = data.revoked_count + operationText(' registrierte Anmeldungen beendet. Ältere Sitzungen sind ebenfalls ungültig.', ' registered logins ended. Legacy sessions are also invalid.');
+      var text = data.revoked_count + ' registrierte Anmeldungen beendet. Ältere Sitzungen sind ebenfalls ungültig.';
       document.getElementById('revokeLoginResult').textContent = text;
       if (!keep) location.replace(rootUrl('login.html?session=ended'));
     }).catch(function (error) { show(error.message, true); }).finally(function () { button.disabled = false; });
@@ -613,7 +624,7 @@
       + 'Das lässt sich nicht rückgängig machen. Im Audit bleibt nur ein Eintrag mit der E-Mail.'));
     var label = el('label', 'user-delete-confirm');
     label.appendChild(el('span', '', 'Zum Bestätigen eintippen: '));
-    label.appendChild(el('code', '', accountName(user)));
+    label.appendChild(written('code', '', accountName(user)));
     var input = document.createElement('input');
     input.type = 'text';
     input.autocomplete = 'off';
@@ -682,7 +693,8 @@
       label.appendChild(box);
       // 0.8.15: an external Core ("extern:<name>") from the external adapter.
       var external = /^extern:/i.test(name);
-      label.appendChild(el('span', '', external ? name.replace(/^extern:/i, '') + ' (extern)' : name));
+      label.appendChild(written('span', '', external ? name.replace(/^extern:/i, '') : name));
+      if (external) label.appendChild(document.createTextNode(' (extern)'));
       list.appendChild(label);
     });
     td.appendChild(list);
@@ -734,8 +746,9 @@
         var row = document.createElement('tr');
         row.appendChild(el('td', '', user.id));
         var account = el('td');
-        account.appendChild(el('strong', '', user.display_name || user.username || 'ohne E-Mail'));
-        account.appendChild(el('small', '', (user.username || '') + (user.character_name ? (' // ' + user.character_name) : '')));
+        var shownName = user.display_name || user.username;
+        account.appendChild(shownName ? written('strong', '', shownName) : el('strong', '', 'ohne E-Mail'));
+        account.appendChild(written('small', '', (user.username || '') + (user.character_name ? (' // ' + user.character_name) : '')));
         var planKey = userPlans[String(user.id)];
         if (planKey && planCatalog[planKey]) account.appendChild(el('small', 'user-plan', 'PLAN ' + String(planCatalog[planKey].label).toUpperCase()));
         row.appendChild(account);
@@ -759,6 +772,7 @@
         until.type = 'datetime-local';
         until.value = localDateTime(user.banned_until);
         until.title = user.banned_reason || '';
+        if (user.banned_reason) until.setAttribute('data-no-translate', '');
         banCell.appendChild(until);
         row.appendChild(banCell);
         row.appendChild(el('td', '', user.session_count || 0));
@@ -865,8 +879,8 @@
       (data.items || []).forEach(function (item) {
         var row = el('article', 'memory-admin-item');
         var body = el('div');
-        body.appendChild(el('p', '', item.fact || ''));
-        body.appendChild(el('small', '', '#' + item.id + ' // ' + String(item.scope || '').toUpperCase() + ' // REL.' + item.relevance + (item.username ? (' // ' + item.username) : '')));
+        body.appendChild(written('p', '', item.fact || ''));
+        body.appendChild(written('small', '', '#' + item.id + ' // ' + String(item.scope || '').toUpperCase() + ' // REL.' + item.relevance + (item.username ? (' // ' + item.username) : '')));
         var actions = el('div', 'item-actions');
         var edit = el('button', '', 'EDIT');
         edit.addEventListener('click', function () { editMemory(item); });
@@ -912,8 +926,8 @@
     var previous = select.value;
     select.innerHTML = '<option value="">ALLE QUELLEN</option>';
     (data.sources || []).forEach(function (source) {
-      sourceBox.appendChild(el('span', 'lore-source', source.source + ' // ' + source.chunks + ' CHUNKS'));
-      var option = el('option', '', source.source);
+      sourceBox.appendChild(written('span', 'lore-source', source.source + ' // ' + source.chunks + ' CHUNKS'));
+      var option = written('option', '', source.source);
       option.value = source.source;
       select.appendChild(option);
     });
@@ -923,8 +937,8 @@
     (data.items || []).forEach(function (item) {
       var row = el('article', 'lore-item');
       var body = el('div');
-      body.appendChild(el('p', '', item.chunk_text || ''));
-      body.appendChild(el('small', '', item.source + ' // CHUNK ' + item.chunk_no + (item.title ? (' // ' + item.title) : '')));
+      body.appendChild(written('p', '', item.chunk_text || ''));
+      body.appendChild(written('small', '', item.source + ' // CHUNK ' + item.chunk_no + (item.title ? (' // ' + item.title) : '')));
       row.appendChild(body);
       results.appendChild(row);
     });
@@ -1122,7 +1136,7 @@
         renderExternalModels();
       });
       label.appendChild(box);
-      label.appendChild(el('span', '', name));
+      label.appendChild(written('span', '', name));
       if (ticked && providerModels && providerModels.length && providerModels.indexOf(name) < 0) {
         label.appendChild(el('span', 'external-model-note', 'nicht in der Liste des Anbieters'));
       }
@@ -1318,7 +1332,10 @@
   function loadLogs() {
     return api('logs', null, 'limit=1000').then(function (data) {
       var out = document.getElementById('logOutput');
-      out.textContent = (data.lines || []).join('\n') || 'KEINE PROTOKOLLZEILEN';
+      var lines = (data.lines || []).join('\n');
+      // 0.8.92: the log lines stay as the server wrote them; only CoreAI's own note in their place is translated.
+      if (lines) out.removeAttribute('data-ui-status'); else out.setAttribute('data-ui-status', '');
+      out.textContent = lines || 'KEINE PROTOKOLLZEILEN';
       out.scrollTop = out.scrollHeight;
     }).catch(function (error) { show('Protokoll: ' + error.message, true); });
   }
@@ -1338,8 +1355,8 @@
       (data.items || []).forEach(function (item) {
         var row = el('article', 'audit-item');
         var body = el('div');
-        body.appendChild(el('p', '', item.action_name + (item.target_type ? (' // ' + item.target_type + ':' + item.target_id) : '')));
-        body.appendChild(el('small', '', (item.actor || ('UID ' + item.actor_user_id)) + ' // ' + item.created_at));
+        body.appendChild(written('p', '', item.action_name + (item.target_type ? (' // ' + item.target_type + ':' + item.target_id) : '')));
+        body.appendChild(written('small', '', (item.actor || ('UID ' + item.actor_user_id)) + ' // ' + item.created_at));
         row.appendChild(body);
         list.appendChild(row);
       });
@@ -1411,7 +1428,12 @@
       actorId = Number(data.user_id) || 0;
       var adminOption = document.querySelector('#newUserLevel option[value="1"]');
       if (adminOption && actorLevel > 0) adminOption.disabled = true;
-      if (identity) identity.textContent = (data.username || 'ADMIN') + ' // ' + roleName(data.permission_level, false);
+      if (identity) {
+        identity.textContent = '';
+        identity.appendChild(data.username ? written('span', '', data.username) : el('span', '', 'ADMIN'));
+        identity.appendChild(document.createTextNode(' // '));
+        identity.appendChild(el('span', '', roleName(data.permission_level, false)));
+      }
       bind();
       ready = true;
       // Showing the group opens an admin tab the address asked for; that tab loads its data itself.

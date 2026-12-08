@@ -425,9 +425,9 @@ const EXPECT = [
   ['TEST AN 1 GERÄT GESENDET', 'TEST SENT TO 1 DEVICE'],
   ['Verfügbare Aufwandsstufen für deinen Core. Denken aus im Chat hat immer Vorrang. Es werden keine unbekannten Stufen an Ollama gesendet.',
     'Available effort levels for your Core. Thinking off in the chat always comes first. No unknown levels are sent to Ollama.'],
-  // The note on the interface language (0.8.88).
-  ['Die Auswahl wirkt sofort und bleibt in diesem Browser gespeichert. Englisch gilt für die Chatseite und alle Einstellungen; weitere Seiten folgen. Maras Antwortsprache bleibt separat.',
-    'The choice takes effect at once and is saved in this browser. English covers the chat page and all of Settings; more pages follow. Mara\'s answer language stays separate.'],
+  // The note on the interface language (0.8.88; 0.8.92 with Admin Core).
+  ['Die Auswahl wirkt sofort und bleibt in diesem Browser gespeichert. Englisch gilt für die Chatseite, alle Einstellungen und den Admin Core; weitere Seiten folgen. Maras Antwortsprache bleibt separat.',
+    'The choice takes effect at once and is saved in this browser. English covers the chat page, all of Settings and Admin Core; more pages follow. Mara\'s answer language stays separate.'],
   ['Hauptsprache für die Antworten deiner CoreAI und das Vorlesen. Schreibst du in einer anderen Sprache, antwortet deine CoreAI in dieser. Die Sprache der Knöpfe und Menüs wählst du unter Allgemein.',
     'Main language for your CoreAI\'s answers and for reading aloud. If you write in another language, your CoreAI answers in that one. You choose the language of buttons and menus under General.']
 ];

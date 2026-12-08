@@ -130,7 +130,7 @@ tts_test(str_contains($settings, '<section class="settings-panel cfg-card wide g
 tts_test(strpos($settings, 'id="ttsSamplesCard"') > strpos($settings, 'id="view-admin-betrieb"') && strpos($settings, 'id="ttsSamplesCard"') < strpos($settings, 'id="view-admin-memory"'),
   'card under Admin Core > Betrieb');
 tts_test((bool)preg_match('~<script src="\.\./js/coreui-voice-samples\.js\?v=\d+"></script>~', $settings), 'script loaded');
-tts_test(str_contains($settings, '<code>sudo bash /opt/ember-coreui/scripts/tts-spike.sh</code>'), 'how to start the test');
+tts_test(str_contains($settings, '<code translate="no">sudo bash /opt/ember-coreui/scripts/tts-spike.sh</code>'), 'how to start the test (0.8.92: never translated)');
 
 // Clean up.
 $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($base, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);

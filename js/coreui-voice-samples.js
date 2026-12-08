@@ -28,6 +28,14 @@
     return node;
   }
 
+  // 0.8.92: what the test run recorded (names, origins, licences, prompts, sentences) stays as written in every
+  // interface language; only CoreAI's own labels and figures around it are translated.
+  function written(tag, className, text) {
+    var node = el(tag, className, text);
+    node.setAttribute('data-no-translate', '');
+    return node;
+  }
+
   function num(value, digits) {
     if (typeof value !== 'number' || !isFinite(value)) return '-';
     return value.toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
@@ -89,8 +97,8 @@
     row.dataset.voice = voice.id;
     var head = el('div', 'tts-voice-head');
     var name = el('div', 'tts-voice-name');
-    name.appendChild(el('strong', '', voice.label));
-    name.appendChild(el('small', '', [voice.gender, voice.model].filter(Boolean).join(', ')));
+    name.appendChild(written('strong', '', voice.label));
+    name.appendChild(written('small', '', [voice.gender, voice.model].filter(Boolean).join(', ')));
     head.appendChild(name);
     var badge = el('span', 'tts-badge ' + (voice.status === 'frei' ? 'free' : 'check'), voice.status === 'frei' ? 'FREI' : 'PRÜFEN');
     badge.title = voice.status === 'frei' ? 'Stimme und Gewichte frei lizenziert' : 'Lizenz vor einer Auslieferung prüfen';
@@ -98,6 +106,7 @@
     row.appendChild(head);
 
     var metrics = el('div', 'tts-metrics');
+    metrics.setAttribute('data-ui-context', 'number');
     metrics.appendChild(metric('ECHTZEITFAKTOR', num(voice.rtf_median, 2), ''));
     metrics.appendChild(metric('ERSTER TON', num(voice.first_audio_median_s, 2), 's'));
     metrics.appendChild(metric('RAM', num(voice.peak_rss_mb, 0), 'MB'));
@@ -130,10 +139,10 @@
       .forEach(function (pair) {
         if (!pair[1]) return;
         license.appendChild(el('dt', '', pair[0]));
-        license.appendChild(el('dd', '', pair[1]));
+        license.appendChild(written('dd', '', pair[1]));
       });
     row.appendChild(license);
-    if (voice.note) row.appendChild(el('p', 'tts-note', voice.note));
+    if (voice.note) row.appendChild(written('p', 'tts-note', voice.note));
     if (!voice.ok) row.appendChild(el('p', 'tts-error', 'Keine Hörprobe: ' + (voice.error || 'nicht gemessen')));
     return row;
   }
@@ -143,6 +152,7 @@
     box.innerHTML = '';
     var wrap = el('div', 'tts-table-wrap');
     var table = el('table', 'tts-table');
+    table.setAttribute('data-ui-context', 'number');
     var head = el('tr');
     ['Modell', 'Kerne', 'Laden s', 'Aufwärmen s', 'RAM MB', 'Echtzeitfaktor', 'Erster Ton s', 'Status'].forEach(function (title) {
       head.appendChild(el('th', '', title));
@@ -155,8 +165,8 @@
       group.runs.forEach(function (run) {
         var tr = el('tr', run.ok ? '' : 'failed');
         [group.label, String(run.cores), num(run.load_s, 1), num(run.warmup_s, 2), num(run.peak_rss_mb, 0), num(run.rtf_median, 2),
-          num(run.first_audio_median_s, 2), run.ok ? 'ok' : (run.error || 'Fehler')].forEach(function (cell) {
-          tr.appendChild(el('td', '', cell));
+          num(run.first_audio_median_s, 2), run.ok ? 'ok' : (run.error || 'Fehler')].forEach(function (cell, index) {
+          tr.appendChild(index === 0 ? written('td', '', cell) : el('td', '', cell));
         });
         body.appendChild(tr);
       });
@@ -168,7 +178,7 @@
     groups.forEach(function (group) {
       if (seen[group.engine_label]) return;
       seen[group.engine_label] = true;
-      box.appendChild(el('p', 'tts-engine-note', group.engine_label + ' (' + group.package + '), Code ' + group.code_license
+      box.appendChild(written('p', 'tts-engine-note', group.engine_label + ' (' + group.package + '), Code ' + group.code_license
         + (group.code_note ? '. ' + group.code_note : '')));
     });
   }
@@ -197,9 +207,9 @@
     list.innerHTML = '';
     run.sentences.forEach(function (sentence) {
       var item = el('li');
-      item.appendChild(el('b', '', sentence.topic + ': '));
+      item.appendChild(written('b', '', sentence.topic + ': '));
       if (sentence.language === 'en') item.lang = 'en';
-      item.appendChild(document.createTextNode(sentence.text));
+      item.appendChild(written('span', '', sentence.text));
       // 0.5.98: numbers, dates and file names are spoken as words.
       if (sentence.spoken && sentence.spoken !== sentence.text) item.appendChild(el('small', 'tts-spoken', 'Gesprochen als: ' + sentence.spoken));
       list.appendChild(item);

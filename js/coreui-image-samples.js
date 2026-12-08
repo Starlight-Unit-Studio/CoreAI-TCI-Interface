@@ -27,6 +27,14 @@
     return node;
   }
 
+  // 0.8.92: what the test run recorded (names, origins, licences, prompts, sentences) stays as written in every
+  // interface language; only CoreAI's own labels and figures around it are translated.
+  function written(tag, className, text) {
+    var node = el(tag, className, text);
+    node.setAttribute('data-no-translate', '');
+    return node;
+  }
+
   function num(value, digits) {
     if (typeof value !== 'number' || !isFinite(value)) return '-';
     return value.toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
@@ -85,7 +93,7 @@
     row.dataset.group = group.id;
     var head = el('div', 'tts-voice-head');
     var name = el('div', 'tts-voice-name');
-    name.appendChild(el('strong', '', group.label));
+    name.appendChild(written('strong', '', group.label));
     name.appendChild(el('small', '', [group.steps ? group.steps + ' Schritte' : '', group.threads ? group.threads + ' Threads' : '']
       .filter(Boolean).join(', ')));
     head.appendChild(name);
@@ -98,6 +106,7 @@
     var bySize = {};
     ok.forEach(function (image) { (bySize[image.size] = bySize[image.size] || []).push(image); });
     var metrics = el('div', 'tts-metrics');
+    metrics.setAttribute('data-ui-context', 'number');
     // Smallest size first (512 × 512, then 1024 × 1024), not in text order.
     Object.keys(bySize).sort(function (a, b) { return pixels(a) - pixels(b); }).forEach(function (size) {
       metrics.appendChild(metric(sizeLabel(size), num(median(bySize[size].map(function (i) { return i.wall_s; })), 0), 's'));
@@ -131,7 +140,7 @@
         shot.appendChild(el('div', 'img-missing', 'Kein Bild: ' + (image.error || 'Fehler')));
       }
       var figcaption = el('figcaption');
-      figcaption.appendChild(el('b', '', caption));
+      figcaption.appendChild(written('b', '', caption));
       if (image.ok) {
         figcaption.appendChild(el('span', '', num(image.wall_s, 0) + ' s gesamt, Schritte ' + num(image.sampling_s, 0) + ' s'));
       }
@@ -142,7 +151,7 @@
     });
     row.appendChild(grid);
 
-    if (group.origin) row.appendChild(el('p', 'tts-note', group.origin));
+    if (group.origin) row.appendChild(written('p', 'tts-note', group.origin));
     if (!group.ok) row.appendChild(el('p', 'tts-error', 'Keine Bilder: ' + (group.error || 'nicht gemessen')));
     return row;
   }
@@ -153,7 +162,7 @@
     var list = el('ul', 'img-files');
     run.groups.forEach(function (group) {
       group.files.forEach(function (file) {
-        var item = el('li');
+        var item = written('li');
         item.appendChild(el('b', '', group.label + ', ' + file.role + ': '));
         item.appendChild(document.createTextNode(file.repo + '/' + file.path + ' @ ' + String(file.revision || '').slice(0, 12)
           + ', SHA-256 ' + String(file.sha256 || '').slice(0, 16) + '…, ' + file.license));
@@ -161,7 +170,7 @@
       });
     });
     box.appendChild(list);
-    box.appendChild(el('p', 'tts-engine-note', 'stable-diffusion.cpp ' + run.runtime.tag + ' (' + String(run.runtime.commit).slice(0, 12)
+    box.appendChild(written('p', 'tts-engine-note', 'stable-diffusion.cpp ' + run.runtime.tag + ' (' + String(run.runtime.commit).slice(0, 12)
       + '), Code ' + run.runtime.license + '.'));
     if (run.host) box.appendChild(el('pre', 'img-host', run.host));
   }
@@ -193,7 +202,7 @@
     var list = document.getElementById('imagePrompts');
     list.innerHTML = '';
     run.prompts.forEach(function (prompt) {
-      var item = el('li');
+      var item = written('li');
       item.lang = 'en';
       item.appendChild(el('b', '', prompt.topic + ' (Seed ' + prompt.seed + '): '));
       item.appendChild(document.createTextNode(prompt.text));
