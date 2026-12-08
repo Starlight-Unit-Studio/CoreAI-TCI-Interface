@@ -66,7 +66,9 @@ language_test(str_contains($migration, "ADD COLUMN IF NOT EXISTS main_language C
   && str_contains($migration, "VALUES ('024_account_language')"), 'migration 024, German by default');
 $page = $read('settings.html');
 language_test(str_contains($page, '<select id="aiLanguage"><option value="de">DEUTSCH</option><option value="en">ENGLISH</option></select>')
-  && str_contains($page, 'Knöpfe und Menüs bleiben vorerst deutsch.'), 'KI-Profil: the choice and the honest note');
+  // 0.8.88: the interface language is chosen under Allgemein (0.8.82), so the note says where.
+  && str_contains($page, 'Die Sprache der Knöpfe und Menüs wählst du unter Allgemein.')
+  && !str_contains($page, 'Knöpfe und Menüs bleiben vorerst deutsch.'), 'KI-Profil: the choice and the honest note');
 $script = $read('js/settings.js');
 language_test(str_contains($script, "main_language: aiLanguage && aiLanguage.value === 'en' ? 'en' : 'de'"), 'the KI-Profil saves the language');
 

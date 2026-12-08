@@ -250,14 +250,19 @@ const smallText = page => page.evaluate(() => {
     await page.waitForSelector('#memoryList .memory-item');
     assert.deepEqual(await page.$$eval('#memoryList .memory-item', rows => rows.map(row =>
       Array.from(row.querySelectorAll('small')).map(small => small.textContent))), [
-      ['PERSÖNLICH // REL.7 // 28.11.2026', 'AUS DEM CHAT „Teeküche“'],
+      ['PERSÖNLICH // REL.7 // 28.11.2026', 'AUS DEM CHAT Teeküche'],
       ['GLOBAL // REL.9 // 20.11.2026', 'VON EINEM ADMIN EINGETRAGEN'],
-      ['PERSÖNLICH // REL.5 // 21.11.2026', 'AUS DEM ARCHIVIERTEN CHAT „Altes Projekt“'],
+      ['PERSÖNLICH // REL.5 // 21.11.2026', 'AUS DEM ARCHIVIERTEN CHAT Altes Projekt'],
       ['PERSÖNLICH // REL.5 // 22.11.2026', 'AUS EINEM GELÖSCHTEN CHAT'],
       ['CHARAKTER // REL.5 // 23.11.2026', 'VON DIR EINGETRAGEN'],
       ['PERSÖNLICH // REL.4', 'HERKUNFT UNBEKANNT (ÄLTERER EINTRAG)']]);
     assert.deepEqual(await page.$$eval('#memoryList .memory-origin a', links => links.map(a => [a.getAttribute('href'), a.textContent])),
-      [['./app.html?session=cs_tee12345', '„Teeküche“']], 'only the existing, active chat is a link');
+      [['./app.html?session=cs_tee12345', 'Teeküche']], 'only the existing, active chat is a link');
+    // 0.8.88: a chat title stands in a <q>, kept as written; the browser sets the quotation marks of the page's
+    // language (German here: „Teeküche“).
+    assert.deepEqual(await page.$$eval('#memoryList .memory-origin q[data-no-translate]', titles => titles.map(q => q.textContent)),
+      ['Teeküche', 'Altes Projekt'], 'chat titles in quotation marks, as written');
+    assert.equal(await page.evaluate(() => document.documentElement.lang), 'de', 'German quotation marks on a German page');
     assert.equal(await page.locator('#memoryList .memory-item').nth(1).locator('.memory-delete').count(), 0, 'global memories keep no delete button here');
     await page.check('#aiMemoryEnabled');
     await page.click('#saveMemoryAiSettings');

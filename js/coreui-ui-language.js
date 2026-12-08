@@ -129,6 +129,12 @@
     lang = lang || current();
     var value = String(text === null || text === undefined ? '' : text);
     if (lang === 'de' || !locales[lang]) return value;
+    // 0.8.88: a figure on its own ("4.321") in an element with data-ui-context="number" is written the
+    // way the language writes figures ("4,321"). Other texts without letters stay as they are.
+    if (context === 'number' && !LETTER.test(value) && typeof locales[lang].number === 'function') {
+      var figure = locales[lang].number(value);
+      if (typeof figure === 'string') return figure;
+    }
     if (context) {
       var inContext = exact(context + '|' + value.replace(/\s+/g, ' ').trim(), lang);
       if (inContext !== null) return value.match(/^\s*/)[0] + inContext + value.match(/\s*$/)[0];

@@ -258,6 +258,15 @@
     return value;
   }
 
+  // 0.8.88: what a person wrote (a name, an address, a memory fact, a source title, a Core name) is
+  // never translated (js/coreui-ui-language.js skips [data-no-translate]); a German default text is.
+  function asWritten(node, written) {
+    if (!node) return node;
+    if (written === false) node.removeAttribute('data-no-translate');
+    else node.setAttribute('data-no-translate', '');
+    return node;
+  }
+
   function announceSaved(message, isError) {
     if (!saveState) return;
     saveState.textContent = message || 'GESPEICHERT';
@@ -320,7 +329,7 @@
           healthSummary.textContent = data.ok ? 'ALLE KERNMODULE BEREIT' : 'KERNPRÜFUNG MIT ABWEICHUNGEN';
         }
         if (healthVersion) healthVersion.textContent = data.version || 'UNBEKANNT';
-        if (healthModel) healthModel.textContent = data.model || 'NICHT GEMELDET';
+        if (healthModel) asWritten(healthModel, !!data.model).textContent = data.model || 'NICHT GEMELDET';
         renderChecks(data.checks || {});
       })
       .catch(function () {
@@ -342,8 +351,8 @@
           return;
         }
         csrfToken = data.csrf_token || csrfToken;
-        if (accountMail) accountMail.textContent = data.username || 'NICHT GEMELDET';
-        if (accountDisplayName) accountDisplayName.textContent = (data.display_name || 'ANGEMELDETER OPERATOR').toUpperCase();
+        if (accountMail) asWritten(accountMail, !!data.username).textContent = data.username || 'NICHT GEMELDET';
+        if (accountDisplayName) asWritten(accountDisplayName, !!data.display_name).textContent = (data.display_name || 'ANGEMELDETER OPERATOR').toUpperCase();
         setAvatarPreview(accountAvatar, data.avatars && data.avatars.user, data.display_name || data.username || 'OP');
         // 0.5.79: CoreAI roles (Inhaber, Admin, Nutzer, Gast) instead of level numbers.
         var lvl = Number(data.permission_level == null ? 4 : data.permission_level);
@@ -403,7 +412,7 @@
     setAvatarPreview(userAvatarPreview, avatars.user, profile.display_name || 'Operator');
     setAvatarPreview(assistantAvatarPreview, avatars.assistant, profile.assistant_name || 'Mara');
     setAvatarPreview(assistantSummaryAvatar, avatars.assistant, profile.assistant_name || 'Mara');
-    if (assistantSummaryName) assistantSummaryName.textContent = profile.assistant_name || 'Mara';
+    if (assistantSummaryName) asWritten(assistantSummaryName).textContent = profile.assistant_name || 'Mara';
     for (var n = 1; n <= 4; n++) {
       var slot = 'assistant_ref_' + n;
       var cell = document.querySelector('[data-mara-slot="' + slot + '"]');
@@ -419,7 +428,7 @@
       if (remove) remove.hidden = !photo;
     }
     setAvatarPreview(accountAvatar, avatars.user, profile.display_name || 'Operator');
-    if (accountDisplayName) accountDisplayName.textContent = (profile.display_name || 'ANGEMELDETER OPERATOR').toUpperCase();
+    if (accountDisplayName) asWritten(accountDisplayName, !!profile.display_name).textContent = (profile.display_name || 'ANGEMELDETER OPERATOR').toUpperCase();
     // 0.6.84: the profile overview head follows a saved name or picture (js/coreui-profile-stats.js).
     try { document.dispatchEvent(new CustomEvent('coreai:profile', {detail: profile})); } catch (e) { /* old browser */ }
   }
@@ -895,15 +904,19 @@
     if (origin.kind === 'chat') {
       var chat = origin.chat;
       if (chat && chat.id) {
-        var title = '„' + (chat.title || 'Chat') + '“';
+        // 0.8.88: the title as written, in a <q>: the browser sets the quotation marks of the page's
+        // language („Titel“ in German, “Title” in English).
+        var title = asWritten(document.createElement('q'));
+        title.textContent = chat.title || 'Chat';
         if (chat.archived) {
-          el.textContent = 'AUS DEM ARCHIVIERTEN CHAT ' + title;
+          el.appendChild(document.createTextNode('AUS DEM ARCHIVIERTEN CHAT '));
+          el.appendChild(title);
           return el;
         }
         el.appendChild(document.createTextNode('AUS DEM CHAT '));
         var link = document.createElement('a');
         link.href = './app.html?session=' + encodeURIComponent(chat.id);
-        link.textContent = title;
+        link.appendChild(title);
         el.appendChild(link);
         return el;
       }
@@ -930,7 +943,7 @@
       var row = document.createElement('article');
       row.className = 'memory-item';
       var body = document.createElement('div');
-      var fact = document.createElement('p');
+      var fact = asWritten(document.createElement('p'));
       fact.textContent = item.fact || '';
       var meta = document.createElement('small');
       var date = memoryDate(item);
@@ -1018,7 +1031,7 @@
       var row = document.createElement('article');
       row.className = 'knowledge-item';
       var copy = document.createElement('div');
-      var title = document.createElement('strong');
+      var title = asWritten(document.createElement('strong'), !!(source.title || source.original_name));
       title.textContent = source.title || source.original_name || 'Dokument';
       var meta = document.createElement('small');
       meta.textContent = String(source.chunk_count || 0) + ' CHUNKS // ' + formatBytes(source.file_size)
@@ -1049,7 +1062,7 @@
 
   function selectKnowledgeFile(file) {
     selectedKnowledgeFile = file || null;
-    if (knowledgeFileName) knowledgeFileName.textContent = file ? file.name : 'DOKUMENT ODER CODEDATEI AUSWÄHLEN';
+    if (knowledgeFileName) asWritten(knowledgeFileName, !!file).textContent = file ? file.name : 'DOKUMENT ODER CODEDATEI AUSWÄHLEN';
   }
 
   function uploadKnowledge() {

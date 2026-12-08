@@ -1,3 +1,17 @@
+COREAI: TCI INTERFACE // CURRENT WORK STATUS 08.12.2026
+Source version: 0.8.88; base main: 0.8.87 (PR #462).
+Settings in English, part 1: header, categories, General, Appearance,
+Profile overview, AI profile with context window, Personalization with the
+summary, Knowledge, the Skills page (lists and editor follow), Memory,
+Account with plans, System, Notifications.
+Names, email, facts, source titles and Mara's summary kept as written.
+Figures the English way (32,768 tokens, 18.5 GB); figures on their own only
+inside data-ui-context="number". Memory chat titles in a q element.
+English file: 2639 texts and 382 patterns in js/coreui-ui-lang-en.js.
+Record: docs/UEBERGABEPROTOKOLL_0_8_88.txt.
+Next: Settings part 2 (from Security on), Admin Core and the remaining pages;
+then back to the issues and leaving the beta.
+--- PREVIOUS STATE ---
 COREAI: TCI INTERFACE // THINKING SLIDER AND PUBLIC MAGIC 4B // 08.12.2026
 Source version: 0.8.87; base main: 0.8.86, merge 3143893 (PR #461).
 Main chronology checked through #460 (0.8.85) and #461 (0.8.86). No newer main found at preparation.
