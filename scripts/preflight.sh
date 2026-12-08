@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.90: standalone chat weights and bounded Ollama failure diagnosis.
+# CoreAI: TCI Interface 0.8.91: binary Off/Normal thinking slider.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -2762,7 +2762,7 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     fi
     if node -e "require('playwright')" >/dev/null 2>&1; then
       if reasoning_slider_test="$(node "$PROJECT_ROOT/scripts/reasoning-slider-browser-selftest.cjs" 2>&1)"; then
-        ok 'Thinking slider: mobile and desktop, supported ordered levels, saving, rollback, factory default and muted fixed Core verified in browser.'
+        ok 'Thinking slider: mobile and desktop, ordered levels, binary Off/Normal, account saves, rollback, preserved effort and muted style verified in browser.'
       else
         fail "Thinking slider browser self-test: ${reasoning_slider_test:-Unknown error}"
       fi

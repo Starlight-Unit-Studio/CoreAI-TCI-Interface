@@ -88,9 +88,10 @@ const ids={reasonEffortChip:new El('chip'),reasonEffortMenu:new El('menu'),
 const docHandlers={};
 const doc={getElementById:id=>ids[id]||null,createElement:tag=>new El(tag),
   addEventListener:(name,fn)=>{docHandlers[name]=fn}};
-const calls=[];let selected='high',capabilities=['high','low','high','unexpected'],think=false,seq=0;
+const calls=[],switches=[];let selected='high',capabilities=['high','low','high','unexpected'],think=false,seq=0;
+let available=true,failSwitch=false,failLoad=false;
 const mode={ready:Promise.resolve(),state:()=>({loaded:true,thinking:think}),
-  setThinking:on=>{think=on;return Promise.resolve(think);},close:()=>{}};
+  setThinking:on=>{switches.push(on);if(failSwitch)failSwitch=false;else think=on;return Promise.resolve(think);},close:()=>{}};
 const fetchFn=async (url,init)=>{
   ++seq;
   if(init.method==='POST'){
@@ -98,7 +99,8 @@ const fetchFn=async (url,init)=>{
     if(body.action==='general')selected=body.settings.thinking_level;
     return {ok:true,json:async()=>({ok:true})};
   }
-  return {ok:true,json:async()=>({ok:true,available:true,model:'ember-core:e4b',
+  if(failLoad)throw new Error('fixture_unreachable');
+  return {ok:true,json:async()=>({ok:true,available,model:'ember-core:e4b',
     csrf_token:'abc',general:{thinking_level:selected},
     reasoning:{levels:capabilities}})};
 };
@@ -134,18 +136,57 @@ async function run(){
   assert.equal(calls.length,savedBeforePreview,'drag preview does not save every movement');
   capabilities=[];
   await control.reload();
-  assert.equal(ids.reasonEffortSlider.disabled,true);
-  assert.equal(ids.reasonEffortLabel.textContent,'Normal');
-  assert.equal(ids.reasonEffortValue.textContent,'Normal');
-  assert.equal(ids.reasonEffortSlider.value,'1','fixed factory default is centered');
+  assert.equal(ids.reasonEffortSlider.disabled,false);
+  assert.equal(ids.reasonEffortLabel.textContent,'Aus','binary Core preserves the real stored switch');
+  assert.equal(ids.reasonEffortValue.textContent,'Aus');
+  assert.equal(ids.reasonEffortSlider.value,'0');
+  assert.equal(ids.reasonEffortSlider.max,'1');
+  assert.equal(ids.reasonEffortSlider.getAttribute('data-binary'),'true');
+  assert.deepEqual(ids.reasonEffortScale.children.map(x=>x.textContent),['Aus','Normal']);
+  assert.equal(ids.reasonEffortDefault.hidden,true);
   const before=calls.length;
   assert.equal(await control.choose('on'),false);
-  assert.equal(await control.choose('off'),false);
   assert.equal(await control.choose('high'),false);
-  ids.reasonEffortSlider.value='2';ids.reasonEffortSlider.handlers.change();
-  assert.equal(calls.length,before,'fixed cores cannot write an effort or toggle thinking');
+  assert.equal(await control.choose(''),true);
+  assert.equal(think,true);
+  assert.equal(ids.reasonEffortLabel.textContent,'Normal');
+  assert.equal(ids.reasonEffortSlider.value,'1');
+  assert.equal(ids.reasonEffortFactory.hidden,false);
+  ids.reasonEffortSlider.value='0';ids.reasonEffortSlider.handlers.input();
+  assert.equal(ids.reasonEffortValue.textContent,'Aus','binary drag previews Off');
+  assert.equal(think,true,'preview does not save');
+  ids.reasonEffortSlider.handlers.change();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(think,false,'binary slider commits Off');
+  await control.reload();
+  assert.equal(ids.reasonEffortLabel.textContent,'Aus','reload retains Off on a binary Core');
+  failSwitch=true;
+  assert.equal(await control.choose(''),false,'failed switch save is reported');
+  assert.equal(think,false);
+  assert.equal(ids.reasonEffortLabel.textContent,'Aus','failed Normal save restores the stored switch');
+  assert.equal(ids.reasonEffortSlider.disabled,false);
+  assert.match(ids.reasonEffortStatus.textContent,/erneut/);
+  assert.equal(await control.choose(''),true);
+  assert.equal(await control.choose('off'),true);
+  assert.equal(calls.length,before,'binary Cores change only the existing switch, never the saved effort');
+  assert.equal(selected,'low','binary Normal never erases a prior named effort');
+  assert.ok(switches.includes(false)&&switches.includes(true));
+  // The account switch is independent of the optional General schema and metadata.
+  capabilities=['high','low'];available=false;
+  await control.reload();
+  assert.equal(await control.choose('high'),false,'unavailable named controls stay rejected');
+  assert.equal(await control.choose(''),true);
+  assert.equal(ids.reasonEffortSlider.value,'1','binary Normal uses its own endpoint, not a stale named factory position');
+  failLoad=true;await control.reload();
+  assert.equal(ids.reasonEffortSlider.disabled,false,'loaded account still permits binary switching during a capability outage');
+  assert.equal(await control.choose('off'),true);
+  assert.equal(calls.length,before);
+  failLoad=false;available=true;
   capabilities=['max','low','medium','high'];
   await control.reload();
+  assert.equal(ids.reasonEffortLabel.textContent,'Aus','returning to named levels keeps Off');
+  assert.equal(await control.choose('low'),true);
+  assert.equal(ids.reasonEffortLabel.textContent,'Gering','previous named effort remains available');
   assert.deepEqual(ids.reasonEffortScale.children.map(x=>x.textContent),['Aus','Gering','Mittel','Hoch','Max']);
   await control.choose('');
   assert.equal(ids.reasonEffortValue.textContent,'Normal');
@@ -158,6 +199,6 @@ async function run(){
   docHandlers.keydown({key:'Escape',preventDefault:()=>{}});
   assert.equal(ids.reasonEffortMenu.hidden,true);
   assert.ok(seq>=5);
-  console.log('CoreAI Denkaufwand: visible General and composer, ordered slider, supported levels, preview/commit, factory reset, locked fixed cores and Escape OK');
+  console.log('CoreAI thinking slider: ordered levels, binary Off/Normal, account switch, preview/commit, rollback, preserved effort, metadata outage, factory reset and Escape OK');
 }
 run().catch(error=>{console.error(error);process.exitCode=1;});

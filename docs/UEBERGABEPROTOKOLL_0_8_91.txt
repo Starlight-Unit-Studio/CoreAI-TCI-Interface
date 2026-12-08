@@ -1,0 +1,28 @@
+COREAI: TCI INTERFACE // BINARY THINKING SLIDER // 08.12.2026
+Source version: 0.8.91; base main: 0.8.90 (3928770, PR #465).
+Main chronology: #462 = 0.8.87, #463 = 0.8.88, #464 = 0.8.89,
+#465 = 0.8.90. No intervening main merge at preparation.
+
+Requested: keep Off reachable for Cores without selectable thinking levels.
+The muted slider now has exactly two positions, Off and Normal. Both use
+CoreUICoreMode.setThinking and the established account/CSRF API. Normal
+restores that switch only; a prior named effort remains stored for a future
+Core that supports it. Binary control works without the General schema and
+through a capability lookup outage once the account's settings are loaded.
+A failed save rolls back to the actual switch state. Named effort ordering,
+preview/commit, factory reset, Core switching and translations remain intact.
+No database, model, Modelfile, inference tuning or queue change is introduced.
+
+The actual Qwen3.5/Qwen4 runtime problem is still open. After the user's
+0.8.90 update, a Qwen3.5 attempt reports HTTP 400 in 43 ms, no tokens,
+local Ollama 0.40.21 and the generic ollama_error category. Missing named
+effort levels do not establish whether binary thinking is supported. The
+original api_error from console_stream_incomplete in Admin Core's error
+log is still needed. This slider change makes a real Off comparison possible;
+it does not claim that Qwen inference has been repaired.
+
+Both preflights already register the affected unit/browser regressions and
+unconditional CI runs them. Their current expectations and English summaries
+are synchronized. Actual validation results are recorded in the PR.
+Full matching target-host preflight and a live Qwen test remain pending.
+No live server update was performed by this source change.

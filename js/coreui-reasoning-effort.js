@@ -1,7 +1,8 @@
 /* CoreAI 0.6.75: real, per-account Denkaufwand below the composer.
  * Uses the same General API and the existing Core Thinking switch.
  * No synthetic levels: named efforts are offered ONLY when /api/show lists
- * them for the active, authorized Core. Cores without named levels display a locked factory-default slider.
+ * them for the active, authorized Core. Without named levels the muted slider
+ * keeps the existing account switch available as Off / Normal.
  * Does not touch Modelfiles, num_ctx, model queues, or other accounts.
  */
 (function () {
@@ -29,12 +30,11 @@
       return mode && typeof mode.state === 'function' ? mode.state().thinking !== false : true;
     }
     function adjustable() { return state.ready && state.available && state.levels.length > 0; }
-    function choices() { return ['off'].concat(state.levels); }
+    function choices() { return adjustable() ? ['off'].concat(state.levels) : ['off', '']; }
     function selected() {
-      if (!adjustable()) return '';
       if (state.pending !== null) return state.pending;
       if (!thinking()) return 'off';
-      return state.levels.indexOf(state.level) !== -1 ? state.level : '';
+      return adjustable() && state.levels.indexOf(state.level) !== -1 ? state.level : '';
     }
     function title(key) {
       return key === 'off' ? 'Aus' : key === '' ? 'Normal' : (LABEL[key] || 'Normal');
@@ -46,32 +46,33 @@
       reset.setAttribute('aria-pressed', key === '' ? 'true' : 'false');
     }
     function paint(key) {
-      var items = choices(), position = items.indexOf(key === '' ? state.factoryLevel : key);
-      var percent = !adjustable() ? 50 : position < 0 ? 0 : 100 * position / (items.length - 1);
+      var items = choices(), position = items.indexOf(key === '' && adjustable() ? state.factoryLevel : key);
+      var percent = position < 0 ? 0 : 100 * position / (items.length - 1);
       slider.setAttribute('style', '--effort-fill: ' + percent + '%');
       slider.setAttribute('data-default', key === '' ? 'true' : 'false');
       slider.setAttribute('data-unpositioned', adjustable() && key === '' && position < 0 ? 'true' : 'false');
       showValue(key);
     }
     function render() {
-      var active = selected(), enabled = adjustable();
+      var active = selected(), named = adjustable();
       label.textContent = state.loading ? 'Lädt …' : title(active);
       trigger.disabled = !state.ready || state.busy;
       trigger.setAttribute('aria-label', 'Denken: ' + label.textContent + '. Stufe auswählen');
-      slider.disabled = !enabled || state.loading || state.busy;
+      slider.disabled = !state.ready || state.loading || state.busy;
       slider.min = '0';
-      slider.max = enabled ? String(choices().length - 1) : '2';
+      slider.max = String(choices().length - 1);
       slider.step = '1';
-      slider.value = enabled ? String(Math.max(0, choices().indexOf(active === '' ? state.factoryLevel : active))) : '1';
+      slider.value = String(Math.max(0, choices().indexOf(active === '' && named ? state.factoryLevel : active)));
       slider.setAttribute('aria-disabled', slider.disabled ? 'true' : 'false');
-      reset.disabled = !enabled || state.loading || state.busy || active === '';
-      reset.hidden = !enabled;
+      slider.setAttribute('data-binary', named ? 'false' : 'true');
+      reset.disabled = !named || state.loading || state.busy || active === '';
+      reset.hidden = !named;
       // Factory default has no invented position among increasing effort levels.
       // Its thumb is hidden until a real level is chosen; the reset stays separate.
       paint(active);
       while (ticks.firstChild) ticks.removeChild(ticks.firstChild);
       while (scale.firstChild) scale.removeChild(scale.firstChild);
-      (enabled ? choices() : ['']).forEach(function (choice, index, items) {
+      choices().forEach(function (choice, index, items) {
         var mark = doc.createElement('span');
         mark.setAttribute('style', 'left: ' + (items.length === 1 ? 50 : 100 * index / (items.length - 1)) + '%');
         ticks.appendChild(mark);
@@ -80,17 +81,17 @@
         scale.appendChild(caption);
       });
       if (note) note.textContent = !state.ready ? 'Core-Einstellungen sind derzeit nicht erreichbar.'
-        : enabled ? 'Nur die vom aktuellen Core unterstützten Stufen. Gilt für deine nächste Nachricht.'
-          : 'Keine wählbaren Denkstufen gemeldet. Normal verwendet die Core-Werkseinstellung.';
+        : named ? 'Nur die vom aktuellen Core unterstützten Stufen. Gilt für deine nächste Nachricht.'
+          : 'Keine wählbaren Denkstufen gemeldet. Du kannst zwischen Aus und Normal wechseln.';
       if (status) status.textContent = state.error || '';
     }
     slider.addEventListener('input', function () {
-      if (slider.disabled || !adjustable()) return;
+      if (slider.disabled) return;
       var key = choices()[Number(slider.value)];
       if (typeof key === 'string') paint(key);
     });
     slider.addEventListener('change', function () {
-      if (slider.disabled || !adjustable()) return;
+      if (slider.disabled) return;
       var key = choices()[Number(slider.value)];
       if (typeof key === 'string') choose(key);
     });
@@ -156,10 +157,10 @@
       });
     }
     function choose(key) {
-      if (!adjustable() || state.loading || state.busy) return Promise.resolve(false);
+      if (!state.ready || state.loading || state.busy) return Promise.resolve(false);
       var instance = mode || window.CoreUICoreMode && window.CoreUICoreMode.instance;
       if (!instance || typeof instance.setThinking !== 'function') return Promise.resolve(false);
-      if (key !== 'off' && key !== '' && state.levels.indexOf(key) === -1)
+      if (key !== 'off' && key !== '' && (!adjustable() || state.levels.indexOf(key) === -1))
         return Promise.resolve(false);
       state.busy = true;
       state.pending = key;
@@ -172,8 +173,13 @@
           if (actual !== false) throw new Error('thinking_not_saved');
           return true;
         });
-      } else if (!state.available) {
-        action = Promise.reject(new Error('missing_schema_027'));
+      } else if (!adjustable()) {
+        // Binary Normal restores only the existing switch. Keep a saved effort
+        // for the next Core that supports it; no General-schema write is needed.
+        action = instance.setThinking(true).then(function (actual) {
+          if (actual !== true) throw new Error('thinking_not_saved');
+          return true;
+        });
       } else {
         action = request(API, {action: 'general', settings: {thinking_level: key}})
           .then(function () {
