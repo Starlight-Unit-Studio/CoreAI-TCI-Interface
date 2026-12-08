@@ -3029,6 +3029,7 @@ html[data-coreui-theme="dark"] .settings-body .bl-check.warn { color: var(--amb)
 .settings-body .st-kind-mara { color: var(--cx); }
 .settings-body .st-copy { display: grid; gap: 3px; min-width: 0; }
 .settings-body .st-copy b { display: flex; align-items: center; gap: 6px; overflow: hidden; font-size: 16px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.settings-body .st-copy b > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .settings-body .st-copy small { overflow: hidden; color: var(--muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .settings-body .st-fav { width: 15px; height: 15px; flex: 0 0 auto; fill: var(--amb, #d9a400); stroke: none; }
 .settings-body .st-more-btn {

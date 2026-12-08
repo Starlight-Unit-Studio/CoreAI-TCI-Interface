@@ -75,7 +75,12 @@
     var copy = document.createElement('span');
     copy.className = 'sec-copy';
     var name = document.createElement('strong');
-    name.textContent = pet.name;
+    // 0.8.89: a pet's name stays as it is in every interface language; the name and the description of an
+    // own or a shared pet are what someone wrote.
+    var petName = document.createElement('span');
+    petName.textContent = pet.name;
+    petName.setAttribute('data-no-translate', '');
+    name.appendChild(petName);
     if (pet.own || pet.library) {
       var tag = document.createElement('em');
       tag.className = 'pet-own-tag';
@@ -84,11 +89,19 @@
     }
     var small = document.createElement('small');
     small.textContent = pet.description || '';
+    if (pet.own || pet.library) small.setAttribute('data-no-translate', '');
     copy.appendChild(name);
     if (pet.description) copy.appendChild(small);
     if (pet.library) {
       var credit = document.createElement('small');
-      credit.textContent = '© ' + (pet.attribution || 'Urheber unbekannt') + ' · ' + (pet.license || 'Lizenz ungeklärt');
+      credit.appendChild(document.createTextNode('© '));
+      [[pet.attribution, 'Urheber unbekannt'], [pet.license, 'Lizenz ungeklärt']].forEach(function (pair, i) {
+        var part = document.createElement('span');
+        part.textContent = pair[0] || pair[1];
+        if (pair[0]) part.setAttribute('data-no-translate', '');
+        if (i) credit.appendChild(document.createTextNode(' · '));
+        credit.appendChild(part);
+      });
       copy.appendChild(credit);
       if (/^https:\/\//.test(String(pet.source_url || ''))) {
         var source = document.createElement('a');
@@ -173,9 +186,12 @@
 
   // "Pet mit Mara erstellen": a new chat with a draft; nothing is sent yet.
   $('petCreate').addEventListener('click', function () {
-    location.href = './app.html?draft=' + encodeURIComponent('Hilf mir, ein eigenes Pet für CoreAI zu entwerfen. '
+    var draft = 'Hilf mir, ein eigenes Pet für CoreAI zu entwerfen. '
       + 'Ein Pet kann ein transparenter Streifen mit quadratischen Frames oder ein OpenPet v1/v2 Atlas mit 9 oder 11 Zustandszeilen sein. '
-      + 'Ein OpenPet-Atlas hat 8 Spalten mit je 192 × 208 Pixeln. Mein Pet soll so aussehen: ');
+      + 'Ein OpenPet-Atlas hat 8 Spalten mit je 192 × 208 Pixeln. Mein Pet soll so aussehen: ';
+    // 0.8.89: the draft is in the interface language; the chat field itself keeps what is written in it.
+    if (window.CoreUIUiLanguage) draft = window.CoreUIUiLanguage.translate(draft);
+    location.href = './app.html?draft=' + encodeURIComponent(draft);
   });
 
   // --- Upload ---------------------------------------------------------------------------------------------

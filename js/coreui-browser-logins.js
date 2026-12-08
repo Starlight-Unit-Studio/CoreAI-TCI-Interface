@@ -127,6 +127,9 @@
       var account = document.createElement('span');
       account.className = 'bl-account';
       account.textContent = String(item.account || '') || 'Selbst angemeldet';
+      // 0.8.89: a website and an account name stay as they are in every interface language.
+      name.setAttribute('data-no-translate', '');
+      if (item.account) account.setAttribute('data-no-translate', '');
       var meta = document.createElement('small');
       var parts = ['Gespeichert: ' + dateText(item.saved_at)];
       if (item.used_at) parts.push('Zuletzt genutzt: ' + dateText(item.used_at));
@@ -177,6 +180,8 @@
       var copy = document.createElement('div');
       var name = document.createElement('strong');
       name.textContent = String(item.label || item.provider_name || '');
+      // 0.8.89: the name someone gave a password manager stays as written.
+      name.setAttribute('data-no-translate', '');
       var meta = document.createElement('small');
       meta.textContent = [String(item.provider_name || ''), String(item.endpoint || '')].filter(Boolean).join(' · ');
       var check = document.createElement('span');

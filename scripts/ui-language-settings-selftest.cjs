@@ -12,7 +12,7 @@
 // wrote (a name, a username, an email, a memory fact, a source title, Mara's summary) marked as
 // written in the code and left as it is, the note on the interface language, and German staying German.
 // The page itself is checked in a browser by scripts/ui-language-settings-ui-selftest.cjs.
-// The sections from Sicherheit on follow in 0.8.87.
+// The sections from Sicherheit on are checked by scripts/ui-language-settings2-selftest.cjs (0.8.89).
 //   node scripts/ui-language-settings-selftest.cjs
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -56,6 +56,8 @@ const STOP = new Set(('der die das den dem des und nicht mit für ist ein eine e
   + 'serien aufgaben stammen verlauf bedarf').split(' '));
 const SUFFIX = /^[A-ZÄÖÜ][a-zäöüß]+(?:ung|ungen|keit|heit|lich|isch|iert|ieren|schaft|nis|tät|chen|lung)$/;
 const german = text => /[äöüÄÖÜß]/.test(text)
+  // 0.8.89: a German verb in -ieren ("Eingabefeld fokussieren" was missed without it).
+  || /\b[a-zäöüß]{3,}ieren\b/.test(text)
   || (text.match(/[A-Za-zÄÖÜäöüß]+/g) || []).some(word => STOP.has(word.toLowerCase()) || SUFFIX.test(word))
   // A label on its own ("Professionell", "Aufrichtig", "Skurril"): a capital word the English file must know.
   || (/^[A-ZÄÖÜ][a-zäöüß]+$/.test(text) && !CODE_WORDS.has(text))
@@ -424,8 +426,8 @@ const EXPECT = [
   ['Verfügbare Aufwandsstufen für deinen Core. Denken aus im Chat hat immer Vorrang. Es werden keine unbekannten Stufen an Ollama gesendet.',
     'Available effort levels for your Core. Thinking off in the chat always comes first. No unknown levels are sent to Ollama.'],
   // The note on the interface language (0.8.88).
-  ['Die Auswahl wirkt sofort und bleibt in diesem Browser gespeichert. Englisch gilt für die Chatseite und die ersten Einstellungsseiten; weitere Seiten folgen. Maras Antwortsprache bleibt separat.',
-    'The choice takes effect at once and is saved in this browser. English covers the chat page and the first settings pages; more pages follow. Mara\'s answer language stays separate.'],
+  ['Die Auswahl wirkt sofort und bleibt in diesem Browser gespeichert. Englisch gilt für die Chatseite und alle Einstellungen; weitere Seiten folgen. Maras Antwortsprache bleibt separat.',
+    'The choice takes effect at once and is saved in this browser. English covers the chat page and all of Settings; more pages follow. Mara\'s answer language stays separate.'],
   ['Hauptsprache für die Antworten deiner CoreAI und das Vorlesen. Schreibst du in einer anderen Sprache, antwortet deine CoreAI in dieser. Die Sprache der Knöpfe und Menüs wählst du unter Allgemein.',
     'Main language for your CoreAI\'s answers and for reading aloud. If you write in another language, your CoreAI answers in that one. You choose the language of buttons and menus under General.']
 ];

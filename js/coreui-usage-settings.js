@@ -408,6 +408,8 @@
       if (c.id) {
         var a = el('a', '', c.title);
         a.href = 'app.html?session=' + encodeURIComponent(c.id);
+        // 0.8.89: a chat title is what someone wrote; only the server's "Neuer Chat" for a chat without one is translated.
+        if (c.title !== 'Neuer Chat') a.setAttribute('data-no-translate', '');
         th.appendChild(a);
       } else {
         th.appendChild(el('span', 'nu-locked', c.title));

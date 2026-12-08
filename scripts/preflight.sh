@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.88: settings in English, part 1 (General to Notifications).
+# CoreAI: TCI Interface 0.8.89: settings in English, part 2 (Security to Passwords).
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -154,6 +154,8 @@ UI_FILES=(
   scripts/ui-language-chat-ui-selftest.cjs
   scripts/ui-language-settings-selftest.cjs
   scripts/ui-language-settings-ui-selftest.cjs
+  scripts/ui-language-settings2-selftest.cjs
+  scripts/ui-language-settings2-ui-selftest.cjs
   scripts/settings-navigation-foundation-selftest.cjs
   scripts/settings-tabs-ui-selftest.cjs
   scripts/theme-preferences-selftest.cjs
@@ -2467,6 +2469,13 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     else
       fail 'Interface language: settings part 1 translation self-test failed.'
     fi
+    # 0.8.89: Settings part 2 (Sicherheit to Browser-Anmeldungen): every German text of the page and its scripts
+    # has an English text; German figures the English way; what people wrote stays as written.
+    if node "$PROJECT_ROOT/scripts/ui-language-settings2-selftest.cjs" >/dev/null 2>&1; then
+      ok 'Interface language: settings part 2 (Security to Browser logins) has English texts; figures in English form, skills, files, chats, pets and passkeys kept as written.'
+    else
+      fail 'Interface language: settings part 2 translation self-test failed.'
+    fi
     if node "$PROJECT_ROOT/scripts/reasoning-effort-ui-selftest.cjs" >/dev/null 2>&1; then
       ok 'Reasoning effort: chat levels, real persistence and binary Core fallback verified.'
     else
@@ -2730,6 +2739,19 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
       fi
     else
       warn 'Interface language: English settings part 1 UI test skipped (Playwright for Node.js is not installed).'
+    fi
+    # 0.8.89: Settings part 2 in English in a real browser: no German left, nothing the same in both languages
+    # that should not be, people's words kept, German again.
+    if node -e "require('playwright')" >/dev/null 2>&1; then
+      ui_language_settings2_ui=''
+      if ui_language_settings2_ui="$(node "$PROJECT_ROOT/scripts/ui-language-settings2-ui-selftest.cjs" 2>&1)"; then
+        ok 'Interface language: settings part 2 in English with security, skills and their history, archive, voice, storage, pets, shortcuts, usage, data controls and browser logins; names kept, German again (browser).'
+      else
+        fail 'Interface language: English settings part 2 UI test failed.'
+        printf '%s\n' "$ui_language_settings2_ui" | tail -n 5 >&2
+      fi
+    else
+      warn 'Interface language: English settings part 2 UI test skipped (Playwright for Node.js is not installed).'
     fi
     if node -e "require('playwright')" >/dev/null 2>&1; then
       if reasoning_slider_test="$(node "$PROJECT_ROOT/scripts/reasoning-slider-browser-selftest.cjs" 2>&1)"; then

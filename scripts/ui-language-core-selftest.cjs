@@ -52,6 +52,8 @@ const STOP = new Set(('der die das den dem des und nicht mit für ist ein eine e
   + 'dateiinformationen variante grafikkarte arbeitsspeicher prozessor speicherplatz tempo').split(' '));
 const SUFFIX = /^[A-ZÄÖÜ][a-zäöüß]+(?:ung|ungen|keit|heit|lich|isch|iert|ieren|schaft|nis|tät|chen|lung)$/;
 const german = text => /[äöüÄÖÜß]/.test(text)
+  // 0.8.89: a German verb in -ieren ("Eingabefeld fokussieren" was missed without it).
+  || /\b[a-zäöüß]{3,}ieren\b/.test(text)
   || (text.match(/[A-Za-zÄÖÜäöüß]+/g) || []).some(word => STOP.has(word.toLowerCase()) || SUFFIX.test(word));
 
 // String literals of a file (comments left out), with HTML split into its texts and labels.

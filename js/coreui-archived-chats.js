@@ -97,6 +97,8 @@
       var title = document.createElement('strong');
       title.textContent = s.title || 'Chat';
       title.title = s.title || '';
+      // 0.8.89: the title is what someone wrote; the interface language leaves it as it is.
+      if (s.title) title.setAttribute('data-no-translate', '');
       // A cloud Core answered in this chat: marked with a cloud like the reference.
       if (s.cloud) {
         row.classList.add('is-cloud');
