@@ -843,10 +843,14 @@ try {
     $hasMarker = false;
     $projectDecision = null;
   } elseif ($streamPlan === 'provider_error' || $streamPlan === 'timeout_error') {
+    $failureType = (string)($acc['error_type'] ?? '');
     coreui_work_record($pdo, 'error', 'error', 'Modellstream unvollstaendig',
       ['reason'=>$streamPlan === 'timeout_error' ? 'no_answer_in_time' : 'provider_refused',
-       'http_code'=>(int)($acc['http_code'] ?? 0), 'error_type'=>(string)($acc['failure'] ?? '')]);
-    $reply = ember_stream_failure_text($streamPlan, !empty($acc['external']), (int)($acc['http_code'] ?? 0));
+       'http_code'=>(int)($acc['http_code'] ?? 0),
+       'ollama_version'=>(string)($acc['ollama_version'] ?? ''),
+       'error_type'=>$failureType !== '' ? $failureType : (string)($acc['failure'] ?? '')]);
+    $reply = ember_stream_failure_text($streamPlan, !empty($acc['external']),
+      (int)($acc['http_code'] ?? 0), (string)($acc['error_type'] ?? ''));
     $GLOBALS['COREUI_AGENT_TASK_OUTCOME'] = 'interrupted';
     $acc['truncated'] = false;
     $hasMarker = false;
@@ -1191,7 +1195,9 @@ try {
       'eval_count'=>(int)($lastCall['eval_count'] ?? ($acc['eval_count'] ?? 0)),
       'thinking_chars'=>$afterTools ? (int)($lastCall['thinking_chars'] ?? 0) : strlen($thinkingAll),
       'content_chars'=>$afterTools ? (int)$lastCall['content_chars'] : strlen($contentAll),
-      'http_code'=>(int)($lastCall['code'] ?? 0),
+      'http_code'=>(int)($lastCall['code'] ?? ($acc['http_code'] ?? 0)),
+      'error_type'=>(string)($lastCall['error_type'] ?? ($acc['error_type'] ?? '')),
+      'ollama_version'=>(string)($lastCall['ollama_version'] ?? ($acc['ollama_version'] ?? '')),
     ] + ($afterTools ? ['first_reply_chars'=>strlen($contentAll)] : []);
     coreui_work_record($pdo, 'model', 'error', 'Keine auswertbare Core-Antwort',
       $statusMeta);
@@ -1427,6 +1433,7 @@ function console_stream_ollama(string $model, string $systemPrompt, string $user
   $evalCount   = 0;
   $promptEvalCount = 0;
   $apiError    = '';
+  $localErrorBody = '';
   $timing      = [];
   $lastHeartbeat = microtime(true);
   // 0.8.34: the stream ends when the Core stops sending, not after a fixed total time. A long
@@ -1505,8 +1512,12 @@ function console_stream_ollama(string $model, string $systemPrompt, string $user
       return 0;
     },
     // Ollama streamt NDJSON: eine JSON-Zeile pro Token-Schritt.
-    CURLOPT_WRITEFUNCTION  => static function ($ch, $chunk) use (&$buf, $consumeLine, $feed, &$lastHeartbeat, $transfer) {
+    CURLOPT_WRITEFUNCTION  => static function ($ch, $chunk) use (&$buf, $consumeLine, $feed, &$lastHeartbeat, $transfer, &$localErrorBody, $wire) {
       if ($chunk !== '') $transfer->last_byte = microtime(true);
+      if (!$wire['external'] && (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE) >= 400
+          && strlen($localErrorBody) < 16384) {
+        $localErrorBody .= substr($chunk, 0, 16384 - strlen($localErrorBody));
+      }
       $buf .= $chunk;
       while (($nl = strpos($buf, "\n")) !== false) {
         $line = substr($buf, 0, $nl);
@@ -1574,6 +1585,10 @@ function console_stream_ollama(string $model, string $systemPrompt, string $user
   // provider refusal is not sent again, a stopped Core is not asked the same again for minutes.
   $stallReason = in_array($transfer->abort, ['first_byte_timeout', 'stall_timeout'], true) ? $transfer->abort : '';
   $failure = ember_stream_failure($ok, $httpCode, $curlErrno, $apiError, $stallReason, $transfer->abort === 'cancelled');
+  $errorType = !$wire['external'] && !$ok
+    ? ($apiError !== '' ? coreui_ollama_error_code($apiError)
+      : coreui_ollama_error_body_code($localErrorBody)) : '';
+  $diagnosticVersion = !$wire['external'] && !$ok && $httpCode >= 400 ? coreui_ollama_error_version() : '';
   // Prompt plus answer filling the local window is a different cause than
   // an explicit output cap; show and remember it instead of guessing.
   $contextTokens = $truncated && !$wire['external']
@@ -1617,7 +1632,7 @@ function console_stream_ollama(string $model, string $systemPrompt, string $user
         'done_reason'=>$doneReason, 'eval_count'=>$evalCount,
         'prompt_eval_count'=>$promptEvalCount,
         'context_tokens'=>$contextTokens,
-        'curl_errno'=>$curlErrno,
+        'curl_errno'=>$curlErrno, 'error_type'=>$errorType, 'ollama_version'=>$diagnosticVersion,
         'thinking_chars'=>strlen($thinkingAcc),
         'content_chars'=>strlen($contentAcc)] + $callContext + $timing);
   }
@@ -1633,6 +1648,8 @@ function console_stream_ollama(string $model, string $systemPrompt, string $user
     'context_tokens' => $contextTokens,
     // 0.8.34: why it failed ('' when ok) and what the provider said, for the main flow.
     'failure' => $failure,
+    'error_type' => $errorType,
+    'ollama_version' => $diagnosticVersion,
     'http_code' => $httpCode,
     'external' => (bool)$wire['external'],
   ] + $callContext + $timing;

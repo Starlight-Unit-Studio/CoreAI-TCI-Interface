@@ -44,6 +44,7 @@ foreach ((array)($body['messages'] ?? []) as $m) $last = is_string($m['content']
 file_put_contents(getenv('STUB_LOG'), json_encode(['uri'=>$uri, 'stream'=>!empty($body['stream']),
   'mode'=>preg_match('~MODE:([a-z0-9]+)~', $last, $mm) ? $mm[1] : '']) . "\n", FILE_APPEND);
 $flush = static function (): void { @ob_flush(); flush(); };
+if ($uri === '/api/version') { header('Content-Type: application/json'); echo '{"version":"0.40.21"}'; exit; }
 if ($uri === '/api/ps') {
   header('Content-Type: application/json');
   $ps = is_file(__DIR__ . '/ps.json') ? (array)json_decode((string)file_get_contents(__DIR__ . '/ps.json'), true) : [];
@@ -59,6 +60,14 @@ if ($uri === '/api/generate') { header('Content-Type: application/json'); echo j
 $timing = ['load_duration'=>1500000000, 'prompt_eval_duration'=>61000000000, 'eval_duration'=>2500000000,
   'total_duration'=>65000000000];
 if ($uri === '/api/chat') {
+  if (str_contains($last, 'MODE:qwenmemory') || str_contains($last, 'MODE:qwenarchitecture')) {
+    http_response_code(500);
+    header('Content-Type: application/json');
+    echo json_encode(['error'=>str_contains($last, 'MODE:qwenmemory')
+      ? 'model requires more system memory SECRET_TOKEN /srv/PRIVATE_MODEL'
+      : "unknown model architecture: 'qwen35moe' SECRET_TOKEN /srv/PRIVATE_MODEL"], JSON_PRETTY_PRINT);
+    exit;
+  }
   if (str_contains($last, 'MODE:http500pretty')) {
     http_response_code(500);
     header('Content-Type: application/json');
@@ -160,6 +169,23 @@ foreach (['sse_send', 'console_stream_ollama'] as $fn) {
   eval($m[0]);
 }
 $GLOBALS['COREUI_MODEL_LOCK_DEPTH'] = 5; // inside an already held model slot (re-entrant), no database needed
+// Native Qwen failures must retain a precise safe category in both real transports.
+foreach (['qwenmemory'=>'ollama_memory','qwenarchitecture'=>'ollama_architecture'] as $mode=>$kind) {
+  $GLOBALS['COREUI_AI_RUNTIME_SETTINGS'] = ['provider'=>'local','external'=>null];
+  $result = ember_call_ollama('qwen3.5:35b', '', 'MODE:' . $mode, 30, ['__skills'=>'none']);
+  stab_test($result === null && (ember_last_call_meta()['error_type'] ?? '') === $kind,
+    'synchronous Qwen HTTP 500 keeps the actual failure category');
+  $result = console_stream_ollama('qwen3.5:35b', '', 'MODE:' . $mode, false, 30, null, false);
+  stab_test(!$result['ok'] && $result['http_code'] === 500 && $result['failure'] === 'provider'
+    && $result['error_type'] === $kind && $result['ollama_version'] === '0.40.21' && $result['content'] === '',
+    'streamed Qwen HTTP 500 parses the full pretty JSON envelope');
+  $visible = ember_stream_failure_text('provider_error', false, 500, $kind);
+  stab_test(str_contains($visible, coreui_ollama_error_hint($kind))
+    && !str_contains(json_encode($result) . $visible, 'SECRET_TOKEN')
+    && !str_contains(json_encode($result) . $visible, 'PRIVATE_MODEL'),
+    'chat guidance and transport metadata contain no raw service text');
+}
+$requests();
 $chatSource = (string)file_get_contents($root . '/api/chat.php');
 $actionSource = (string)file_get_contents($root . '/api/console_action_store.php');
 
@@ -278,7 +304,7 @@ $fallbackAt = strpos($streamSource, '$fallback = ember_generate_reply(');
 stab_test($planAt !== false && $fallbackAt !== false && $planAt < $fallbackAt
   && str_contains($streamSource, "\$streamUnsafe = \$streamPlan === 'sync_fallback';")
   && !str_contains($streamSource, "\$streamUnsafe = empty(\$acc['ok'])")
-  && str_contains($streamSource, "\$reply = ember_stream_failure_text(\$streamPlan, !empty(\$acc['external']), (int)(\$acc['http_code'] ?? 0));")
+  && str_contains($streamSource, "\$reply = ember_stream_failure_text(\$streamPlan, !empty(\$acc['external']),\n      (int)(\$acc['http_code'] ?? 0), (string)(\$acc['error_type'] ?? ''));")
   && str_contains($streamSource, "CURLOPT_TIMEOUT        => \$timeoutOverride === null\n      ? \$limits['total']")
   && str_contains($streamSource, "CURLOPT_LOW_SPEED_TIME  => \$limits['first_byte'],"),
   'console_stream.php decides by the plan and limits the stream by pauses');

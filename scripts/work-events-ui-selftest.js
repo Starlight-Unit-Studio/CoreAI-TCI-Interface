@@ -283,6 +283,10 @@ assert(coreWording.textContent.includes('Ich bereite meine Antwort vor. Sie ist 
   && coreWording.textContent.includes('Ich konnte meine Antwort nicht vollständig abschließen. Ich prüfe die Ursache.'),
   'the #115 sentences are phrased naturally');
 assert.equal(work.displayTitle('Modellstream gestartet'),'Ich bearbeite deine Anfrage');
+assert.equal(work.note(work.normalize({id:900,kind:'error',state:'error',
+  title:'Modellstream unvollstaendig',meta:{reason:'provider_refused',error_type:'ollama_architecture'}})),
+  'Mein Core hat die Anfrage mit einem Fehler beendet. Ich starte sie nicht automatisch erneut.',
+  'provider errors do not claim a broken transfer or a tool fallback');
 // 0.8.43 (#115): a loaded skill reads as a work instruction with its real name, not as a tool.
 assert.equal(work.displayTitle('Skill geladen: werkzeuge'),'Arbeitsanleitung geladen (werkzeuge)');
 assert.equal(work.displayTitle('Skill geladen: ger-language'),'Arbeitsanleitung geladen (ger-language)');

@@ -27,6 +27,11 @@ $tree = [
   ['path'=>'model-00001-of-00002.gguf', 'type'=>'file', 'size'=>1048576],
   ['path'=>'subfolder/model.gguf', 'type'=>'file', 'size'=>1048576],
   ['path'=>'weights.safetensors', 'type'=>'file'],
+  ['path'=>'Qwen4-35B-A3B-DFlash2-Q4_K_M.gguf', 'type'=>'file', 'size'=>240000000],
+  ['path'=>'mmproj-Qwen4-35B-A3B-BF16.gguf', 'type'=>'file', 'size'=>900000000],
+  ['path'=>'mtp-Qwen4-35B-A3B-Q8_0.gguf', 'type'=>'file', 'size'=>2000000000],
+  ['path'=>'tokenizer.gguf', 'type'=>'file', 'size'=>1000000],
+  ['path'=>'imatrix.gguf', 'type'=>'file', 'size'=>1000000],
 ];
 $detail = coreui_hf_detail_parse($model, $tree, 'author/Public-GGUF');
 check_hf(count($detail['tags']) === 2 && $detail['license'] === 'apache-2.0', 'quantizations and license retained');
@@ -34,6 +39,14 @@ $allowed = 'hf.co/author/Public-GGUF:model-Q4_K_M.gguf';
 check_hf(coreui_hf_install_allowed($allowed, $detail), 'exact GGUF tag available to local Ollama pull');
 check_hf(!coreui_hf_install_allowed('hf.co/author/Public-GGUF:other.gguf', $detail), 'arbitrary GGUF refused');
 check_hf(!coreui_hf_install_allowed('hf.co/author/Other-GGUF:model-Q4_K_M.gguf', $detail), 'wrong repository refused');
+check_hf(!coreui_hf_install_allowed('hf.co/author/Public-GGUF:Qwen4-35B-A3B-DFlash2-Q4_K_M.gguf',
+  ['name'=>'author/Public-GGUF','tags'=>[['name'=>'hf.co/author/Public-GGUF:Qwen4-35B-A3B-DFlash2-Q4_K_M.gguf']]]),
+  'an auxiliary GGUF cannot become a chat Core through stale detail metadata');
+check_hf(coreui_hf_model_repo('hf.co/author/Public-GGUF:Qwen4-35B-A3B-DFlash2-Q4_K_M.gguf') === 'author/Public-GGUF',
+  'existing auxiliary names remain valid identifiers for inventory and removal');
+check_hf(coreui_hf_chat_file_valid('Qwen4-35B-A3B-MTP-Q4_K_M.gguf')
+  && coreui_hf_chat_file_valid('draftwriter-7b-Q4_K_M.gguf'),
+  'main Cores with MTP branding or ordinary draft words are not blocked');
 check_hf(!coreui_hf_file_valid('model-00001-of-00002.gguf') && !coreui_hf_file_valid('sub/model.gguf'), 'shards and paths refused');
 try {
   coreui_hf_detail_parse(['id'=>'author/Public-GGUF','gated'=>true], $tree, 'author/Public-GGUF');

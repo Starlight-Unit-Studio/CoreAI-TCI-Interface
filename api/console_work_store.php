@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/image_encoder.php';
+require_once __DIR__ . '/ollama_errors.php';
 
 // E.M.B.E.R. operational timeline. Never store raw prompts, reasoning, code,
 // stdout, stderr or arbitrary model-produced HTML in this user-facing table.
@@ -37,7 +38,7 @@ function coreui_work_safe_meta(array $raw): array {
     'steps','image_px','reference_count','time_limit_s','elapsed_s','peak_rss_mb',
     // 0.8.34: where a Core call spent its time (Ollama's load, prompt reading and writing), in ms.
     'load_ms','prompt_eval_ms','eval_ms'];
-  $allowedStrings = ['model','call_model','error_type','file_name','reason','source','done_reason','image_phase','image_encoder','provider','context_identity','context_source',
+  $allowedStrings = ['model','call_model','error_type','ollama_version','file_name','reason','source','done_reason','image_phase','image_encoder','provider','context_identity','context_source',
     // 0.8.59: engines that refused a web search ("brave:captcha/duckduckgo:too_many_requests") and the source asked last.
     'blocked_engines','search_provider'];
   $safe = [];
@@ -58,6 +59,10 @@ function coreui_work_safe_meta(array $raw): array {
   foreach ($allowedStrings as $key) {
     if (!isset($raw[$key]) || !is_string($raw[$key])) continue;
     $value = trim($raw[$key]);
+    if ($key === 'ollama_version') {
+      if (coreui_ollama_error_version_value($value) !== '') $safe[$key] = $value;
+      continue;
+    }
     if ($key === 'file_name') $value = basename(str_replace('\\', '/', $value));
     $pattern = in_array($key, ['model','call_model','context_identity'], true)
       ? '/^[a-zA-Z0-9._:@+\/-]{1,230}$/D' : '/^[a-zA-Z0-9._:\/-]{1,110}$/D';

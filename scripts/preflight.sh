@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.89: settings in English, part 2 (Security to Passwords).
+# CoreAI: TCI Interface 0.8.90: standalone chat weights and bounded Ollama failure diagnosis.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -452,6 +452,8 @@ UI_FILES=(
   api/context_capabilities.php
   api/context_runtime.php
   api/ollama_metadata.php
+  api/ollama_errors.php
+  scripts/ollama-errors-selftest.php
   config/context-windows.json
   tools/coreai_context.py
   scripts/context-slider-ui-selftest.cjs
@@ -1629,6 +1631,11 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
   fi
 
   hf_library_test=''
+  if ollama_error_test="$(compose exec -T php php scripts/ollama-errors-selftest.php 2>&1)"; then
+    ok 'Ollama diagnostics: bounded local error categories and private-text isolation verified.'
+  else
+    fail "Ollama diagnostics self-test: ${ollama_error_test:-Unknown error}"
+  fi
   if hf_library_test="$(compose exec -T php php scripts/huggingface-library-selftest.php 2>&1)"; then
     ok 'Hugging Face GGUF library: approvals, quantizations and safe local installation verified.'
   else
@@ -2469,7 +2476,7 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     else
       fail 'Interface language: settings part 1 translation self-test failed.'
     fi
-    # 0.8.89: Settings part 2 (Sicherheit to Browser-Anmeldungen): every German text of the page and its scripts
+    # 0.8.90: Settings part 2 (Sicherheit to Browser-Anmeldungen): every German text of the page and its scripts
     # has an English text; German figures the English way; what people wrote stays as written.
     if node "$PROJECT_ROOT/scripts/ui-language-settings2-selftest.cjs" >/dev/null 2>&1; then
       ok 'Interface language: settings part 2 (Security to Browser logins) has English texts; figures in English form, skills, files, chats, pets and passkeys kept as written.'
@@ -2740,7 +2747,7 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     else
       warn 'Interface language: English settings part 1 UI test skipped (Playwright for Node.js is not installed).'
     fi
-    # 0.8.89: Settings part 2 in English in a real browser: no German left, nothing the same in both languages
+    # 0.8.90: Settings part 2 in English in a real browser: no German left, nothing the same in both languages
     # that should not be, people's words kept, German again.
     if node -e "require('playwright')" >/dev/null 2>&1; then
       ui_language_settings2_ui=''

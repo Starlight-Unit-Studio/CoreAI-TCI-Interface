@@ -1,0 +1,5 @@
+COREAI: TCI INTERFACE 0.8.90
+
+- Exclude known DFlash/DFlash2 draft files, multimodal projectors, MTP companion heads, tokenizers and importance matrices from standalone Hugging Face chat installation. Keep valid main models with MTP branding and existing installed identifiers. Revalidate installation eligibility against stale detail metadata.
+- Classify bounded local Ollama errors for unsupported architectures/thinking, missing model files or tensors, insufficient memory, load failures and stopped runners. Parse pretty-printed HTTP error envelopes as well as NDJSON errors, preserve the code and validated installed runtime version in synchronous/streamed work details and add fixed guidance to the refusal message. Raw service text, paths and secrets never become chat diagnostics. Requests are not automatically repeated.
+- Explain a provider refusal accurately in the work view instead of promising a tool fallback. Keep German/English wording, both preflights and unconditional CI coverage synchronized. No model replacement, Modelfile change, Ollama upgrade, model download or image-generation change.

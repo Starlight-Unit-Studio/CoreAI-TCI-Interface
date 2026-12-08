@@ -29,7 +29,9 @@ $headers = function_exists('getallheaders') ? array_change_key_case(getallheader
 header('Content-Type: application/json');
 if ($uri === '/api/ps') { echo json_encode(['models'=>[]]); exit; }
 if ($uri === '/api/generate') { echo json_encode(['done'=>true]); exit; }
-file_put_contents(getenv('STUB_LOG'), json_encode(['uri'=>$uri, 'auth'=>$headers['authorization'] ?? '', 'body'=>$body]) . "\n", FILE_APPEND);
+file_put_contents(getenv('STUB_LOG'), json_encode(['uri'=>$uri, 'method'=>$_SERVER['REQUEST_METHOD'],
+  'auth'=>$headers['authorization'] ?? '', 'body'=>$body]) . "\n", FILE_APPEND);
+if ($uri === '/api/version') { echo '{"version":"0.40.21"}'; exit; }
 if ($uri === '/api/chat' && str_contains(json_encode($body['messages'] ?? []), 'MODE:fail')) {
   http_response_code(500);
   echo '{"error":"model runner has unexpectedly stopped"}';
@@ -78,7 +80,10 @@ $requests = static function () use ($tmp): array {
 // every captured request auditable; unexpected routes and local-key leaks fail.
 $generations = static function(array $rows): array {
   foreach ($rows as $r) {
-    fc_test(in_array($r['uri'] ?? '', ['/api/show','/api/ps','/api/chat','/v1/chat/completions'],true), 'unexpected stand-in request');
+    fc_test(in_array($r['uri'] ?? '', ['/api/show','/api/ps','/api/version','/api/chat','/v1/chat/completions'],true), 'unexpected stand-in request');
+    if (($r['uri'] ?? '') === '/api/version') {
+      fc_test(($r['method'] ?? '') === 'GET' && $r['body'] === [], 'runtime version is a read-only metadata request');
+    }
     if (str_starts_with((string)($r['uri']??''),'/api/'))
       fc_test(($r['auth']??'')==='', 'external key cannot reach a local metadata or generation request');
   }
@@ -164,7 +169,11 @@ fc_test(count($sent) === 1 && ($sent[0]['body']['model'] ?? '') === $default && 
   && ember_turn_persona_system() === ember_persona_system_for($default), 'without a choice the default Core answers');
 
 // A failed call gives no reaction (the event is marked failed, nothing is saved).
-fc_test(coreui_feedback_model_reply('MODE:fail') === null && count($generations($requests())) === 1, 'a failed Core call gives no reaction');
+$failedReply = coreui_feedback_model_reply('MODE:fail');
+$failedRequests = $requests();
+fc_test($failedReply === null && count($generations($failedRequests)) === 1, 'a failed Core call gives no reaction');
+fc_test(count(array_filter($failedRequests, static fn(array $r):bool=>($r['uri']??'')==='/api/version')) === 1
+  && (ember_last_call_meta()['ollama_version'] ?? '') === '0.40.21', 'one failed local call reads the runtime version without another generation');
 
 // --- Why it went wrong: without the account's settings the default Core answers -------------------------
 $GLOBALS['COREUI_AI_RUNTIME_SETTINGS'] = [];
