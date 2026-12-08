@@ -53,6 +53,8 @@ const STOP = new Set(('der die das den dem des und nicht mit für ist ein eine e
   + 'zurücksetzen gewählt angelegt bearbeitet umbenannt wechseln').split(' '));
 const SUFFIX = /^[A-ZÄÖÜ][a-zäöüß]+(?:ung|ungen|keit|heit|lich|isch|iert|ieren|schaft|nis|tät|chen|lung)$/;
 const german = text => /[äöüÄÖÜß]/.test(text)
+  // 0.8.89: a German verb in -ieren ("Eingabefeld fokussieren" was missed without it).
+  || /\b[a-zäöüß]{3,}ieren\b/.test(text)
   || (text.match(/[A-Za-zÄÖÜäöüß]+/g) || []).some(word => STOP.has(word.toLowerCase()) || SUFFIX.test(word));
 // Class names, selectors, codes and paths ("chat-dialog-box", "[data-chat-close]", "chat_lock_status",
 // "/chat.php"): words joined by signs with no space, or a list of class names.

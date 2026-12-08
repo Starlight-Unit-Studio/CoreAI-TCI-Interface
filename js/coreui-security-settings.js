@@ -191,6 +191,8 @@
       var copy = document.createElement('div');
       var name = document.createElement('strong');
       name.textContent = pk.label;
+      // 0.8.89: the name of a passkey is what someone wrote; the interface language leaves it as it is.
+      name.setAttribute('data-no-translate', '');
       var small = document.createElement('small');
       small.textContent = 'Hinzugefügt: ' + dateText(pk.created_at) + (pk.last_used_at ? ' · Zuletzt benutzt: ' + dateText(pk.last_used_at, true) : '');
       copy.appendChild(name);
@@ -233,7 +235,34 @@
       var strong = document.createElement('strong');
       strong.textContent = ev.label;
       var small = document.createElement('small');
-      small.textContent = [dateText(ev.at, true), ev.device, ev.detail].filter(Boolean).join(' · ');
+      // 0.8.89: each part on its own, so the interface language translates the date and the device, while
+      // the name of a passkey (added, renamed or used to sign in) stays as it was written.
+      var parts = [dateText(ev.at, true), ev.device].filter(Boolean).map(function (text) {
+        var part = document.createElement('span');
+        part.textContent = text;
+        return part;
+      });
+      if (ev.detail) {
+        var detail = document.createElement('span');
+        var named = /^Passkey: /.exec(ev.detail);
+        if (ev.kind === 'passkey_added' || ev.kind === 'passkey_renamed') {
+          detail.textContent = ev.detail;
+          detail.setAttribute('data-no-translate', '');
+        } else if (ev.kind === 'login' && named) {
+          var label = document.createElement('span');
+          label.textContent = ev.detail.slice(named[0].length);
+          label.setAttribute('data-no-translate', '');
+          detail.appendChild(document.createTextNode(named[0]));
+          detail.appendChild(label);
+        } else {
+          detail.textContent = ev.detail;
+        }
+        parts.push(detail);
+      }
+      parts.forEach(function (part, i) {
+        if (i) small.appendChild(document.createTextNode(' · '));
+        small.appendChild(part);
+      });
       li.appendChild(strong);
       li.appendChild(small);
       ol.appendChild(li);

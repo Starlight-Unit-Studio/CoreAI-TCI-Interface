@@ -66,6 +66,13 @@
     });
   }
   function icon(name) { return '<svg aria-hidden="true"><use href="#' + name + '" /></svg>'; }
+  // 0.8.89: a name someone wrote (a file, a project, a chat): the interface language leaves it as it is.
+  function asWritten(text) {
+    var node = document.createElement('span');
+    node.textContent = text;
+    node.setAttribute('data-no-translate', '');
+    return node;
+  }
 
   // --- Overview -------------------------------------------------------------------------------------
   function showSummary(data) {
@@ -185,7 +192,13 @@
     $('stFilter').classList.toggle('is-active', !!state.type);
     var crumb = $('stCrumb');
     crumb.hidden = !state.project;
-    crumb.querySelector('span').textContent = state.project ? 'Alle / ' + state.project.name : '';
+    // 0.8.89: the project name is what someone wrote; the interface language translates only "Alle / ".
+    var crumbText = crumb.querySelector('span');
+    crumbText.textContent = '';
+    if (state.project) {
+      crumbText.appendChild(document.createTextNode('Alle / '));
+      crumbText.appendChild(asWritten(state.project.name));
+    }
   }
   function load(reset) {
     var seq = ++state.seq;
@@ -234,7 +247,7 @@
     var copy = document.createElement('span');
     copy.className = 'st-copy';
     var name = document.createElement('b');
-    name.textContent = folder.name || 'Projekt';
+    if (folder.name) name.appendChild(asWritten(folder.name)); else name.textContent = 'Projekt';
     var meta = document.createElement('small');
     meta.textContent = 'Projekt · ' + count(folder.count, 'Datei', 'Dateien') + ' · ' + size(folder.size);
     copy.appendChild(name);
@@ -271,13 +284,24 @@
     var copy = document.createElement('span');
     copy.className = 'st-copy';
     var name = document.createElement('b');
-    name.textContent = item.name;
+    name.appendChild(asWritten(item.name));
     if (item.favorite) name.insertAdjacentHTML('beforeend', '<svg class="st-fav" aria-label="Favorit" role="img"><use href="#i-star" /></svg>');
     var meta = document.createElement('small');
-    var where = item.chat ? (item.chat.project ? item.chat.project + ' · ' : '') + (item.chat.title || 'Chat') : '';
     // 0.7.82: a file Mara made shows the day the retention deletes it (a favourite or a project file stays).
     var expires = item.kind === 'mara' && item.expires_at ? 'wird am ' + date(item.expires_at) + ' gelöscht' : '';
-    meta.textContent = [size(item.size), date(item.created), item.kind === 'mara' ? 'von Mara' : '', where, expires].filter(Boolean).join(' · ');
+    // 0.8.89: each part on its own; the project and the chat title stay as they were written.
+    var parts = [size(item.size), date(item.created), item.kind === 'mara' ? 'von Mara' : ''].filter(Boolean).map(function (text) {
+      var part = document.createElement('span');
+      part.textContent = text;
+      return part;
+    });
+    if (item.chat && item.chat.project) parts.push(asWritten(item.chat.project));
+    if (item.chat) parts.push(item.chat.title ? asWritten(item.chat.title) : document.createTextNode('Chat'));
+    if (expires) { var gone = document.createElement('span'); gone.textContent = expires; parts.push(gone); }
+    parts.forEach(function (part, i) {
+      if (i) meta.appendChild(document.createTextNode(' · '));
+      meta.appendChild(part);
+    });
     copy.appendChild(name);
     copy.appendChild(meta);
     main.appendChild(copy);

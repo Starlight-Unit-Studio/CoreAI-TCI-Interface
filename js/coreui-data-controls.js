@@ -46,7 +46,9 @@
     var s = state.summary;
     var locked = !s.locked ? '' : s.locked === 1 ? ' Ein gesperrter Chat bleibt unberührt.' : ' ' + num(s.locked) + ' gesperrte Chats bleiben unberührt.';
     $('dcArchivedNote').textContent = s.archived ? chats(s.archived) + ' im Archiv.' : 'Keine archivierten Chats.';
-    $('dcActiveNote').textContent = s.active ? chats(s.active) + ' sind aktiv. Du kannst sie im Archiv wiederherstellen.' : 'Keine aktiven Chats.';
+    // 0.8.89: one chat "ist aktiv" and is "ihn" (it was "1 Chat sind aktiv").
+    $('dcActiveNote').textContent = !s.active ? 'Keine aktiven Chats.' : s.active === 1 ? '1 Chat ist aktiv. Du kannst ihn im Archiv wiederherstellen.'
+      : chats(s.active) + ' sind aktiv. Du kannst sie im Archiv wiederherstellen.';
     $('dcDeleteNote').textContent = (s.active + s.archived ? chats(s.active + s.archived) + ' samt Nachrichten und Dateien.' : 'Keine Chats.') + locked;
     $('dcArchiveAll').disabled = state.busy || s.active === 0;
     $('dcDeleteAll').disabled = state.busy || s.active + s.archived === 0;

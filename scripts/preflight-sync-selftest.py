@@ -73,6 +73,8 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     "scripts/ui-language-chat-ui-selftest.cjs",
     "scripts/ui-language-settings-selftest.cjs",
     "scripts/ui-language-settings-ui-selftest.cjs",
+    "scripts/ui-language-settings2-selftest.cjs",
+    "scripts/ui-language-settings2-ui-selftest.cjs",
 )
 RULE_FILES = ("AGENTS.md", "CLAUDE.md", "docs/VERSIONING_POLICY.md")
 

@@ -69,6 +69,31 @@
     if (text !== undefined) node.textContent = text;
     return node;
   }
+  // 0.8.89: what people wrote (a title, a slug, a description, a name, a file path) stays as written
+  // when the page is shown in another language (js/coreui-ui-language.js). The built-in catalog stays
+  // as written too: it is what Mara reads and what the search looks through.
+  function written(text, tag, cls) {
+    var node = el(tag || 'span', cls || '', text);
+    node.setAttribute('data-no-translate', '');
+    return node;
+  }
+  /** A line of parts with " · " between them; a text part is translated, a node part stays as it is. */
+  function joined(node, parts) {
+    parts.forEach(function (part, i) {
+      if (i) node.appendChild(document.createTextNode(' · '));
+      node.appendChild(typeof part === 'string' ? el('span', '', part) : part);
+    });
+    return node;
+  }
+  // Who did something: a name stays as written; the server's own words (Inhaber, Admin, du) are translated.
+  var ROLES = ['Inhaber', 'Admin', 'du', 'ein gelöschtes Konto'];
+  function by(prefix, who) {
+    var node = el('span');
+    if (ROLES.indexOf(who) >= 0) { node.textContent = prefix + who; return node; }
+    node.appendChild(document.createTextNode(prefix));
+    node.appendChild(written(who));
+    return node;
+  }
   function errText(err) {
     var code = err && err.message || '';
     var text = ERRORS[code] || 'Das hat nicht geklappt (' + (code || 'unbekannter Fehler') + ').';
@@ -132,17 +157,21 @@
       var row = el('div', 'sec-row sk-row' + (sk.enabled ? '' : ' is-off'));
       row.setAttribute('data-skill', sk.slug);
       var copy = el('div', 'sec-copy');
-      var title = el('strong', '', sk.title);
+      var title = written(sk.title, 'strong');
       copy.appendChild(title);
-      var meta = [sk.slug, sk.project ? 'nur Projekt „' + sk.project.name + '“' : 'alle Chats',
+      var meta = [written(sk.slug), sk.project ? 'nur Projekt „' + sk.project.name + '“' : 'alle Chats',
         sk.files.length === 1 ? '1 Begleitdatei' : sk.files.length + ' Begleitdateien'];
       if (sk.requires.length) meta.push('braucht ' + toolNames(sk.requires));
       if (sk.priority && sk.priority !== 'normal') meta.push('Vorrang ' + PRIORITY[sk.priority].toLowerCase());
       if (sk.shared) meta.push('mit allen Konten geteilt');
       if (!sk.enabled) meta.push('aus');
-      copy.appendChild(el('small', '', meta.join(' · ')));
-      copy.appendChild(el('small', 'sk-desc', sk.description));
-      if (sk.missing.length) copy.appendChild(el('small', 'sk-warn', 'Fehlt: ' + sk.missing.join(', ')));
+      copy.appendChild(joined(el('small'), meta));
+      copy.appendChild(written(sk.description, 'small', 'sk-desc'));
+      if (sk.missing.length) {
+        var missing = el('small', 'sk-warn', 'Fehlt: ');
+        missing.appendChild(written(sk.missing.join(', ')));
+        copy.appendChild(missing);
+      }
       row.appendChild(copy);
       var open = el('button', 'sec-open', '');
       open.type = 'button';
@@ -164,10 +193,10 @@
       var row = el('div', 'sec-row sk-row sk-builtin');
       row.setAttribute('data-builtin', b.id);
       var copy = el('div', 'sec-copy');
-      copy.appendChild(el('strong', '', b.title));
-      copy.appendChild(el('small', '', [b.id, b.category, b.required ? 'immer aktiv' : '',
-        b.references ? (b.references === 1 ? '1 Referenz' : b.references + ' Referenzen') : ''].filter(Boolean).join(' · ')));
-      copy.appendChild(el('small', 'sk-desc', b.description));
+      copy.appendChild(written(b.title, 'strong'));
+      copy.appendChild(joined(el('small'), [written(b.id), b.category ? written(b.category) : '', b.required ? 'immer aktiv' : '',
+        b.references ? (b.references === 1 ? '1 Referenz' : b.references + ' Referenzen') : ''].filter(Boolean)));
+      copy.appendChild(written(b.description, 'small', 'sk-desc'));
       row.appendChild(copy);
       builtin.appendChild(row);
     });
@@ -215,13 +244,13 @@
       var row = el('div', 'sec-row sk-row sk-shared' + (sk.used ? '' : ' is-off'));
       row.setAttribute('data-shared', sk.slug);
       var copy = el('div', 'sec-copy');
-      copy.appendChild(el('strong', '', sk.title));
-      var meta = [sk.slug, 'von ' + sk.owner, sk.files.length === 1 ? '1 Begleitdatei' : sk.files.length + ' Begleitdateien'];
+      copy.appendChild(written(sk.title, 'strong'));
+      var meta = [written(sk.slug), by('von ', sk.owner), sk.files.length === 1 ? '1 Begleitdatei' : sk.files.length + ' Begleitdateien'];
       if (sk.requires.length) meta.push('braucht ' + toolNames(sk.requires));
       if (sk.priority && sk.priority !== 'normal') meta.push('Vorrang ' + PRIORITY[sk.priority].toLowerCase());
       if (!sk.used) meta.push('für dich aus');
-      copy.appendChild(el('small', '', meta.join(' · ')));
-      copy.appendChild(el('small', 'sk-desc', sk.description));
+      copy.appendChild(joined(el('small'), meta));
+      copy.appendChild(written(sk.description, 'small', 'sk-desc'));
       if (sk.used && sk.shadowed_by) copy.appendChild(el('small', 'sk-note', sharedNote(sk)));
       row.appendChild(copy);
       row.appendChild(useSwitch(sk));
@@ -255,13 +284,13 @@
     back.addEventListener('click', function () { closeEdit(); });
     bar.appendChild(back);
     box.appendChild(bar);
-    box.appendChild(el('h3', 'sk-edit-title', sk.title));
+    box.appendChild(written(sk.title, 'h3', 'sk-edit-title'));
     var panel = el('section', 'settings-panel cfg-card wide sk-form sk-view');
     panel.id = 'skView';
-    var meta = [sk.slug, 'gemeinsamer Skill von ' + sk.owner, 'Vorrang ' + PRIORITY[sk.priority || 'normal'].toLowerCase()];
+    var meta = [written(sk.slug), by('gemeinsamer Skill von ', sk.owner), 'Vorrang ' + PRIORITY[sk.priority || 'normal'].toLowerCase()];
     if (sk.requires.length) meta.push('braucht ' + toolNames(sk.requires));
-    panel.appendChild(el('p', 'pz-lead', meta.join(' · ')));
-    panel.appendChild(el('p', 'sk-desc', sk.description));
+    panel.appendChild(joined(el('p', 'pz-lead'), meta));
+    panel.appendChild(written(sk.description, 'p', 'sk-desc'));
     var on = el('div', 'setting-row sk-on');
     var onCopy = el('span', 'setting-copy');
     onCopy.appendChild(el('strong', '', 'FÜR MICH NUTZEN'));
@@ -275,7 +304,7 @@
       sk.files.forEach(function (f) {
         var d = el('details', 'sk-view-file');
         d.setAttribute('data-file', f.path);
-        d.appendChild(el('summary', '', f.path + ' · ' + (KIND[f.kind] || f.kind) + ' · ' + f.size_bytes.toLocaleString('de-DE') + ' Bytes'));
+        d.appendChild(joined(el('summary'), [written(f.path), KIND[f.kind] || f.kind, f.size_bytes.toLocaleString('de-DE') + ' Bytes']));
         d.appendChild(el('pre', 'sk-pre', f.content || ''));
         panel.appendChild(d);
       });
@@ -366,7 +395,7 @@
     var back = el('button', 'sec-back', '');
     back.type = 'button'; back.id = 'skBack';
     back.innerHTML = '<svg aria-hidden="true"><use href="#i-back" /></svg>';
-    back.appendChild(document.createTextNode(label));
+    back.appendChild(typeof label === 'string' ? document.createTextNode(label) : label);
     back.addEventListener('click', onBack);
     bar.appendChild(back);
     box.appendChild(bar);
@@ -375,7 +404,7 @@
   }
   function renderHistory() {
     var sk = state.edit;
-    var box = subPage(sk.title, function () { renderEdit(); }, 'Verlauf von „' + sk.title + '“');
+    var box = subPage(written(sk.title), function () { renderEdit(); }, 'Verlauf von „' + sk.title + '“');
     var panel = el('section', 'settings-panel cfg-card wide sk-form sk-history');
     panel.id = 'skHistoryPanel';
     panel.appendChild(el('p', 'sk-empty', 'Wird geladen …'));
@@ -392,9 +421,11 @@
         row.setAttribute('data-rev', r.rev);
         var copy = el('div', 'sec-copy');
         copy.appendChild(el('strong', '', 'Revision ' + r.rev + ' · ' + r.label + (r.current ? ' · aktuell' : '')));
-        copy.appendChild(el('small', '', 'von ' + r.by + ' · ' + when(r.created_at)));
-        var detail = [r.note, changeSummary(r.changes)].filter(Boolean).join(' · ');
-        if (detail) copy.appendChild(el('small', 'sk-desc', detail));
+        copy.appendChild(joined(el('small'), [by('von ', r.by), when(r.created_at)]));
+        // A file note is the path as written; the other notes are the server's own words.
+        var note = r.note && r.kind === 'file' && /^[a-z]+\/\S+$/.test(r.note) ? written(r.note) : r.note;
+        var detail = [note, changeSummary(r.changes)].filter(Boolean);
+        if (detail.length) copy.appendChild(joined(el('small', 'sk-desc'), detail));
         row.appendChild(copy);
         var tools = el('div', 'sk-file-actions');
         if (have.indexOf(r.rev - 1) >= 0) {
@@ -430,10 +461,21 @@
     if (Array.isArray(v)) return v.map(function (t) { return key === 'requires' ? (state.tools[t] || t) : t; }).join(', ') || '(keine)';
     return v == null || v === '' ? '(leer)' : String(v);
   }
+  /** 0.8.89: a value in the comparison; what people wrote stays as written, a list of tools is translated name by name. */
+  function fieldNode(tag, key, value) {
+    if (value === '(keine)' || value === '(leer)' || key === 'priority' || key === 'enabled' || key === 'shared') return el(tag, '', value);
+    if (key !== 'requires') return written(value, tag);
+    var node = el(tag);
+    value.split(', ').forEach(function (name, i) {
+      if (i) node.appendChild(document.createTextNode(', '));
+      node.appendChild(el('span', '', name));
+    });
+    return node;
+  }
   /** Two revisions side by side; with a draft, the current revision against the editor's text. */
   function renderCompare(fromRev, toRev, draft) {
     var sk = state.edit;
-    var box = draft ? subPage(sk.title, function () { renderEdit(); }, 'Was sich geändert hat')
+    var box = draft ? subPage(written(sk.title), function () { renderEdit(); }, 'Was sich geändert hat')
       : subPage('Verlauf', function () { renderHistory(); }, 'Vergleich');
     var panel = el('section', 'settings-panel cfg-card wide sk-form sk-compare');
     panel.id = 'skCompare';
@@ -468,9 +510,9 @@
         var row = el('div', 'sk-cmp-field');
         row.setAttribute('data-field', key);
         row.appendChild(el('strong', '', FIELD[key] + ': '));
-        row.appendChild(el('del', '', before));
+        row.appendChild(fieldNode('del', key, before));
         row.appendChild(document.createTextNode(' → '));
-        row.appendChild(el('ins', '', after));
+        row.appendChild(fieldNode('ins', key, after));
         body.appendChild(row);
       });
       if (!changed) body.appendChild(el('p', 'sk-empty', 'Keine Änderung an den Angaben.'));
@@ -486,7 +528,7 @@
         if (was && is && fa[path] === fb[path]) return;
         any++;
         var label = !was ? 'neu' : !is ? 'entfernt' : 'geändert';
-        var head = el('p', 'sk-cmp-file', path + ' · ' + label);
+        var head = joined(el('p', 'sk-cmp-file'), [written(path), label]);
         head.setAttribute('data-file', path);
         body.appendChild(head);
         body.appendChild(diffBox(was ? fa[path] : '', is ? fb[path] : ''));
@@ -627,7 +669,8 @@
     back.addEventListener('click', function () { closeEdit(); });
     bar.appendChild(back);
     box.appendChild(bar);
-    var heading = el('h3', 'sk-edit-title', sk.id ? sk.title : 'Neuer Skill');
+    var heading = el('h3', 'sk-edit-title');
+    heading.appendChild(sk.id ? written(sk.title) : document.createTextNode('Neuer Skill'));
     // 0.7.90 (P13 A): the revision the editor shows; a draft kept through a conflict wins over it.
     if (sk.id && sk.revision > 0) heading.appendChild(el('small', 'sk-rev', 'Revision ' + sk.revision));
     box.appendChild(heading);
@@ -806,8 +849,8 @@
       var row = el('div', 'sec-row sk-file');
       row.setAttribute('data-file', f.path);
       var copy = el('div', 'sec-copy');
-      copy.appendChild(el('strong', '', f.path));
-      copy.appendChild(el('small', '', (KIND[f.kind] || f.kind) + ' · ' + f.size_bytes.toLocaleString('de-DE') + ' Bytes'));
+      copy.appendChild(written(f.path, 'strong'));
+      copy.appendChild(joined(el('small'), [KIND[f.kind] || f.kind, f.size_bytes.toLocaleString('de-DE') + ' Bytes']));
       row.appendChild(copy);
       var edit = el('button', 'settings-action sk-small', 'BEARBEITEN'); edit.type = 'button';
       edit.addEventListener('click', function () { state.file = {path: f.path, content: f.content || ''}; renderEdit(); });

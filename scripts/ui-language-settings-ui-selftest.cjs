@@ -222,7 +222,7 @@ const api = {
 
     // --- Allgemein, Darstellung --------------------------------------------------------------------
     await check('start', ['TERRAN SYSTEM CONFIGURATION', 'Privacy', 'General', 'Appearance', 'Notifications', 'Security and sign-in', 'Data controls', 'Language',
-      'The choice takes effect at once and is saved in this browser. English covers the chat page and the first settings pages; more pages follow. '
+      'The choice takes effect at once and is saved in this browser. English covers the chat page and all of Settings; more pages follow. '
         + 'Mara\'s answer language stays separate.',
       'Available effort levels for TCI Core Normal. Thinking off in the chat always comes first. No unknown levels are sent to Ollama.',
       'max (not available with this Core)', 'Core default (thinking on/off)', 'Low', 'Medium', 'High']);

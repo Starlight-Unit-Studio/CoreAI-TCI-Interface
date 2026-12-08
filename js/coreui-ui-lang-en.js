@@ -649,6 +649,10 @@
     'SENDEN ÜBER DEN KNOPF · ENTER ZEILENUMBRUCH · LANGER TEXT ALS .MD': 'SEND WITH THE BUTTON · ENTER NEW LINE · LONG TEXT AS .MD',
     'Chat': 'Chat',
     'Nachricht im Hintergrund senden': 'Send message in the background',
+    'Eingabefeld fokussieren': 'Focus the message field',
+    // The range buttons of Settings > Usage (7 and 30 days).
+    '7 T': '7 d',
+    '30 T': '30 d',
     'Diktierfunktion ein-/ausschalten': 'Turn dictation on/off',
     'Dateien anhängen': 'Attach files',
     'Chat löschen': 'Delete chat',
@@ -966,8 +970,8 @@
     'Mara wählt selbst': 'Mara picks herself',
     'gilt hier': 'applies here',
     'verdeckt': 'hidden',
-    'Vorrang hoch': 'High priority',
-    'Vorrang niedrig': 'Low priority',
+    'Vorrang hoch': 'high priority',
+    'Vorrang niedrig': 'low priority',
     'Kein Skill passt zur Suche.': 'No skill matches the search.',
     'Nach der ersten Nachricht in diesem Chat': 'After the first message in this chat',
     'Wird geladen …': 'Loading …',
@@ -1042,8 +1046,8 @@
     // Settings > General > Language.
     'Automatisch erkennen': 'Detect automatically',
     'Deutsch': 'German',
-    'Die Auswahl wirkt sofort und bleibt in diesem Browser gespeichert. Englisch gilt für die Chatseite und die ersten Einstellungsseiten; weitere Seiten folgen. Maras Antwortsprache bleibt separat.':
-      'The choice takes effect at once and is saved in this browser. English covers the chat page and the first settings pages; more pages follow. Mara\'s answer language stays separate.',
+    'Die Auswahl wirkt sofort und bleibt in diesem Browser gespeichert. Englisch gilt für die Chatseite und alle Einstellungen; weitere Seiten folgen. Maras Antwortsprache bleibt separat.':
+      'The choice takes effect at once and is saved in this browser. English covers the chat page and all of Settings; more pages follow. Mara\'s answer language stays separate.',
     // 0.8.83: the work steps (js/coreui-work-events.js). Step titles come from the server and stay
     // stored in German; they are translated where they are shown. Mara's own notes, page titles,
     // file names and the technical values in the details are never translated.
@@ -2738,6 +2742,753 @@
     'Originalbild und Zuschnitt werden gespeichert …': 'Saving the original and the crop …',
     'Gespeichert.': 'Saved.',
 
+    // Settings page (0.8.89): Security and sign-in.
+    'Konto-PIN verwalten': 'Manage account PIN',
+    'PERSÖNLICH // SICHERHEIT': 'PERSONAL // SECURITY',
+    'Wie du dich anmeldest, ein zweiter Faktor, deine Sitzungen und zusätzlicher Schutz für dein Konto.':
+      'How you sign in, a second factor, your sessions and extra protection for your account.',
+    'So meldest du dich an': 'How you sign in',
+    'Passkeys und Sicherheitsschlüssel': 'Passkeys and security keys',
+    'Verwende eine phishingresistente Alternative zu Passwörtern.': 'Use a phishing-resistant alternative to passwords.',
+    'Verwalte das Passwort, mit dem du dich anmeldest.': 'Manage the password you sign in with.',
+    'Lege fest, wie du auf deine gesperrten Chats zugreifst.': 'Choose how you get into your locked chats.',
+    'Einrichten': 'Set up',
+    'Multi-Faktor-Authentifizierung (MFA)': 'Multi-factor authentication (MFA)',
+    'Authenticator-App': 'Authenticator app',
+    'Verwende Einmalcodes aus einer Authenticator-App.': 'Use one-time codes from an authenticator app.',
+    'Push-Benachrichtigungen': 'Push notifications',
+    'Anmeldungen per Push auf deinem vertrauenswürdigen Gerät bestätigen.': 'Confirm sign-ins by push on your trusted device.',
+    'E-Mail-Code': 'Email code',
+    'Erhalte 6-stellige Bestätigungscodes per E-Mail.': 'Get 6-digit confirmation codes by email.',
+    'Wiederherstellungscodes': 'Recovery codes',
+    'Einmalcodes, falls du keinen Zugriff auf deinen zweiten Faktor hast.': 'One-time codes in case you cannot reach your second factor.',
+    'Sitzungen': 'Sessions',
+    'Aktive Sitzungen': 'Active sessions',
+    'Zeige alle Geräte an, die auf dein Konto zugegriffen haben. Du kannst aktive Sitzungen überprüfen, Geräte entfernen oder mit „Überall abmelden“ alle Sitzungen beenden.':
+      'Show every device that has used your account. You can check active sessions, remove devices or end every session with "Sign out everywhere".',
+    'Sicherheitsverlauf': 'Security history',
+    'Prüfe Anmeldeaktivitäten und Änderungen an deinen Sicherheitseinstellungen.': 'Check sign-in activity and changes to your security settings.',
+    'Erweiterte Sicherheit': 'Advanced security',
+    'Erweiterte Kontosicherheit': 'Advanced account security',
+    'Nutze stärkere Anmeldeschutzmaßnahmen und zusätzliche Sicherheitsvorkehrungen, um unbefugten Zugriff auf dein Konto zu verhindern.':
+      'Use stronger sign-in protection and extra safeguards to keep others out of your account.',
+    'Registrieren': 'Register',
+    'Lockdown-Modus': 'Lockdown mode',
+    'Trägt zum Schutz sensibler Daten vor Prompt-Injection-Angriffen bei, indem Websuche und Recherche im Browser für deine Chats abgeschaltet werden. Fremde Webseiten können Mara so keine Anweisungen unterschieben.':
+      'Helps protect sensitive data from prompt injection attacks by turning off web search and research in the browser for your chats. Outside web pages then cannot slip Mara instructions.',
+    'App-Sicherheit': 'App security',
+    'CSP für benutzerdefinierte Apps durchsetzen': 'Enforce CSP for custom apps',
+    'Benutzerdefinierte Apps ohne eigene Content-Security-Policy erhalten eine restriktive Standard-Richtlinie statt uneingeschränkten Netzwerkzugriffs.':
+      'Custom apps without their own Content Security Policy get a strict default policy instead of unrestricted network access.',
+    'Alle aktiven Sicherheitsschlüssel und Passkeys anzeigen.': 'Show all active security keys and passkeys.',
+    'Hardware-Sicherheitsschlüssel': 'Hardware security keys',
+    'FIDO2-Sicherheitsschlüssel wie ein YubiKey bieten den stärksten Schutz und funktionieren hier genauso wie ein Passkey auf deinem Gerät.':
+      'FIDO2 security keys such as a YubiKey give the strongest protection and work here just like a passkey on your device.',
+    'Passwort ändern': 'Change password',
+    'Die Änderung meldet alle anderen Geräte sofort ab. Mindestlänge: 12 Zeichen.': 'The change signs out every other device at once. Minimum length: 12 characters.',
+    'AKTUELLES PASSWORT': 'CURRENT PASSWORD',
+    'NEUES PASSWORT': 'NEW PASSWORD',
+    'PASSWORT SICHER ÄNDERN': 'CHANGE PASSWORD SAFELY',
+    'Schütze deine gesperrten Chats geräteübergreifend mit deiner Konto-PIN.': 'Protect your locked chats on every device with your account PIN.',
+    'PRIVATER KERNKANAL': 'PRIVATE CORE CHANNEL',
+    'Konto-PIN erstellen': 'Create account PIN',
+    'Eine vierstellige PIN für alle gesperrten Chats dieses Kontos. Sie wird sicher als Hash gespeichert und beim Entsperren abgefragt. Gesperrte Chats sind ausgeblendet, nicht verschlüsselt.':
+      'A four-digit PIN for all locked chats of this account. It is stored safely as a hash and asked for when you unlock. Locked chats are hidden, not encrypted.',
+    'AKTUELLE PIN': 'CURRENT PIN',
+    'NEUE PIN (4 ZIFFERN)': 'NEW PIN (4 DIGITS)',
+    'PIN BESTÄTIGEN': 'CONFIRM PIN',
+    'Authenticator-App einrichten': 'Set up an authenticator app',
+    'Zum Beispiel Google Authenticator, Microsoft Authenticator, Aegis oder 1Password.': 'For example Google Authenticator, Microsoft Authenticator, Aegis or 1Password.',
+    'Scanne den Code mit deiner Authenticator-App oder gib den Schlüssel von Hand ein.': 'Scan the code with your authenticator app or type in the key by hand.',
+    'Gib den 6-stelligen Code ein, den die App jetzt anzeigt.': 'Enter the 6-digit code the app shows now.',
+    'Schlüssel:': 'Key:',
+    'CODE AUS DER APP': 'CODE FROM THE APP',
+    'EINSCHALTEN': 'TURN ON',
+    'E-Mail-Code einschalten': 'Turn on email codes',
+    'Wir haben dir einen Code geschickt.': 'We have sent you a code.',
+    'CODE AUS DER E-MAIL': 'CODE FROM THE EMAIL',
+    'Jeder Code gilt einmal. Bewahre sie sicher auf, zum Beispiel ausgedruckt oder in einem Passwortmanager.':
+      'Each code works once. Keep them safe, for example printed or in a password manager.',
+    'ALS DATEI SPEICHERN': 'SAVE AS A FILE',
+    'NEUE CODES ERZEUGEN': 'MAKE NEW CODES',
+    'Aktive Anmeldungen': 'Active sign-ins',
+    'ANDERE ABMELDEN': 'SIGN OUT OTHERS',
+    'ÜBERALL ABMELDEN': 'SIGN OUT EVERYWHERE',
+    'Das sind Geräte-Logins, nicht deine Chat-Sitzungen. Einzelne fremde Anmeldungen können widerrufen werden.':
+      'These are device sign-ins, not your chat sessions. Single sign-ins you do not recognise can be revoked.',
+    'Anmeldungen, fehlgeschlagene Versuche, Abmeldungen und Änderungen an dieser Seite.': 'Sign-ins, failed attempts, sign-outs and changes on this page.',
+    'Die erweiterte Kontosicherheit nutzt stärkere Schutzmaßnahmen bei der Anmeldung und zusätzliche Sicherheitsvorkehrungen, um dein Konto besser vor unbefugtem Zugriff zu schützen.':
+      'Advanced account security uses stronger protection when you sign in and extra safeguards to better keep others out of your account.',
+    'ERWEITERTE KONTOSICHERHEIT BEENDEN': 'END ADVANCED ACCOUNT SECURITY',
+    'Wenn du die Funktion aktivierst, wirst du überall abgemeldet und meldest dich danach mit deinem Passkey neu an.':
+      'When you turn it on, you are signed out everywhere and then sign in again with your passkey.',
+    'Sicherere Anmeldemethoden': 'Safer ways to sign in',
+    'Passkeys und Sicherheitsschlüssel sind die einzige Anmeldung. Ein gestohlenes Passwort reicht nicht mehr.':
+      'Passkeys and security keys are the only way to sign in. A stolen password is no longer enough.',
+    'Strengere Regeln für die Kontowiederherstellung': 'Stricter rules for account recovery',
+    'Kein Zurücksetzen des Passworts per E-Mail. Wiederherstellung nur mit deinen Wiederherstellungscodes oder durch den Inhaber am Server.':
+      'No password reset by email. Recovery only with your recovery codes or by the owner on the server.',
+    'Vertrauliche Gespräche': 'Confidential conversations',
+    'CoreAI nutzt deine Unterhaltungen nie zum Trainieren, auch ohne diese Einstellung. Alles bleibt auf diesem Server.':
+      'CoreAI never uses your conversations for training, even without this setting. Everything stays on this server.',
+    'Kürzere Anmeldesitzungen': 'Shorter sign-in sessions',
+    'Eine Anmeldung gilt 24 Stunden statt 30 Tage. Gestohlene Anmeldedaten verlieren schneller ihren Wert.':
+      'A sign-in lasts 24 hours instead of 30 days. Stolen sign-in data loses its value sooner.',
+    'Anmeldebenachrichtigungen': 'Sign-in notifications',
+    'Benachrichtigungen über neue Anmeldungen lassen sich nicht mehr abschalten, damit du jede Anmeldung schnell überprüfen kannst.':
+      'Notifications about new sign-ins can no longer be turned off, so you can check every sign-in quickly.',
+    'Mehr Überblick': 'A better overview',
+    'Sieh unter Aktive Sitzungen und im Sicherheitsverlauf, wo du angemeldet bist, und melde Geräte ab.':
+      'See under Active sessions and in the security history where you are signed in, and sign devices out.',
+    'Wichtige Abwägungen': 'Important trade-offs',
+    'Beim Aktivieren wirst du überall abgemeldet. Ohne Passkey und ohne Wiederherstellungscodes kannst du dein Konto nur noch über den Inhaber am Server zurückbekommen (php scripts/security-reset.php).':
+      'Turning it on signs you out everywhere. Without a passkey and without recovery codes, only the owner on the server can give you your account back (php scripts/security-reset.php).',
+    // Settings page (0.8.89): Archived chats.
+    'Archivierte Chats durchsuchen': 'Search archived chats',
+    'PERSÖNLICH // ARCHIV': 'PERSONAL // ARCHIVE',
+    'Chats, die du archiviert hast. Dearchivieren holt einen Chat zurück in deine Chatliste.': 'Chats you have archived. Unarchiving brings a chat back into your chat list.',
+    'Alle Chats': 'All chats',
+    'Sortieren nach': 'Sort by',
+    'Aktualisiert': 'Updated',
+    'Erstellt': 'Created',
+    'Alphabetisch': 'Alphabetical',
+    'Projekte sind in Vorbereitung.': 'Projects are coming later.',
+    'Geplante Aufgaben': 'Scheduled tasks',
+    '„Cloud“ zeigt Chats, in denen ein Cloud-Core geantwortet hat. Projekte und geplante Aufgaben sind in Vorbereitung; bis dahin stehen alle Chats unter „Kein Projekt“.':
+      '"Cloud" shows chats in which a cloud Core answered. Projects and scheduled tasks are coming later; until then every chat is under "No project".',
+    'Keine archivierten Chats': 'No archived chats',
+    'Archivierte Chats öffnen': 'Open archived chats',
+    // Settings page (0.8.89): Voice.
+    'Stimme und Sprache': 'Voice and language',
+    'Diktieren': 'Dictation',
+    'Zuletzt verwendete Aufnahmen': 'Recent recordings',
+    'Zuletzt verwendete Aufnahmen anzeigen': 'Show recent recordings',
+    'Vorlesen und Mitschrift': 'Reading aloud and transcript',
+    'PERSÖNLICH // STIMME': 'PERSONAL // VOICE',
+    'Wie Mara für dich klingt und wie deine Stimmsequenzen mitgeschrieben werden. Live-Gespräche startest du im Chat.':
+      'How Mara sounds to you and how your voice sequences are transcribed. You start live conversations in the chat.',
+    'Wähle die Stimme für Live-Gespräche und das Vorlesen aus.': 'Choose the voice for live conversations and reading aloud.',
+    'Die Sprache deiner Stimmsequenzen. Dein Core schreibt sie mit.': 'The language of your voice sequences. Your Core transcribes them.',
+    'Diktierfunktion aktivieren': 'Turn on dictation',
+    'Verwende die Diktierfunktion im Chat-Eingabefeld: den Mikrofonknopf neben Senden für Stimmsequenzen.':
+      'Use dictation in the chat input: the microphone button next to Send for voice sequences.',
+    'Deine letzten 20 Aufnahmen sind auf diesem Gerät gespeichert.': 'Your last 20 recordings are saved on this device.',
+    'ANTWORTEN AUTOMATISCH VORLESEN': 'READ ANSWERS ALOUD AUTOMATICALLY',
+    'Deine CoreAI liest neue Antworten auf Wunsch automatisch vor.': 'If you want, your CoreAI reads new answers aloud automatically.',
+    'NAMEN UND BEGRIFFE FÜR STIMMSEQUENZEN': 'NAMES AND TERMS FOR VOICE SEQUENCES',
+    'Ein Begriff pro Zeile: Orte, Namen oder Fachwörter, die deine CoreAI in deinen Stimmsequenzen möglicherweise falsch erkennt. Damit unterstützt du ihre Mitschrift. Höchstens 40.':
+      'One term per line: places, names or technical words your CoreAI might get wrong in your voice sequences. This helps her transcript. At most 40.',
+    'Stimmen aus Pocket TTS von Kyutai. VCTK-Stimmen: CSTR, University of Edinburgh (CC BY 4.0). Alba: Alba MacKenna (CC BY 4.0). Voice-Zero, Unmute Voice Donation und Kyutais eigene Aufnahmen: CC0. Mara liest Deutsch und Englisch vor.':
+      'Voices from Pocket TTS by Kyutai. VCTK voices: CSTR, University of Edinburgh (CC BY 4.0). Alba: Alba MacKenna (CC BY 4.0). Voice-Zero, Unmute Voice Donation and Kyutai\'s own recordings: CC0. Mara reads German and English aloud.',
+    'Tippe auf eine Stimme, um sie zu hören. Mara spricht Deutsch und Englisch je mit der Stimme, die du hier wählst.':
+      'Tap a voice to hear it. Mara speaks German and English each with the voice you choose here.',
+    'Deine letzten 20 Stimmsequenzen, nur in diesem Browser auf diesem Gerät. Sie werden nicht an den Server gesendet; eine gespeicherte Datei kannst du im Chat über das Plus-Menü anhängen.':
+      'Your last 20 voice sequences, only in this browser on this device. They are not sent to the server; you can attach a saved file in the chat through the plus menu.',
+    'Alle löschen': 'Delete all',
+    // Settings page (0.8.89): Storage.
+    'Speicherbelegung': 'Storage use',
+    'Speicherplatz verwalten': 'Manage storage',
+    'Dateien anzeigen': 'Show files',
+    'Bilder anzeigen': 'Show images',
+    'Hochladen': 'Upload',
+    'Ansicht': 'View',
+    'Nach Typ filtern': 'Filter by type',
+    'Rasteransicht': 'Grid view',
+    'Listenansicht': 'List view',
+    'Typ': 'Type',
+    'Aktionen': 'Actions',
+    'PERSÖNLICH // SPEICHER': 'PERSONAL // STORAGE',
+    'Was deine CoreAI für dich aufbewahrt: deine Uploads, Maras Bilder und die Dateien, die Mara für dich erstellt hat.':
+      'What your CoreAI keeps for you: your uploads, Mara\'s images and the files Mara has made for you.',
+    'Speicher wird geladen …': 'Loading storage …',
+    'Verwalte deinen Speicher, um Platz zu schaffen.': 'Manage your storage to make room.',
+    'Mehr laden': 'Load more',
+    'Datei löschen?': 'Delete the file?',
+    // Settings page (0.8.89): Pets.
+    'Pet auswählen': 'Choose a pet',
+    'Benenne dein Pet': 'Name your pet',
+    'Beschreibe dein Pet': 'Describe your pet',
+    'PERSÖNLICH // PETS': 'PERSONAL // PETS',
+    'Dein animierter Begleiter bleibt im Chat sichtbar, reagiert auf Maras Aktivität und lässt sich mit dem Finger verschieben.':
+      'Your animated companion stays visible in the chat, reacts to Mara\'s activity and can be moved with your finger.',
+    'Pet hochladen': 'Upload pet',
+    'Pets werden geladen …': 'Loading pets …',
+    'OPENPET ZIP // Entdecke animierte Begleiter auf': 'OPENPET ZIP // Discover animated companions on',
+    ', lade das ZIP herunter und importiere es über „Pet hochladen“. Es bleibt in deinem Konto.': ', download the ZIP and import it with "Upload pet". It stays in your account.',
+    'Pet mit Mara erstellen': 'Create a pet with Mara',
+    'Beschreibe im Chat, was du möchtest. Mara hilft dir beim Entwurf; das fertige Sprite-Sheet lädst du hier hoch.':
+      'Describe in the chat what you would like. Mara helps you with the design; you upload the finished sprite sheet here.',
+    'Pet nicht anzeigen': 'Do not show a pet',
+    'Importiere ein fertiges OpenPet-ZIP oder lade dein eigenes Sprite-Sheet hoch.': 'Import a finished OpenPet ZIP or upload your own sprite sheet.',
+    'Pet-Name': 'Pet name',
+    'Pet-Beschreibung (optional)': 'Pet description (optional)',
+    'Bis zu 500 Zeichen': 'Up to 500 characters',
+    'Pet-Paket oder Sprite-Sheet': 'Pet package or sprite sheet',
+    'Datei auswählen': 'Choose file',
+    'Keine ausgewählt': 'None chosen',
+    'PNG/WebP mit Transparenz: 2 bis 24 quadratische Frames nebeneinander (bis 5 MB), oder ein OpenPet-v1/v2-Atlas.':
+      'PNG/WebP with transparency: 2 to 24 square frames side by side (up to 5 MB), or an OpenPet v1/v2 atlas.',
+    'OpenPet-ZIP bis 6 MB: Name und Beschreibung werden automatisch aus pet.json übernommen. Nur für dein Konto, keine öffentliche Veröffentlichung.':
+      'OpenPet ZIP up to 6 MB: the name and description are taken from pet.json automatically. Only for your account, never published.',
+    'Custom Pets herunterladen:': 'Download custom pets:',
+    'Pet löschen?': 'Delete the pet?',
+    // Settings page (0.8.89): Keyboard.
+    'PERSÖNLICH // EINGABE': 'PERSONAL // INPUT',
+    'Um ein Tastenkürzel zu ändern, wähle die Tastenkombination aus und drücke dann die neuen Tasten.': 'To change a shortcut, choose the key combination and then press the new keys.',
+    'Gilt für diesen Browser. Esc bricht die Aufnahme ab, die Rücktaste entfernt ein Kürzel.': 'Applies to this browser. Esc cancels the recording, Backspace removes a shortcut.',
+    'Standardeinstellungen wiederherstellen': 'Restore the defaults',
+    // Settings page (0.8.89): Usage.
+    'Planlimits': 'Plan limits',
+    'Was dein Plan enthält': 'What your plan includes',
+    'Zeitraum': 'Period',
+    'Aktuelle Nutzung': 'Current use',
+    'Früherer Zeitraum': 'Earlier period',
+    'Späterer Zeitraum': 'Later period',
+    'Aufteilung': 'Breakdown',
+    'Tokenverlauf': 'Tokens over time',
+    'Top-Chats': 'Top chats',
+    'Tage im Überblick': 'Days at a glance',
+    'Tokens nach Core': 'Tokens by Core',
+    'Werkzeuge aufgerufen': 'Tools called',
+    'Verwendete Skills': 'Skills used',
+    'PERSÖNLICH // NUTZUNG': 'PERSONAL // USAGE',
+    'Was dein Plan erlaubt und wie du CoreAI nutzt. Nur deine eigenen Zahlen, nie Inhalte deiner Chats.': 'What your plan allows and how you use CoreAI. Only your own figures, never the content of your chats.',
+    'Nutzung wird geladen …': 'Loading usage …',
+    'Übersicht': 'Overview',
+    'Analysen': 'Analysis',
+    'So viele Nachrichten hast du Mara geschrieben.': 'This is how many messages you have written to Mara.',
+    'So viele Tokens haben deine Cores gelesen und geschrieben.': 'This is how many tokens your Cores have read and written.',
+    'Nach Core': 'By Core',
+    'Nach Denken': 'By thinking',
+    'Die Chats, in denen du in diesem Zeitraum am meisten geschrieben hast.': 'The chats in which you wrote the most in this period.',
+    'Anteil': 'Share',
+    'In diesem Zeitraum hast du nichts geschrieben.': 'You did not write anything in this period.',
+    'Mehr anzeigen': 'Show more',
+    'In diesem Zeitraum gab es keine Nutzung.': 'There was no use in this period.',
+    'Werkzeug-Aktivität': 'Tool activity',
+    'Welche Werkzeuge und Skills Mara für dich genutzt hat.': 'Which tools and skills Mara used for you.',
+    'So viele Nachrichten hast du über die Zeit gesendet.': 'This is how many messages you have sent over time.',
+    'Gesamt': 'Total',
+    'Nach Art': 'By kind',
+    // Settings page (0.8.89): Data controls.
+    'Datei zur Herkunftsprüfung auswählen': 'Choose a file for the origin check',
+    'PERSÖNLICH // DATEN': 'PERSONAL // DATA',
+    'Deine Chats und Daten verwalten: exportieren, archivieren oder löschen. Nur dein eigenes Konto.': 'Manage your chats and data: export, archive or delete. Only your own account.',
+    'Geteilte Links': 'Shared links',
+    'Chats teilst du bisher über ⋮ > Teilen als Markdown-Datei. Links zum Teilen gibt es noch nicht.': 'For now you share chats with ⋮ > Share as a Markdown file. Links for sharing do not exist yet.',
+    'Persönliche Daten zusammenführen': 'Merge personal data',
+    'Daten aus einem CoreAI-Export in dieses Konto übernehmen.': 'Take over data from a CoreAI export into this account.',
+    'Eine private JSON-Datei mit Profil, Einstellungen, Memories, RAG-Chunks und Unterhaltungen. Geheimnisse und interne Thinking-Daten bleiben draußen.':
+      'A private JSON file with profile, settings, memories, RAG chunks and conversations. Secrets and internal thinking data stay out.',
+    'Exportieren': 'Export',
+    'KI-Herkunft prüfen': 'Check AI origin',
+    'Bild, Audio, Video, PDF, DOCX oder Text auf Herkunftsnachweise prüfen. Die Datei bleibt auf deinem CoreAI-Server und wird nicht gespeichert. Eine fehlende Kennzeichnung beweist keinen menschlichen Ursprung.':
+      'Check an image, audio, video, PDF, DOCX or text for proof of origin. The file stays on your CoreAI server and is not saved. A missing label does not prove a human origin.',
+    'Prüfbericht herunterladen': 'Download the check report',
+    'Alle Chats archivieren': 'Archive all chats',
+    'Alle archivieren': 'Archive all',
+    'Alle Chats löschen': 'Delete all chats',
+    'Alle Chats archivieren?': 'Archive all chats?',
+    'Alle Chats löschen?': 'Delete all chats?',
+    // Settings page (0.8.89): the planned pages and Passwords.
+    'TEAMS // AUSBAUPLAN': 'TEAMS // PLANNED',
+    'Gemeinsame Arbeitsbereiche, Mitglieder und Berechtigungen übersichtlich verwalten.': 'Manage shared workspaces, members and permissions at a glance.',
+    'Teams sind in CoreAI derzeit noch nicht implementiert.': 'Teams are not implemented in CoreAI yet.',
+    'Einrichtung eines ersten Teams mit Rollen und gemeinsamer Projektverwaltung.': 'Setting up a first team with roles and shared project management.',
+    'Die Anlage eines Teams ist vorbereitet, aber noch nicht verfügbar. Es werden keine Einladungen versendet.': 'Creating a team is prepared but not available yet. No invitations are sent.',
+    'INTEGRATIONEN // AUSBAUPLAN': 'INTEGRATIONS // PLANNED',
+    'Installierbare Dienste, Werkzeuge und Integrationen zentral anzeigen.': 'Show installable services, tools and integrations in one place.',
+    'Mara nutzt bereits lokale Skills und Werkzeuge. Ein Plugin-Verzeichnis mit Kontoverbindungen fehlt noch.': 'Mara already uses local skills and tools. A plugin directory with account connections is still missing.',
+    'INTEGRATIONEN // PASSWÖRTER': 'INTEGRATIONS // PASSWORDS',
+    'Anmeldungen, die Mara in ihrem Browser für dich behält, und deine Passwortmanager. CoreAI speichert keine eigenen Passwörter.':
+      'Sign-ins Mara keeps for you in her browser, and your password managers. CoreAI stores no passwords of its own.',
+    'Gespeicherte Anmeldungen': 'Saved sign-ins',
+    'Mara bleibt angemeldet': 'Mara stays signed in',
+    'Wenn du auf der Anmeldekarte „Angemeldet bleiben“ wählst, behält Mara die Anmeldung verschlüsselt, getrennt nach Website und Konto. Sie lädt sie nur, wenn sie diese Website wieder öffnet.':
+      'When you choose "Stay signed in" on the sign-in card, Mara keeps the sign-in encrypted, separately for each website and account. She loads it only when she opens that website again.',
+    'ALLE WIDERRUFEN': 'REVOKE ALL',
+    'Deine Passwortmanager': 'Your password managers',
+    'Auf der Anmeldekarte siehst du die Einträge, die zur Website gehören. Ein Eintrag wird erst gelesen, wenn du ihn freigibst, und geht verschlüsselt direkt an Maras Browser, nie in den Chat.':
+      'On the sign-in card you see the entries that belong to the website. An entry is read only when you allow it, and goes encrypted straight to Mara\'s browser, never into the chat.',
+    'Passwortmanager verbinden': 'Connect a password manager',
+    'DIENST': 'SERVICE',
+    'NAME (OPTIONAL)': 'NAME (OPTIONAL)',
+    'ADRESSE': 'ADDRESS',
+    'ZUGANGSTOKEN': 'ACCESS TOKEN',
+    'VERBINDEN': 'CONNECT',
+    'Passwortverwaltung deines Geräts': 'Your device\'s password manager',
+    'Automatisch ausfüllen': 'Fill in automatically',
+    'Die Anmeldekarte im Chat lässt sich mit der Passwortverwaltung deines Browsers oder Geräts ausfüllen. Dort sind die Einträge der Adresse von CoreAI zugeordnet; den Eintrag der Website wählst du gegebenenfalls von Hand. Dein CoreAI-Passwort geht nur nach einer Rückfrage an eine andere Website.':
+      'The sign-in card in the chat can be filled in by the password manager of your browser or device. There the entries belong to CoreAI\'s address; you may need to choose the website\'s entry by hand. Your CoreAI password goes to another website only after a question.',
+    'Künftig cloudbasierte Computersitzungen und deren Freigaben verwalten.': 'Manage cloud-based computer sessions and their permissions in future.',
+    'Maras bestehender lokaler Browser ist nicht mit einer Cloud-Computer-Anbindung gleichzusetzen.': 'Mara\'s existing local browser is not the same as a cloud computer connection.',
+    'PROGRAMMIERUNG // AUSBAUPLAN': 'PROGRAMMING // PLANNED',
+    'Code-Änderungen und Pull Requests strukturiert prüfen.': 'Review code changes and pull requests in a structured way.',
+    'Eine integrierte Code-Review-Seite ist geplant, aber derzeit nicht funktionsfähig.': 'A built-in code review page is planned but does not work yet.',
+    'Suche': 'Search',
+    'Nachrichten': 'Messages',
+    'Geräte': 'Devices',
+    // Settings (0.8.89): Security and sign-in (js/coreui-security-settings.js).
+    'Das aktuelle Passwort stimmt nicht.': 'The current password is not right.',
+    'Der Code stimmt nicht. Bitte den aktuellen Code eingeben.': 'The code is not right. Please enter the current code.',
+    'Die Einrichtung ist abgelaufen. Bitte noch einmal starten.': 'The setup has expired. Please start again.',
+    'Auf diesem Server ist kein E-Mail-Versand eingerichtet.': 'No email sending is set up on this server.',
+    'Die E-Mail konnte nicht gesendet werden.': 'The email could not be sent.',
+    'Der Passkey konnte nicht geprüft werden.': 'The passkey could not be checked.',
+    'Die Anfrage ist abgelaufen. Bitte noch einmal versuchen.': 'The request has expired. Please try again.',
+    'Dieser Passkey ist schon gespeichert.': 'This passkey is already saved.',
+    'Es sind schon 20 Passkeys gespeichert.': '20 passkeys are saved already.',
+    'Passkeys brauchen eine Adresse mit Namen (nicht nur eine IP-Adresse).': 'Passkeys need an address with a name (not just an IP address).',
+    'Diesen Passkey gibt es nicht mehr.': 'This passkey no longer exists.',
+    'Für die erweiterte Kontosicherheit brauchst du mindestens einen Passkey.': 'You need at least one passkey for advanced account security.',
+    'Das Update ist noch nicht vollständig eingespielt (Datenbank-Migration 030).': 'The update is not fully installed yet (database migration 030).',
+    'Zu viele Versuche. Bitte später noch einmal.': 'Too many attempts. Please try again later.',
+    'Gäste haben keine Sicherheitseinstellungen.': 'Guests have no security settings.',
+    'Die Datenbankmigration 038 ist noch nicht eingespielt.': 'Database migration 038 is not installed yet.',
+    'Die bisherige PIN ist falsch.': 'The previous PIN is wrong.',
+    'Zu viele falsche PINs. Bitte nach 15 Minuten erneut versuchen.': 'Too many wrong PINs. Please try again after 15 minutes.',
+    'Die Konto-PIN ist bereits eingerichtet.': 'The account PIN is already set up.',
+    'PIN und Bestätigung stimmen nicht überein.': 'The PIN and its confirmation do not match.',
+    'Eingerichtet': 'Set up',
+    'Update nötig': 'Update needed',
+    'Konto-PIN ändern': 'Change account PIN',
+    'Erhalte 6-stellige Bestätigungscodes per E-Mail. Dafür muss der Inhaber den E-Mail-Versand einrichten.':
+      'Get 6-digit confirmation codes by email. For this the owner has to set up email sending.',
+    'Aktiv': 'Active',
+    'Dieser Browser kann hier keine Passkeys anlegen. Passkeys brauchen eine sichere Verbindung (HTTPS) und einen aktuellen Browser.':
+      'This browser cannot create passkeys here. Passkeys need a secure connection (HTTPS) and an up-to-date browser.',
+    'Noch kein Passkey. Mit einem Passkey meldest du dich per Fingerabdruck, Gesicht oder Geräte-PIN an.':
+      'No passkey yet. With a passkey you sign in with your fingerprint, face or device PIN.',
+    'Die erweiterte Kontosicherheit braucht mindestens einen Passkey.': 'Advanced account security needs at least one passkey.',
+    'Noch keine Einträge.': 'No entries yet.',
+    'Aktiv: Anmeldung nur mit Passkey oder Sicherheitsschlüssel, kein Zurücksetzen per E-Mail, Sitzungen 24 Stunden.':
+      'Active: sign-in only with a passkey or security key, no reset by email, sessions of 24 hours.',
+    'Du kannst die erweiterte Kontosicherheit jetzt aktivieren.': 'You can turn on advanced account security now.',
+    'Füge zuerst unter Passkeys und Sicherheitsschlüssel mindestens einen Passkey hinzu.': 'First add at least one passkey under Passkeys and security keys.',
+    'Deine neuen Wiederherstellungscodes. Sie werden nur jetzt angezeigt. Jeder Code gilt einmal.': 'Your new recovery codes. They are shown only now. Each code works once.',
+    'Bestätige mit deinem Passwort, um die Einrichtung zu starten.': 'Confirm with your password to start the setup.',
+    'QR-Code für die Authenticator-App': 'QR code for the authenticator app',
+    'Authenticator-App entfernen': 'Remove the authenticator app',
+    'Danach fragt die Anmeldung keinen Code aus der App mehr ab.': 'After that, signing in no longer asks for a code from the app.',
+    'Schlüssel kopiert.': 'Key copied.',
+    'Bestätige mit deinem Passwort. Danach schicken wir dir einen Code.': 'Confirm with your password. We then send you a code.',
+    'Danach fragt die Anmeldung keinen Code per E-Mail mehr ab.': 'After that, signing in no longer asks for a code by email.',
+    'Neue Wiederherstellungscodes': 'New recovery codes',
+    'Die bisherigen Codes werden dabei ungültig.': 'The previous codes stop working.',
+    'Codes kopiert.': 'Codes copied.',
+    'Lockdown-Modus an: Websuche und Recherche im Browser sind für deine Chats aus.': 'Lockdown mode on: web search and research in the browser are off for your chats.',
+    'Lockdown-Modus aus.': 'Lockdown mode off.',
+    'Passkey hinzugefügt.': 'Passkey added.',
+    'Passkey umbenannt.': 'Passkey renamed.',
+    'Passkey entfernt.': 'Passkey removed.',
+    'Name für diesen Passkey': 'Name for this passkey',
+    'Passkey entfernen': 'Remove passkey',
+    'Überall abmelden? Auch dieses Gerät wird abgemeldet.': 'Sign out everywhere? This device is signed out too.',
+    'Erweiterte Kontosicherheit aktivieren': 'Turn on advanced account security',
+    'Danach meldest du dich nur noch mit Passkey an und wirst jetzt überall abgemeldet.': 'After that you sign in only with a passkey, and you are signed out everywhere now.',
+    'Erweiterte Kontosicherheit ist aktiv. Speichere jetzt deine Wiederherstellungscodes: sie werden nur einmal angezeigt. Danach meldest du dich mit deinem Passkey neu an.':
+      'Advanced account security is on. Save your recovery codes now: they are shown only once. Then sign in again with your passkey.',
+    'Erweiterte Kontosicherheit beenden': 'End advanced account security',
+    'Danach ist die Anmeldung mit Passwort wieder möglich.': 'After that, signing in with a password works again.',
+    'Erweiterte Kontosicherheit beendet.': 'Advanced account security ended.',
+    'Die eingegebenen PINs stimmen nicht überein.': 'The PINs you entered do not match.',
+    'Zum Ändern brauchst du die bisherige Konto-PIN.': 'To change it you need the previous account PIN.',
+    'Konto-PIN sicher geändert.': 'Account PIN changed safely.',
+    'Konto-PIN erfolgreich eingerichtet.': 'Account PIN set up.',
+    // Settings (0.8.89): Archived chats (js/coreui-archived-chats.js).
+    'Archivierte Chats nicht erreichbar.': 'Archived chats cannot be reached.',
+    'Keine passenden archivierten Chats': 'No matching archived chats',
+    'Kein Projekt': 'No project',
+    'Cloud: ein Cloud-Core hat in diesem Chat geantwortet': 'Cloud: a cloud Core answered in this chat',
+    'Dearchivieren': 'Unarchive',
+    'Der Chat konnte nicht dearchiviert werden.': 'The chat could not be unarchived.',
+    'Geplante Aufgaben sind in Vorbereitung.': 'Scheduled tasks are coming later.',
+    // Settings (0.8.89): Keyboard shortcuts (js/coreui-keyboard-settings.js).
+    'Tasten drücken …': 'Press keys …',
+    'Standardeinstellungen wiederhergestellt.': 'Default settings restored.',
+    'Auf dem Telefon oder Tablet brauchst du dafür eine angeschlossene Tastatur.': 'On a phone or tablet you need a connected keyboard for this.',
+    // Settings (0.8.89): Voice terms (js/coreui-voice-terms.js).
+    'Noch keine Begriffe': 'No terms yet',
+    'Nicht gespeichert: Die Datenbank braucht noch das Update.': 'Not saved: the database still needs the update.',
+    'Nicht gespeichert. Versuch es gleich noch einmal.': 'Not saved. Try again in a moment.',
+    'Wird gleich gespeichert …': 'Saving in a moment …',
+    'Nach dem nächsten Update verfügbar.': 'Available after the next update.',
+    // Settings (0.8.89): Origin check (js/coreui-origin-check.js).
+    'Die Datei darf höchstens 25 MiB groß sein.': 'The file may be 25 MiB at most.',
+    'Herkunft wird geprüft …': 'Checking the origin …',
+    'Der Text stimmt mit einer gespeicherten KI-Antwort deines Kontos überein. Das ist ein Verlaufsabgleich, keine Signatur dieser Datei und kein Beweis, wer den Text ursprünglich verfasst hat.':
+      'The text matches a saved AI answer of your account. This is a comparison with your history, not a signature of this file and no proof of who first wrote the text.',
+    'Die Bildpixel stimmen mit einer signierten Ausgabe deines Kontos überein. Die geprüfte Datei selbst enthält keine gültige Signatur.':
+      'The image pixels match a signed output of your account. The checked file itself holds no valid signature.',
+    'Keine prüfbare Kennzeichnung gefunden. Das beweist nicht, dass die Datei ohne KI entstand.': 'No mark that can be checked was found. This does not prove that the file was made without AI.',
+    'Die Kennzeichnung ist ungültig oder die Datei wurde nach der Signierung verändert.': 'The mark is not valid, or the file was changed after it was signed.',
+    'Signatur und Dateibindung sind gültig.': 'The signature and its binding to the file are valid.',
+    'Die Herausgeberidentität ist nicht extern bestätigt.': 'The identity of the publisher is not confirmed from outside.',
+    'Eine Signatur bestätigt keine Wahrheit des Inhalts.': 'A signature does not confirm that the content is true.',
+    'Bitte melde dich erneut an und starte die Prüfung noch einmal.': 'Please sign in again and start the check once more.',
+    'Für diesen Dateityp ist die Herkunftsprüfung noch nicht verfügbar.': 'The origin check is not available for this file type yet.',
+    'Zu viele Prüfungen. Versuche es in einigen Minuten erneut.': 'Too many checks. Try again in a few minutes.',
+    'Die Prüfung ist derzeit nicht verfügbar. Versuche es später erneut.': 'The check is not available right now. Try again later.',
+    'Gespeichert': 'Saved',
+    // Settings (0.8.89): Voice (js/coreui-voice-settings.js).
+    'Englisch': 'English',
+    'Französisch': 'French',
+    'Italienisch': 'Italian',
+    'Portugiesisch': 'Portuguese',
+    'Spanisch': 'Spanish',
+    'Stimmeinstellungen gibt es nur für angemeldete Konten.': 'Voice settings are only there for signed-in accounts.',
+    'Das Update ist noch nicht vollständig eingespielt (Migration 036).': 'The update is not fully installed yet (migration 036).',
+    'Diese Stimme gibt es nicht.': 'This voice does not exist.',
+    'Die Stimme wird gerade geladen. Einen Moment …': 'The voice is loading. One moment …',
+    'Ich lese gerade etwas anderes vor. Versuche es gleich noch einmal.': 'I am reading something else aloud. Try again in a moment.',
+    'Das Vorhören hat zu lange gedauert. Versuche es noch einmal.': 'The preview took too long. Try again.',
+    'Der Sprachdienst ist gerade nicht erreichbar. Vorhören geht erst, wenn er läuft.': 'The voice service cannot be reached right now. Previews work once it is running.',
+    'Die Hörprobe ließ sich nicht speichern.': 'The voice sample could not be saved.',
+    'Die Stimmeinstellungen ließen sich nicht laden': 'The voice settings could not be loaded',
+    'Dein Core erkennt die Sprache selbst': 'Your Core detects the language itself',
+    'Diktierfunktion': 'Dictation',
+    'Der Browser hat die Wiedergabe blockiert. Tippe noch einmal auf die Stimme.': 'The browser blocked playback. Tap the voice again.',
+    'Vorhören nicht möglich': 'Preview not possible',
+    'Die Stimme ließ sich nicht speichern': 'The voice could not be saved',
+    'Noch keine Aufnahmen auf diesem Gerät.': 'No recordings on this device yet.',
+    'Diktat': 'Dictation',
+    'Die Aufnahme ließ sich nicht löschen.': 'The recording could not be deleted.',
+    'Dieser Browser kann keine Aufnahmen speichern.': 'This browser cannot save recordings.',
+    'Die Aufnahmen lassen sich erst zeigen, wenn die Einstellungen geladen sind.': 'The recordings can only be shown once the settings are loaded.',
+    'Die Aufnahmen ließen sich nicht lesen.': 'The recordings could not be read.',
+    'Wirklich alle löschen': 'Really delete all',
+    'Die Aufnahmen ließen sich nicht löschen.': 'The recordings could not be deleted.',
+    // Settings (0.8.89): Data controls (js/coreui-data-controls.js).
+    'Das Archivieren wurde nicht bestätigt.': 'Archiving was not confirmed.',
+    'Das Löschen wurde nicht bestätigt.': 'Deleting was not confirmed.',
+    'Die Sitzung ist abgelaufen. Bitte lade die Seite neu.': 'The session has expired. Please reload the page.',
+    'Die Chats sind auf diesem Server noch nicht eingerichtet.': 'Chats are not set up on this server yet.',
+    'Ein gesperrter Chat bleibt unberührt.': 'A locked chat stays untouched.',
+    'Keine aktiven Chats.': 'No active chats.',
+    '1 Chat ist aktiv. Du kannst ihn im Archiv wiederherstellen.': '1 chat is active. You can restore it from the archive.',
+    'Keine Chats.': 'No chats.',
+    'Keine archivierten Chats.': 'No archived chats.',
+    'Deine Chats ließen sich nicht zählen. Bitte versuche es gleich noch einmal.': 'Your chats could not be counted. Please try again in a moment.',
+    'Es gab keine aktiven Chats.': 'There were no active chats.',
+    'Die Chats ließen sich nicht archivieren.': 'The chats could not be archived.',
+    'WIRD GELÖSCHT …': 'DELETING …',
+    'Es wurde kein Chat gelöscht.': 'No chat was deleted.',
+    'Die Chats ließen sich nicht löschen.': 'The chats could not be deleted.',
+    'Stimmsequenz': 'Voice sequence',
+    'gesendet': 'sent',
+    // Settings (0.8.89): the security history as api/security_store.php and api/auth.php name its entries.
+    'Fehlgeschlagene Anmeldung': 'Failed sign-in',
+    'Falscher Bestätigungscode': 'Wrong confirmation code',
+    'Abmeldung': 'Sign-out',
+    'Gerät abgemeldet': 'Device signed out',
+    'Andere Geräte abgemeldet': 'Other devices signed out',
+    'Überall abgemeldet': 'Signed out everywhere',
+    'Passwort geändert': 'Password changed',
+    'Passwort zurückgesetzt': 'Password reset',
+    'Authenticator-App eingerichtet': 'Authenticator app set up',
+    'Authenticator-App entfernt': 'Authenticator app removed',
+    'E-Mail-Code eingeschaltet': 'Email code turned on',
+    'E-Mail-Code ausgeschaltet': 'Email code turned off',
+    'Wiederherstellungscode benutzt': 'Recovery code used',
+    'Passkey hinzugefügt': 'Passkey added',
+    'Passkey entfernt': 'Passkey removed',
+    'Passkey umbenannt': 'Passkey renamed',
+    'Erweiterte Kontosicherheit aktiviert': 'Advanced account security turned on',
+    'Erweiterte Kontosicherheit beendet': 'Advanced account security ended',
+    'Lockdown-Modus an': 'Lockdown mode on',
+    'Lockdown-Modus aus': 'Lockdown mode off',
+    'Passwort und Authenticator-App': 'Password and authenticator app',
+    'Passwort und E-Mail-Code': 'Password and email code',
+    'Passwort und Wiederherstellungscode': 'Password and recovery code',
+    // Settings (0.8.89): Storage (js/coreui-storage-settings.js).
+    'Vorgeschlagen': 'Suggested',
+    'Favoriten': 'Favourites',
+    'Deine Elemente': 'Your items',
+    'Deine Kreationen': 'Your creations',
+    'Alle Typen': 'All types',
+    'Speicher gibt es nur für angemeldete Konten.': 'Storage is only there for signed-in accounts.',
+    'Das Update ist noch nicht vollständig eingespielt (Migration 039).': 'The update is not fully installed yet (migration 039).',
+    'Die Datei ist leer.': 'The file is empty.',
+    'Die Datei konnte nicht gespeichert werden.': 'The file could not be saved.',
+    'Dein Speicher ist voll. Uploads und neue Bilder von Mara gehen erst wieder, wenn du Platz schaffst.': 'Your storage is full. Uploads and new images from Mara work again once you make room.',
+    'Dein Speicher ist fast voll.': 'Your storage is almost full.',
+    'Für dein Konto gibt es keine Speichergrenze.': 'There is no storage limit for your account.',
+    'Der Speicher ließ sich nicht laden': 'Storage could not be loaded',
+    'Ganzkörper': 'Full body',
+    'Die Liste ließ sich nicht laden': 'The list could not be loaded',
+    'Noch keine hochgeladenen Bilder.': 'No uploaded images yet.',
+    'Mara hat für dich noch keine Bilder erstellt.': 'Mara has not made any images for you yet.',
+    'Noch keine Favoriten. Über „…“ markierst du eine Datei als Favorit.': 'No favourites yet. Use “…” to mark a file as a favourite.',
+    'Keine Dateien dieses Typs.': 'No files of this type.',
+    'Noch keine Dateien.': 'No files yet.',
+    'Favorit': 'Favourite',
+    'Öffnen': 'Open',
+    'Im Chat öffnen': 'Open in chat',
+    'Aus Favoriten entfernen': 'Remove from favourites',
+    'Zu Favoriten hinzufügen': 'Add to favourites',
+    'Der Favorit ließ sich nicht speichern': 'The favourite could not be saved',
+    'Bild löschen?': 'Delete the image?',
+    'Das Löschen hat nicht geklappt': 'Deleting did not work',
+    'Upload fehlgeschlagen': 'Upload failed',
+    'Hochgeladen.': 'Uploaded.',
+    // Settings (0.8.89): Pets (js/coreui-pets-settings.js and the built-in pets of api/pets_store.php).
+    'Bitte gib deinem Pet einen Namen.': 'Please give your pet a name.',
+    'Bitte wähle ein Pet-Paket oder Sprite-Sheet aus.': 'Please choose a pet package or sprite sheet.',
+    'Die Datei ist zu groß (maximal 6 MB ZIP oder 5 MB Bild).': 'The file is too large (at most 6 MB ZIP or 5 MB image).',
+    'Bitte wähle ein PNG, WebP oder OpenPet-ZIP.': 'Please choose a PNG, WebP or OpenPet ZIP.',
+    'Das Sprite-Sheet braucht einen transparenten Hintergrund.': 'The sprite sheet needs a transparent background.',
+    'Erlaubt sind 2 bis 24 quadratische Frames in einer Zeile oder OpenPet v1/v2 (1536 × 1872/2288).': 'Allowed are 2 to 24 square frames in one row, or OpenPet v1/v2 (1536 × 1872/2288).',
+    'Ein Sprite-Sheet braucht 2 bis 24 Einzelbilder.': 'A sprite sheet needs 2 to 24 frames.',
+    'Du hast schon 12 eigene Pets. Lösche erst eines.': 'You already have 12 pets of your own. Delete one first.',
+    'Für eine Veröffentlichung wird eine gültige Grafiklizenz benötigt.': 'Publishing needs a valid licence for the artwork.',
+    'Bitte den tatsächlichen Rechteinhaber der Sprites angeben.': 'Please name the actual rights holder of the sprites.',
+    'Bitte eine HTTPS-Quelle und einen konkreten Rechtebeleg angeben.': 'Please give an HTTPS source and a concrete proof of rights.',
+    'Die Weitergaberechte müssen ausdrücklich bestätigt werden.': 'The rights to share must be confirmed explicitly.',
+    'Das OpenPet-Paket hat keine gültige ID.': 'The OpenPet package has no valid ID.',
+    'Das OpenPet-ZIP muss pet.json und spritesheet.webp enthalten.': 'The OpenPet ZIP must contain pet.json and spritesheet.webp.',
+    'Die Pet-Beschreibung im ZIP ist ungültig.': 'The pet description in the ZIP is not valid.',
+    'Die Sprites müssen das OpenPet-v1/v2-Atlasformat haben.': 'The sprites must have the OpenPet v1/v2 atlas format.',
+    'Dieses System-Pet ist bereits freigegeben.': 'This system pet is already shared.',
+    'Die gemeinsame Pet-Bibliothek ist voll.': 'The shared pet library is full.',
+    'Der PHP-ZIP-Treiber ist auf dem Server nicht installiert.': 'The PHP ZIP driver is not installed on the server.',
+    'Dieses Pet gibt es nicht mehr.': 'This pet no longer exists.',
+    'Das Update ist noch nicht vollständig eingespielt (Migration 034).': 'The update is not fully installed yet (migration 034).',
+    'EIGENES PET': 'YOUR PET',
+    'FREIGEGEBENES PET': 'SHARED PET',
+    'Urheber unbekannt': 'Creator unknown',
+    'Lizenz ungeklärt': 'Licence unclear',
+    'Originalquelle und Lizenznachweis': 'Original source and proof of licence',
+    'Pets konnten nicht geladen werden.': 'Pets could not be loaded.',
+    'Im Chat wird kein Pet angezeigt.': 'No pet is shown in the chat.',
+    // The chat draft of "Pet mit Mara erstellen" (js/coreui-pets-settings.js).
+    'Hilf mir, ein eigenes Pet für CoreAI zu entwerfen. Ein Pet kann ein transparenter Streifen mit quadratischen Frames oder ein OpenPet v1/v2 Atlas mit 9 oder 11 Zustandszeilen sein. Ein OpenPet-Atlas hat 8 Spalten mit je 192 × 208 Pixeln. Mein Pet soll so aussehen:':
+      'Help me design my own pet for CoreAI. A pet can be a transparent strip of square frames or an OpenPet v1/v2 atlas with 9 or 11 state rows. An OpenPet atlas has 8 columns of 192 × 208 pixels each. My pet should look like this:',
+    'Das Pet konnte nicht gespeichert werden.': 'The pet could not be saved.',
+    'OpenPet-ZIP: Name und Animation werden beim Import geprüft.': 'OpenPet ZIP: the name and the animation are checked on import.',
+    'Das Pet konnte nicht hochgeladen werden.': 'The pet could not be uploaded.',
+    'Das Pet konnte nicht gelöscht werden.': 'The pet could not be deleted.',
+    'Mara begleitet dich im Chat als animierte terranische TCI.': 'Mara keeps you company in the chat as an animated Terran TCI.',
+    'Ein kleiner Stern, der vor Ideen funkelt.': 'A little star sparkling with ideas.',
+    'Saust mit dir durch lange Aufgaben.': 'Zooms through long tasks with you.',
+    'Ein Mini-Planet, der um deine Fragen kreist.': 'A mini planet circling your questions.',
+    'Ein verschlafener Halbmond für ruhige Nachtschichten.': 'A sleepy half moon for quiet night shifts.',
+    'Ein Quantenwürfel, der zwischen seinen Zuständen flackert.': 'A quantum cube flickering between its states.',
+    'Ein Glühwürmchen, das dir den Weg leuchtet.': 'A firefly lighting your way.',
+    'Eine kleine Rakete, startklar für den nächsten Schritt.': 'A little rocket, ready for the next step.',
+    'Ein Satellit, der Signale aus dem Terra-Net empfängt.': 'A satellite receiving signals from the Terra-Net.',
+    // Settings (0.8.89): Usage (js/coreui-usage-settings.js and api/usage_page_store.php).
+    'Sonntag': 'Sunday',
+    'Montag': 'Monday',
+    'Dienstag': 'Tuesday',
+    'Mittwoch': 'Wednesday',
+    'Donnerstag': 'Thursday',
+    'Freitag': 'Friday',
+    'Samstag': 'Saturday',
+    'In diesem Zeitraum gibt es nichts zu zeigen.': 'There is nothing to show for this period.',
+    'Tageslimit': 'Daily limit',
+    'Dein 24-Stunden-Fenster beginnt mit der nächsten Nachricht.': 'Your 24-hour window starts with the next message.',
+    'Für dein Konto gibt es kein Tageslimit.': 'There is no daily limit for your account.',
+    'Ohne Grenze': 'No limit',
+    'Speicher verwalten': 'Manage storage',
+    'gleich': 'soon',
+    'Nachrichten heute nach Stunde': 'Messages today by hour',
+    'Heute hast du Mara noch nicht geschrieben.': 'You have not written to Mara today yet.',
+    'Nachrichten der letzten 7 Tage': 'Messages of the last 7 days',
+    'In den letzten 7 Tagen hast du Mara nicht geschrieben.': 'You have not written to Mara in the last 7 days.',
+    'In diesem Zeitraum hat kein Core für dich gearbeitet.': 'No Core worked for you in this period.',
+    'Tokens werden auf diesem Server noch nicht gezählt.': 'Tokens are not counted on this server yet.',
+    'Tokens je Core im Lauf der Zeit.': 'Tokens per Core over time.',
+    'In diesem Zeitraum hat Mara keine Werkzeuge aufgerufen.': 'Mara did not call any tools in this period.',
+    'In diesem Zeitraum hat Mara keine Skills verwendet.': 'Mara did not use any skills in this period.',
+    'archiviert': 'archived',
+    'Analysen werden geladen …': 'Loading analytics …',
+    'Die Analysen ließen sich nicht laden. Bitte versuche es gleich noch einmal.': 'The analytics could not be loaded. Please try again in a moment.',
+    'Weitere Chats ließen sich nicht laden.': 'More chats could not be loaded.',
+    'Die Nutzung gibt es nur für angemeldete Konten.': 'Usage is only there for signed-in accounts.',
+    'Die Nutzung ließ sich nicht laden. Bitte versuche es gleich noch einmal.': 'Usage could not be loaded. Please try again in a moment.',
+    'Stimmsequenzen': 'Voice sequences',
+    'Mit Anhang': 'With attachment',
+    'Gesperrter Chat': 'Locked chat',
+    // Settings (0.8.89): Passwords and saved sign-ins (js/coreui-browser-logins.js).
+    'Das Update ist noch nicht vollständig eingespielt (Datenbank-Migration 062).': 'The update is not fully installed yet (database migration 062).',
+    'Research (Playwright) ist für dein Konto aus.': 'Research (Playwright) is off for your account.',
+    'Gäste können keine Anmeldungen speichern und keine Passwortmanager verbinden.': 'Guests cannot save sign-ins or connect password managers.',
+    'Diesen Dienst kennt CoreAI nicht.': 'CoreAI does not know this service.',
+    'Dieser Dienst braucht ein Zugangstoken.': 'This service needs an access token.',
+    'Das Zugangstoken enthält Zeichen, die nicht erlaubt sind.': 'The access token contains characters that are not allowed.',
+    'Es sind schon fünf Passwortmanager verbunden.': 'Five password managers are connected already.',
+    'Bitte eine Adresse wie https://vault.example.org angeben (ohne Benutzer, Parameter oder Anker).': 'Please give an address like https://vault.example.org (without a user, parameters or anchor).',
+    'Eine Adresse im Internet braucht HTTPS.': 'An address on the internet needs HTTPS.',
+    'Eine Adresse im lokalen Netz muss der Betreiber für dein Konto freigeben (STU_EMBER_PWM_PRIVATE_HOSTS).': 'The operator has to allow an address in the local network for your account (STU_EMBER_PWM_PRIVATE_HOSTS).',
+    'Diese Adresse ist unbekannt.': 'This address is unknown.',
+    'Das hat nicht geklappt. Bitte später noch einmal.': 'That did not work. Please try again later.',
+    'Verbunden': 'Connected',
+    'Gesperrt: entsperre den Tresor': 'Locked: unlock the vault',
+    'Abgemeldet': 'Signed out',
+    'Nicht erreichbar': 'Cannot be reached',
+    'Zugang abgelehnt': 'Access denied',
+    'Unerwartete Antwort': 'Unexpected answer',
+    'Token lässt sich nicht mehr öffnen': 'The token can no longer be opened',
+    'Adresse nicht freigegeben': 'Address not allowed',
+    'Braucht HTTPS': 'Needs HTTPS',
+    'Adresse unbekannt': 'Address unknown',
+    'Gäste behalten keine Anmeldungen.': 'Guests keep no sign-ins.',
+    'Noch keine gespeicherte Anmeldung. Wähle auf der Anmeldekarte im Chat „Angemeldet bleiben“.': 'No saved sign-in yet. Choose “Stay signed in” on the sign-in card in the chat.',
+    'Selbst angemeldet': 'Signed in yourself',
+    'FÜR MARA AKTIV': 'ACTIVE FOR MARA',
+    'FÜR MARA VERWENDEN': 'USE FOR MARA',
+    'Noch kein Passwortmanager verbunden.': 'No password manager connected yet.',
+    'Noch nicht geprüft': 'Not checked yet',
+    'PRÜFEN': 'CHECK',
+    'Die Verbindung ist entfernt.': 'The connection is removed.',
+    'ZUGANGSTOKEN (OPTIONAL)': 'ACCESS TOKEN (OPTIONAL)',
+    'Bitwarden und Vaultwarden: der Dienst „bw serve“ der Bitwarden-CLI mit entsperrtem Tresor. Ein Token nur, wenn ein Proxy davor eines verlangt.':
+      'Bitwarden and Vaultwarden: the “bw serve” service of the Bitwarden CLI with an unlocked vault. A token only if a proxy in front of it asks for one.',
+    '1Password Connect: die Adresse deines Connect-Servers und ein Zugangstoken mit Lesezugriff auf die Tresore.':
+      '1Password Connect: the address of your Connect server and an access token with read access to the vaults.',
+    'Als Gast nicht verfügbar': 'Not available as a guest',
+    'Research (Playwright) ist für dein Konto aus': 'Research (Playwright) is off for your account',
+    'Gespeicherte Anmeldungen und Passwortmanager werden dann nicht genutzt. Widerrufen und entfernen kannst du sie trotzdem.':
+      'Saved sign-ins and password managers are then not used. You can still revoke and remove them.',
+    'Verbinde …': 'Connecting …',
+    'Alle gespeicherten Anmeldungen von Maras Browser widerrufen?': 'Revoke all saved sign-ins of Mara’s browser?',
+    'Alle Anmeldungen sind widerrufen.': 'All sign-ins are revoked.',
+    // Settings (0.8.89): Skills, the lists and the skill editor (js/coreui-skills-settings.js, api/skill_packages*.php).
+    'Das Update ist noch nicht vollständig eingespielt (Migration 052).': 'The update is not fully installed yet (migration 052).',
+    'Die Kennung besteht aus Kleinbuchstaben, Ziffern und Bindestrichen (2 bis 64 Zeichen).': 'The identifier consists of lowercase letters, digits and hyphens (2 to 64 characters).',
+    'So heißt schon ein mitgelieferter Skill. Bitte eine andere Kennung wählen.': 'A built-in skill already has this name. Please choose another identifier.',
+    'Bitte einen Namen eingeben (höchstens 80 Zeichen).': 'Please enter a name (80 characters at most).',
+    'Bitte kurz beschreiben, wofür der Skill da ist (höchstens 300 Zeichen).': 'Please describe briefly what the skill is for (300 characters at most).',
+    'Bitte die Anleitung eingeben.': 'Please enter the instructions.',
+    'Die Anleitung ist länger als 4.000 Bytes. Lege Details als Referenz ab.': 'The instructions are longer than 4,000 bytes. Put details into a reference.',
+    'Höchstens 12 Auslöser mit je höchstens 40 Zeichen.': 'At most 12 triggers of at most 40 characters each.',
+    'Unbekannte Voraussetzung.': 'Unknown requirement.',
+    'Einen Skill mit dieser Kennung hast du schon.': 'You already have a skill with this identifier.',
+    'Du hast schon 50 Skills.': 'You already have 50 skills.',
+    'Diesen Skill gibt es nicht mehr.': 'This skill no longer exists.',
+    'Dieses Projekt gibt es nicht mehr.': 'This project no longer exists.',
+    'Der Dateiname besteht aus Buchstaben, Ziffern, Punkt, Unterstrich und Bindestrich und hat eine Endung, zum Beispiel plan.md.':
+      'The file name consists of letters, digits, dots, underscores and hyphens and has an extension, for example plan.md.',
+    'Das ist kein reiner Text.': 'This is not plain text.',
+    'Die Datei ist größer als 8.000 Bytes.': 'The file is larger than 8,000 bytes.',
+    'Diese Datei gibt es schon.': 'This file already exists.',
+    'Ein Skill hat höchstens 20 Begleitdateien.': 'A skill has at most 20 companion files.',
+    'Nur der Inhaber und Admins können Skills mit allen Konten teilen.': 'Only the owner and admins can share skills with all accounts.',
+    'Ein Projekt-Skill lässt sich nicht teilen.': 'A project skill cannot be shared.',
+    'Unbekannter Vorrang.': 'Unknown priority.',
+    'Jemand hat diesen Skill inzwischen geändert.': 'Someone has changed this skill in the meantime.',
+    'Diese Revision gibt es nicht mehr.': 'This revision no longer exists.',
+    'Unbekannte Revision.': 'Unknown revision.',
+    'Diese Revision ist beschädigt.': 'This revision is damaged.',
+    'Bitte eine ZIP-Datei wählen.': 'Please choose a ZIP file.',
+    'Das ist kein gültiges Skill-Paket.': 'This is not a valid skill package.',
+    'Das Paket ist zu groß (höchstens 2 MB, 100 Einträge, 1 MB entpackt).': 'The package is too large (at most 2 MB, 100 entries, 1 MB unpacked).',
+    'Das Paket enthält einen Pfad, der aus dem Paket herausführt, oder einen Link. Es wurde nichts übernommen.':
+      'The package contains a path that leads out of the package, or a link. Nothing was imported.',
+    'Im Paket fehlt die Datei SKILL.md.': 'The file SKILL.md is missing from the package.',
+    'Der Kopf der SKILL.md ist fehlerhaft (zwischen den Linien mit ---).': 'The header of SKILL.md is faulty (between the lines with ---).',
+    'Das Paket stammt aus einer neueren CoreAI-Version.': 'The package comes from a newer CoreAI version.',
+    'Unbekannte Import-Art.': 'Unknown kind of import.',
+    'Auf dem Server fehlt die ZIP-Unterstützung.': 'The server has no ZIP support.',
+    'außerhalb der vier Ordner': 'outside the four folders',
+    'außerhalb des Skill-Ordners': 'outside the skill folder',
+    'ungültiger Dateiname': 'invalid file name',
+    'Kennung': 'Identifier',
+    'Auslöser': 'Triggers',
+    'Voraussetzungen': 'Requirements',
+    'Vorrang': 'Priority',
+    'Gilt für': 'Applies to',
+    'Anleitung': 'Instructions',
+    'Begleitdatei': 'Companion file',
+    'Begleitdateien': 'Companion files',
+    'Referenz': 'Reference',
+    'Vorlage': 'Template',
+    'Skript': 'Script',
+    'Referenz (references/)': 'Reference (references/)',
+    'Vorlage (templates/)': 'Template (templates/)',
+    'Skript (scripts/)': 'Script (scripts/)',
+    'Datei (assets/)': 'File (assets/)',
+    'Keiner deiner Skills passt zur Suche.': 'None of your skills matches the search.',
+    'Noch keine eigenen Skills. Mit „Neuer Skill“ legst du einen an; Mara findet ihn dann wie die mitgelieferten.':
+      'No skills of your own yet. With “New skill” you create one; Mara then finds it like the built-in ones.',
+    'Kein mitgelieferter Skill passt zur Suche.': 'No built-in skill matches the search.',
+    'Kein gemeinsamer Skill passt zur Suche.': 'No shared skill matches the search.',
+    'Noch keine gemeinsamen Skills. Der Inhaber und Admins können eigene Skills mit allen Konten teilen.':
+      'No shared skills yet. The owner and admins can share their own skills with all accounts.',
+    'alle Chats': 'all chats',
+    'mit allen Konten geteilt': 'shared with all accounts',
+    'für dich aus': 'off for you',
+    'immer aktiv': 'always on',
+    '1 Referenz': '1 reference',
+    '1 Begleitdatei': '1 companion file',
+    'Vorrang normal': 'normal priority',
+    'von': 'by',
+    'von Inhaber': 'by the owner',
+    'von Admin': 'by an admin',
+    'von du': 'by you',
+    'von ein gelöschtes Konto': 'by a deleted account',
+    'gemeinsamer Skill von': 'shared skill by',
+    'gemeinsamer Skill von Inhaber': 'shared skill by the owner',
+    'gemeinsamer Skill von Admin': 'shared skill by an admin',
+    'Fehlt': 'Missing',
+    'Für mich nutzen': 'Use for me',
+    'Ändern kann ihn nur, wer ihn geteilt hat. Ausschalten gilt nur für dein Konto.': 'Only the person who shared it can change it. Turning it off applies to your account only.',
+    'Zu groß für einen Zeilenvergleich.': 'Too large for a line comparison.',
+    'Keine Änderung.': 'No change.',
+    'Was sich geändert hat': 'What has changed',
+    'Noch keine Revisionen. Die erste entsteht beim nächsten Speichern.': 'No revisions yet. The first one is made the next time you save.',
+    'ja': 'yes',
+    'nein': 'no',
+    'keine': 'none',
+    'leer': 'empty',
+    'Keine Änderung an den Angaben.': 'No change to the details.',
+    'Keine Änderung an den Begleitdateien.': 'No change to the companion files.',
+    'entfernt': 'removed',
+    'VON': 'FROM',
+    'BIS': 'TO',
+    'Unterschiede ansehen': 'View differences',
+    'Trotzdem speichern': 'Save anyway',
+    'Verwerfen und neu laden': 'Discard and reload',
+    'Als neue Revision übernehmen': 'Import as a new revision',
+    'Unter anderer Kennung': 'Under another identifier',
+    'Neue Kennung': 'New identifier',
+    'Neuer Skill': 'New skill',
+    'So erscheint der Skill in der Liste.': 'This is how the skill appears in the list.',
+    'Mara lädt den Skill mit [SKILL: kennung]; du kannst ihn mit /skill kennung vorgeben.': 'Mara loads the skill with [SKILL: identifier]; you can set it with /skill identifier.',
+    'Wofür der Skill da ist. Danach entscheidet Mara, ob sie ihn lädt.': 'What the skill is for. Mara decides from this whether she loads it.',
+    'Wörter, bei denen der Skill gleich mitkommt, durch Kommas getrennt (höchstens 12).': 'Words that bring the skill along right away, separated by commas (12 at most).',
+    'Werkzeuge, die der Skill braucht. Fehlt eines in einem Chat, sagt Mara das statt ein Ergebnis zu behaupten.':
+      'Tools the skill needs. If one is missing in a chat, Mara says so instead of claiming a result.',
+    'Ausführen im Projekt': 'Run in the project',
+    'Alle meine Chats': 'All my chats',
+    'Ein Projekt-Skill steht Mara nur in den Chats dieses Projekts zur Verfügung.': 'Mara has a project skill only in the chats of that project.',
+    'Nur aktive Skills bietet CoreAI Mara an.': 'CoreAI offers Mara only active skills.',
+    'Passen mehr Skills, als ins Kontextfenster passen, kommen die mit hohem Vorrang zuerst. Haben zwei gemeinsame Skills dieselbe Kennung, gilt der mit höherem Vorrang.':
+      'If more skills match than fit into the context window, those with high priority come first. If two shared skills have the same identifier, the one with the higher priority applies.',
+    'Mit allen Konten teilen': 'Share with all accounts',
+    'Ein Projekt-Skill bleibt in deinem Projekt und lässt sich nicht teilen.': 'A project skill stays in your project and cannot be shared.',
+    'Andere Konten finden ihn unter „Gemeinsam“ und können ihn für sich ausschalten. Ändern kannst nur du.':
+      'Other accounts find it under “Shared” and can turn it off for themselves. Only you can change it.',
+    'Was Mara Schritt für Schritt tun soll. Begleitdateien nennst du mit ihrem Pfad, zum Beispiel templates/bericht.md.':
+      'What Mara should do step by step. You name companion files by their path, for example templates/report.md.',
+    'Das folgt Mara, wenn sie den Skill lädt.': 'Mara follows this when she loads the skill.',
+    'Der Skill wurde gelöscht.': 'The skill was deleted.',
+    'Der Skill ist angelegt. Jetzt kannst du Begleitdateien hinzufügen.': 'The skill is created. You can now add companion files.',
+    'Noch keine Begleitdateien.': 'No companion files yet.',
+    'Die Datei wurde gelöscht.': 'The file was deleted.',
+    'Dateiname': 'File name',
+    'Datei hinzufügen': 'Add file',
+    'Reiner Text, höchstens 8.000 Bytes.': 'Plain text, 8,000 bytes at most.',
+    'Datei speichern': 'Save file',
+    'Die Datei ist gespeichert.': 'The file is saved.',
+    'zum-beispiel-wochenbericht': 'for-example-weekly-report',
+    'wochenbericht, statusbericht': 'weekly report, status report',
+    'bericht.md': 'report.md',
+    'Angelegt': 'Created',
+    'Importiert': 'Imported',
+    'Stand vor den Revisionen': 'As it was before revisions',
+    'Ordner': 'Folder',
+    'Inhalt': 'Content',
     // @texts-end
   };
 
@@ -2762,6 +3513,12 @@
   function enNum(text) { return String(text).replace(/(\d),(\d)/g, '$1.$2'); }
   // 0.8.88: a German number the English way ("32.768" is 32,768 and "18,5" is 18.5).
   function enDigits(text) { return String(text).replace(/(\d)([.,])(?=\d)/g, function (x, d, s) { return d + (s === '.' ? ',' : '.'); }); }
+  // 0.8.89: a German month as a date in words writes it ("Dez." or "Dezember"). "März", "Mai", "Juni" and
+  // "Juli" are the short and the long form at once; they get the English full name.
+  var DE_MONTHS = {'Jan.': 'Jan', 'Feb.': 'Feb', 'Apr.': 'Apr', 'Aug.': 'Aug', 'Sept.': 'Sep', 'Okt.': 'Oct', 'Nov.': 'Nov', 'Dez.': 'Dec',
+    Januar: 'January', Februar: 'February', 'März': 'March', April: 'April', Mai: 'May', Juni: 'June', Juli: 'July', August: 'August',
+    September: 'September', Oktober: 'October', November: 'November', Dezember: 'December'};
+  function deMonth(name) { return DE_MONTHS[name] || name; }
   // A value of the context window slider: "Core-Standard", "32.768 Tokens", "32K".
   function ctxWord(text) {
     if (text === 'Core-Standard') return 'Core default';
@@ -2779,6 +3536,20 @@
     }
     return out.length > 1 ? out.slice(0, -1).join(', ') + ' and ' + out[out.length - 1] : out[0];
   }
+  // 0.8.89: the tools a skill needs (api/skill_packages_store.php) after "braucht", and who shared or changed a skill.
+  // An unknown tool makes the pattern fall through; a person's name stays as written.
+  var SKILL_TOOLS = {Websuche: 'web search', 'Browser-Recherche': 'browser research', Python: 'Python', Bilder: 'images',
+    Projektdateien: 'project files', 'Ausführen im Projekt': 'running in the project'};
+  function skillTools(text) {
+    var names = String(text).split(', '), out = [];
+    for (var i = 0; i < names.length; i++) {
+      if (!SKILL_TOOLS[names[i]]) return undefined;
+      out.push(SKILL_TOOLS[names[i]]);
+    }
+    return out.join(', ');
+  }
+  var SKILL_WHO = {Inhaber: 'the owner', Admin: 'an admin', du: 'you', 'ein gelöschtes Konto': 'a deleted account'};
+  function skillWho(name) { return SKILL_WHO[name] || name; }
   var SPEEDS = {flott: 'fast', mittel: 'medium', langsam: 'slow'};
   var patterns = [
     // Chat logic (js/console-app.js).
@@ -2879,8 +3650,10 @@
     [/^(.+) in der Cloud$/, '$1 in the cloud'],
     [/^(.+) · extern$/, '$1 · external'],
     [/^Denken: (.+)\. Stufe auswählen$/, function (m, t) { return 'Thinking: ' + t(m[1]) + '. Choose level'; }],
-    [/^([\d.,]+) Tokens( · wechselt mit der nächsten Anfrage)?$/, function (m) { return m[1] + ' tokens' + (m[2] ? ' · changes with the next request' : ''); }],
-    [/^([\d.,]+) Tokens · (.+)$/, function (m, t) { return m[1] + ' tokens · ' + t(m[2]); }],
+    [/^([\d.,]+) Tokens( · wechselt mit der nächsten Anfrage)?$/, function (m) {
+      return enDigits(m[1]) + (m[1] === '1' ? ' token' : ' tokens') + (m[2] ? ' · changes with the next request' : '');
+    }],
+    [/^([\d.,]+) Tokens · (.+)$/, function (m, t) { return enDigits(m[1]) + ' tokens · ' + t(m[2]); }],
     [/^Skills: Werkzeuge \(Pflicht\)(?:, (\d+) weitere wählt deine CoreAI selbst)?$/, function (m) {
       return 'Skills: tools (required)' + (m[1] ? ', your CoreAI picks ' + m[1] + ' more itself' : '');
     }],
@@ -3323,6 +4096,236 @@
     [/^(\d+) Min\.$/, '$1 min'],
     [/^(\d+) Sek\.$/, '$1 s'],
     [/^(\d+) % der Durchläufe$/, '$1 % of runs'],
+    // 0.8.89: Settings, part 2.
+    // A German date in words ("8. Dez. 2026, 9:05", "8. Dezember 2026, 09:00 Uhr"): day, month and year the British way.
+    [/^(\d{1,2})\. (Jan\.|Feb\.|März|Apr\.|Mai|Juni|Juli|Aug\.|Sept\.|Okt\.|Nov\.|Dez\.|Januar|Februar|April|August|September|Oktober|November|Dezember) (\d{4})(?:, (\d{1,2}:\d\d)(?: Uhr)?)?$/, function (m) {
+      return m[1] + ' ' + deMonth(m[2]) + ' ' + m[3] + (m[4] ? ', ' + m[4] : '');
+    }],
+    // A key combination ("Strg+Shift+O", "Entf"): the English key names.
+    [/^(?:(?:Strg|Win|Super|Alt|Shift)\+)*(?:Strg|Entf|Leertaste|Pos1|Ende|Einfg|Rücktaste|Bild ↑|Bild ↓)$|^(?:(?:Strg|Win|Super|Alt|Shift)\+)+[^+]+$/, function (m) {
+      var keys = {Strg: 'Ctrl', Entf: 'Del', Leertaste: 'Space', Pos1: 'Home', Ende: 'End', Einfg: 'Ins', 'Rücktaste': 'Backspace', 'Bild ↑': 'Page ↑', 'Bild ↓': 'Page ↓'};
+      var done = m[0].split('+').map(function (key) { return keys[key] || key; }).join('+');
+      return done !== m[0] ? done : undefined;
+    }],
+    // Security and sign-in.
+    [/^Erhalte 6-stellige Bestätigungscodes per E-Mail an (.+)\.$/, 'Get 6-digit confirmation codes by email at $1.'],
+    [/^(\d+) von 10 übrig$/, '$1 of 10 left'],
+    [/^Hinzugefügt: (.+?)(?: · Zuletzt benutzt: (.+))?$/, function (m, t) {
+      return 'Added: ' + t(m[1]) + (m[2] ? ' · Last used: ' + t(m[2]) : '');
+    }],
+    [/^Du hast (\d+) (?:Passkey|Passkeys)\. Du kannst die erweiterte Kontosicherheit jetzt aktivieren\.$/, function (m) {
+      return 'You have ' + m[1] + (m[1] === '1' ? ' passkey' : ' passkeys') + '. You can turn on advanced account security now.';
+    }],
+    [/^Wir haben einen Code an (.+) geschickt\. Er gilt 10 Minuten\.$/, function (m) {
+      return 'We have sent a code to ' + (m[1] === 'deine E-Mail-Adresse' ? 'your email address' : m[1]) + '. It is valid for 10 minutes.';
+    }],
+    [/^„(.+)“ kann danach nicht mehr zur Anmeldung genutzt werden\.$/, '“$1” can no longer be used to sign in after that.'],
+    // Archived chats. A chat title stays as written.
+    [/^„(.+)“ ist wieder in deiner Chatliste\.$/, '“$1” is back in your chat list.'],
+    [/^„(.+)“ wird mit allen Nachrichten und hochgeladenen Dateien endgültig gelöscht\. Das lässt sich nicht rückgängig machen\.$/,
+      '“$1” will be deleted for good with all its messages and uploaded files. This cannot be undone.'],
+    [/^„(.+)“ wurde gelöscht\.$/, '“$1” was deleted.'],
+    [/^(\d[\d.]*) (Chat|Chats)$/, function (m) { return enDigits(m[1]) + (m[2] === 'Chat' ? ' chat' : ' chats'); }],
+    // Keyboard shortcuts: the name of an action is translated, the keys get their English names.
+    [/^Tasten für „(.+)“: (.+)\. Zum Ändern auswählen\.$/, function (m, t) { return 'Keys for “' + t(m[1]) + '”: ' + t(m[2]) + '. Select to change.'; }],
+    [/^„(.+)“ ist (an|aus)\.$/, function (m, t) { return '“' + t(m[1]) + '” is ' + (m[2] === 'an' ? 'on.' : 'off.'); }],
+    [/^„(.+)“ hat jetzt kein Tastenkürzel\.$/, function (m, t) { return '“' + t(m[1]) + '” now has no shortcut.'; }],
+    [/^„(.+)“: (.+)\.$/, function (m, t) { var name = t(m[1]); return name !== m[1] ? '“' + name + '”: ' + t(m[2]) + '.' : undefined; }],
+    // Storage. A file, project or chat name stays as written.
+    [/^„([^“]+)“: (.+)$/, function (m, t) {
+      var said = /^Zu groß \(höchstens (\d+) MB\)\.$/.exec(m[2]);
+      var text = said ? 'Too large (at most ' + said[1] + ' MB).' : t(m[2]);
+      return text !== m[2] ? '“' + m[1] + '”: ' + text : undefined;
+    }],
+    [/^Zu groß \(höchstens (\d+) MB\)\.$/, 'Too large (at most $1 MB).'],
+    [/^Dein Speicher ist voll(?: \((.+) von (.+)\))?\.$/, function (m) {
+      return 'Your storage is full' + (m[1] ? ' (' + enDigits(m[1]) + ' of ' + enDigits(m[2]) + ')' : '') + '.';
+    }],
+    [/^keine Verbindung zum Server\.$/, 'no connection to the server.'],
+    [/^(.+) von (.+) verwendet$/, function (m) { return enDigits(m[1]) + ' of ' + enDigits(m[2]) + ' used'; }],
+    [/^(.+) verwendet$/, function (m) { return /^[\d.,]+ (?:B|KB|MB|GB|TB)$/.test(m[1]) ? enDigits(m[1]) + ' used' : undefined; }],
+    [/^Auf dem Server sind noch (.+) frei\.$/, function (m) { return 'There are still ' + enDigits(m[1]) + ' free on the server.'; }],
+    [/^Nichts gefunden für „(.+)“\.$/, 'Nothing found for “$1”.'],
+    [/^wird am (.+) gelöscht$/, 'deleted on $1'],
+    [/^Aktionen für (.+)$/, 'Actions for $1'],
+    [/^„(.+)“ ist jetzt ein Favorit\.$/, '“$1” is now a favourite.'],
+    [/^„(.+)“ ist kein Favorit mehr\.$/, '“$1” is no longer a favourite.'],
+    [/^„(.+)“ \((.+)\) wird endgültig gelöscht\.(?: Im Chat „(.+)“ (bleibt ein Hinweis, dass die Datei gelöscht wurde|ist (das Bild|die Datei) danach nicht mehr zu sehen)\.)?$/, function (m) {
+      var text = '“' + m[1] + '” (' + enDigits(m[2]) + ') will be deleted for good.';
+      if (!m[3]) return text;
+      return text + (m[5] ? ' The ' + (m[5] === 'das Bild' ? 'image' : 'file') + ' will no longer show in the chat “' + m[3] + '”.'
+        : ' The chat “' + m[3] + '” keeps a note that the file was deleted.');
+    }],
+    [/^„(.+)“ gelöscht, (.+) frei\.$/, function (m) { return '“' + m[1] + '” deleted, ' + enDigits(m[2]) + ' freed.'; }],
+    [/^Lade (\d+) von (\d+) hoch …$/, 'Uploading $1 of $2 …'],
+    [/^(\d[\d.]*) (Datei|Dateien) hochgeladen\.$/, function (m) { return enDigits(m[1]) + (m[2] === 'Datei' ? ' file' : ' files') + ' uploaded.'; }],
+    [/^(\d[\d.]*) (Datei|Dateien)$/, function (m) { return enDigits(m[1]) + (m[2] === 'Datei' ? ' file' : ' files'); }],
+    [/^(\d{1,3}(?:\.\d{3})+) (KB|MB|GB)$/, function (m) { return enDigits(m[1]) + ' ' + m[2]; }],
+    // Pets. A pet's name stays as written.
+    [/^(.+) begleitet dich jetzt im Chat\.$/, '$1 now keeps you company in the chat.'],
+    [/^„(.+)“ ist hochgeladen\. Wähle es aus, damit es dich im Chat begleitet\.$/, '“$1” is uploaded. Choose it to have it keep you company in the chat.'],
+    [/^„(.+)“ wird aus der öffentlichen Standardauswahl entfernt\. Die Lizenzdaten werden nicht mehr angezeigt\.$/,
+      '“$1” will be removed from the public default choice. Its licence details will no longer be shown.'],
+    [/^„(.+)“ wird mit seinem Sprite-Sheet gelöscht\.( Danach begleitet dich wieder Mara\.)?$/, function (m) {
+      return '“' + m[1] + '” will be deleted with its sprite sheet.' + (m[2] ? ' Mara then keeps you company again.' : '');
+    }],
+    [/^System-Pet „(.+)“ entfernen$/, 'Remove system pet “$1”'],
+    [/^Pet „(.+)“ löschen$/, 'Delete pet “$1”'],
+    [/^OpenPet v(\d): 8 Spalten, (\d+) Zustandszeilen$/, 'OpenPet v$1: 8 columns, $2 state rows'],
+    [/^(\d+) Bilder mit je (\d+) Pixeln$/, '$1 frames of $2 pixels each'],
+    // Usage. A day ("8. Dez.", "Montag, 8. Dez."), a range of days and an hour ("9 Uhr", "Heute" with a range of hours).
+    // The German range sign is matched as \u2013; the English text uses "-".
+    [/^(\d{1,2})\. (Jan\.|Feb\.|März|Apr\.|Mai|Juni|Juli|Aug\.|Sept\.|Okt\.|Nov\.|Dez\.)$/, function (m) { return m[1] + ' ' + deMonth(m[2]); }],
+    [/^(Sonntag|Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag), (\d{1,2}\. \S+)$/, function (m, t) {
+      var day = t(m[2]);
+      return day !== m[2] ? t(m[1]) + ', ' + day : undefined;
+    }],
+    [/^(\d{1,2})\.\u2013(\d{1,2})\. (\S+) (\d{4})$/, function (m) { return m[1] + '-' + m[2] + ' ' + deMonth(m[3]) + ' ' + m[4]; }],
+    [/^(\d{1,2})\. (\S+)(?: (\d{4}))? \u2013 (\d{1,2})\. (\S+) (\d{4})$/, function (m) {
+      return m[1] + ' ' + deMonth(m[2]) + (m[3] ? ' ' + m[3] : '') + ' - ' + m[4] + ' ' + deMonth(m[5]) + ' ' + m[6];
+    }],
+    [/^(\d{1,2}) Uhr$/, '$1:00'],
+    [/^Heute, (\d{1,2})\u2013(\d{1,2}) Uhr$/, 'Today, $1:00-$2:00'],
+    [/^Bis zum Zurücksetzen: (.+)$/, function (m, t) { return 'Until reset: ' + t(m[1]); }],
+    [/^(\d+) Std\., (\d+) Min\.$/, '$1 h $2 min'],
+    [/^(\d+(?:,\d)?) % übrig$/, function (m) { return enNum(m[1]) + ' % left'; }],
+    [/^(.+): (\d+(?:,\d)?) % übrig$/, function (m, t) { return t(m[1]) + ': ' + enNum(m[2]) + ' % left'; }],
+    [/^(\d[\d.]*) (Nachricht|Nachrichten)(?: von (\d[\d.]*) verwendet\.)?$/, function (m) {
+      return enDigits(m[1]) + (m[2] === 'Nachricht' ? ' message' : ' messages') + (m[3] ? ' of ' + enDigits(m[3]) + ' used.' : '');
+    }],
+    [/^(\d[\d.]*) (Tokens|Aufrufe|Verwendungen)$/, function (m) {
+      var one = m[1] === '1';
+      return enDigits(m[1]) + ' ' + {Tokens: one ? 'token' : 'tokens', Aufrufe: one ? 'call' : 'calls', Verwendungen: one ? 'use' : 'uses'}[m[2]];
+    }],
+    [/^Auf diesem Server aus: (.+)$/, function (m) { var tools = planTools(m[1]); return tools === undefined ? undefined : 'Off on this server: ' + tools; }],
+    [/^Dein Plan: (.+?)\. ([\s\S]+)$/, function (m, t) { return 'Your plan: ' + t(m[1]) + '. ' + t(m[2]); }],
+    [/^([\s\S]+[.!?]) Gezählt seit (.+) (\d{4})\.$/, function (m, t) {
+      var head = t(m[1]);
+      return head !== m[1] ? head + ' Counted since ' + t(m[2]) + ' ' + m[3] + '.' : undefined;
+    }],
+    [/^Gezählt seit (.+) (\d{4})\.$/, function (m, t) { return 'Counted since ' + t(m[1]) + ' ' + m[2] + '.'; }],
+    [/^Tokenverlauf (.+): (\d[\d.]*) Tokens$/, function (m, t) { return 'Token history ' + t(m[1]) + ': ' + enDigits(m[2]) + ' tokens'; }],
+    [/^(Werkzeuge aufgerufen|Verwendete Skills|Nachrichten): (\d[\d.]*)$/, function (m) {
+      return {'Werkzeuge aufgerufen': 'Tools called', 'Verwendete Skills': 'Skills used', Nachrichten: 'Messages'}[m[1]] + ': ' + enDigits(m[2]);
+    }],
+    [/^Am häufigsten: (.+)$/, function (m) { return 'Most often: ' + m[1].replace(/\((\d[\d.]*)\)/g, function (x, n) { return '(' + enDigits(n) + ')'; }); }],
+    // Passwords and saved sign-ins. A website, an account and a password manager's name stay as written.
+    [/^(Gespeichert|Zuletzt genutzt|Gültig bis): (.+)$/, function (m, t) {
+      var date = t(m[2]);
+      return date !== m[2] ? {Gespeichert: 'Saved', 'Zuletzt genutzt': 'Last used', 'Gültig bis': 'Valid until'}[m[1]] + ': ' + date : undefined;
+    }],
+    [/^Mit ([^ ]+(?:, [^ ]+)*)$/, function (m) { return /^[\w.-]+\.[a-z]{2,}$/i.test(m[1].split(', ')[0]) ? 'With ' + m[1] : undefined; }],
+    [/^Mara nutzt jetzt dieses Konto auf (.+)\.$/, 'Mara now uses this account on $1.'],
+    [/^Die Anmeldung bei (.+) ist widerrufen\.$/, 'The sign-in for $1 is revoked.'],
+    [/^Verbunden\. Prüfung: (.+)$/, function (m, t) { return 'Connected. Check: ' + t(m[1]); }],
+    [/^(.+): (Verbunden|Gesperrt: entsperre den Tresor|Abgemeldet|Nicht erreichbar|Zugang abgelehnt|Unerwartete Antwort|Token lässt sich nicht mehr öffnen|Adresse nicht freigegeben|Braucht HTTPS|Adresse unbekannt)$/,
+      function (m, t) { return m[1] + ': ' + t(m[2]); }],
+    // Voice terms.
+    [/^(\d+) von (\d+) (Begriff|Begriffen)$/, function (m) { return m[1] + ' of ' + m[2] + (m[3] === 'Begriff' && m[1] === '1' ? ' term' : ' terms'); }],
+    // Voice.
+    [/^Stimme wählen: (.+)$/, function (m) {
+      var both = /^Deutsch (.+), Englisch (.+)$/.exec(m[1]);
+      return 'Choose voice: ' + (both ? 'German ' + both[1] + ', English ' + both[2] : m[1]);
+    }],
+    [/^(.+) ließ sich nicht speichern$/, function (m, t) { var name = t(m[1]); return name !== m[1] ? name + ' could not be saved' : undefined; }],
+    // A text with a code in brackets and no full stop ("Die Stimmeinstellungen ließen sich nicht laden (voice_down)").
+    [/^([^()]+) \(([a-z_][a-z0-9_]*|HTTP_\d+|unbekannt)\)$/, function (m, t) {
+      var head = t(m[1]);
+      return head !== m[1] ? head + ' (' + (m[2] === 'unbekannt' ? 'unknown' : m[2]) + ')' : undefined;
+    }],
+    [/^(Diktat|Stimmsequenz) vom (.+) löschen$/, function (m) { return 'Delete ' + (m[1] === 'Diktat' ? 'dictation' : 'voice sequence') + ' from ' + m[2]; }],
+    // Data controls. Numbers the English way; one chat is "it", more are "them".
+    [/^(\d[\d.]*) (Chat|Chats) im Archiv\.$/, function (m) { return enDigits(m[1]) + (m[2] === 'Chat' ? ' chat' : ' chats') + ' in the archive.'; }],
+    [/^(\d[\d.]*) Chats sind aktiv\. Du kannst sie im Archiv wiederherstellen\.$/, function (m) {
+      return enDigits(m[1]) + ' chats are active. You can restore them from the archive.';
+    }],
+    [/^(?:(\d[\d.]*) (Chat|Chats) samt Nachrichten und Dateien|Keine Chats)\.( Ein gesperrter Chat bleibt unberührt\.| (\d[\d.]*) gesperrte Chats bleiben unberührt\.)?$/, function (m) {
+      return (m[1] ? enDigits(m[1]) + (m[2] === 'Chat' ? ' chat' : ' chats') + ' with their messages and files.' : 'No chats.')
+        + (m[3] ? (m[4] ? ' ' + enDigits(m[4]) + ' locked chats stay untouched.' : ' A locked chat stays untouched.') : '');
+    }],
+    [/^(\d[\d.]*) (Chat|Chats) (?:wird|werden) archiviert\. Du findest (?:ihn|sie) unter Archivierte Chats und kannst (?:ihn|sie) dort wiederherstellen\.( Gesperrte Chats bleiben, wo sie sind\.)?$/, function (m) {
+      var one = m[2] === 'Chat';
+      return (one ? '1 chat will be archived. You find it' : enDigits(m[1]) + ' chats will be archived. You find them')
+        + ' under Archived chats and can restore ' + (one ? 'it' : 'them') + ' there.' + (m[3] ? ' Locked chats stay where they are.' : '');
+    }],
+    [/^(\d[\d.]*) (Chat|Chats)(?: \(davon (\d[\d.]*) im Archiv\))? (?:wird|werden) mit allen Nachrichten und hochgeladenen Dateien endgültig gelöscht\. Das lässt sich nicht rückgängig machen\.( Gesperrte Chats bleiben erhalten\.)?$/, function (m) {
+      var one = m[2] === 'Chat';
+      return enDigits(m[1]) + (one ? ' chat' : ' chats') + (m[3] ? ' (' + enDigits(m[3]) + ' of them in the archive)' : '')
+        + ' will be deleted for good with all messages and uploaded files. This cannot be undone.'
+        + (m[4] ? ' Locked chats are kept.' : '');
+    }],
+    [/^(\d[\d.]*) (Chat|Chats) archiviert\.$/, function (m) { return enDigits(m[1]) + (m[2] === 'Chat' ? ' chat' : ' chats') + ' archived.'; }],
+    [/^(?:(\d[\d.]*) (Chat|Chats) gelöscht\.|Es wurde kein Chat gelöscht\.)(?: (\d[\d.]*) (Chat|Chats), in (?:dem|denen) ich noch arbeite, (?:bleibt|bleiben)\.)?(?: (\d[\d.]*) (Chat|Chats) (?:ließ|ließen) sich nicht löschen\.)?$/, function (m) {
+      var count = function (n, word) { return enDigits(n) + (word === 'Chat' ? ' chat' : ' chats'); };
+      return (m[1] ? count(m[1], m[2]) + ' deleted.' : 'No chat was deleted.')
+        + (m[3] ? ' ' + count(m[3], m[4]) + ' I am still working in ' + (m[4] === 'Chat' ? 'stays.' : 'stay.') : '')
+        + (m[5] ? ' ' + count(m[5], m[6]) + ' could not be deleted.' : '');
+    }],
+    // Settings (0.8.89): Skills. A title, a slug, a project, a person's name and a file path stay as written.
+    [/^(nur|Nur) Projekt „(.+)“$/, function (m) { return (m[1] === 'nur' ? 'only' : 'Only') + ' project “' + m[2] + '”'; }],
+    [/^(\d[\d.]*) (Begleitdatei|Begleitdateien)$/, function (m) { return enDigits(m[1]) + (m[2] === 'Begleitdatei' ? ' companion file' : ' companion files'); }],
+    [/^(\d[\d.]*) (Referenz|Referenzen)$/, function (m) { return enDigits(m[1]) + (m[2] === 'Referenz' ? ' reference' : ' references'); }],
+    [/^(\d[\d.]*) Bytes$/, function (m) { return enDigits(m[1]) + ' bytes'; }],
+    [/^(\d[\d.]*) von 4\.000 Bytes$/, function (m) { return enDigits(m[1]) + ' of 4,000 bytes'; }],
+    [/^braucht (.+)$/, function (m) { var tools = skillTools(m[1]); return tools === undefined ? undefined : 'needs ' + tools; }],
+    [/^Und (\d[\d.]*) weitere\. Suche nach einem Begriff, um sie zu finden\.$/, function (m) { return 'And ' + enDigits(m[1]) + ' more. Search for a word to find them.'; }],
+    [/^Dein eigener Skill „(.+)“ mit derselben Kennung geht vor\.$/, 'Your own skill “$1” with the same identifier comes first.'],
+    [/^Der gemeinsame Skill „(.+)“ von (.+) mit derselben Kennung geht vor\.$/, function (m) {
+      return 'The shared skill “' + m[1] + '” by ' + skillWho(m[2]) + ' with the same identifier comes first.';
+    }],
+    [/^Für mich nutzen: (.+)$/, 'Use for me: $1'],
+    [/^Mara nutzt „(.+)“ wieder\.$/, 'Mara uses “$1” again.'],
+    [/^„(.+)“ ist für dich ausgeschaltet\.$/, '“$1” is off for you.'],
+    [/^Verlauf von „(.+)“$/, 'History of “$1”'],
+    [/^Jede Änderung ist eine feste Revision\. Wiederherstellen legt eine neue Revision obendrauf, nichts geht verloren\. Es bleiben die letzten (\d+)\.$/,
+      'Every change is a fixed revision. Restoring adds a new revision on top, nothing is lost. The last $1 are kept.'],
+    [/^Revision (\d+) · (.+?)( · aktuell)?$/, function (m, t) {
+      var label = t(m[2]);
+      return label !== m[2] ? 'Revision ' + m[1] + ' · ' + label + (m[3] ? ' · current' : '') : undefined;
+    }],
+    [/^Wiederhergestellt aus Revision (\d+)$/, 'Restored from revision $1'],
+    [/^Importiert aus (.+)$/, 'Imported from $1'],
+    [/^([a-z]+\/[\w.-]+) umbenannt in ([a-z]+\/[\w.-]+)$/, '$1 renamed to $2'],
+    [/^([a-z]+\/[\w.-]+) gelöscht$/, '$1 deleted'],
+    [/^([a-z]+\/[\w.-]+) löschen\?$/, 'Delete $1?'],
+    [/^([a-z]+\/[\w.-]+) bearbeiten$/, 'Edit $1'],
+    [/^Geändert: ((?:Kennung|Name|Beschreibung|Auslöser|Voraussetzungen|Vorrang|Gilt für|Aktiv|Geteilt|Anleitung)(?:, (?:Kennung|Name|Beschreibung|Auslöser|Voraussetzungen|Vorrang|Gilt für|Aktiv|Geteilt|Anleitung))*)$/,
+      function (m, t) { return 'Changed: ' + m[1].split(', ').map(function (f) { return t(f); }).join(', '); }],
+    [/^Dateien: ((?:\d+ (?:neu|geändert|entfernt))(?:, \d+ (?:neu|geändert|entfernt))*)$/, function (m) {
+      var words = {neu: 'new', 'geändert': 'changed', entfernt: 'removed'};
+      return 'Files: ' + m[1].split(', ').map(function (p) { var bit = p.split(' '); return bit[0] + ' ' + words[bit[1]]; }).join(', ');
+    }],
+    [/^Revision (\d+) wiederherstellen\? Sie kommt als neue Revision obendrauf; alle anderen bleiben\.$/,
+      'Restore revision $1? It is added on top as a new revision; all others stay.'],
+    [/^Revision (\d+) ist wiederhergestellt, jetzt Revision (\d+)\.$/, 'Revision $1 is restored, now revision $2.'],
+    [/^Revision (\d+) → deine Fassung im Editor$/, 'Revision $1 → your version in the editor'],
+    [/^Jemand hat diesen Skill inzwischen geändert \(jetzt Revision (\d+)\)\. Deine Änderungen stehen noch im Editor\.$/,
+      'Someone has changed this skill in the meantime (now revision $1). Your changes are still in the editor.'],
+    [/^Jemand hat diesen Skill inzwischen geändert \(jetzt Revision (\d+)\)\. Deine Datei steht noch im Formular; speicherst du sie noch einmal, kommt sie auf die neue Revision\.$/,
+      'Someone has changed this skill in the meantime (now revision $1). Your file is still in the form; if you save it again, it goes onto the new revision.'],
+    [/^„(.+)“ wird geprüft …$/, '“$1” is being checked …'],
+    [/^„(.+?)“ ist (importiert|als Revision (\d+) übernommen)\.(?: Nicht übernommen: (.+?)\.)?(?: Übergangen: (.+)\.)?$/, function (m, t) {
+      var out = '“' + m[1] + '” is ' + (m[3] ? 'imported as revision ' + m[3] : 'imported') + '.';
+      if (m[4]) out += ' Not imported: ' + m[4].replace(/\(([^()]+)\)/g, function (all, why) { return '(' + t(why) + ')'; }) + '.';
+      if (m[5]) out += ' Skipped: ' + m[5] + '.';
+      return out;
+    }],
+    [/^Den Skill „(.+)“ \((.+)\) hast du schon\. Wie soll „(.+)“ übernommen werden\?$/, 'You already have the skill “$1” ($2). How should “$3” be imported?'],
+    [/^Die Anleitung nennt Dateien, die fehlen: (.+)\. Lege sie unten an oder ändere die Anleitung\.$/,
+      'The instructions name files that are missing: $1. Create them below or change the instructions.'],
+    [/^„(.+)“ mit allen Begleitdateien löschen\? Mara kann ihn danach nicht mehr laden\.$/, 'Delete “$1” with all companion files? Mara can no longer load it after that.'],
+    [/^Mara lädt eine Datei mit \[SKILL: ([a-z0-9-]+)\/ordner\/name\]\. Referenzen liest sie, Vorlagen füllt sie aus, Daten nutzt sie\. Ein Skript bekommt sie nur als Text: Es läuft nie von selbst\.$/,
+      'Mara loads a file with [SKILL: $1/folder/name]. She reads references, fills in templates and uses data. A script she gets only as text: it never runs by itself.'],
+    // An error with the file it is about: the path stays.
+    [/^(.+\.) \(([a-z]+\/[\w.\/-]+)\)$/, function (m, t) { var head = t(m[1]); return head !== m[1] ? head + ' (' + m[2] + ')' : undefined; }],
+    // The name of a skill in a button label ("Wochenbericht bearbeiten", "Protokoll ansehen") stays as written.
+    [/^(.+) bearbeiten$/, 'Edit $1'],
+    [/^(.+) ansehen$/, 'View $1'],
+    // A known text with one more sentence added by the code (the keyboard note on a phone): both parts on their own.
+    [/^([\s\S]+[.!?]) ([A-ZÄÖÜ„][^.!?]*[.!?])$/, function (m, t) {
+      var head = t(m[1]), tail = t(m[2]);
+      return head !== m[1] && tail !== m[2] ? head + ' ' + tail : undefined;
+    }],
     // @patterns-end
     // Last: a count in brackets and parts joined by " · ", each part on its own.
     // 0.8.83: not across sentences or parts joined by " · " ("Projektdateien · 2 von 3 fertig").

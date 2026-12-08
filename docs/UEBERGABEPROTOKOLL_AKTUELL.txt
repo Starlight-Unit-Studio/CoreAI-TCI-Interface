@@ -1,4 +1,20 @@
 COREAI: TCI INTERFACE // CURRENT WORK STATUS 08.12.2026
+Source version: 0.8.89; base: 0.8.88 (PR #463).
+Settings in English, part 2: Security with passkeys and the sign-in
+history, the skill lists, editor, history and comparison, Archived chats,
+Voice, Storage with its files, Pets, Keyboard, Usage, Data controls with
+the AI origin check, Passwords and the planned pages. With part 1 all of
+Settings is English.
+Skill titles, descriptions and files, the built-in skill catalog, people's
+names, chat titles, file, pet and passkey names, websites and accounts kept
+as written. Figures and dates the English way (6.34 GB, 12k, 3 December).
+English file: 3311 texts and 499 patterns in js/coreui-ui-lang-en.js.
+Record: docs/UEBERGABEPROTOKOLL_0_8_89.txt.
+Next: Admin Core (with the image A/B test and image samples), then the
+sign-in, start and protocols pages with numeric dates; then back to the
+issues and leaving the beta.
+--- PREVIOUS STATE ---
+COREAI: TCI INTERFACE // CURRENT WORK STATUS 08.12.2026
 Source version: 0.8.88; base main: 0.8.87 (PR #462).
 Settings in English, part 1: header, categories, General, Appearance,
 Profile overview, AI profile with context window, Personalization with the

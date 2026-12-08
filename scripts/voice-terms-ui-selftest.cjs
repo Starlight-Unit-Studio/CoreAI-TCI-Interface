@@ -56,7 +56,8 @@ function server(options) {
 
 async function open(browser, options, viewport) {
   const srv = server(options);
-  const page = await browser.newPage({viewport: viewport || {width: 1280, height: 900}});
+  // 0.8.89: a German browser, because the test checks the German texts (Settings has English texts now).
+  const page = await browser.newPage({locale: 'de-DE', viewport: viewport || {width: 1280, height: 900}});
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(theme => {
