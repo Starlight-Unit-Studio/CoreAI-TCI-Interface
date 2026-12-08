@@ -1,11 +1,12 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/image_encoder.php';
 
 /**
  * Operator-only, non-destructive FLUX.2-klein 4B A/B diagnosis.
  * The normal worker /jobs API is reused with a fixed, harmless prompt,
  * identical seed and resolution, and explicit encoder selection via the
- * existing account-license flag. No global pGen profile, model, or user
+ * existing explicit mode and account-license flag. No global pGen profile, model, or user
  * setting is modified. Test images are checked, not saved to user media.
  *
  * The browser drives short POST polls; the server persists each step. Closing
@@ -128,11 +129,11 @@ function coreui_image_ab_safe_error(string $error): string {
 }
 
 function coreui_image_ab_launch(string $encoder, callable $http): array {
-  $expect = $encoder === 'qwen' ? 'original' : 'ponpoke-uncensored-q8_0';
+  $magic = $encoder === 'ponpoke';
   [$status, $body] = $http('POST', '/jobs', [
     'prompt'=>COREUI_IMAGE_AB_PROMPT, 'size'=>COREUI_IMAGE_AB_SIZE,
     'seed'=>COREUI_IMAGE_AB_SEED, 'model'=>COREUI_IMAGE_AB_MODEL,
-    'user_license_accepted'=>$encoder === 'ponpoke',
+    'user_license_accepted'=>$magic, 'mode'=>$magic ? 'magic' : 'standard',
   ], 10);
   if ($status !== 202 || !is_array($body['job'] ?? null)) {
     return ['state'=>'failed', 'error_code'=>coreui_image_ab_safe_error(
@@ -144,13 +145,14 @@ function coreui_image_ab_launch(string $encoder, callable $http): array {
     return ['state'=>'failed', 'error_code'=>'diagnostic_start_failed'];
   }
   if (($job['model'] ?? '') !== COREUI_IMAGE_AB_MODEL
-      || ($job['text_encoder'] ?? '') !== $expect) {
+      || ($magic ? !coreui_image_encoder_is_magic((string)($job['text_encoder'] ?? ''))
+        : ($job['text_encoder'] ?? '') !== 'original')) {
     $http('DELETE', '/jobs/' . $id, null, 5);
     return ['state'=>'failed', 'error_code'=>($job['model'] ?? '') !== COREUI_IMAGE_AB_MODEL
       ? 'diagnostic_model_mismatch' : 'diagnostic_encoder_mismatch'];
   }
   return ['state'=>'running', 'job_id'=>$id, 'started_at'=>time(),
-    'encoder'=>$expect, 'phase'=>'load', 'step'=>0, 'steps'=>4];
+    'encoder'=>(string)$job['text_encoder'], 'phase'=>'load', 'step'=>0, 'steps'=>4];
 }
 
 /** Start Qwen; do not touch the globally selected pGen profile. */
@@ -222,7 +224,7 @@ function coreui_image_ab_poll(array $state, bool $licensed, callable $http): arr
       if ($key === 'phase' && in_array($value, ['load','text','sampling','decode','save','done'], true)) {
         $case['phase'] = $value;
       }
-      if ($key === 'text_encoder' && in_array($value, ['original','ponpoke-uncensored-q8_0'], true)) {
+      if ($key === 'text_encoder' && in_array($value, COREUI_IMAGE_ENCODERS, true)) {
         $case['encoder'] = $value;
       }
     }

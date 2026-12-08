@@ -1,5 +1,12 @@
 # CoreAI: TCI Interface
 
+## 0.8.87 - Thinking slider and public uncensored Magic 4B
+
+- Replace the composer thinking pills with a native, keyboard-accessible slider. Only the active Core's reported named levels appear, ordered from low to max, alongside the existing Off choice. Core factory default is a separate reset. Cores without named effort levels display Normal with a locked, muted slider. Dragging previews; committing saves through the existing account/CSRF APIs, and failures restore the saved state. No model or Modelfile defaults are rewritten.
+- Sort declared levels in the backend too and expose a factory level only when explicitly declared and supported. Preserve translated range descriptions, including switching languages. Cover mobile/desktop keyboard interaction, persistence, rollback, defaults and disabled controls in a real browser.
+- Prepare fresh Magic 4B installs from the pinned public bartowski/mlabonne Qwen3-4B-abliterated Q8_0 file, without an HF account or token. Retain verified legacy Ponpoke installs, the 4B diffusion model, the VAE, Q8 precision, 9B routing and individual licence gates. Reject changed source metadata and retain the actual encoder identity and licence in image provenance and safe diagnostics.
+- A/B diagnostics explicitly request Standard versus Magic and retain the actual encoder identifier. The visible comparison labels describe Magic. Register the affected tests in both preflights and CI.
+
 ## 0.8.86 - Restore image finalisation with the persistent signing identity
 
 - Give PHP a dedicated writable bind mount for `var/content-origin`. The application source remains read-only. Without this mount, a completed image could not receive its mandatory provenance signature and was withheld with `image_failed`.

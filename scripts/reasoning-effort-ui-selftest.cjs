@@ -81,11 +81,14 @@ class El {
 function node(id,doc){return doc.getElementById(id);}
 const ids={reasonEffortChip:new El('chip'),reasonEffortMenu:new El('menu'),
   reasonEffortOptions:new El('list'),reasonEffortLabel:new El('label'),
-  reasonEffortNote:new El('note'),reasonEffortStatus:new El('status')};
+  reasonEffortNote:new El('note'),reasonEffortStatus:new El('status'),
+  reasonEffortSlider:new El('slider'),reasonEffortValue:new El('value'),
+  reasonEffortFactory:new El('factory'),reasonEffortDefault:new El('default'),
+  reasonEffortTicks:new El('ticks'),reasonEffortScale:new El('scale')};
 const docHandlers={};
 const doc={getElementById:id=>ids[id]||null,createElement:tag=>new El(tag),
   addEventListener:(name,fn)=>{docHandlers[name]=fn}};
-const calls=[];let selected='high',capabilities=['low','high'],think=false,seq=0;
+const calls=[];let selected='high',capabilities=['high','low','high','unexpected'],think=false,seq=0;
 const mode={ready:Promise.resolve(),state:()=>({loaded:true,thinking:think}),
   setThinking:on=>{think=on;return Promise.resolve(think);},close:()=>{}};
 const fetchFn=async (url,init)=>{
@@ -105,11 +108,11 @@ async function run(){
   assert.equal(ids.reasonEffortLabel.textContent,'Aus');
   assert.match(ids.reasonEffortChip.getAttribute('aria-label') || '', /^Denken:/,
     'accessibility label follows the short Denken wording');
-  assert.deepEqual(ids.reasonEffortOptions.children.map(x=>x.getAttribute('data-level')),['off','','low','high']);
-  assert.equal(ids.reasonEffortOptions.children[1].children[1].textContent,'Normal',
-    'empty effort key must appear as Normal, not Core-Standard');
-  assert.equal(ids.reasonEffortOptions.children.some(x=>x.getAttribute('data-level')==='medium'),false,
-    'unknown effort must not appear');
+  assert.deepEqual(Array.from(control.state().levels),['low','high'],'capabilities are sorted and deduplicated');
+  assert.deepEqual(ids.reasonEffortScale.children.map(x=>x.textContent),['Aus','Gering','Hoch']);
+  assert.equal(ids.reasonEffortSlider.disabled,false);
+  assert.equal(ids.reasonEffortSlider.max,'2');
+  assert.equal(await control.choose('medium'),false,'unsupported level is not selectable');
   await control.choose('low');
   assert.equal(think,true);
   assert.equal(selected,'low');
@@ -124,18 +127,37 @@ async function run(){
   await control.choose('off');
   assert.equal(ids.reasonEffortLabel.textContent,'Aus');
   assert.equal(selected,'low','turning thinking off must not erase effort');
+  const savedBeforePreview=calls.length;
+  ids.reasonEffortSlider.value='2';
+  ids.reasonEffortSlider.handlers.input();
+  assert.equal(ids.reasonEffortValue.textContent,'Hoch','drag previews its supported level');
+  assert.equal(calls.length,savedBeforePreview,'drag preview does not save every movement');
   capabilities=[];
   await control.reload();
-  assert.deepEqual(ids.reasonEffortOptions.children.map(x=>x.getAttribute('data-level')),['off','on']);
+  assert.equal(ids.reasonEffortSlider.disabled,true);
+  assert.equal(ids.reasonEffortLabel.textContent,'Normal');
+  assert.equal(ids.reasonEffortValue.textContent,'Normal');
+  assert.equal(ids.reasonEffortSlider.value,'1','fixed factory default is centered');
   const before=calls.length;
-  await control.choose('on');
-  assert.equal(ids.reasonEffortLabel.textContent,'An');
-  assert.equal(calls.length,before,'binary Thinking reuses original controller, no fake new API');
+  assert.equal(await control.choose('on'),false);
+  assert.equal(await control.choose('off'),false);
+  assert.equal(await control.choose('high'),false);
+  ids.reasonEffortSlider.value='2';ids.reasonEffortSlider.handlers.change();
+  assert.equal(calls.length,before,'fixed cores cannot write an effort or toggle thinking');
+  capabilities=['max','low','medium','high'];
+  await control.reload();
+  assert.deepEqual(ids.reasonEffortScale.children.map(x=>x.textContent),['Aus','Gering','Mittel','Hoch','Max']);
+  await control.choose('');
+  assert.equal(ids.reasonEffortValue.textContent,'Normal');
+  assert.equal(ids.reasonEffortDefault.getAttribute('aria-pressed'),'true');
+  ids.reasonEffortSlider.handlers.keydown({key:'Home',preventDefault(){}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(think,false,'Home can select the first stop from factory default');
   control.open();
   assert.equal(ids.reasonEffortMenu.hidden,false);
   docHandlers.keydown({key:'Escape',preventDefault:()=>{}});
   assert.equal(ids.reasonEffortMenu.hidden,true);
   assert.ok(seq>=5);
-  console.log('CoreAI Denkaufwand: visible General and composer, model-filtered levels, persistent save, binary fallback, Escape OK');
+  console.log('CoreAI Denkaufwand: visible General and composer, ordered slider, supported levels, preview/commit, factory reset, locked fixed cores and Escape OK');
 }
 run().catch(error=>{console.error(error);process.exitCode=1;});

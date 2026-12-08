@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/image_encoder.php';
 
 // E.M.B.E.R. operational timeline. Never store raw prompts, reasoning, code,
 // stdout, stderr or arbitrary model-produced HTML in this user-facing table.
@@ -72,7 +73,7 @@ function coreui_work_safe_meta(array $raw): array {
   if (isset($safe['image_phase']) && !in_array($safe['image_phase'],
       ['load','text','sampling','decode','done'], true)) unset($safe['image_phase']);
   if (isset($safe['image_encoder']) && !in_array($safe['image_encoder'],
-      ['original','ponpoke-uncensored-q8_0'], true)) unset($safe['image_encoder']);
+      COREUI_IMAGE_ENCODERS, true)) unset($safe['image_encoder']);
   // Refuse forged arbitrary model names for image-specific events.
   if (($safe['source'] ?? '') === 'image' && isset($safe['model'])
       && !in_array($safe['model'], ['flux2-klein-4b','flux2-klein-9b'], true)) unset($safe['model']);
