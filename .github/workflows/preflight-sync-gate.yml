@@ -201,3 +201,5 @@ jobs:
       - run: node scripts/ui-language-core-ui-selftest.cjs
       - run: node scripts/ui-language-chat-selftest.cjs
       - run: node scripts/ui-language-chat-ui-selftest.cjs
+      - run: node scripts/ui-language-settings-selftest.cjs
+      - run: node scripts/ui-language-settings-ui-selftest.cjs

@@ -78,7 +78,10 @@
   function renderHead(profile) {
     profile = profile || {};
     var name = profile.display_name || 'Profil';
-    $('profileOverviewName').textContent = name;
+    // 0.8.86: the person's name is never translated; "Profil" is (js/coreui-ui-language.js).
+    var head = $('profileOverviewName');
+    if (profile.display_name) head.setAttribute('data-no-translate', ''); else head.removeAttribute('data-no-translate');
+    head.textContent = name;
     var avatar = $('profileOverviewAvatar');
     avatar.textContent = initials(name);
     avatar.classList.toggle('has-image', !!profile.avatar);
@@ -211,7 +214,8 @@
         a.appendChild(img);
       } else {
         a.appendChild(icon('i-file'));
-        a.appendChild(el('span', 'po-made-name', item.name || 'Datei'));
+        var fileName = a.appendChild(el('span', 'po-made-name', item.name || 'Datei'));
+        if (item.name) fileName.setAttribute('data-no-translate', '');
       }
       a.appendChild(el('small', '', dateText(String(item.at).slice(0, 10))));
       li.appendChild(a);

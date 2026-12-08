@@ -25,6 +25,10 @@
     rate_limited: 'Zu viele Änderungen. Bitte später noch einmal.',
     csrf_failed: 'Die Seite war zu lange offen. Bitte neu laden.'
   };
+  function written(node, yes) {
+    if (yes) node.setAttribute('data-no-translate', ''); else node.removeAttribute('data-no-translate');
+    return node;
+  }
   function errText(err) {
     var code = err && err.message;
     return ERRORS[code] || ('Fehler: ' + (code || 'unbekannt'));
@@ -71,17 +75,18 @@
   function render() {
     var a = state.account;
     if (!a) return;
-    $('acctName').textContent = a.display_name || 'Ohne Namen';
+    // 0.8.86: a name and a username are never translated; "Ohne Namen" is (js/coreui-ui-language.js).
+    written($('acctName'), !!a.display_name).textContent = a.display_name || 'Ohne Namen';
     var user = $('acctUsername');
     var userEdit = $('acctUsernameEdit');
     if (a.guest) {
-      user.textContent = 'Nicht für Gäste';
+      written(user, false).textContent = 'Nicht für Gäste';
       userEdit.hidden = true;
     } else if (!a.username_ready) {
-      user.textContent = 'Update fehlt (Migration 031)';
+      written(user, false).textContent = 'Update fehlt (Migration 031)';
       userEdit.hidden = true;
     } else {
-      user.textContent = a.username ? '@' + a.username : 'Nicht festgelegt';
+      written(user, !!a.username).textContent = a.username ? '@' + a.username : 'Nicht festgelegt';
       user.classList.toggle('is-empty', !a.username);
       userEdit.hidden = false;
     }

@@ -6,7 +6,7 @@
   <meta name="language" content="de-DE" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#f0f4fa" />
-  <meta name="application-version" content="0.8.85" />
+  <meta name="application-version" content="0.8.86" />
   <meta name="application-name" content="CoreAI: TCI Interface" />
   <meta name="robots" content="noindex,nofollow" />
   <title>CoreAI: TCI Interface - Einstellungen</title>
@@ -16,10 +16,10 @@
   <link rel="stylesheet" href="./css/coreui-update.css?v=0362480532788383300048352" />
   <link rel="stylesheet" href="./css/coreui-theme.css?v=0827871183944049859859030" />
   <link rel="stylesheet" href="./css/coreui-settings-theme.css?v=1142906450847234350551167" />
-  <script src="./js/console-gate.js?v=0150830996466075056330276"></script>
+  <script src="./js/console-gate.js?v=0524107858475773628176015"></script>
   <script src="./js/coreui-preferences.js?v=0640482205043228853645977"></script>
-  <script src="./js/coreui-ui-lang-en.js?v=1195684420561493098195725"></script>
-  <script src="./js/coreui-ui-language.js?v=0571425570874621627903395"></script>
+  <script src="./js/coreui-ui-lang-en.js?v=1000014446020859334836002"></script>
+  <script src="./js/coreui-ui-language.js?v=0154530808829751071954921"></script>
   <link rel="stylesheet" href="./css/coreui-softglass.css?v=0264144380348717879683032" />
   <link rel="stylesheet" href="./css/coreui-skills-settings.css?v=0460716281769593269690612" />
   <link rel="stylesheet" href="./css/coreui-shell.css?v=0509962867709226412469373" />
@@ -104,7 +104,7 @@
           <h1>EINSTELLUNGEN</h1>
         </div>
       </div>
-      <div class="settings-version">COREAI: TCI INTERFACE // v0.8.85</div>
+      <div class="settings-version">COREAI: TCI INTERFACE // v0.8.86</div>
       <div class="cfg-header-actions" aria-label="Schnellzugriffe Einstellungen">
         <label class="cfg-header-expert" for="settingsExpertToggle" title="Technische Einstellungen in allen Kategorien anzeigen oder ausblenden">
           <span>EXPERTENMODUS</span>
@@ -202,7 +202,7 @@
                   <option value="de">Deutsch</option>
                   <option value="en">English (Beta)</option>
                 </select>
-                <small id="generalUiLanguageNote">Die Auswahl wirkt sofort und bleibt in diesem Browser gespeichert. Englisch übersetzt zunächst die Kernnavigation und die wichtigsten Bedienelemente; weitere Texte folgen. Maras Antwortsprache bleibt separat.</small>
+                <small id="generalUiLanguageNote">Die Auswahl wirkt sofort und bleibt in diesem Browser gespeichert. Englisch gilt für die Chatseite und die ersten Einstellungsseiten; weitere Seiten folgen. Maras Antwortsprache bleibt separat.</small>
               </div>
             </div>
             <div class="cfg-general-row">
@@ -458,12 +458,12 @@
             </section>
             <section class="settings-panel cfg-card wide profile-tools" aria-labelledby="poToolsTitle">
               <header class="po-section-head"><h3 id="poToolsTitle">Top-Werkzeuge</h3></header>
-              <ul class="po-tools" id="poTools"></ul>
+              <ul class="po-tools" id="poTools" data-ui-context="number"></ul>
               <p class="po-empty-line" id="poToolsEmpty" hidden>Noch keine Werkzeuge benutzt.</p>
             </section>
             <section class="settings-panel cfg-card wide profile-insights" aria-labelledby="poInsightsTitle">
               <header class="po-section-head"><h3 id="poInsightsTitle">Einblicke</h3></header>
-              <dl class="po-insights" id="poInsights"></dl>
+              <dl class="po-insights" id="poInsights" data-ui-context="number"></dl>
             </section>
           </div>
           <div id="profileEditorModal" class="profile-edit-backdrop" role="dialog" aria-modal="true" aria-labelledby="profileEditorTitle" tabindex="-1" hidden>
@@ -582,7 +582,7 @@
                   <input id="aiTemperature" type="number" min="0.1" max="1.5" step="0.05" value="1.0" />
                 </label>
                 <label class="settings-field" for="aiLanguage">
-                  <span><strong>SPRACHE</strong><small>Hauptsprache für die Antworten deiner CoreAI und das Vorlesen. Schreibst du in einer anderen Sprache, antwortet deine CoreAI in dieser. Knöpfe und Menüs bleiben vorerst deutsch.</small></span>
+                  <span><strong>SPRACHE</strong><small>Hauptsprache für die Antworten deiner CoreAI und das Vorlesen. Schreibst du in einer anderen Sprache, antwortet deine CoreAI in dieser. Die Sprache der Knöpfe und Menüs wählst du unter Allgemein.</small></span>
                   <select id="aiLanguage"><option value="de">DEUTSCH</option><option value="en">ENGLISH</option></select>
                 </label>
               </div>
@@ -754,9 +754,9 @@
               </header>
               <div class="pz-sheet-body">
                 <p class="pz-sheet-state" id="pzSummaryState" role="status" aria-live="polite"></p>
-                <div class="pz-summary-text" id="pzSummaryText"></div>
+                <div class="pz-summary-text" id="pzSummaryText" data-no-translate></div>
                 <div class="pz-summary-retry" id="pzSummaryRetryBox" hidden><button class="arc-btn" id="pzSummaryRetry" type="button">Erneut versuchen</button></div>
-                <ul class="pz-summary" id="pzSummaryList" hidden></ul>
+                <ul class="pz-summary" id="pzSummaryList" data-no-translate hidden></ul>
               </div>
               <form class="pz-ask" id="pzAskForm"><label class="visually-hidden" for="pzAsk">Frage an Mara</label><input id="pzAsk" type="text" maxlength="2000" placeholder="Fragen oder ergänzen" autocomplete="off" /><button class="pz-ask-send" id="pzAskSend" type="submit" aria-label="In einem neuen Chat an Mara" disabled><svg aria-hidden="true"><use href="#i-arrow-up" /></svg></button></form>
               <p class="pz-ask-hint">Öffnet einen neuen Chat mit Mara. Einzelne Erinnerungen löschst du unter <button class="pz-link" type="button" data-goto="memory" data-pz-close-summary>Memory</button>.</p>
@@ -912,7 +912,7 @@
               </div>
               <div class="sec-row acct-row" id="acctRow-email">
                 <div class="sec-copy"><strong>E-Mail</strong></div>
-                <div class="acct-value"><span id="acctEmail">...</span></div>
+                <div class="acct-value"><span id="acctEmail" data-no-translate>...</span></div>
               </div>
               <div class="sec-row acct-row" id="acctRow-plan">
                 <div class="sec-copy"><strong>Plan</strong></div>
@@ -1866,7 +1866,7 @@
   <script src="./js/coreui-settings-tabs.js?v=0131180580469642779294886"></script>
   <script src="./js/coreui-context-slider.js?v=0198013193403258499421024"></script>
   <script src="./js/coreui-shortcuts.js?v=0482832987385640130925630"></script>
-  <script src="./js/settings.js?v=0312455138724947204949048"></script>
+  <script src="./js/settings.js?v=1140666126207086429830513"></script>
   <script src="./js/coreui-personalization-settings.js?v=0244791164211857764278165"></script>
   <script src="./js/coreui-pets.js?v=0829989137983521266401815"></script>
   <script src="./js/coreui-pets-settings.js?v=0189374306291011128432570"></script>
@@ -1881,11 +1881,11 @@
   <script src="./js/coreui-data-controls.js?v=0863831442807401115689645"></script>
   <script src="./js/coreui-notify.js?v=0216725685306799371838583"></script>
   <script src="./js/coreui-notify-settings.js?v=0180900766828442110480559"></script>
-  <script src="./js/coreui-profile-stats.js?v=1000787433436832654873915"></script>
+  <script src="./js/coreui-profile-stats.js?v=0128721666661213709143053"></script>
   <script src="./js/coreui-qr.js?v=1096443357821968405236433"></script>
   <script src="./js/coreui-security-settings.js?v=0797435167152059142030374"></script>
   <script src="./js/coreui-browser-logins.js?v=0910098168444770344329324"></script>
-  <script src="./js/coreui-account-settings.js?v=0506515246827297684927059"></script>
+  <script src="./js/coreui-account-settings.js?v=1087819131357150241109672"></script>
   <script src="./js/coreui-archived-chats.js?v=0975163858372275191999735"></script>
   <script src="./js/coreui-update.js?v=0679088055002791033323063"></script>
   <script src="./js/coreui-origin-check.js?v=0498833113278455761212859"></script>

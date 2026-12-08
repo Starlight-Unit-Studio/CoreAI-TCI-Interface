@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.85: the chat page and the project file editor in English.
+# CoreAI: TCI Interface 0.8.86: settings in English, part 1 (General to Notifications).
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -134,6 +134,8 @@ UI_FILES=(
   scripts/ui-language-core-ui-selftest.cjs
   scripts/ui-language-chat-selftest.cjs
   scripts/ui-language-chat-ui-selftest.cjs
+  scripts/ui-language-settings-selftest.cjs
+  scripts/ui-language-settings-ui-selftest.cjs
   scripts/settings-navigation-foundation-selftest.cjs
   scripts/settings-tabs-ui-selftest.cjs
   scripts/theme-preferences-selftest.cjs
@@ -2130,6 +2132,13 @@ if command -v php >/dev/null 2>&1; then
     else
       fail 'Interface language: chat page and project file editor translation self-test failed.'
     fi
+    # 0.8.86: Settings part 1 (up to Benachrichtigungen): every German text of the page and its scripts has an
+    # English text; German figures the English way; what people wrote stays as written.
+    if node "$PROJECT_ROOT/scripts/ui-language-settings-selftest.cjs" >/dev/null 2>&1; then
+      ok 'Interface language: settings part 1 (General to Notifications) has English texts; figures in English form, names, facts and sources kept.'
+    else
+      fail 'Interface language: settings part 1 translation self-test failed.'
+    fi
     if node "$PROJECT_ROOT/scripts/reasoning-effort-ui-selftest.cjs" >/dev/null 2>&1; then
       ok 'Reasoning effort: chat levels, real persistence and binary Core fallback verified.'
     else
@@ -2381,6 +2390,18 @@ if command -v php >/dev/null 2>&1; then
       fi
     else
       ok 'Interface language: English project file editor UI test skipped (Playwright for Node.js is not installed).'
+    fi
+    # 0.8.86: Settings part 1 in English in a real browser: no German left, people's words kept, German again.
+    if node -e "require('playwright')" >/dev/null 2>&1; then
+      ui_language_settings_ui=''
+      if ui_language_settings_ui="$(node "$PROJECT_ROOT/scripts/ui-language-settings-ui-selftest.cjs" 2>&1)"; then
+        ok 'Interface language: settings part 1 in English with profile overview, context window, plan, update card and notifications; names, facts and summary kept, German again (browser).'
+      else
+        fail 'Interface language: English settings part 1 UI test failed.'
+        printf '%s\n' "$ui_language_settings_ui" | tail -n 5 >&2
+      fi
+    else
+      ok 'Interface language: English settings part 1 UI test skipped (Playwright for Node.js is not installed).'
     fi
     # 0.6.84: Settings > Profil overview (figures, raster, made, tools, insights); needs Playwright for Node.
     if node -e "require('playwright')" >/dev/null 2>&1; then
