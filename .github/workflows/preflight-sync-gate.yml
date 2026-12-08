@@ -106,6 +106,9 @@ jobs:
           php scripts/content-origin-text-selftest.php
           python3 -I scripts/content-origin-selftest.py
           php -l api/image_encoder.php
+          php -l api/ollama_errors.php
+          php scripts/ollama-errors-selftest.php
+          php scripts/huggingface-library-selftest.php
           php -l api/image_gen.php
           php scripts/general-controls-selftest.php
           python3 -I scripts/pgen-selftest.py

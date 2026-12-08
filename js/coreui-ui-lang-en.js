@@ -1226,6 +1226,8 @@
     'Ich habe den bisherigen Planungsstand gesichert. Für einen fertigen Plan sind noch weitere Abschnitte erforderlich.': 'I saved the plan so far. More sections are needed for a finished plan.',
     'Meine Antwort ist trotz Fortsetzung noch unvollständig. Der vorhandene Teil bleibt erhalten; er ist kein bestätigter Abschluss.': 'My answer is still incomplete despite the continuation. The part that is there is kept; it is not a confirmed end.',
     'Meine Antwortübertragung war unvollständig. Ich prüfe den Werkzeug- oder Ersatzweg, ohne den Abbruch zu verschweigen.': 'Sending my answer was incomplete. I am checking the tool or fallback path without hiding that it broke off.',
+    'Mein Core hat die Anfrage mit einem Fehler beendet. Ich starte sie nicht automatisch erneut.': 'My Core ended the request with an error. I am not restarting it automatically.',
+    'Ollama-Version': 'Ollama version',
     'Die Antwort ist im privaten Verlauf gesichert. Die einzelnen Schritte bleiben im Verlauf verfügbar.': 'The answer is saved in the private history. The single steps stay available in the history.',
     'Ich habe dieselbe Datei jetzt sechsmal geändert. Ich prüfe, ob der Auftrag erfüllt ist, statt sie weiter umzubauen.': 'I have now changed the same file six times. I am checking whether the task is done instead of reworking it further.',
     'Ich habe dieselbe Datei zehnmal geändert, ohne fertig zu werden. Ich pausiere hier mit einem Zwischenstand; alle Änderungen bleiben gespeichert.': 'I changed the same file ten times without finishing. I am pausing here with an interim state; all changes stay saved.',

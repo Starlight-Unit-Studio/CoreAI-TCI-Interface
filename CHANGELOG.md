@@ -1,5 +1,11 @@
 # CoreAI: TCI Interface
 
+## 0.8.90 - Standalone chat GGUF selection and local Ollama failure diagnosis
+
+- Exclude known DFlash/DFlash2 draft files, multimodal projectors, MTP companion heads, tokenizers and importance matrices from standalone Hugging Face chat installation. Keep valid main models with MTP branding and existing installed identifiers. Revalidate installation eligibility against stale detail metadata.
+- Classify bounded local Ollama errors for unsupported architectures/thinking, missing model files or tensors, insufficient memory, load failures and stopped runners. Parse pretty-printed HTTP error envelopes as well as NDJSON errors, preserve the code and validated installed runtime version in synchronous/streamed work details and add fixed guidance to the refusal message. Raw service text, paths and secrets never become chat diagnostics. Requests are not automatically repeated.
+- Explain a provider refusal accurately in the work view instead of promising a tool fallback. Keep German/English wording, both preflights and unconditional CI coverage synchronized. No model replacement, Modelfile change, Ollama upgrade, model download or image-generation change.
+
 ## 0.8.89 - Settings in English, part 2
 
 - In English, the rest of Settings is translated: Security and sign-in (with passkeys, the authenticator app and the sign-in history), the skill lists and the skill editor under Skills (your own skills, the built-in catalog, shared skills, the editor with its companion files, the history of a skill with its revisions and the comparison, import and export), Archived chats, Voice (with the word list for voice input), Storage (with the file list), Pets (with the library and the credits), Keyboard, Usage (overview, analytics and the chat list), Data controls (with the AI origin check), Passwords (saved website logins and password managers) and the planned pages (Teams, Plugins, Cloud computer, Code review). Status lines, errors with their codes, confirmations and the texts the scripts build (skill details and revisions, a passkey's dates, the sign-in history, storage sizes, usage figures and limits, archive and delete notes) are translated when shown. Settings is now English from start to end.

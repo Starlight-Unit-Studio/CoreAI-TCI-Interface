@@ -8,7 +8,7 @@
   var KINDS = {run:true,model:true,tool:true,artifact:true,error:true,commentary:true};
   var DETAIL_LABELS = {
     model:'Core', job_id:'Job', exit_code:'Exitcode', duration_ms:'Laufzeit (ms)',
-    error_type:'Fehlertyp', file_name:'Datei', file_count:'Dateien', attempt:'Versuch',
+    error_type:'Fehlertyp', ollama_version:'Ollama-Version', file_name:'Datei', file_count:'Dateien', attempt:'Versuch',
     http_code:'HTTP', curl_errno:'Transportfehler', provider:'Anbindung', reason:'Grund', source:'Quelle', elapsed_ms:'Dauer (ms)',
     source_chars:'Quelltext (Zeichen)', eval_count:'Ausgabe-Tokens',
     prompt_eval_count:'Eingabe-Tokens', plan_version:'Planversion',
@@ -350,6 +350,9 @@
       case 'Antwort blieb nach Fortsetzung unvollstaendig':
         return 'Meine Antwort ist trotz Fortsetzung noch unvollständig. Der vorhandene Teil bleibt erhalten; er ist kein bestätigter Abschluss.';
       case 'Modellstream unvollstaendig':
+        if (event.meta.reason === 'provider_refused') {
+          return 'Mein Core hat die Anfrage mit einem Fehler beendet. Ich starte sie nicht automatisch erneut.';
+        }
         return 'Meine Antwortübertragung war unvollständig. Ich prüfe den Werkzeug- oder Ersatzweg, ohne den Abbruch zu verschweigen.';
       case 'Antwort gespeichert':
         return 'Die Antwort ist im privaten Verlauf gesichert. Die einzelnen Schritte bleiben im Verlauf verfügbar.';

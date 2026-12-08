@@ -19,6 +19,14 @@ function coreui_hf_file_valid(string $file): bool {
     && preg_match('~[-_.][0-9]{5}-of-[0-9]{5}\.gguf$~iD', $file) !== 1;
 }
 
+/** Companion weights are valid files, but cannot serve as standalone chat Cores. */
+function coreui_hf_chat_file_valid(string $file): bool {
+  return coreui_hf_file_valid($file)
+    && preg_match('~^(?:mmproj|mtp|tokenizer|imatrix)(?:[-_.]|$)~i', substr($file, 0, -5)) !== 1
+    && preg_match('~(?:^|[-_.])dflash2?(?:[-_.](?:bf16|fp16|f16|f32|i?q[0-9][a-z0-9_.-]*))?$~i',
+      substr($file, 0, -5)) !== 1;
+}
+
 function coreui_hf_model_repo(string $model): ?string {
   if (preg_match('~^hf\.co/([A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*):([A-Za-z0-9][A-Za-z0-9._-]*\.gguf)$~iD', $model, $parts) !== 1) return null;
   return coreui_hf_repo_valid($parts[1]) && coreui_hf_file_valid($parts[2]) && coreui_model_name_valid($model)
@@ -120,7 +128,7 @@ function coreui_hf_detail_parse(array $meta, array $tree, string $repo): array {
   foreach ($tree as $entry) {
     if (!is_array($entry)) continue;
     $file = (string)($entry['path'] ?? $entry['rfilename'] ?? '');
-    if (!coreui_hf_file_valid($file) || (isset($entry['type']) && $entry['type'] !== 'file')) continue;
+    if (!coreui_hf_chat_file_valid($file) || (isset($entry['type']) && $entry['type'] !== 'file')) continue;
     $model = 'hf.co/' . $repo . ':' . $file;
     if (!coreui_model_name_valid($model) || coreui_hf_model_repo($model) !== $repo) continue;
     $size = max(0, (int)($entry['size'] ?? ($entry['lfs']['size'] ?? 0)));
@@ -154,7 +162,8 @@ function coreui_hf_detail(string $repo): array {
 
 function coreui_hf_install_allowed(string $model, array $detail): bool {
   $repo = coreui_hf_model_repo($model);
-  if ($repo === null || (string)($detail['name'] ?? '') !== $repo) return false;
+  if ($repo === null || (string)($detail['name'] ?? '') !== $repo
+      || !coreui_hf_chat_file_valid((string)substr($model, (int)strrpos($model, ':') + 1))) return false;
   foreach ((array)($detail['tags'] ?? []) as $tag) {
     if (is_array($tag) && hash_equals((string)($tag['name'] ?? ''), $model)) return true;
   }

@@ -1,0 +1,45 @@
+COREAI: TCI INTERFACE // CHAT GGUF ELIGIBILITY AND OLLAMA ERRORS // 08.12.2026
+Source version: 0.8.90; base main: 0.8.89 (0873d89, PR #464).
+Main chronology: #462 = 0.8.87, #463 = 0.8.88, #464 = 0.8.89.
+
+Reported behavior: custom Qwen chat Cores select correctly, but generation
+fails quickly with local HTTP 500, curl errno 0 and zero input/output tokens.
+One reported import selected a DFlash2 companion filename. The Core recorded
+for a completed call is authoritative; a later selection is not evidence that
+an earlier call was routed to the wrong Core.
+
+Proven source defect: the HF library listed all root-level GGUF files and
+sorted by size, including known standalone-ineligible companion files.
+DFlash2 draft weights need a target LLM. Filename-role filtering now removes
+these choices and rejects stale install metadata. Existing identifiers and
+already installed files are preserved. Main model names containing MTP are
+kept. This is eligibility filtering, not universal GGUF runtime certification.
+
+Both Ollama call paths now extract a bounded, allowlisted diagnostic category
+from local error messages. The streamed path retains at most 16 KiB of an HTTP
+error envelope for parsing; only the category is exposed/persisted. A failed local HTTP request also
+reads the installed Ollama version once per request; only a validated version
+identifier reaches the work details. Fixed
+public guidance distinguishes memory, architecture, runner, missing files or
+tensors, thinking and generic loading errors. External-provider messages and
+existing no-retry behavior remain separate. Work narration no longer promises
+an alternate tool path after a provider refusal. Language and timing contracts
+are preserved.
+
+Important limit: the actual Qwen3.5/Qwen4 runtime error on the target server
+was not available. This change does NOT claim all Qwen generation works. It
+repairs a confirmed catalog defect and missing diagnostic evidence. The target
+host still needs an update, a full matching preflight, and a new failed/successful
+Qwen test. Its detailed category/Ollama log and installed Ollama version will
+determine the remaining runtime repair. No server update or replacement of
+private models was performed. Qwen4 support was introduced upstream in Ollama
+0.40.21; the target's version is unknown.
+
+Evidence: https://huggingface.co/gufo-org/Qwen4-35B-A3B-DFlash2-GGUF
+https://github.com/ollama/ollama/releases/tag/v0.40.21
+The target GGUF was not independently retrieved; identical bytes were not
+assumed from its filename. No user screenshots or model files are committed.
+
+Validation: affected PHP transport, pure classifier, catalog and UI regressions,
+syntax, language, version/cache and both preflight gates are recorded in the PR.
+Full host acceptance remains pending.

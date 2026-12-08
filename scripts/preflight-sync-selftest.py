@@ -27,6 +27,8 @@ CONTEXT_CONSUMER_TESTS = (
 
 )
 REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
+    "scripts/ollama-errors-selftest.php",
+    "scripts/huggingface-library-selftest.php",
     "scripts/image-gen-selftest.php",
     "scripts/pgen-selftest.py",
     "scripts/reasoning-effort-ui-selftest.cjs",

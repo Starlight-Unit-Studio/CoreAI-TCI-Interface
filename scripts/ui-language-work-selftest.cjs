@@ -185,6 +185,7 @@ const metas = [
   {knowledge_hits: '1'},
   {knowledge_hits: '2', reason: 'followup_context'},
   {reason: 'output_truncated'},
+  {reason: 'provider_refused', error_type: 'ollama_architecture'},
   {reason: 'context_window_full', context_tokens: '32768'},
   {reason: 'some_code', error_type: 'block_unclosed'},
   {error_type: 'ValueError'}

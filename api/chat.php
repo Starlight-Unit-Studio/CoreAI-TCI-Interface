@@ -3,6 +3,7 @@ require_once __DIR__ . '/helpers.php';
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/ai_settings.php';
 require_once __DIR__ . '/general_core_controls.php';
+require_once __DIR__ . '/ollama_errors.php';
 require_once __DIR__ . '/skills.php';
 // 0.7.83 (P12 A): the account's own skills.
 require_once __DIR__ . '/skill_packages_store.php';
@@ -4235,6 +4236,11 @@ function ember_call_ollama(string $model, string $systemPrompt, string $userProm
       }
     }
 
+    if (!$wire['external']) {
+      $GLOBALS['STU_EMBER_LAST_CALL']['error_type'] = coreui_ollama_error_code($apiErr);
+      if ($code >= 400) $GLOBALS['STU_EMBER_LAST_CALL']['ollama_version'] = coreui_ollama_error_version();
+    }
+
     // Log (minimal) so Admin -> Errors can show Ember problems
     if (!$suppressFailLog && function_exists('stu__log_error')) {
       $snippet = '';
@@ -4413,7 +4419,7 @@ function ember_stream_failure_plan(array $acc, string $visibleReply): string {
 }
 
 /** Mara's short explanation for a stream that delivered nothing usable (German UI text). */
-function ember_stream_failure_text(string $plan, bool $external, int $httpCode): string {
+function ember_stream_failure_text(string $plan, bool $external, int $httpCode, string $errorType = ''): string {
   $code = $httpCode >= 400 ? ' (HTTP ' . $httpCode . ')' : '';
   if ($plan === 'timeout_error') {
     return 'Mein Core hat zu lange keine Antwort geliefert, deshalb habe ich die Anfrage beendet. '
@@ -4425,7 +4431,9 @@ function ember_stream_failure_text(string $plan, bool $external, int $httpCode):
         : 'Der externe Anbieter hat meine Anfrage abgelehnt' . $code . '. ')
       . 'Ich habe sie nicht erneut gesendet, damit keine doppelte Anfrage entsteht. Bitte versuche es gleich noch einmal.';
   }
+  $hint = coreui_ollama_error_hint($errorType);
   return 'Mein Core hat die Anfrage mit einem Fehler beendet' . $code . '. '
+    . ($hint !== '' ? $hint . ' ' : '')
     . 'Ich habe sie nicht automatisch neu gestartet. Bitte versuche es gleich noch einmal.';
 }
 
@@ -7177,6 +7185,8 @@ AKTUELLER ABSENDER (WICHTIG): {$senderChar['name']} [{$senderChar['id']}]
     $fileModelStatus = $fileTask
       ? ember_console_file_model_status($out, $outMeta, $fileModelTruncated)
       : ($outTruncated ? ember_truncation_meta($outMeta) : []);
+    if (!empty($outMeta['error_type'])) $fileModelStatus['error_type'] = $outMeta['error_type'];
+    if (!empty($outMeta['ollama_version'])) $fileModelStatus['ollama_version'] = $outMeta['ollama_version'];
     coreui_work_record($pdo, 'model', is_string($out) && trim($out) !== ''
         ? ($outTruncated ? 'info' : 'success') : 'error',
       is_string($out) && trim($out) !== '' ? 'Modellantwort empfangen' : 'Modellaufruf ohne Antwort',
