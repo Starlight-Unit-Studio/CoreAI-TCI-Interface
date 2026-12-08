@@ -37,7 +37,7 @@ For local inspection without uploading to CoreAI, use the installed provenance P
 
 ## Identity, storage and network boundaries
 
-The default identity is generated once per installation in `var/content-origin/identity.pem`, under an interprocess lock. It is not an account key. It is not copied into a model sandbox or an exported file. Keys use mode 0600; source updates retain the identity. Back up this directory privately when preserving installation identity. No model call is made for provenance operations.
+The default identity is generated once per installation in `var/content-origin/identity.pem`, under an interprocess lock. It is not an account key. It is not copied into a model sandbox or an exported file. Keys use mode 0600; source updates retain the identity. Back up this directory privately when preserving installation identity. The PHP service and trusted artifact worker receive dedicated writable identity mounts; the application source remains read-only. Both installers and preflights perform a real PHP signing/verification probe with this persistent identity, separately from the isolated offline test keys. No model call is made for provenance operations.
 
 Default signatures are self-signed. They prove integrity against the embedded key but do not establish an externally verified studio identity or a trusted signing time. Server operators can supply `COREUI_ORIGIN_KEY_FILE` and `COREUI_ORIGIN_CERT_FILE` in the signing service environment; both files must be private, regular files. The supported configured key is ECDSA P-256 with a matching C2PA-compatible certificate chain. A trusted identity still depends on the certificate issuer, chain and verifier trust policy.
 

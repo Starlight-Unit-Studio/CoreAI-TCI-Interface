@@ -247,6 +247,32 @@ class OriginTests(unittest.TestCase):
         verified,policy=json.loads(result.stdout)
         self.assertTrue(verified['valid']);self.assertEqual(policy['content_kind'],'modified')
 
+    def test_installed_runtime_readiness_and_persistent_identity(self):
+        directory=self.tmp/'runtime-identity';directory.mkdir(mode=0o700)
+        env=dict(os.environ,COREUI_ORIGIN_PYTHON=sys.executable,COREUI_ORIGIN_IDENTITY_DIR=str(directory))
+        command=[os.environ.get('PHP_BIN','php'),str(ROOT/'scripts/content-origin-runtime-check.php')]
+        first=subprocess.run(command,cwd=ROOT,env=env,capture_output=True,timeout=30)
+        self.assertEqual(first.returncode,0,first.stderr.decode())
+        original=(directory/'identity.pem').read_bytes()
+        second=subprocess.run(command,cwd=ROOT,env=env,capture_output=True,timeout=30)
+        self.assertEqual(second.returncode,0,second.stderr.decode())
+        self.assertEqual((directory/'identity.pem').read_bytes(),original)
+        self.assertEqual((directory/'identity.pem').stat().st_mode&0o777,0o600)
+        if os.geteuid()!=0:
+            directory.chmod(0o500)
+            try:
+                blocked=subprocess.run(command,cwd=ROOT,env=env,capture_output=True,timeout=30)
+                self.assertNotEqual(blocked.returncode,0)
+                self.assertIn(b'not writable by PHP',blocked.stderr)
+                self.assertNotIn(str(directory).encode(),blocked.stderr)
+            finally:directory.chmod(0o700)
+            self.assertEqual((directory/'identity.pem').read_bytes(),original)
+        env['COREUI_ORIGIN_PYTHON']=str(self.tmp/'missing-python')
+        missing=subprocess.run(command,cwd=ROOT,env=env,capture_output=True,timeout=30)
+        self.assertNotEqual(missing.returncode,0)
+        self.assertIn(b'Python runtime is missing',missing.stderr)
+        self.assertNotIn(env['COREUI_ORIGIN_PYTHON'].encode(),missing.stderr)
+
     def test_installed_dependencies_do_not_bypass_or_pollute_source_checks(self):
         spec=importlib.util.spec_from_file_location('origin_branding_test',ROOT/'scripts/branding-license-selftest.py')
         module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)

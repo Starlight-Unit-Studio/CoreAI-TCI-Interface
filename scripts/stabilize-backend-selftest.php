@@ -52,7 +52,7 @@ if ($uri === '/api/ps') {
 }
 if ($uri === '/search') {
   header('Content-Type: application/json');
-  echo json_encode(['results'=>[['title'=>'Wetter Berlin', 'url'=>'https://wetter.example.test/berlin', 'content'=>'Sonnig, 20 Grad']]]);
+  echo json_encode(['results'=>[['title'=>'Museen Berlin', 'url'=>'https://museen.example.test/berlin', 'content'=>'Zwei Museen']]]);
   exit;
 }
 if ($uri === '/api/generate') { header('Content-Type: application/json'); echo json_encode(['done'=>true]); exit; }
@@ -71,7 +71,7 @@ if ($uri === '/api/chat') {
     $content = 'Antwort vom Stub';
     if (str_contains($last, 'MODE:p4') && is_file(__DIR__ . '/p4_first')) {
       unlink(__DIR__ . '/p4_first');
-      $content = "Ich schaue kurz nach.\n[WEB: Wetter Berlin]";
+      $content = "Ich schaue kurz nach.\n[WEB: Museen Berlin]";
     }
     echo json_encode(['message'=>['role'=>'assistant', 'content'=>$content], 'done'=>true, 'done_reason'=>'stop',
       'eval_count'=>12, 'prompt_eval_count'=>3400] + $timing);
@@ -578,9 +578,9 @@ $turnDb->exec("CREATE TABLE stu_chat_messages (id INTEGER PRIMARY KEY AUTOINCREM
   reply_to_id INTEGER, created_at TEXT, deleted_at TEXT)");
 $turnDb->exec("INSERT INTO stu_console_sessions (id, user_id, title) VALUES ('session_demo', 7, 'Test')");
 $turnDb->exec("INSERT INTO stu_chat_messages (id, channel, session_id, user_id, character_id, character_name, message, created_at)
-  VALUES (23, 'console', 'session_demo', 7, 'user-char', 'Nutzer', 'Wie ist das Wetter in Berlin? MODE:p4', NOW())");
+  VALUES (23, 'console', 'session_demo', 7, 'user-char', 'Nutzer', 'Welche Museen gibt es in Berlin? MODE:p4', NOW())");
 $p4Calls = static fn(): int => count(array_filter($requests(), static fn(array $r): bool => $r['uri'] === '/api/chat'));
-$question = 'Wie ist das Wetter in Berlin? MODE:p4';
+$question = 'Welche Museen gibt es in Berlin? MODE:p4';
 $p4Char = ['id'=>'user-char', 'name'=>'Nutzer', 'user_id'=>7];
 // Before: the stream's first reply carried [WEB:], and the reply path asked the Core the same first question again.
 $requests();
@@ -589,7 +589,9 @@ $oldRoute = ember_generate_reply($turnDb, $p4Char, $question, null, 'console', 7
 $oldCalls = $p4Calls();
 // Now: the stream hands over its checked first reply; the loop starts with the web search at once.
 @unlink($tmp . '/p4_first');
-$streamed = "Ich schaue kurz nach.\n[WEB: Wetter Berlin]";
+// Ordinary search uses only the loopback stand-in. Weather would also invoke
+// external geocoding, which does not belong in this offline pipeline test.
+$streamed = "Ich schaue kurz nach.\n[WEB: Museen Berlin]";
 $decision = ember_agent_loop_first_tool($streamed, ember_agent_allowed_tools(7, 'session_demo'));
 $newRoute = ember_generate_reply($turnDb, $p4Char, $question, null, 'console', 7, 'session_demo', null, 23, 0, $decision, $streamed);
 $newCalls = $p4Calls();
