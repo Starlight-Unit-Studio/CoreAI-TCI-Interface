@@ -222,7 +222,7 @@ const api = {
 
     // --- Allgemein, Darstellung --------------------------------------------------------------------
     await check('start', ['TERRAN SYSTEM CONFIGURATION', 'Privacy', 'General', 'Appearance', 'Notifications', 'Security and sign-in', 'Data controls', 'Language',
-      'The choice takes effect at once and is saved in this browser. English covers the chat page, all of Settings and Admin Core; more pages follow. '
+      'The choice takes effect at once and is saved in this browser. English covers every page of the interface; notifications and emails from the server follow. '
         + 'Mara\'s answer language stays separate.',
       'Available effort levels for TCI Core Normal. Thinking off in the chat always comes first. No unknown levels are sent to Ollama.',
       'max (not available with this Core)', 'Core default (thinking on/off)', 'Low', 'Medium', 'High']);
@@ -234,14 +234,14 @@ const api = {
     await page.waitForFunction(() => !document.getElementById('profileOverview').hasAttribute('aria-busy'));
     await settle();
     await check('profil', ['Owner · member since March 2026', '2.1 bn', '195.4 m', '1 h 50 min', '27 days', '1 day',
-      'CoreAI has counted tokens since 01.11.2026. Streaks and tasks come from your whole history.', 'Tokens (counted since 01.11.2026)',
+      'CoreAI has counted tokens since 01/11/2026. Streaks and tasks come from your whole history.', 'Tokens (counted since 01/11/2026)',
       'Made by Mara', '44 images · 9 files', 'Messages in total', '4,321', '120×', 'Web search', 'High · 37 %', '1 % of runs',
-      'Peak day: 01.12.2026'], [NAME, 'bericht.pdf']);
+      'Peak day: 01/12/2026'], [NAME, 'bericht.pdf']);
     const dots = await page.$$eval('#poRaster .po-dot:not(.empty)', list => list.map(dot => dot.title));
-    assert.ok(dots.length === 371 && dots.every(title => /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d\d\.\d\d\.\d{4}: [\d,]+ (?:message|token)s?$/.test(title)),
+    assert.ok(dots.length === 371 && dots.every(title => /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d\d\/\d\d\/\d{4}: [\d,]+ (?:message|token)s?$/.test(title)),
       'the days in English: ' + dots.slice(0, 3).join(' | '));
     assert.ok(dots.every(title => !/(?:^|\D)1 (?:messages|tokens)$/.test(title)) && dots.some(title => / 1 message$/.test(title)), 'one message, not one messages');
-    assert.ok(dots.includes('Mon, 07.12.2025: 0 messages') || dots.some(title => /: 0 messages$/.test(title)), 'no messages on a day');
+    assert.ok(dots.includes('Mon, 07/12/2025: 0 messages') || dots.some(title => /: 0 messages$/.test(title)), 'no messages on a day');
     assert.ok(dots.some(title => /: 1[0-9],[0-9]{3} tokens$/.test(title)), 'tokens with English figures: ' + dots[dots.length - 1]);
 
     // --- KI-Profil: the context window, German numbers the English way -----------------------------
@@ -269,7 +269,7 @@ const api = {
     await check('wissen', ['My sources', '12 CHUNKS // 178 KB // READY', 'DELETE', '310 CHUNKS'], [SOURCE]);
     await show('memory');
     await page.waitForSelector('#memoryList .memory-origin');
-    await check('memory', ['PERSONAL // REL.5 // 28.11.2026', 'GLOBAL // REL.9 // 20.11.2026', 'CHARACTER // REL.5 // 23.11.2026', 'FROM THE CHAT',
+    await check('memory', ['PERSONAL // REL.5 // 28/11/2026', 'GLOBAL // REL.9 // 20/11/2026', 'CHARACTER // REL.5 // 23/11/2026', 'FROM THE CHAT',
       'FROM THE ARCHIVED CHAT', 'FROM A DELETED CHAT', 'ADDED BY AN ADMIN', 'ADDED BY YOU'], [FACT, CHAT, 'Einstellungen', 'Hell plant ein Brettspiel.']);
     // A chat title stands in a <q>: English quotation marks on an English page.
     assert.deepEqual(await page.$$eval('#memoryList .memory-origin q', titles => titles.map(q => [q.textContent, q.hasAttribute('data-no-translate')])),
@@ -293,10 +293,10 @@ const api = {
     await show('system');
     await page.waitForFunction(() => /0\.8\.87/.test(document.getElementById('view-system').textContent));
     await settle();
-    await check('system', ['OWNER ONLY', 'CoreAI Update', 'New version 0.8.87 available. Last checked: 08.12.26, 09:00.', 'CHECK NOW']);
+    await check('system', ['OWNER ONLY', 'CoreAI Update', 'New version 0.8.87 available. Last checked: 08/12/26, 09:00.', 'CHECK NOW']);
     await show('benachrichtigungen');
     await page.waitForFunction(() => /Windows \/ Firefox/.test(document.getElementById('view-benachrichtigungen').textContent));
-    await check('benachrichtigungen', ['Emails go to ' + EMAIL + '.', 'Windows / Firefox', 'since 01.11.2026', 'Remove push for Windows / Firefox',
+    await check('benachrichtigungen', ['Emails go to ' + EMAIL + '.', 'Windows / Firefox', 'since 01/11/2026', 'Remove push for Windows / Firefox',
       'SEND TEST', 'Responses', 'Security']);
 
     // --- Back to German --------------------------------------------------------------------------------

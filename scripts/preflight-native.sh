@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.92: Admin Core in English.
+# CoreAI: TCI Interface 0.8.93: sign-in, start and protocols pages in English, numeric dates the British way.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -141,6 +141,8 @@ UI_FILES=(
   scripts/ui-language-settings2-ui-selftest.cjs
   scripts/ui-language-admin-selftest.cjs
   scripts/ui-language-admin-ui-selftest.cjs
+  scripts/ui-language-login-selftest.cjs
+  scripts/ui-language-login-ui-selftest.cjs
   scripts/settings-navigation-foundation-selftest.cjs
   scripts/settings-tabs-ui-selftest.cjs
   scripts/theme-preferences-selftest.cjs
@@ -2180,6 +2182,13 @@ if command -v php >/dev/null 2>&1; then
     else
       fail 'Interface language: Admin Core translation self-test failed.'
     fi
+    # 0.8.93: the sign-in, start and protocols pages: every German text of the pages and their scripts has an
+    # English text; numeric dates the British way; Mara's greeting and the titles of chats stay as written.
+    if node "$PROJECT_ROOT/scripts/ui-language-login-selftest.cjs" >/dev/null 2>&1; then
+      ok 'Interface language: sign-in, start and protocols pages have English texts; numeric dates as dd/mm/yyyy, versions and figures kept, greeting and chat titles kept as written.'
+    else
+      fail 'Interface language: sign-in, start and protocols pages translation self-test failed.'
+    fi
     if node "$PROJECT_ROOT/scripts/reasoning-effort-ui-selftest.cjs" >/dev/null 2>&1; then
       ok 'Reasoning effort: chat levels, real persistence and binary Core fallback verified.'
     else
@@ -2469,6 +2478,19 @@ if command -v php >/dev/null 2>&1; then
       fi
     else
       ok 'Interface language: English Admin Core UI test skipped (Playwright for Node.js is not installed).'
+    fi
+    # 0.8.93: the sign-in, start and protocols pages in English in a real browser: every status a button or
+    # the start page shows, the second step, guest access, dates as dd/mm/yyyy, chat titles kept, German again.
+    if node -e "require('playwright')" >/dev/null 2>&1; then
+      ui_language_login_ui=''
+      if ui_language_login_ui="$(node "$PROJECT_ROOT/scripts/ui-language-login-ui-selftest.cjs" 2>&1)"; then
+        ok 'Interface language: sign-in, start and protocols pages in English with signing in, second step, passkey, sign-up check, guest access, ended session and logs; dates as dd/mm/yyyy, German again (browser).'
+      else
+        fail 'Interface language: English sign-in, start and protocols pages UI test failed.'
+        printf '%s\n' "$ui_language_login_ui" | tail -n 5 >&2
+      fi
+    else
+      ok 'Interface language: English sign-in, start and protocols pages UI test skipped (Playwright for Node.js is not installed).'
     fi
     if node -e "require('playwright')" >/dev/null 2>&1; then
       if reasoning_slider_test="$(node "$PROJECT_ROOT/scripts/reasoning-slider-browser-selftest.cjs" 2>&1)"; then

@@ -453,7 +453,7 @@ const EXPECT = [
   [LOGIN_META, 'Saved: 3 December 2026 · Last used: 7 December 2026 · Valid until: 3 January 2027 · With github.com, gitlab.com'],
   ['Verbunden. Prüfung: Gesperrt: entsperre den Tresor', 'Connected. Check: Locked: unlock the vault'],
   ['2 von 40 Begriffen', '2 of 40 terms'],
-  ['Stimmsequenz vom 07.12.2026, 09:15 löschen', 'Delete voice sequence from 07.12.2026, 09:15'],
+  ['Stimmsequenz vom 07.12.2026, 09:15 löschen', 'Delete voice sequence from 07/12/2026, 09:15'],
   ['6 Bilder mit je 64 Pixeln', '6 frames of 64 pixels each'],
   [PET_DRAFT, 'Help me design my own pet for CoreAI. A pet can be a transparent strip of square frames or an OpenPet v1/v2 atlas with 9 or 11 '
     + 'state rows. An OpenPet atlas has 8 columns of 192 × 208 pixels each. My pet should look like this: ']

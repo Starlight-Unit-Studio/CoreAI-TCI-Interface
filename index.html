@@ -58,33 +58,33 @@
     <div class="splash-bar">
       <div class="splash-bar-fill" id="splashBar"></div>
     </div>
-    <div class="splash-copyright">© 2023-2026 Patrick Schildgen · Starlight Unit Studios // CoreAI: TCI Interface v0.8.92</div>
+    <div class="splash-copyright">© 2023-2026 Patrick Schildgen · Starlight Unit Studios // CoreAI: TCI Interface v0.8.93</div>
   </div>
   <script>
-    var msgs = [
-      'TERRA-NET VERBINDUNG…',
-      'COREAI VERBINDEN…',
-      'SICHERHEITSPROTOKOLL AKTIV…',
-      'BEREIT.'
-    ];
-    var i = 0;
-    var bar = document.getElementById('splashBar');
-    var status = document.getElementById('splashStatus');
-    var pct = 0;
-    var iv = setInterval(function() {
-      i++;
-      pct = Math.min(100, Math.round((i / msgs.length) * 100));
-      bar.style.width = pct + '%';
-      if (i < msgs.length) {
-        status.textContent = msgs[i];
-      }
-      if (i >= msgs.length) {
-        clearInterval(iv);
-        setTimeout(function() {
-          location.href = 'login.html';
-        }, 400);
-      }
-    }, 380);
+    // 0.8.93: in its own scope. A global "var status" is the browser's window.status, which keeps only a
+    // string, so the statuses below never reached the page. Every status is shown now, the first one included.
+    (function() {
+      var msgs = [
+        'TERRA-NET VERBINDUNG…',
+        'COREAI VERBINDEN…',
+        'SICHERHEITSPROTOKOLL AKTIV…',
+        'BEREIT.'
+      ];
+      var i = 0;
+      var bar = document.getElementById('splashBar');
+      var status = document.getElementById('splashStatus');
+      var iv = setInterval(function() {
+        if (i < msgs.length) status.textContent = msgs[i];
+        i++;
+        bar.style.width = Math.min(100, Math.round((i / msgs.length) * 100)) + '%';
+        if (i >= msgs.length) {
+          clearInterval(iv);
+          setTimeout(function() {
+            location.href = 'login.html';
+          }, 400);
+        }
+      }, 380);
+    })();
   </script>
 </body>
 </html>

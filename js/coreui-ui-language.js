@@ -129,6 +129,12 @@
     lang = lang || current();
     var value = String(text === null || text === undefined ? '' : text);
     if (lang === 'de' || !locales[lang]) return value;
+    // 0.8.93: a numeric date on its own ("07.12.2026", "8.12.2026, 21:06:15", "14:32, 07.12.26") is written
+    // the way the language writes dates ("07/12/2026"). The language file says which texts are dates.
+    if (!LETTER.test(value) && typeof locales[lang].date === 'function') {
+      var day = locales[lang].date(value.trim());
+      if (typeof day === 'string') return value.match(/^\s*/)[0] + day + value.match(/\s*$/)[0];
+    }
     // 0.8.88: a figure on its own ("4.321") in an element with data-ui-context="number" is written the
     // way the language writes figures ("4,321"). Other texts without letters stay as they are.
     if (context === 'number' && !LETTER.test(value) && typeof locales[lang].number === 'function') {
@@ -145,6 +151,8 @@
     else {
       if (store.count > 4000) { store.map = {}; store.count = 0; }
       var found = lookup(value, lang);
+      // 0.8.93: a numeric date inside a translated text is written the language's way too ("Saved on 07/12/2026.").
+      if (found !== null && typeof locales[lang].dates === 'function') found = locales[lang].dates(found);
       hit = found === null ? null : value.match(/^\s*/)[0] + found + value.match(/\s*$/)[0];
       store.map[value] = hit;
       store.count++;
