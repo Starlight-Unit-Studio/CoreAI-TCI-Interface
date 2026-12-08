@@ -5210,7 +5210,7 @@
           finishB('ABGESCHLOSSEN');
           if (Number(state.pendingBySession[sessionId]) !== turnId) return;
           var failure = {kind:'commentary',state:'error',title:'Browserrecherche fehlgeschlagen',
-            meta:{public_note:'Die Browserrecherche ist fehlgeschlagen.'}};
+            meta:{public_note:'Die Browserrecherche ist fehlgeschlagen.',source:'browser'}};
           rememberLiveWorkEvent(sessionId, turnId, runKey, failure);
           var events = liveWorkForReply(sessionId, turnId, runKey);
           delete state.pendingBySession[sessionId];

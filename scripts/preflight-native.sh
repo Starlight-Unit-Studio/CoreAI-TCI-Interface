@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.82: English chat page and interface translation engine.
+# CoreAI: TCI Interface 0.8.83: work steps in English (titles, notes, counters, live line, typed notes).
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -128,6 +128,8 @@ UI_FILES=(
   scripts/general-controls-selftest.php
   scripts/ui-language-selftest.cjs
   scripts/ui-language-en-ui-selftest.cjs
+  scripts/ui-language-work-selftest.cjs
+  scripts/ui-language-work-ui-selftest.cjs
   scripts/settings-navigation-foundation-selftest.cjs
   scripts/settings-tabs-ui-selftest.cjs
   scripts/theme-preferences-selftest.cjs
@@ -2104,6 +2106,12 @@ if command -v php >/dev/null 2>&1; then
     else
       fail 'General: app language switching failed.'
     fi
+    # 0.8.83: every work step title and note the server and the chat write has an English text.
+    if node "$PROJECT_ROOT/scripts/ui-language-work-selftest.cjs" >/dev/null 2>&1; then
+      ok 'Interface language: every work step title, note, counter and label has an English text; own notes, page titles and file names kept.'
+    else
+      fail 'Interface language: work steps translation self-test failed.'
+    fi
     if node "$PROJECT_ROOT/scripts/reasoning-effort-ui-selftest.cjs" >/dev/null 2>&1; then
       ok 'Reasoning effort: chat levels, real persistence and binary Core fallback verified.'
     else
@@ -2319,6 +2327,18 @@ if command -v php >/dev/null 2>&1; then
       fi
     else
       ok 'Interface language: English chat page UI test skipped (Playwright for Node.js is not installed).'
+    fi
+    # 0.8.83: the work steps in English in a real browser, typed notes included.
+    if node -e "require('playwright')" >/dev/null 2>&1; then
+      ui_language_work_ui=''
+      if ui_language_work_ui="$(node "$PROJECT_ROOT/scripts/ui-language-work-ui-selftest.cjs" 2>&1)"; then
+        ok 'Interface language: work steps in English, typed notes English from the first letter, own notes and file names kept, German again (browser).'
+      else
+        fail 'Interface language: English work steps UI test failed.'
+        printf '%s\n' "$ui_language_work_ui" | tail -n 5 >&2
+      fi
+    else
+      ok 'Interface language: English work steps UI test skipped (Playwright for Node.js is not installed).'
     fi
     # 0.6.84: Settings > Profil overview (figures, raster, made, tools, insights); needs Playwright for Node.
     if node -e "require('playwright')" >/dev/null 2>&1; then

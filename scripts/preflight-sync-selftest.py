@@ -61,6 +61,8 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     "scripts/admin-websearch-ui-selftest.cjs",
     "scripts/failed-turn-history-ui-selftest.cjs",
     "scripts/ui-language-en-ui-selftest.cjs",
+    "scripts/ui-language-work-selftest.cjs",
+    "scripts/ui-language-work-ui-selftest.cjs",
 )
 RULE_FILES = ("AGENTS.md", "CLAUDE.md", "docs/VERSIONING_POLICY.md")
 
