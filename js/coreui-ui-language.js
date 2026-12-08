@@ -22,7 +22,10 @@
     '.dr-step-text', '.dr-report-title', '.dr-toc-link', '.dr-src', '.dr-src-domain', '.dr-chip',
     '#projectHomeName', '#projectHomeDescription', '#projectHomeBreadcrumbName', '.project-pinned-open .project-nav-label',
     '.project-directory-copy strong', '.project-chat-result-main strong', '.project-chat-result-main small:not(.project-chat-result-when)',
-    '.project-source-filetext strong', '.project-nav-locked-chat'
+    '.project-source-filetext strong', '.project-nav-locked-chat',
+    // 0.8.83: in the work steps, web page titles and addresses, file names and the technical values
+    // of a step's details. Mara's own notes carry data-no-translate (js/coreui-work-events.js).
+    '.work-site-title', '.work-site-host', '.work-research-url', '.work-source-file', '.work-task-name', '.work-flow dd'
   ].join(',');
   // Fields and code: what is typed or shown inside stays, their placeholder and label are translated.
   var KEEP_INSIDE = 'textarea, pre, [contenteditable="true"], [contenteditable=""]';

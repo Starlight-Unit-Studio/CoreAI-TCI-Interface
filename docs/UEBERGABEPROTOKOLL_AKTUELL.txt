@@ -1,3 +1,14 @@
+COREAI: TCI INTERFACE // CURRENT WORK STATUS 08.12.2026
+Source version: 0.8.83; base main: 0.8.82 (PR #455).
+Work steps of an answer in English: titles, notes, counters, live line,
+task list, web list and detail labels; translated only when shown.
+Mara's own notes, page titles, file names, searches and detail values kept.
+Typed notes show English from the first letter.
+English file: 1456 texts and 194 patterns in js/coreui-ui-lang-en.js.
+Record: docs/UEBERGABEPROTOKOLL_0_8_83.txt.
+Next: Core install, library, update and image editor (0.8.84), then the
+remaining pages, then language packs for further languages.
+--- PREVIOUS STATE ---
 COREAI: TCI INTERFACE // CURRENT WORK STATUS 07.12.2026
 Source version: 0.8.82; base main: 0.8.81 (PR #454).
 Interface translation engine rewritten; German stays the source text.

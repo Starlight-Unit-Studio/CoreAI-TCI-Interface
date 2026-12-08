@@ -1,0 +1,32 @@
+COREAI: TCI INTERFACE // WORK STEPS IN ENGLISH // 08.12.2026
+Source version: 0.8.83; base main: 0.8.82, merge d587be86 (PR #455).
+
+Operator priority: UI translations before Playwright turbo and issue #25. This release covers the work view (Arbeitsweg) of an answer.
+
+Principle: step titles stay stored in German (persisted event titles are not renamed). js/coreui-work-events.js keeps writing German; js/coreui-ui-language.js translates at display time, also for older answers. Switching back to German restores every text.
+
+Own words versus server notes (js/coreui-work-events.js):
+SERVER_NOTES = agent_loop, verified_tool_result, browser. ownNote(event, note): a commentary whose note is meta.public_note and whose source is not a server source is Mara's own text (model_public_text and anything unknown) and gets data-no-translate. Server notes ("Ich schaue im Archiv nach: X") are translated; the search words or names after the colon stay.
+Typing: typeNext types language.translate(note) unless the note is Mara's own; at the end the German source goes back into the node (noteText.textContent = note) and the engine shows it in the current language. flushWork writes the German full text, the engine translates it.
+js/console-app.js: the Browser Research failure commentary carries source 'browser'.
+window.CoreUIWorkEvents.note = workNote (for the offline test).
+
+Engine skip zones added (SKIP): .work-site-title, .work-site-host, .work-research-url, .work-source-file, .work-task-name, .work-flow dd.
+
+English file (js/coreui-ui-lang-en.js): 1456 texts (+454), 194 patterns (+69). New section "0.8.83: the work steps" before // @texts-end; helpers workCount, workFile, ENGINE_REFUSALS before the patterns; work patterns before // @patterns-end.
+Generic tail patterns changed: "X von Y" no longer crosses sentence ends or " · " parts; a new last tail pattern translates a text of several sentences sentence by sentence (work notes are built from several sentences), only when every sentence has an English text. The first version translated single known sentences and turned an Admin Core text into "Off. Alle Konten ..." (found by external-provider-ui-selftest.cjs in an en-US browser); asserted now in the offline test.
+Time style: the existing "(N) Sek." -> "N sec" rule is used everywhere ("1 min 4 sec").
+
+Tests:
+scripts/ui-language-work-selftest.cjs (new, vm, no browser): parses coreui_work_record (title arg 3), coreui_pftools_record (2) and $record (2; ember_attachments.php 1) in api/*.php after stripping comments; literal and ternary titles collected, built titles must be listed in DYNAMIC with examples; at least 150 calls. Plus agent step tool names, browser worker titles, the chat's own titles, case titles. Builds notes with note() for 4 states and many metas (web search combos, image phases/failures/storage, decision shapes, planned files; the handbook note only with knowledge_hits, which api/chat.php always records - asserted). Server notes (fixed and prefix + 'quarterly-report Q3.md'), edit failure reasons, result notes, browser notes, labels, display titles, activity. Exact table for counters, live line, blocked engines. German stays German, unknown sentences stay. Source asserts for skip zones, SERVER_NOTES, ownNote, typing. Output: 254 step titles, 17706 notes.
+scripts/ui-language-work-ui-selftest.cjs (new, Playwright, de-DE browser with uiLanguage en): saved timeline of 10 events and a live one; checks English texts and labels, counters "N steps · N tools · 2 errors · 9 sec", own note, page title, file names and detail values kept, typed notes English from the first letter, live line "· N sec", German again (texts, aria-label, typed notes, "Sek."), no page errors.
+Mutation checks run locally: removing data-no-translate on own notes, the .work-flow dd skip, the typing translation or the .work-site-title skip each fails both tests.
+Registered in both preflights (file lists, offline check, Playwright block; skip = warn in Compose, ok in Native as for the other UI tests), REQUIRED_TESTS and CI operations-browser.
+All 96 node selftests pass locally (the existing ones unchanged), among them browse-live-ui, chat-navigation-recovery, failed-turn-history-ui, image-progress-ui, external-provider-ui, progress-browser, work-events-ui, ui-language, ui-language-en-ui. No assertion removed. Full host preflight pending.
+
+Still German in English mode (next phases):
+0.8.84 Core install, library, update window, image editor details.
+Then project file editor, Settings, Admin Core, login/index/protocols pages; numeric de-DE dates.
+After English: multi-language engine and language packs (Arabic, Catalan, Chinese Traditional and Simplified, Czech, Danish, Dutch, Finnish, French, Irish, Hebrew, Hungarian, Italian, Japanese, Korean, Norwegian, Portuguese BR and PT, Spanish and Latin America, Turkish, Russian, Ukrainian).
+
+No migration, installer, Modelfile or Ollama change.

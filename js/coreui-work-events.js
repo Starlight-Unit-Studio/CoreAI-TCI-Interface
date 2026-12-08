@@ -402,6 +402,13 @@
     }
   }
 
+  // 0.8.83: a note in Mara's own words (her public progress text) is never translated. Notes the
+  // server writes itself (what she looks for, how a tool step ended, the browser's steps) are.
+  var SERVER_NOTES = {agent_loop:1, verified_tool_result:1, browser:1};
+  function ownNote(event, note) {
+    return event.kind === 'commentary' && note === event.meta.public_note && SERVER_NOTES[event.meta.source] !== 1;
+  }
+
   function el(tag, cls, value) {
     var item = document.createElement(tag);
     if (cls) item.className = cls;
@@ -870,6 +877,8 @@
       // Public progress is a normal chat paragraph; no provenance badges
       // or repetitive technical labels between paragraphs.
       noteText = el('p','work-note-text',animate ? '' : note);
+      // 0.8.83: Mara's own words stay as she wrote them; js/coreui-ui-language.js translates the rest.
+      if (ownNote(event, note)) noteText.setAttribute('data-no-translate','');
       annotation.appendChild(noteText);
       info.appendChild(annotation);
       detailTarget = annotation;
@@ -957,7 +966,10 @@
       if (typeof finished === 'function') finished();
       return true;
     }
-    var chars = Array.from(note);
+    // 0.8.83: the note is typed in the language shown; once complete, the German source text
+    // goes back into the page and the interface language shows it the same way.
+    var language = window.CoreUIUiLanguage;
+    var chars = Array.from(language && !noteText.hasAttribute('data-no-translate') ? language.translate(note) : note);
     var active = {node:noteText,full:note,timer:0,pos:0};
     body._workActive = active;
     noteText.className += ' work-note-typing';
@@ -976,6 +988,7 @@
       if (active.pos < chars.length) {
         active.timer = window.setTimeout(typeNext,Math.max(20,40 - backlog * 2));
       } else {
+        noteText.textContent = note;
         noteText.className = 'work-note-text';
         body._workActive = null;
         finished();
@@ -1266,8 +1279,9 @@
     });
   }
 
+  // 0.8.83: note() is the text below a step (scripts/ui-language-work-selftest.cjs checks its English).
   window.CoreUIWorkEvents = {create:create,add:add,source:source,flush:flushWork,normalize:normalize,
-    merge:merge,displayTitle:displayTitle,substantive:substantive,
+    merge:merge,displayTitle:displayTitle,note:workNote,substantive:substantive,
     researchList:researchList,researchPage:researchPage,
     researchStart:researchStart,finishResearch:finishResearch,
     tuckCode:tuckCode};
