@@ -30,7 +30,7 @@ function coreui_work_page_url(string $url): ?string {
 function coreui_work_safe_meta(array $raw): array {
   $allowedNumbers = ['job_id','exit_code','duration_ms','file_count','attempt','http_code','elapsed_ms',
     'source_chars','eval_count','prompt_eval_count','curl_errno',
-    'plan_version','step','content_chars','thinking_chars','continuation_segments',
+    'plan_version','step','content_chars','thinking_chars','first_reply_chars','continuation_segments',
     'response_bytes','discarded_tool_body_bytes','context_window','context_tokens','knowledge_hits','knowledge_sources',
     // 0.6.41 (P20.5): the image progress card (steps of the image, its width).
     'steps','image_px','reference_count','time_limit_s','elapsed_s','peak_rss_mb',

@@ -1,204 +1,267 @@
 /* CoreAI 0.6.71: explicit interface translations, never machine translate
-   chat content, prompts, memory facts, account data or model output. */
-(function(root){
+   chat content, prompts, memory facts, account data or model output.
+   0.8.82: German stays the source text of the interface. A language file
+   (js/coreui-ui-lang-en.js) registers itself in window.CoreUIUiLocales with
+   exact texts, optional patterns for texts with numbers or names, and is read
+   here. Translated are the text of the page and the attributes placeholder,
+   title and aria-label, also of everything the page draws later (a watcher
+   follows the page while a language other than German is shown) and the
+   texts of the browser's own alert, confirm and prompt boxes. Never touched:
+   messages, Mara's answers and thinking, chat, project and file names, code
+   and anything marked translate="no". German needs no file and no watcher. */
+(function (root) {
   'use strict';
-  var en = {
-    "NUR INHABER":"OWNER ONLY",
-    "Darstellung und Begrüßung":"Appearance and welcome",
-    "Diese Vorgaben gelten für alle Konten. Persönliche Anzeige-Einstellungen bleiben getrennt.":"These defaults apply to all accounts. Personal display preferences remain separate.",
-    "LOGIN-DESIGN":"LOGIN DESIGN",
-    "Klassisch":"Classic",
-    "Gemeinsame sichere Anmeldung":"Shared secure sign-in",
-    "Terra-Net: Mara, Konsole und Funktionskacheln neben der Anmeldung.":"Terra-Net: Mara, console and feature tiles beside sign-in.",
-    "BEGRÜSSUNG AUF DER CHAT-STARTSEITE":"GREETING ON THE CHAT START PAGE",
-    "Leer lassen stellt die bisherige Begrüßung nach Tageszeit und Name wieder her. Nur Text, keine HTML-Vorlagen. Die Begrüßung gilt auch für Gäste.":"Leave blank to restore the time-of-day and name greeting. Plain text, no HTML templates. The greeting also applies to guests.",
-    "VORGABEN SPEICHERN":"SAVE DEFAULTS",
-    "BEGRÜSSUNG ZURÜCKSETZEN":"RESET GREETING",
-
-    "SYSTEMMELDUNG FÜR ALLE SEITEN":"SYSTEM NOTICE ON EVERY PAGE",
-    "Die Meldung läuft oben durch alle Ansichten. Sie aktiviert keine Wartung und beendet keine Anmeldung.":"The notice scrolls across every page. It does not enable maintenance or end logins.",
-    "MELDUNG":"NOTICE",
-    "DAUER IN MINUTEN (0 = BIS ZUR DEAKTIVIERUNG)":"DURATION IN MINUTES (0 = UNTIL DISABLED)",
-    "VERÖFFENTLICHEN / AKTUALISIEREN":"PUBLISH / UPDATE",
-    "DEAKTIVIEREN":"DISABLE",
-    "ALLE ANMELDUNGEN BEENDEN":"END ALL LOGINS",
-    "DIESE ANMELDUNG BEHALTEN":"KEEP THIS LOGIN",
-    "Für Wartung zuerst den Wartungsmodus aktivieren und speichern. Laufende Serveraufträge können weiterlaufen; gespeicherte Arbeit bleibt erhalten.":"For maintenance, enable and save maintenance mode first. Server jobs can continue; saved work is retained.",
-
-    'EINSTELLUNGEN':'SETTINGS',
-    'KATEGORIEN':'CATEGORIES',
-    'Kategorien':'Categories',
-    'PERSÖNLICH':'PERSONAL',
-    'Allgemein':'General',
-    'Darstellung':'Appearance',
-    'Anzeige':'Appearance',
-    'Benachrichtigungen':'Notifications',
-    'Profil':'Profile',
-    'Sicherheit und Anmeldung':'Security and sign-in',
-    'Konto':'Account',
-    'Archivierte Chats':'Archived chats',
-    'Stimme':'Voice',
-    'Speicher':'Storage',
-    'Personalisierung':'Personalization',
-    'Pets':'Pets',
-    'Tastatur':'Keyboard',
-    'Nutzung':'Usage',
-    'Datenkontrollen':'Data controls',
-    'TEAMS':'TEAMS',
-    'Startseite':'Home',
-    'Dein erstes Team erstellen':'Create your first team',
-    'INTEGRATIONEN':'INTEGRATIONS',
-    'Plugins':'Plugins',
-    'Passwörter':'Passwords',
-    'Cloud-Computer':'Cloud computer',
-    'PROGRAMMIERUNG':'PROGRAMMING',
-    'Codex Cloud':'Codex Cloud',
-    'Code Review':'Code review',
-    'COREAI // FUNKTIONEN':'COREAI // FEATURES',
-    'KI-Profil':'AI profile',
-    'Wissen':'Knowledge',
-    'Memory':'Memory',
-    'COREAI // SYSTEM':'COREAI // SYSTEM',
-    'VERWALTUNG':'MANAGEMENT',
-    'Admin Core':'Admin Core',
-    'GEPLANT':'PLANNED',
-    'SEPARAT':'SEPARATE',
-    'EXPERTENEINSTELLUNGEN':'EXPERT SETTINGS',
-    'EXPERTENMODUS':'EXPERT MODE',
-    'Sicherheit':'Security',
-    'Daten exportieren':'Export data',
-    'MEMORY-EINSTELLUNGEN SPEICHERN':'SAVE MEMORY SETTINGS',
-    'Technische Optionen in jeder Kategorie ein- oder ausblenden':'Show or hide technical controls within each category',
-    'Sprache':'Language',
-    'Sprache der App-Oberfläche':'Application interface language',
-    'Tastenkürzel zum Senden':'Send shortcut',
-    'Lege fest, ob Enter die Nachricht sendet oder eine neue Zeile einfügt.':'Choose whether Enter sends a message or inserts a new line.',
-    'Höhere Intelligenz':'Higher intelligence',
-    'Bei komplexen Fragen automatisch auf einen leistungsfähigeren Core wechseln.':'Use a higher installed Core for complex text requests when available.',
-    'Verfügbare Reasoning-Stufen':'Reasoning effort',
-    'Wähle künftig aus, welche Aufwandsstufen in der Core-Steuerung angezeigt werden.':'Choose a thinking effort supported by your selected Core.',
-    'Im Enter-Modus fügt Shift + Enter einen Zeilenumbruch ein. Im zweiten Modus schreibt Enter eine neue Zeile.':'In Enter mode, Shift + Enter inserts a line break. In the other mode, Enter inserts a line break.',
-    'Grundlegende Bedienung deiner CoreAI. Technische Optionen bleiben in ihrer jeweiligen Kategorie.':'CoreAI basics. Technical options stay in their original categories.',
-    'CORE':'CORE',
-    'DENKEN':'THINKING',
-    'SYSTEM':'SYSTEM',
-    'WISSEN':'KNOWLEDGE',
-    'DEIN PROFIL':'YOUR PROFILE',
-    'MEIN COREAI':'MY COREAI',
-    'ANZEIGE ZURÜCKSETZEN':'RESET APPEARANCE',
-    'Tag- und Nachtmodus':'Light and dark mode',
-    'Bewegung und Layout':'Motion and layout',
-    'Chat und Live-Browser':'Chat and live browser',
-    'Erscheinungsbild':'Appearance',
-    'AKTUELL':'CURRENT',
-    'IN VORBEREITUNG':'COMING LATER',
-    'Diese Unterseite ist vorbereitet':'This settings page is ready for future features',
-    'Es werden hier noch keine neuen Kontodaten gespeichert und keine zusätzlichen Dienste aktiviert.':'No new account data is stored here and no additional services are enabled.',
-    'EINLOGGEN':'SIGN IN',
-    'ALS GAST CHATTEN':'CHAT AS GUEST',
-    'PASSWORT':'PASSWORD',
-    'PASSWORT WIEDERHOLEN (MIN. 8 ZEICHEN)':'CONFIRM PASSWORD (MIN. 8 CHARACTERS)',
-    'ANZEIGENAME (OPTIONAL)':'DISPLAY NAME (OPTIONAL)',
-    'NOCH KEIN KONTO? REGISTRIEREN':'NEW HERE? REGISTER',
-    // 0.8.41: the sign-in page (mode switch, passkey and the Terra-Net stage).
-    'SCHON EIN KONTO? EINLOGGEN':'HAVE AN ACCOUNT? SIGN IN',
-    'KONTO ERSTELLEN':'CREATE ACCOUNT',
-    'MIT PASSKEY ANMELDEN':'SIGN IN WITH PASSKEY',
-    'ZUGANG':'ACCESS',
-    'TERRA-NET // AUTHENTIFIZIERUNG':'TERRA-NET // AUTHENTICATION',
-    'TERRA-NET // VERBINDUNGSAUFBAU':'TERRA-NET // ESTABLISHING LINK',
-    'Terra-Net-Uplink':'Terra-Net uplink',
-    'STABIL':'STABLE',
-    'Verschlüsselte Verbindung':'Encrypted connection',
-    'AKTIV':'ACTIVE',
-    'BEREIT':'READY',
-    'Warte auf Anmeldung':'Waiting for sign-in',
-    'PROJEKTE':'PROJECTS',
-    'Dateien, Sandbox, Vorschau und Versionen. Mara baut und testet mit.':'Files, sandbox, preview and versions. Mara builds and tests with you.',
-    'BILDER':'IMAGES',
-    'Eigene Bilder mit pGen, Bilder verstehen und bearbeiten.':'Create images with pGen, understand and edit images.',
-    'RECHERCHE':'RESEARCH',
-    'Websuche und Deep Research mit Quellen.':'Web search and Deep Research with sources.',
-    'STIMME':'VOICE',
-    'Stimmsequenzen sprechen, Antworten vorlesen lassen.':'Speak voice sequences, have answers read aloud.',
-    'NEUE VERBINDUNG':'NEW CONVERSATION',
-    'SITZUNGSMATRIX':'CONVERSATIONS',
-    'ARCHIV':'ARCHIVE',
-    'EINSTELLUNGEN':'SETTINGS',
-    'PROTOKOLLE':'LOGS',
-    'ABMELDEN':'SIGN OUT',
-    'Was möchtest du heute machen?':'What would you like to do today?',
-    'CORE-STUFEN':'CORE TIERS',
-    'FORMATIERUNG':'FORMATTING',
-    'BEFEHLE UND TASTEN':'COMMANDS AND KEYS',
-    'Cores verwalten':'Manage Cores',
-    'Jetzt komprimieren':'Compress now',
-    'Core installieren':'Install Core',
-    'Jetzt aktualisieren':'Update now',
-    'Verbindung prüfen':'Check connection',
-    'Abbrechen':'Cancel',
-    'Installieren':'Install',
-    'CORE CHANNEL':'CORE CHANNEL',
-    'ZURÜCK':'BACK',
-    '← ZURÜCK':'← BACK',
-    '← CORE CHANNEL':'← CORE CHANNEL',
-    'Kategorien schließen':'Close categories'
-  };
-  var original = new WeakMap();
-  // 0.8.41: the text this file last wrote into a node. A page that sets a new German text later
-  // (the sign-in button after a mode switch) is taken as the new original on the next apply.
-  var written = new WeakMap();
-  var selectors = [
-    '#cfgNav .cfg-nav-label', '#cfgNav .cfg-tab span',
-    '#cfgNav .cfg-nav-state', '.cfg-menu-head strong',
-    '.cfg-expert-toggle strong', '.cfg-expert-toggle small',
-    '.settings-header h1', '.cfg-view-head h2', '.cfg-view-head p',
-    '.cfg-general-copy label', '.cfg-general-copy p', '.cfg-general-control small',
-    '.cfg-kicker', '.cfg-section-title', '.cfg-planned-state',
-    '.cfg-header-expert > span:first-child', '.cfg-admin-shortcut',
-    '.cfg-planned-card h3', '.cfg-planned-card p',
-    '#loginBtn', '#guestBtn', '#loginModeToggle', '#passkeyBtn', '.login-card label', '[data-ui-text]',
-    '#btnNewSession strong', '#btnNewSession span', '#sessionArchiveToggle',
-    '#btnSettings', '#btnProtocols', '#btnLogout', '#welcomeQuestion',
-    '#coreLegendTiers', '#coreLegendFormat', '#coreLegendKeys',
-    '#coreModeManage', '#compactNow', '#coreInstallTitle',
-    '#coreInstallUpdateNow', '#coreInstallToManage', '#coreInstallCloudCheck',
-    '#coreInstallCancel', '#coreInstallGo', '#protoBack'
+  var locales = root.CoreUIUiLocales = root.CoreUIUiLocales || {};
+  var ATTRS = ['placeholder', 'title', 'aria-label'];
+  // Places that hold what people, Mara or a Core wrote. Their text stays as it is.
+  var SKIP = [
+    'script', 'style', 'noscript', '[translate="no"]', '[data-no-translate]',
+    '.msg-markdown', '.msg-row.user .msg-bubble', '.msg-row.ember:not(.is-failed) .msg-bubble:not(.msg-deep-research)',
+    '.thinking-body', '.msg-core-persona', '.msg-operator-persona', '.msg-file-name', '.attach-name:not(#attachUploadName)',
+    '.ember-suggested-reply', '.session-item-title', '.sc-switch-item > span',
+    '.dr-step-text', '.dr-report-title', '.dr-toc-link', '.dr-src', '.dr-src-domain', '.dr-chip',
+    '#projectHomeName', '#projectHomeDescription', '#projectHomeBreadcrumbName', '.project-pinned-open .project-nav-label',
+    '.project-directory-copy strong', '.project-chat-result-main strong', '.project-chat-result-main small:not(.project-chat-result-when)',
+    '.project-source-filetext strong', '.project-nav-locked-chat'
   ].join(',');
-  function current() {
-    var p = root.CoreUIPreferences && root.CoreUIPreferences.load();
-    var choice = p && p.uiLanguage || 'auto';
-    var browser = root.navigator && root.navigator.language || 'de';
-    return choice === 'auto' ? (/^en(?:-|$)/i.test(browser) ? 'en' : 'de') : choice;
+  // Fields and code: what is typed or shown inside stays, their placeholder and label are translated.
+  var KEEP_INSIDE = 'textarea, pre, [contenteditable="true"], [contenteditable=""]';
+  var original = new WeakMap();   // node -> the German text
+  var written = new WeakMap();    // node -> the text this file last wrote
+  var attrOriginal = new WeakMap(); // element -> {attribute: German text}
+  var attrWritten = new WeakMap();  // element -> {attribute: text this file last wrote}
+  var cache = {};
+  var upper = {};
+  var shown = '';
+  var observer = null;
+  var LETTER = /[A-Za-zÀ-ÖØ-öø-ÿ]/;
+
+  function own(object, key) { return Object.prototype.hasOwnProperty.call(object, key); }
+  function supported(code) { return code === 'de' || (!!code && own(locales, code)); }
+
+  // The language shown: the saved choice, or the one passed (a setting not saved yet).
+  function current(wanted) {
+    var p = wanted === undefined && root.CoreUIPreferences && root.CoreUIPreferences.load();
+    var choice = (wanted === undefined ? p && p.uiLanguage : wanted) || 'auto';
+    if (choice !== 'auto' && supported(choice)) return choice;
+    if (choice !== 'auto') return 'de';
+    // Automatic: the browser's language when CoreAI has it, German for German browsers,
+    // otherwise English, so a visitor who does not read German is not met with German.
+    var browser = String(root.navigator && root.navigator.language || 'de').toLowerCase();
+    var base = browser.split('-')[0];
+    if (supported(base)) return base;
+    return supported('en') ? 'en' : 'de';
   }
-  function apply(){
-    if (!root.document || !root.document.querySelectorAll) return;
+
+  function upperTable(lang) {
+    if (upper[lang]) return upper[lang];
+    var table = {}, dict = locales[lang] && locales[lang].texts || {};
+    Object.keys(dict).forEach(function (key) {
+      var big = key.toUpperCase();
+      if (big !== key && !own(dict, big) && !own(table, big)) table[big] = String(dict[key]).toUpperCase();
+    });
+    return (upper[lang] = table);
+  }
+
+  function exact(key, lang) {
+    var dict = locales[lang] && locales[lang].texts;
+    if (!dict) return null;
+    if (own(dict, key)) return dict[key];
+    if (LETTER.test(key) && key === key.toUpperCase()) {
+      var big = upperTable(lang);
+      if (own(big, key)) return big[key];
+    }
+    return null;
+  }
+
+  // One text in the chosen language, or null when the language file has none for it.
+  // Signs around a text ("⚠ ", "…", ":", "(", ")", "**") stay and the text between them is looked up.
+  function lookup(text, lang) {
+    var key = String(text).replace(/\s+/g, ' ').trim();
+    if (!key || !LETTER.test(key)) return null;
+    var parts = /^([^A-Za-zÀ-ÖØ-öø-ÿ0-9]*)([\s\S]*?)([^A-Za-zÀ-ÖØ-öø-ÿ0-9]*)$/.exec(key) || ['', '', key, ''];
+    var tries = [[key, '', ''], [parts[2] + parts[3], parts[1], ''], [parts[2], parts[1], parts[3]]];
+    var hit, i;
+    for (i = 0; i < tries.length; i++) {
+      if (!tries[i][0] || (i > 0 && tries[i][0] === key)) continue;
+      hit = exact(tries[i][0], lang);
+      if (hit !== null) return tries[i][1] + hit + tries[i][2];
+    }
+    var patterns = locales[lang] && locales[lang].patterns || [];
+    for (i = 0; i < 2; i++) {
+      if (!tries[i][0] || (i > 0 && tries[i][0] === key)) continue;
+      for (var j = 0; j < patterns.length; j++) {
+        var match = patterns[j][0].exec(tries[i][0]);
+        if (!match) continue;
+        var rule = patterns[j][1];
+        var made = typeof rule === 'function'
+          ? rule(match, function (inner) { return translate(inner, lang); })
+          : tries[i][0].replace(patterns[j][0], rule);
+        if (typeof made === 'string') return tries[i][1] + made;
+      }
+    }
+    return null;
+  }
+
+  function translate(text, lang) {
+    lang = lang || current();
+    var value = String(text === null || text === undefined ? '' : text);
+    if (lang === 'de' || !locales[lang]) return value;
+    var store = cache[lang] || (cache[lang] = {count: 0, map: {}});
+    var hit;
+    if (own(store.map, value)) hit = store.map[value];
+    else {
+      if (store.count > 4000) { store.map = {}; store.count = 0; }
+      var found = lookup(value, lang);
+      hit = found === null ? null : value.match(/^\s*/)[0] + found + value.match(/\s*$/)[0];
+      store.map[value] = hit;
+      store.count++;
+    }
+    return hit === null ? value : hit;
+  }
+
+  // True for a text inside people's words, a field or code.
+  function skipped(element) {
+    return !!(element && element.closest && (element.closest(SKIP) || element.closest(KEEP_INSIDE)));
+  }
+  // True for an element whose own placeholder, title and label stay.
+  function skippedAttributes(element) {
+    return !!(element && element.closest && (element.closest(SKIP)
+      || (element.parentElement && element.parentElement.closest(KEEP_INSIDE))));
+  }
+
+  function textNode(node, lang) {
+    var now = node.nodeValue;
+    if (!original.has(node) || written.get(node) !== now) original.set(node, now);
+    var source = original.get(node);
+    var next = lang === 'de' ? source : translate(source, lang);
+    if (next !== now) node.nodeValue = next;
+    written.set(node, next);
+  }
+
+  function attribute(element, name, lang) {
+    var now = element.getAttribute(name);
+    var keep = attrOriginal.get(element), last = attrWritten.get(element);
+    if (now === null) {
+      if (keep) { delete keep[name]; if (last) delete last[name]; }
+      return;
+    }
+    if (!keep) { keep = {}; attrOriginal.set(element, keep); }
+    if (!last) { last = {}; attrWritten.set(element, last); }
+    if (!own(keep, name) || last[name] !== now) keep[name] = now;
+    var next = lang === 'de' ? keep[name] : translate(keep[name], lang);
+    last[name] = next;
+    if (next !== now) element.setAttribute(name, next);
+  }
+
+  function attributes(element, lang) {
+    for (var i = 0; i < ATTRS.length; i++) {
+      if (element.hasAttribute(ATTRS[i]) || (attrOriginal.get(element) && own(attrOriginal.get(element), ATTRS[i]))) {
+        attribute(element, ATTRS[i], lang);
+      }
+    }
+  }
+
+  // A part of the page and everything in it, except the places that hold people's own words.
+  function walk(start, lang) {
+    if (!start) return;
+    if (start.nodeType === 3) {
+      if (!skipped(start.parentElement)) textNode(start, lang);
+      return;
+    }
+    if (start.nodeType !== 1 || skippedAttributes(start)) return;
+    attributes(start, lang);
+    if (start.matches(KEEP_INSIDE)) return;
+    var doc = start.ownerDocument || root.document;
+    var walker = doc.createTreeWalker(start, 5 /* elements and texts */, {
+      acceptNode: function (node) {
+        if (node.nodeType !== 1) return 1;
+        if (node.matches(SKIP)) return 2; // rejected with everything in it
+        if (node.matches(KEEP_INSIDE)) { attributes(node, lang); return 2; }
+        return 1;
+      }
+    });
+    var node;
+    while ((node = walker.nextNode())) {
+      if (node.nodeType === 1) attributes(node, lang);
+      else textNode(node, lang);
+    }
+  }
+
+  function changed(records) {
+    if (shown === 'de') return;
+    for (var i = 0; i < records.length; i++) {
+      var record = records[i];
+      if (record.type === 'childList') {
+        for (var j = 0; j < record.addedNodes.length; j++) {
+          var added = record.addedNodes[j];
+          if (added.isConnected === false) continue;
+          if (added.nodeType === 3) { if (!skipped(added.parentElement)) textNode(added, shown); }
+          else if (added.nodeType === 1 && !skipped(added.parentElement)) walk(added, shown);
+          else if (added.nodeType === 1 && !skippedAttributes(added)) attributes(added, shown);
+        }
+      } else if (record.type === 'characterData') {
+        if (record.target.parentElement && !skipped(record.target.parentElement)) textNode(record.target, shown);
+      } else if (record.type === 'attributes') {
+        if (!skippedAttributes(record.target)) attribute(record.target, record.attributeName, shown);
+      }
+    }
+  }
+
+  function watch(on) {
+    if (!root.MutationObserver || !root.document || !root.document.documentElement) return;
+    if (on && !observer) {
+      observer = new root.MutationObserver(changed);
+      observer.observe(root.document.documentElement, {childList: true, subtree: true, characterData: true,
+        attributes: true, attributeFilter: ATTRS});
+    } else if (!on && observer) {
+      observer.disconnect();
+      observer = null;
+    }
+  }
+
+  function apply() {
+    if (!root.document || !root.document.documentElement) return;
     var lang = current();
-    root.document.documentElement.lang = lang;
-    root.document.documentElement.setAttribute('data-coreui-ui-lang',lang);
-    Array.prototype.forEach.call(root.document.querySelectorAll(selectors), function(node){
-      if (!node || node.children && node.children.length) return;
-      var now = String(node.textContent || '');
-      if (!original.has(node) || (written.has(node) && written.get(node) !== now)) original.set(node, now);
-      var de = original.get(node), key = de.trim();
-      if (!Object.prototype.hasOwnProperty.call(en,key)) return;
-      var replacement = lang === 'en' ? en[key] : key;
-      node.textContent = de.replace(key,replacement);
-      written.set(node, node.textContent);
-    });
-    var placeholders = [['settingsNavSearch','Einstellungen durchsuchen','Search settings'],
-      ['inputMessage','Nachricht an CoreAI…','Message CoreAI…']];
-    placeholders.forEach(function(entry){
-      var input = root.document.getElementById(entry[0]);
-      if(input && input.getAttribute('placeholder') !== null)
-        input.setAttribute('placeholder',lang === 'en' ? entry[2] : entry[1]);
-    });
+    var html = root.document.documentElement;
+    html.lang = lang;
+    html.setAttribute('data-coreui-ui-lang', lang);
+    if (lang === 'de' && shown === '') { shown = 'de'; return; } // German page as written: nothing to do
+    if (observer) changed(observer.takeRecords());
+    shown = lang;
+    if (root.document.body) walk(root.document.body, lang);
+    watch(lang !== 'de');
   }
-  root.CoreUIUiLanguage = Object.freeze({apply:apply,current:current});
+
+  // The browser's own boxes show translated texts as well; what people typed stays.
+  ['alert', 'confirm', 'prompt'].forEach(function (name) {
+    var native = root[name];
+    if (typeof native !== 'function' || native.coreuiTranslated) return;
+    var box = function (message) {
+      var args = Array.prototype.slice.call(arguments);
+      if (args.length && message !== null && message !== undefined) args[0] = translate(String(message));
+      return native.apply(root, args);
+    };
+    box.coreuiTranslated = true;
+    root[name] = box;
+  });
+
+  function register(lang, locale) {
+    if (!/^[a-z]{2}$/.test(String(lang)) || lang === 'de' || !locale || typeof locale.texts !== 'object') return false;
+    locales[lang] = locale;
+    delete cache[lang];
+    delete upper[lang];
+    if (root.document && root.document.readyState !== 'loading') apply();
+    return true;
+  }
+
+  root.CoreUIUiLanguage = Object.freeze({apply: apply, current: current, translate: translate,
+    t: function (text) { return translate(text); }, register: register,
+    languages: function () { return ['de'].concat(Object.keys(locales)); }});
   if (root.document) {
     if (root.document.readyState === 'loading') {
-      root.document.addEventListener('DOMContentLoaded',apply);
+      root.document.addEventListener('DOMContentLoaded', apply);
     } else apply();
-    root.addEventListener('coreui:preferences',apply);
+    root.addEventListener('coreui:preferences', apply);
   }
 })(typeof window !== 'undefined' ? window : this);

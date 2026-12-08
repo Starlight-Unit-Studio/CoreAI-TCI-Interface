@@ -297,7 +297,9 @@
           {label:'Chat löschen',danger:true,run:function(){
             if(!confirm('Chat "'+(chat.title||'Chat')+'" unwiderruflich löschen?'))return;
             var proof=prompt('Zum endgültigen Löschen LÖSCHEN eingeben:','');
-            if(proof!=='LÖSCHEN'&&proof!=='LOESCHEN')return;
+            // 0.8.82: the word asked for in the language shown counts as well (DELETE in English).
+            var shownWord=window.CoreUIUiLanguage?String(window.CoreUIUiLanguage.t('LÖSCHEN')):'LÖSCHEN';
+            if(proof!=='LÖSCHEN'&&proof!=='LOESCHEN'&&proof!==shownWord)return;
             post({action:'delete_permanently',id:chat.id,archive_first:true,confirmation:'DELETE:'+chat.id}).then(function(){
               var a=chatApp();return a&&a.removed?a.removed(chat.id):null;
             }).then(refresh).catch(function(e){alert(fail(e));});

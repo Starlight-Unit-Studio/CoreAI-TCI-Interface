@@ -836,6 +836,44 @@ loop_test(count($tools) === 1, 'legacy non-project cancellation stops after the 
 [$r] = $run([null], '[WEB: a]');
 loop_test($r['out'] === null, 'no answer from the Core ends the loop');
 
+// 0.8.83: an ordinary chat whose Core answered nothing after a tool step (an external Core: HTTP 200, "stop",
+// 235 output tokens, no text after a web search) ended without a word. A completed, successful but blank
+// external answer is asked for once more, with the results still in the prompt; no tool runs again.
+$plainChat = static function (array $replies, array $status) use ($all): array {
+  $prompts = []; $tools = []; $events = [];
+  $result = coreui_agent_loop_run('[WEB: Wetter Koeln]', ['tool'=>'web', 'input'=>'Wetter Koeln'], 'BASIS', $all, 0,
+    static function (string $p) use (&$replies, &$prompts): ?string { $prompts[] = $p; return array_shift($replies); },
+    static function (array $t) use (&$tools): string { $tools[] = $t; return 'Treffer: Koeln morgen 4 Grad, Regen.'; },
+    static function (string $k, string $s, string $t, array $m) use (&$events): void { $events[] = ['kind'=>$k, 'state'=>$s, 'title'=>$t, 'meta'=>$m]; },
+    static fn(): bool => false, null, null, static fn(): array => $status);
+  return [$result, $prompts, $tools, $events];
+};
+$externalBlank = ['provider'=>'external', 'http_code'=>200, 'transport_ok'=>true, 'curl_errno'=>0,
+  'done_seen'=>true, 'done'=>true, 'done_reason'=>'stop', 'eval_count'=>235, 'prompt_eval_count'=>7639];
+$reasons = static fn(array $events): array => array_values(array_filter(array_map(
+  static fn(array $e): string => (string)($e['meta']['reason'] ?? ''), $events)));
+[$r, $prompts, $tools, $events] = $plainChat([null, 'Morgen wird es in Koeln regnerisch bei 4 Grad.'], $externalBlank);
+loop_test($r['out'] === 'Morgen wird es in Koeln regnerisch bei 4 Grad.' && count($prompts) === 2 && count($tools) === 1
+  && str_starts_with($prompts[1], $prompts[0]) && str_ends_with($prompts[1], coreui_agent_empty_answer_hint())
+  && str_contains($prompts[1], 'Treffer: Koeln morgen 4 Grad')
+  && in_array('empty_followup_recovery', $reasons($events), true) && in_array('recovered_empty_followup', $reasons($events), true)
+  && !in_array('empty_followup_after_tool', $reasons($events), true),
+  'a blank external answer after a web search is asked for once more and becomes the answer: ' . json_encode([$r, $events]));
+[$r, $prompts, $tools, $events] = $plainChat([null, null, 'nie gefragt'], $externalBlank);
+$missing = array_values(array_filter($events, static fn(array $e): bool => ($e['meta']['reason'] ?? '') === 'empty_followup_after_tool'));
+loop_test($r['out'] === null && count($prompts) === 2 && count($tools) === 1 && ($r['reason'] ?? '') === 'model_empty_after_tool'
+  && count($missing) === 1 && $missing[0]['state'] === 'error' && $missing[0]['title'] === 'Core-Folgeantwort nach Werkzeugschritt fehlt'
+  && ($missing[0]['meta']['done_reason'] ?? '') === 'stop' && ($missing[0]['meta']['eval_count'] ?? 0) === 235
+  && ($missing[0]['meta']['provider'] ?? '') === 'external' && ($missing[0]['meta']['step'] ?? 0) === 1,
+  'blank twice: no third request, the work view names the step and how the call ended: ' . json_encode($events));
+foreach ([['provider'=>'ollama'] + $externalBlank, ['http_code'=>429, 'transport_ok'=>false] + $externalBlank,
+    ['done_reason'=>'content_filter'] + $externalBlank, []] as $status) {
+  [$r, $prompts, $tools, $events] = $plainChat([null, 'nie gefragt'], $status);
+  loop_test($r['out'] === null && count($prompts) === 1 && count($tools) === 1
+    && in_array('empty_followup_after_tool', $reasons($events), true) && !in_array('empty_followup_recovery', $reasons($events), true),
+    'no second request for a local Core, a refused or filtered call or an unknown status: ' . json_encode($status));
+}
+
 // Wiring in chat.php: private chat only, before the old single step, Python only calculates.
 loop_test(strpos($chatSource, 'coreui_agent_loop_run($out, $loopTool') < strpos($chatSource, "if (!\$agentLoopHandled && ember_web_enabled() && \$imageUrl === null"),
   'loop runs before the old single web step, which stays for the global channel');

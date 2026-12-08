@@ -104,7 +104,12 @@
   });
 
   var word = $('dcDeleteWord');
-  function wordOk() { return word.value.trim().toLocaleUpperCase('de-DE') === 'LÖSCHEN'; }
+  // 0.8.82: in English the dialog shows DELETE (js/coreui-ui-language.js); the shown word counts as well.
+  function wordOk() {
+    var typed = word.value.trim().toLocaleUpperCase('de-DE');
+    var shown = window.CoreUIUiLanguage ? String(window.CoreUIUiLanguage.t('LÖSCHEN')).toLocaleUpperCase('de-DE') : 'LÖSCHEN';
+    return typed === 'LÖSCHEN' || typed === shown;
+  }
   word.addEventListener('input', function () { $('dcDeleteOk').disabled = state.busy || !wordOk(); });
   word.addEventListener('keydown', function (e) { if (e.key === 'Enter' && wordOk() && !state.busy) { e.preventDefault(); $('dcDeleteOk').click(); } });
   $('dcDeleteAll').addEventListener('click', function () {

@@ -121,7 +121,8 @@ function server(level) {
 
 async function open(browser, level, hash, viewport) {
   const srv = server(level);
-  const page = await browser.newPage({viewport: viewport || {width: 1440, height: 1000}});
+  // 0.8.82: German, the source text; a browser in another language gets the English interface.
+  const page = await browser.newPage({viewport: viewport || {width: 1440, height: 1000}, locale: 'de-DE'});
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.route('http://coreui.test/**', route => srv.route(route));
@@ -570,7 +571,7 @@ const smallText = page => page.evaluate(() => {
 
     // A legacy Admin bookmark keeps its destination on the standalone page.
     const srv2 = server(0);
-    page = await browser.newPage();
+    page = await browser.newPage({locale: 'de-DE'});
     await page.route('http://coreui.test/**', route => srv2.route(route));
     await page.goto('http://coreui.test/admin/index.html#users');
     await page.waitForFunction(() => {
