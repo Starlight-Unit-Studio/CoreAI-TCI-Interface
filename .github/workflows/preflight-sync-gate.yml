@@ -197,3 +197,5 @@ jobs:
       - run: node scripts/ui-language-en-ui-selftest.cjs
       - run: node scripts/ui-language-work-selftest.cjs
       - run: node scripts/ui-language-work-ui-selftest.cjs
+      - run: node scripts/ui-language-core-selftest.cjs
+      - run: node scripts/ui-language-core-ui-selftest.cjs

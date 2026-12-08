@@ -122,6 +122,8 @@
     close();
     root = el('div', 'cu-backdrop cu-mode-' + kind);
     root.id = 'coreaiUpdate';
+    // 0.8.84: "Wiederholen" here means Retry, "Laden" Download (js/coreui-ui-lang-en.js, update|...).
+    root.setAttribute('data-ui-context', 'update');
     document.body.appendChild(root);
     document.documentElement.classList.add('coreai-update-open');
     mode = kind;

@@ -87,7 +87,9 @@ function server(level) {
 async function open(browser, level, viewport, prepare) {
   const srv = server(level);
   if (prepare) prepare(srv);
-  const page = await browser.newPage({viewport: viewport || {width: 1440, height: 900}});
+  // 0.8.84: the window is English in an English browser (scripts/ui-language-core-ui-selftest.cjs);
+  // this test checks the German texts, so the browser is German.
+  const page = await browser.newPage({viewport: viewport || {width: 1440, height: 900}, locale: 'de-DE'});
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.clock.install();
