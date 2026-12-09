@@ -46,6 +46,33 @@ intent_test(coreui_composer_intent_peek('[[bild:edit:real]] x') === null
 intent_test(coreui_composer_intent_label(['tool'=>'image','size'=>'normal','image_mode'=>'edit']) === 'Bild bearbeiten',
   'editor intent has an accurate visible action label');
 
+// 0.8.96: "Im Browser erledigen" is a browse intent with write.
+intent_test(coreui_composer_intent_peek('[[browser-aufgabe]] Trag mich ins Formular ein') === ['tool' => 'browse', 'size' => 'normal', 'write' => true],
+  'browser task mark');
+intent_test(coreui_composer_intent_strip('[[browser-aufgabe]] x') === 'x' && coreui_composer_live_browser_selected('[[browser-aufgabe]] x'),
+  'the browser task strips and opens the live view');
+foreach (['[[browser-aufgabe:x]] y', '[[Browser-Aufgabe]] y', 'Bitte [[browser-aufgabe]]', '[[browseraufgabe]] y'] as $text) {
+  intent_test(coreui_composer_intent_peek($text) === null, 'no browser task mark: ' . $text);
+}
+intent_test(coreui_composer_intent_label(['tool' => 'browse', 'write' => true]) === 'Im Browser erledigen'
+  && coreui_composer_intent_readable('[[browser-aufgabe]] Formular') === '(Im Browser erledigen) Formular', 'browser task label');
+$taskHint = coreui_composer_intent_hint(['tool' => 'browse', 'size' => 'normal', 'write' => true], true);
+intent_test(str_starts_with($taskHint, 'AUSWAHL IM MENUE: Die Person hat "Im Browser erledigen" gewaehlt.')
+  && str_contains($taskHint, '[BROWSE: was du auf welcher Webseite erledigen sollst')
+  && str_contains($taskHint, 'bestaetigt jedes Absenden, Senden, Speichern oder Loeschen selbst')
+  && str_contains($taskHint, 'Kaufen, bezahlen, bestellen und Konten anlegen gibt es nie.'), 'browser task instruction');
+intent_test(str_contains(coreui_composer_intent_hint(['tool' => 'browse', 'write' => true], false), '(Aufgaben im Browser zu erledigen)'), 'browser task off');
+intent_test(coreui_composer_intent_ensure(['tool' => 'browse', 'write' => true], 'Mach ich.', 'Trag mich bei example.org ein', true)
+  === '[BROWSE: Trag mich bei example.org ein]', 'browser task: the browser marker with the person\'s words');
+$t = coreui_composer_tools_answer(false, true, true, true, null, true);
+intent_test($t['tools']['task'] === ['on' => true, 'why' => ''], 'browser task on');
+intent_test(coreui_composer_tools_answer(false, true, true, true)['tools']['task'] === ['on' => false, 'why' => 'Auf diesem Server noch nicht eingerichtet'],
+  'browser task without migration 066');
+intent_test(coreui_composer_tools_answer(true, true, true, true, null, true)['tools']['task'] === ['on' => false, 'why' => 'Nicht für Gäste'],
+  'browser task never for guests');
+intent_test(coreui_composer_tools_answer(false, true, true, false, null, true)['tools']['task'] === ['on' => false, 'why' => 'Für dein Konto gerade nicht freigegeben'],
+  'browser task needs the browser');
+
 // --- Labels and readable form --------------------------------------------------------------
 intent_test(coreui_composer_intent_label(['tool' => 'image', 'size' => 'normal']) === 'Bild erstellen', 'label image');
 intent_test(coreui_composer_intent_label(['tool' => 'image', 'size' => 'large']) === 'Bild erstellen (groß)', 'label large');
@@ -169,7 +196,19 @@ intent_test(substr_count($chat, "\$intentHint = ember_composer_intent_hint(\$com
 intent_test(str_contains($chat, "foreach ([\$webHint ?? '', \$browseHint ?? '', \$pyHint ?? '', \$imageHint ?? '', \$intentHint ?? ''] as \$hint) {"),
   'the work loop gets the prompt without the instruction');
 intent_test(str_contains($chat, "'image' => ember_image_allowed(\$uid),") && str_contains($chat, "'web' => ember_web_enabled(),")
-  && str_contains($chat, "'browse' => ember_browse_enabled(),"), 'the same switches as the work loop');
+  && str_contains($chat, "'browse' => empty(\$intent['write']) ? ember_browse_enabled() : ember_browse_task_allowed(\$uid),"),
+  'the same switches as the work loop (0.8.96: the browser task also needs a non-guest account and migration 066)');
+intent_test(str_contains($chat, "\$known[\$uid] = !coreui_ai_account_is_guest(\$pdo, \$uid) && coreui_browse_write_ready(\$pdo);")
+  && str_contains($chat, "if (\$uid <= 0 || !ember_browse_enabled()) return false;"), 'browser task: browser on, no guest, migration 066');
+intent_test(str_contains($chat, "\$writeScope = ((\$triggerIntent['tool'] ?? '') === 'browse' && !empty(\$triggerIntent['write'])\n    && ember_browse_task_allowed((int)\$recipientUid)) ? 'write' : null;")
+  && str_contains($chat, "\$triggerIntent = is_string(\$triggerMessage) ? coreui_composer_intent_peek(\$triggerMessage) : null;")
+  && str_contains($chat, '. ($writeScope !== null ? ", write_scope" : "") . ")')
+  && str_contains($chat, "\$writeScope !== null ? [\$writeScope] : []));"),
+  'only the person\'s own [[browser-aufgabe]] message makes a write job; research jobs keep the old insert');
+intent_test(substr_count($chat, "write_scope") === 2, 'chat.php sets write_scope nowhere else');
+intent_test(str_contains($chat, "\$maxSteps = \$writeScope === 'write' ? 24 : 12;")
+  && str_contains($chat, "\$triggerUid, \$maxSteps, \$model, \$numCtx, \$contextJson],")
+  && substr_count($chat, "\$maxSteps") === 3, 'a browser task gets 24 steps, every other browser job 12 as before');
 intent_test(str_contains($chat, "if (\$composerIntent !== null && !\$fileTask && \$imageUrl === null && is_string(\$out)) {"), 'ensure runs before the tools');
 intent_test(str_contains($chat, "      coreui_composer_intent_strip(\$message)\n"), 'the chat title without the mark');
 $stream = (string)file_get_contents($root . '/api/console_stream.php');

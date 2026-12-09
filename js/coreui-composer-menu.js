@@ -1,14 +1,17 @@
 /* CoreAI: TCI Interface 0.6.43: the + menu of the input field (operator, 07.11.2026).
    The paperclip becomes a + that opens a menu:
      ANHÄNGEN     Fotos, Kamera (devices with a camera), Dateien
-     WERKZEUGE    Bild erstellen, Websuche, Recherche; Deep Research (in Vorbereitung)
+     WERKZEUGE    Bild erstellen, Websuche, Recherche, Im Browser erledigen (0.8.96), Deep Research
      KONNEKTOREN  in Vorbereitung (roadmap P14); a later extension registers its entries
                   with CoreAIComposerMenu.registerConnector({id, label, detail, onSelect})
    A tool sets a chip in the input field ("Bild erstellen" with Normal / Groß). On sending,
    the chip becomes a short mark in front of the message ([[bild]], [[bild:gross]],
    [[websuche]], [[recherche]]); the server turns it into Mara's instruction
    (api/console_composer_intent.php), the bubble shows it as a chip again. Entries the
-   account may not use (api/composer_tools.php) stay visible, greyed, with the reason. */
+   account may not use (api/composer_tools.php) stay visible, greyed, with the reason.
+   0.8.96: "Im Browser erledigen" ([[browser-aufgabe]], tool "task" here, a browse intent with
+   write on the server): Mara may fill in forms on websites the person allows, and the person
+   confirms every submit in the browser card. */
 (function () {
   'use strict';
 
@@ -20,9 +23,9 @@
   if (!btn || !input || !field || !frame) return;
 
   // 0.7.38: [[deep-research]], and [[deep-research-edit:ID]] for a change to plan ID.
-  var MARK_RE = /^\s*\[\[(bild(?::gross)?(?::[124])?(?::(?:edit|edit-kreativ|real|kreativ|disclose|edit-disclose))?|websuche|recherche|deep-research(?:-edit:\d{1,18})?)\]\]\s*/;
-  var MARKS = { image: '[[bild]]', imageLarge: '[[bild:gross]]', web: '[[websuche]]', browse: '[[recherche]]', deep: '[[deep-research]]' };
-  var LABEL = { image: 'Bild erstellen', web: 'Websuche', browse: 'Recherche', deep: 'Deep Research' };
+  var MARK_RE = /^\s*\[\[(bild(?::gross)?(?::[124])?(?::(?:edit|edit-kreativ|real|kreativ|disclose|edit-disclose))?|websuche|recherche|browser-aufgabe|deep-research(?:-edit:\d{1,18})?)\]\]\s*/;
+  var MARKS = { image: '[[bild]]', imageLarge: '[[bild:gross]]', web: '[[websuche]]', browse: '[[recherche]]', task: '[[browser-aufgabe]]', deep: '[[deep-research]]' };
+  var LABEL = { image: 'Bild erstellen', web: 'Websuche', browse: 'Recherche', task: 'Im Browser erledigen', deep: 'Deep Research' };
   var DEFAULT_ACCEPT = input.getAttribute('accept') || '';
   var ICONS = {
     photo: '<rect x="3.5" y="4.5" width="17" height="15" rx="1"/><circle cx="9" cy="10" r="1.8"/><path d="M4 18l5.5-5.5 4 4 2.5-2.5 4.5 4.5"/>',
@@ -31,6 +34,7 @@
     image: '<path d="M12 3l1.8 4.6L18.5 9l-4.7 1.5L12 15l-1.8-4.5L5.5 9l4.7-1.4z"/><path d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/>',
     web: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.6 5.2 3.6 8.5s-1 6.1-3.6 8.5c-2.6-2.4-3.6-5.2-3.6-8.5s1-6.1 3.6-8.5z"/>',
     browse: '<rect x="3.5" y="4.5" width="17" height="15"/><path d="M3.5 8.5h17"/><circle cx="11" cy="14" r="2.6"/><path d="M13 16l2.6 2.6"/>',
+    task: '<rect x="3.5" y="4.5" width="17" height="15"/><path d="M3.5 8.5h17"/><path d="M8 15.5l2.3 2.3L16 12"/>',
     deep: '<path d="M4 16l7.5-7.5 2.5 2.5L6.5 18.5z"/><path d="M11.5 8.5l2-2 3.5 3.5-2 2"/><path d="M17 6l2-2M9 20h7M12.5 15.5V20"/>',
     plug: '<path d="M9 3.5v4M15 3.5v4"/><path d="M6.5 7.5h11v3a5.5 5.5 0 0 1-11 0z"/><path d="M12 16v4.5"/>',
     book: '<path d="M12 6.5C10 4.8 7 4.5 3.5 5v14c3.5-.5 6.5-.2 8.5 1.5 2-1.7 5-2 8.5-1.5V5C17 4.5 14 4.8 12 6.5zM12 6.5v14"/>',
@@ -69,7 +73,8 @@
     }
     var intent = m[1] === 'bild' ? { tool: 'image', size: 'normal' }
       : m[1] === 'bild:gross' ? { tool: 'image', size: 'large' }
-      : m[1] === 'websuche' ? { tool: 'web', size: 'normal' } : { tool: 'browse', size: 'normal' };
+      : m[1] === 'websuche' ? { tool: 'web', size: 'normal' }
+      : m[1] === 'browser-aufgabe' ? { tool: 'task', size: 'normal' } : { tool: 'browse', size: 'normal' };
     if (m[1].indexOf('bild') === 0) {
       intent = { tool: 'image', size: m[1].indexOf(':gross') !== -1 ? 'large' : 'normal' };
       var countMatch = /:([124])(?=:|$)/.exec(m[1]);
@@ -243,7 +248,9 @@
   }
 
   function build() {
-    var image = toolState('image'), web = toolState('web'), browse = toolState('browse'), deep = toolState('deep');
+    var image = toolState('image'), web = toolState('web'), browse = toolState('browse'), task = toolState('task'), deep = toolState('deep');
+    // An older server does not know the browser task: offered only where the server names it.
+    if (tools && tools.tools && !tools.tools.task) task = { on: false, why: 'Auf diesem Server noch nicht eingerichtet' };
     var attach = [
       { id: 'photos', icon: 'photo', label: 'Fotos', detail: 'Bilder aus deiner Galerie', disabled: !filesAvailable,
         run: function () { pick('image/*', null); } }
@@ -264,6 +271,9 @@
         disabled: !web.on, run: function () { choose('web'); } },
       { id: 'browse', tool: 'browse', icon: 'browse', label: 'Recherche', detail: browse.on ? 'Deine CoreAI liest selbst Webseiten' : browse.why,
         disabled: !browse.on, run: function () { choose('browse'); } },
+      { id: 'task', tool: 'task', icon: 'task', label: 'Im Browser erledigen',
+        detail: task.on ? 'Füllt Formulare aus, du bestätigst jedes Absenden' : task.why,
+        disabled: !task.on, run: function () { choose('task'); } },
       { id: 'deep', tool: 'deep', icon: 'deep', label: 'Deep Research', detail: deep.on ? 'Ein Bericht aus vielen Quellen, mit Plan vorab' : deep.why,
         disabled: !deep.on, run: function () { choose('deep'); } }
     ];
