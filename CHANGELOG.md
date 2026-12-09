@@ -1,5 +1,13 @@
 # CoreAI: TCI Interface
 
+## 0.8.95 - Image profile self-test independent of the server's license acceptance, English terminal lines
+
+- The Compose preflight failed on a server where the owner had accepted the FLUX.2-klein 9B license ("Image profile self-test: ... assert not svc.quality_license_accepted()"). scripts/pgen-selftest.py read the installation's own receipt (var/cache/generator-license.json), so an accepted license made the test fail although the image service was correct. The license checks now run against their own copy of the license text and their own receipt in the test's temporary folder; the installation's receipt is never read or written.
+- The test now also covers the receipt itself: an acceptance of exactly this license text counts; a receipt for another license text, "accepted" not true, a broken receipt and a linked receipt do not; installing the 9B weights writes no receipt. Nothing in tools/image/image_service.py changed.
+- English terminal output, as the installer and preflight rule requires: the health check ("CoreAI: TCI Interface health check responds on loopback port 9080."), the private endpoints ("Private CoreAI: TCI Interface endpoint routed correctly: profile.php"), the Core ("Dedicated Ollama model available: ..." and "CoreAI: TCI Interface Ollama model missing: ...") and "Browser live test:" in scripts/preflight.sh, "Browser live test:" and "Time self-test:" in both preflights, the headings of scripts/ollama-parallel-report.sh (Time, Memory, GPU and VRAM, Ollama service variables, Loaded and Installed Ollama models, CoreUI model, Note) and five warnings of scripts/lib/host-swap.sh (unsafe paths, the size and swappiness ranges, the free reserve).
+- scripts/terminal-language-selftest.py knows the German words of these lines now, so they cannot come back unnoticed; it found the swap, time and report lines.
+- Tests: scripts/pgen-selftest.py passes; mutation checks (the test reading the installation's receipt, the image service accepting a linked receipt, a truthy "accepted" or any license text) fail it. scripts/terminal-language-selftest.py and tests/host-swap-selftest.sh pass. No assertion was removed. No migration, installer, Modelfile or Ollama change.
+
 ## 0.8.94 - Permission before Mara's browser changes things on a website (prepared)
 
 - Part 1 of the browser plan (issue #25): the server side for browser tasks that change something on a website. It is prepared and not yet reachable: no task sets the new write scope of a browser job yet, so today's Research runs work as before and the browser worker keeps its existing guarded rules. Part 2 (the actions in the worker and the choice in the composer) and Part 3 (the acceptance cases) follow.

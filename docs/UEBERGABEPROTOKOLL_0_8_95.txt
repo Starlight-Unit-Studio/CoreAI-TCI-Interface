@@ -1,0 +1,14 @@
+COREAI: TCI INTERFACE // IMAGE PROFILE SELF-TEST INDEPENDENT OF THE LICENSE ACCEPTANCE, ENGLISH TERMINAL LINES // 09.12.2026
+Source version: 0.8.95; base main: 0.8.94 (1e4071fd, PR #469).
+Main chronology: #465 = 0.8.90, #466 = 0.8.91, #467 = 0.8.92, #468 = 0.8.93, #469 = 0.8.94.
+
+Operator report 09.12.2026: the Compose preflight on the server ended with "Preflight failed: 1 issue(s)", the image profile self-test (scripts/pgen-selftest.py line 258, assert not svc.quality_license_accepted()). Cause: the owner accepted the 9B license on that server; Service.quality_license_accepted() reads ROOT/var/cache/generator-license.json, and the test used the installation's ROOT. Not an image service fault.
+
+Fix (test only): the license block of scripts/pgen-selftest.py sets worker.ROOT to tmp/licence-root (a copy of licenses/FLUX-NON-COMMERCIAL-v2.1.txt, no receipt) and restores it in finally. Added: receipt for this text counts; other sha, accepted 'yes' or false, broken JSON and a symlinked receipt do not; install_quality() writes no receipt. tools/image/image_service.py unchanged. A real receipt was not written anywhere for the check (the reproduction runs inside the test's own folder).
+
+English terminal lines (TERMINAL OUTPUT LANGUAGE rule): scripts/preflight.sh health check, private endpoint routing, dedicated Ollama model, model missing, Browser live test; both preflights Time self-test (and Browser live test in Native); scripts/ollama-parallel-report.sh headings; scripts/lib/host-swap.sh five warnings. scripts/terminal-language-selftest.py: added words antwortet, geroutet, korrekt, Privater, Getrennte*, Livetest, Modell(e), Selbsttest*, Parallelbericht, Zeit, Arbeitsspeicher, und, Dienstvariablen, ist, Geladene, Installierte, Hinweis, Unsicherer, Einrichtung, uebersprungen, muss, zwischen, Mindestens, erforderlich.
+
+Not changed (outside the preflight's own output): German summaries inside some selftests (account-security, personalization-page, pets, project-env-worker, project-procs-worker); the preflights print their own English label for them.
+
+Next: issue #25 part 2 (the worker uses the write gate of 0.8.94, the choice in the composer).
+Tests and gates: see the PR. No assertion removed. No migration, installer, Modelfile or Ollama change. Full host preflight pending.

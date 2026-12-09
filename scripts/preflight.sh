@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.94: permission before Mara's browser changes things on a website (prepared, not yet reachable).
+# CoreAI: TCI Interface 0.8.95: image profile self-test independent of the server's license acceptance, English terminal lines.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -1469,7 +1469,7 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
   if time_test="$(compose exec -T php php scripts/message-time-selftest.php 2>&1)"; then
     ok '0.6.29: time zones in chat (messages, list, UTC database and local time) verified.'
   else
-    fail "Zeit-self-test: ${time_test:-Unknown error}"
+    fail "Time self-test: ${time_test:-Unknown error}"
   fi
 
   live_test=''
@@ -2394,7 +2394,7 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     if browse_live="$(compose exec -T -e COREAI_BROWSE_LIVE=1 browse python3 scripts/browse-worker-selftest.py 2>&1)"; then
       ok 'Browser (real Chromium run): filled form, thinking screenshots, blocked login/contact and blocked local network.'
     else
-      fail "Browser-Livetest: ${browse_live:-Unknown error}"
+      fail "Browser live test: ${browse_live:-Unknown error}"
     fi
     browse_handoff_live=''
     if browse_handoff_live="$(compose exec -T -e COREAI_BROWSE_LIVE=1 browse python3 scripts/browse-handoff-selftest.py 2>&1)"; then
@@ -3537,7 +3537,7 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
 fi
 
 if curl -fsS --max-time 10 "http://127.0.0.1:${COREUI_HTTP_PORT}/api/health.php" >/dev/null 2>&1; then
-  ok "CoreAI: TCI Interface-Healthcheck antwortet auf Loopback-Port ${COREUI_HTTP_PORT}."
+  ok "CoreAI: TCI Interface health check responds on loopback port ${COREUI_HTTP_PORT}."
 else
   fail "CoreAI: TCI Interface health check is not responding on port ${COREUI_HTTP_PORT}."
 fi
@@ -3570,7 +3570,7 @@ for private_route in profile knowledge profile_media account_security account_ex
   route_status="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' \
     "http://127.0.0.1:${COREUI_HTTP_PORT}/api/${private_route}.php" 2>/dev/null || true)"
   if [[ "$route_status" == '401' ]]; then
-    ok "Privater CoreAI: TCI Interface endpoint korrekt geroutet: ${private_route}.php"
+    ok "Private CoreAI: TCI Interface endpoint routed correctly: ${private_route}.php"
   else
     fail "CoreAI: TCI Interface endpoint ${private_route}.php is routed incorrectly (HTTP ${route_status:-000})."
   fi
@@ -3578,7 +3578,7 @@ done
 
 if command -v ollama >/dev/null 2>&1 \
     && ollama show "${COREUI_MODEL_NAME}" >/dev/null 2>&1; then
-  ok "Getrenntes Ollama model available: ${COREUI_MODEL_NAME}"
+  ok "Dedicated Ollama model available: ${COREUI_MODEL_NAME}"
   model_audit=''
   if model_audit="$(compose exec -T php php scripts/model-live-audit.php "${COREUI_MODEL_NAME}" 2>&1)"; then
     ok 'Installed Ollama model configuration audit passed.'
@@ -3586,7 +3586,7 @@ if command -v ollama >/dev/null 2>&1 \
     fail "${model_audit:-Ollama Modelfile could not be verified.}"
   fi
 else
-  fail "CoreAI: TCI Interface-Ollama-Modell missing: ${COREUI_MODEL_NAME}"
+  fail "CoreAI: TCI Interface Ollama model missing: ${COREUI_MODEL_NAME}"
 fi
 
 generator_audit=''

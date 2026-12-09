@@ -38,7 +38,11 @@ GERMAN = re.compile(
     r"|gesichert|aufbewahrt|geoeffnet|geschuetzt|Bestaetigung\w*"
     r"|Dateisystem|Schreibpfad|Abbruch|Deinstallation|Zusaetzliche"
     r"|Konto|Dateien?|Projektdateien|Datenbankmigrationen|aktuell|Wende"
-    r"|Vorschau|Lebensdauer|Gespr[aä]ch|Sitzung|Geprueft|Erfolgreich)\b",
+    r"|Vorschau|Lebensdauer|Gespr[aä]ch|Sitzung|Geprueft|Erfolgreich"
+    # 0.8.95: words of lines that reached an operator's preflight in German.
+    r"|antwortet|geroutet|korrekt|Privater|Getrennte\w*|Livetest|Modelle?|Selbsttest\w*"
+    r"|Parallelbericht|Zeit|Arbeitsspeicher|und|Dienstvariablen|ist|Geladene|Installierte|Hinweis"
+    r"|Unsicherer|Einrichtung|uebersprungen|muss|zwischen|Mindestens|erforderlich)\b",
     re.IGNORECASE,
 )
 failures: list[str] = []
