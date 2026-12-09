@@ -383,14 +383,47 @@ def _on_signal(signum, frame):
     print("[worker] Signal %s - beende nach dem aktuellen Job" % signum, flush=True)
 
 
+def env_orphans_cli(cfg, queue):
+    """0.8.98 (#457): the reviewed clean-up of environments whose workspace was deleted before erasure
+    requests existed. Without --env-orphans-queue nothing changes. English, as all operator output."""
+    conn = db_connect(cfg)
+    if not ember_project_env.erasure_ready(conn):
+        print("Environment erasure is not available: database migration 067 is missing. Run the update first.")
+        return 2
+    ids, total = ember_project_env.orphans(conn, work_base(cfg))
+    if ids is None:
+        print("Docker did not answer; leftover containers cannot be checked. Nothing was changed.")
+        return 2
+    for pid in ids:
+        print("leftover environment of a deleted workspace: %s" % pid)
+    print("Leftover environments of deleted workspaces: %d (workspaces in the database: %d)." % (len(ids), total))
+    if not queue:
+        if ids:
+            print("Nothing was changed. After review, queue them with --env-orphans-queue; the worker removes them.")
+        return 0
+    if ids and total == 0:
+        print("The database holds no workspace at all; refusing to queue anything (wrong database?). Nothing was changed.")
+        return 2
+    queued = ember_project_env.queue_orphans(conn, ids)
+    print("Queued for erasure: %d. The running worker removes them and keeps any it cannot remove for a later attempt." % queued)
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description="Ember Python-Worker")
     ap.add_argument("--config", default=DEFAULT_CONFIG, help="Pfad zu config.local.php")
     ap.add_argument("--once", action="store_true", help="genau einen Job abarbeiten")
     ap.add_argument("--poll", type=float, default=2.0, help="Pollintervall in Sekunden")
+    # 0.8.98 (#457): environments left over from workspaces deleted before this version, for review.
+    ap.add_argument("--env-orphans", action="store_true",
+                    help="list leftover environments of deleted workspaces and exit (changes nothing)")
+    ap.add_argument("--env-orphans-queue", action="store_true",
+                    help="queue the listed leftovers for erasure by the running worker and exit")
     args = ap.parse_args()
 
     cfg = parse_php_config(args.config)
+    if args.env_orphans or args.env_orphans_queue:
+        return env_orphans_cli(cfg, args.env_orphans_queue)
     signal.signal(signal.SIGTERM, _on_signal)
     signal.signal(signal.SIGINT, _on_signal)
 
@@ -418,6 +451,11 @@ def main():
     elif not args.once:
         print("[worker] Dauerhafte Arbeitsumgebungen aus (abgeschaltet oder Migration 059 fehlt).", flush=True)
     envs_tended = 0.0
+    # 0.8.98 (#457): erasure requests of deleted workspaces are carried out even with the environments
+    # switched off: what they left from an earlier time is still removed.
+    erasures_ready = (not args.once) and ember_project_env.erasure_ready(conn)
+    if not args.once and not erasures_ready:
+        print("[worker] Environment erasure off (database migration 067 missing).", flush=True)
 
     # 0.7.78 (P10 C): processes run in a thread of their own with their own connection, so a
     # long Python job does not hold up their output, input or preview requests.
@@ -432,12 +470,18 @@ def main():
         print("[worker] Projektprozesse aus (Migration 048 fehlt).", flush=True)
 
     while not _STOP:
-        if envs_ready and time.monotonic() - envs_tended >= 30:
+        if (envs_ready or erasures_ready) and time.monotonic() - envs_tended >= 30:
             envs_tended = time.monotonic()
-            try:
-                ember_project_env.tend(conn, cfg, work_base(cfg), log=lambda m: print("[worker] " + m, flush=True))
-            except Exception as exc:
-                print("[worker] Arbeitsumgebungen nicht gepflegt: %s" % exc, flush=True)
+            if erasures_ready:
+                try:
+                    ember_project_env.process_erasures(conn, work_base(cfg), log=lambda m: print("[worker] " + m, flush=True))
+                except Exception as exc:
+                    print("[worker] Environment erasure not carried out: %s" % type(exc).__name__, flush=True)
+            if envs_ready:
+                try:
+                    ember_project_env.tend(conn, cfg, work_base(cfg), log=lambda m: print("[worker] " + m, flush=True))
+                except Exception as exc:
+                    print("[worker] Arbeitsumgebungen nicht gepflegt: %s" % exc, flush=True)
         try:
             job = claim_next_job(conn)
         except Exception as exc:

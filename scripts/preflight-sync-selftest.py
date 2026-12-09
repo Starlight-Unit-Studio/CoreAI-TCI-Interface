@@ -86,7 +86,12 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     "scripts/browse-write-ui-selftest.cjs",
     "scripts/browse-task-selftest.py",
     "scripts/browse-acceptance-selftest.py",
+    # 0.8.98 (#457): erasure of a deleted workspace's environment (PHP handoff and worker).
+    "scripts/env-erasure-selftest.php",
+    "scripts/env-erasure-worker-selftest.py",
 )
+# Run by the offline CI job as well (no database, no Docker image there).
+CI_ERASURE_TESTS = ("php scripts/env-erasure-selftest.php", "python3 scripts/env-erasure-worker-selftest.py")
 RULE_FILES = ("AGENTS.md", "CLAUDE.md", "docs/VERSIONING_POLICY.md")
 
 
@@ -148,6 +153,9 @@ def verify_ci(root: Path) -> list[str]:
     package_test = "scripts/preflight-package-selftest.py"
     if not (root / package_test).is_file() or not re.search(r"(?m)^\s+python3 " + re.escape(package_test) + r"\s*$", ci):
         failures.append("CI: packaged preflight regression is not executed")
+    for line in CI_ERASURE_TESTS:
+        if not re.search(r"(?m)^\s+" + re.escape(line) + r"\s*$", ci):
+            failures.append(f"CI: environment erasure regression is not executed: {line}")
     deployment_test = "scripts/content-origin-deployment-selftest.py"
     if not (root / deployment_test).is_file() or not re.search(r"(?m)^\s+python3 " + re.escape(deployment_test) + r" coreai-origin-php-test\s*$", ci):
         failures.append("CI: content origin deployment regression is not executed")

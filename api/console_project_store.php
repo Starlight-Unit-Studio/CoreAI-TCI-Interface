@@ -53,6 +53,38 @@ function coreui_chat_workspace_ensure(PDO $pdo,int $uid,string $sessionId): arra
   if ($id==='') throw new RuntimeException('chat_workspace_unavailable');
   return ['project_id'=>$id,'kind'=>'chat'];
 }
+/**
+ * 0.8.98 (#457): the lasting work environment of a workspace (tools/ember_project_env.py) keeps a
+ * container and a folder outside the database. Deleting the workspace removes its rows by ON DELETE
+ * CASCADE; this request (migration 067, no foreign key) tells the worker to remove container and folder
+ * as well. Written in the deleting transaction, so the worker only sees it once the deletion is final;
+ * the worker checks again that the workspace is gone and drops the request otherwise. Nothing is
+ * removed on disk here. Returns how many workspace ids were requested.
+ */
+function coreui_env_erasure_ready(PDO $pdo): bool {
+  try { $pdo->query('SELECT project_id, reason, attempts, next_attempt_at, last_error FROM stu_console_env_erasures LIMIT 0'); return true; }
+  catch (Throwable $e) { return false; }
+}
+function coreui_env_erasure_request(PDO $pdo, array $projectIds, string $reason): int {
+  if (!in_array($reason, ['project', 'chat', 'account'], true)) throw new InvalidArgumentException('invalid_erasure_reason');
+  $ids = [];
+  foreach ($projectIds as $value) {
+    $id = coreui_project_id($value);
+    if ($id !== '') $ids[$id] = true;
+  }
+  if ($ids === []) return 0;
+  if (!coreui_env_erasure_ready($pdo)) {
+    if (function_exists('stu__log_error')) stu__log_error(['type' => 'env_erasure_migration_missing', 'count' => count($ids)]);
+    return 0;
+  }
+  $sql = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
+    ? 'INSERT OR IGNORE INTO stu_console_env_erasures (project_id, reason) VALUES (?, ?)'
+    : 'INSERT INTO stu_console_env_erasures (project_id, reason) VALUES (?, ?) ON DUPLICATE KEY UPDATE project_id=project_id';
+  $st = $pdo->prepare($sql);
+  foreach (array_keys($ids) as $id) $st->execute([$id, $reason]);
+  return count($ids);
+}
+
 function coreui_project_require_managed(PDO $pdo,int $uid,string $projectId): array {
   $p=coreui_project_require($pdo,$uid,$projectId);
   if (coreui_chat_workspace_ready($pdo)) {
@@ -160,8 +192,19 @@ function coreui_project_delete(PDO $pdo, int $uid, string $projectId): array {
   }
   // 0.7.69 (P09): the project's files and their history go with it.
   if (function_exists('coreui_pfiles_purge')) coreui_pfiles_purge($pdo,$uid,$projectId);
-  $del=$pdo->prepare('DELETE FROM stu_console_projects WHERE id=? AND user_id=?');
-  $del->execute([$projectId,$uid]);
+  // 0.8.98 (#457): the request to remove the lasting environment and the deletion commit together, so
+  // the worker never sees the request while the project still exists.
+  $own=!$pdo->inTransaction();
+  if ($own) $pdo->beginTransaction();
+  try {
+    coreui_env_erasure_request($pdo,[$projectId],'project');
+    $del=$pdo->prepare('DELETE FROM stu_console_projects WHERE id=? AND user_id=?');
+    $del->execute([$projectId,$uid]);
+    if ($own) $pdo->commit();
+  } catch (Throwable $e) {
+    if ($own && $pdo->inTransaction()) $pdo->rollBack();
+    throw $e;
+  }
   return ['deleted'=>($del->rowCount()===1),'chats_kept'=>(int)$st->rowCount()];
 }
 

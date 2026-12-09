@@ -1964,6 +1964,7 @@
     'Abgebrochen.': 'Cancelled.',
     'Die Arbeitsumgebung ist voll. Setze sie zurück, dann startet der nächste Befehl eine neue.': 'The environment is full. Reset it, then the next command starts a new one.',
     'Die Arbeitsumgebung ließ sich nicht starten.': 'The environment could not be started.',
+    'Die alte Arbeitsumgebung ließ sich nicht vollständig entfernen. Versuche es gleich noch einmal.': 'The old environment could not be removed completely. Please try again in a moment.',
     'Ein Link oder Ordner im Arbeitsordner steht einer gespeicherten Datei im Weg.': 'A link or folder in the working folder is in the way of a saved file.',
     'wird beim ersten Befehl angelegt': 'created with the first command',
     'aktiv': 'active',

@@ -170,6 +170,9 @@ class Cur(object):
             self.row = self.db.users.get(args[0])
         elif sql.startswith("INSERT INTO stu_console_project_envs"):
             self.db.env[args[0]] = {"project_id": args[0], "user_id": args[1], "mode": args[2], "state": "active", "size_bytes": 0}
+        elif sql.startswith("SELECT 1 AS one FROM stu_console_projects WHERE id="):
+            # 0.8.98: the workspace still exists unless the test deleted it.
+            self.row = None if args[0] in getattr(self.db, "gone", ()) else {"one": 1}
 
     def fetchone(self):
         return self.row
@@ -298,13 +301,13 @@ tconn = TendConn([row(P["c"], reset_requested_at="2026-12-02 10:00:00"), row(P["
                   row(P["g"], state="paused", last_used=now - 8 * 86400), row(P["h"], mode="root", permission_level=None)],
                  [P["f"]], now)
 gone, stopped = [], []
-real_stop = env.stop_container
-env.remove_env = lambda base, pid: gone.append(pid) or True
+real_stop, real_erase = env.stop_container, env.erase_env
+env.erase_env = lambda base, pid: gone.append(pid) or (True, "")
 env.stop_container = lambda pid, grace=5: stopped.append(pid) or True
 try:
     done = env.tend(tconn, {}, "/nonexistent", log=lambda line: None)
 finally:
-    env.remove_env, env.stop_container = real_remove, real_stop
+    env.erase_env, env.stop_container = real_erase, real_stop
 check(done == [(P["c"], "reset"), (P["d"], "pause"), (P["e"], "reset"), (P["g"], "delete")], "tend: " + repr(done))
 check(gone == [P["c"], P["e"], P["g"]] and tconn.deleted == gone and stopped == [P["d"]] and tconn.paused == [P["d"]],
       "tend resets, removes and pauses; a busy workspace and an unknown account wait")
@@ -312,12 +315,12 @@ check(gone == [P["c"], P["e"], P["g"]] and tconn.deleted == gone and stopped == 
 tconn = TendConn([row(P["c"], last_used=now - 31 * 60), row(P["d"], last_used=now - 31 * 60)], [], now)
 tconn.busy_later = [P["c"]]
 gone, stopped = [], []
-env.remove_env = lambda base, pid: gone.append(pid) or True
+env.erase_env = lambda base, pid: gone.append(pid) or (True, "")
 env.stop_container = lambda pid, grace=5: stopped.append(pid) or True
 try:
     done = env.tend(tconn, {}, "/nonexistent", log=lambda line: None)
 finally:
-    env.remove_env, env.stop_container = real_remove, real_stop
+    env.erase_env, env.stop_container = real_erase, real_stop
 check(done == [(P["d"], "pause")] and stopped == [P["d"]] and tconn.paused == [P["d"]],
       "tend checks again under the lock: a workspace that became busy is not paused: " + repr(done))
 

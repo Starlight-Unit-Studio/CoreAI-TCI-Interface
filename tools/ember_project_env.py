@@ -24,18 +24,27 @@ workspace of an ordinary chat) has one container that keeps running while it is 
   process limits) stay.
 
 The host folders live under <work base>/envs/<project id>/ (root only); only work/ and home/ are mounted.
+
+0.8.98 (issue #457): deleting a project, a chat or an account removes the environment's row by ON DELETE
+CASCADE. The deletion also writes a request into stu_console_env_erasures (migration 067, no foreign key);
+process_erasures() removes the container and the folder of every workspace that no longer exists, checks
+that both are gone and keeps the request with its error and a later attempt when they are not. A removal
+is never reported as done while a container or a file is left.
 """
 
 import json
 import os
 import shutil
 import subprocess
+import sys
 import threading
 import time
 
 from ember_project_runs import safe_relpath, safe_remove, safe_write
 
 ENV_TABLE = "stu_console_project_envs"
+ERASE_TABLE = "stu_console_env_erasures"
+ERASE_REASONS = ("project", "chat", "account", "orphan")
 HOME = "/home/sandbox"
 NAME_PREFIX = "ember-env-"
 PATH = ("/home/sandbox/.local/bin:/home/sandbox/.npm-global/bin:/work/node_modules/.bin:/work/.venv/bin:"
@@ -43,6 +52,7 @@ PATH = ("/home/sandbox/.local/bin:/home/sandbox/.npm-global/bin:/work/node_modul
 ROOT_CAPS = ("CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "SETGID", "SETUID", "NET_BIND_SERVICE")
 _LOCKS = {}
 _LOCKS_GUARD = threading.Lock()
+_REMOVE_RETRY = {}  # project id => monotonic time before which tend() does not try a failed removal again
 
 
 # ----------------------------------------------------------------------------- pure helpers
@@ -176,6 +186,15 @@ def lifecycle_action(row, busy, now, cfg):
     if row.get("state") == "active" and idle >= s["pause_s"]:
         return "pause"
     return None
+
+
+def erase_backoff(attempts):
+    """Seconds until the next attempt after a failed erasure (pure): 1, 2, 4 ... minutes, at most 1 hour."""
+    try:
+        attempts = max(0, int(attempts))
+    except (TypeError, ValueError):
+        attempts = 0
+    return min(3600, 60 * 2 ** min(attempts, 6))
 
 
 def sync_plan(manifest, files):
@@ -331,11 +350,80 @@ def stop_container(project_id, grace=5):
     return done.returncode == 0 or b"No such container" in done.stderr
 
 
+def env_containers(project_id):
+    """Ids of every container of this environment, running or not: by its name and by its label.
+    None when docker does not answer (FileNotFoundError without docker)."""
+    pid = valid_project_id(project_id)
+    if pid is None:
+        raise ValueError("bad_project")
+    found = set()
+    for flt in ("name=^/?%s$" % container_name(pid), "label=coreai.env=%s" % pid):
+        done = _docker(["docker", "ps", "-a", "-q", "--no-trunc", "--filter", flt], timeout=30)
+        if done.returncode != 0:
+            return None
+        found.update(line.strip() for line in done.stdout.decode("ascii", "ignore").split() if line.strip())
+    return sorted(found)
+
+
+def _rmtree(path):
+    """rmtree that never follows links (Python's fd-based version) and reports what it could not remove."""
+    failed = []
+
+    def note(_func, failed_path, _info):
+        failed.append(failed_path)
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=note)
+    else:  # pragma: no cover - older Python
+        shutil.rmtree(path, onerror=note)
+    return failed
+
+
+def remove_tree(base, project_id):
+    """The environment's folder <base>/envs/<id>/ gone; (True, "") or (False, reason). Only that one folder
+    directly inside the envs folder: a link in its place is removed as a link, its target is never touched;
+    links inside are removed, never followed."""
+    pid = valid_project_id(project_id)
+    if pid is None:
+        return False, "bad_project"
+    envs = os.path.join(base, "envs")
+    root = env_paths(base, pid)["root"]
+    if not os.path.lexists(root):
+        return True, ""
+    if os.path.islink(envs) or not os.path.isdir(envs) or os.path.dirname(root) != envs:
+        return False, "unsafe_path"
+    try:
+        if os.path.islink(root) or not os.path.isdir(root):
+            os.unlink(root)
+        else:
+            _rmtree(root)
+    except OSError:
+        pass
+    return (False, "files_left") if os.path.lexists(root) else (True, "")
+
+
+def erase_env(base, project_id):
+    """Container and folder of one environment gone, and checked: (True, "") or (False, reason) with
+    reason docker_missing, docker_unavailable, container_left, files_left, unsafe_path or bad_project.
+    The folder is only removed once no container of the environment is left (it may still write there)."""
+    pid = valid_project_id(project_id)
+    if pid is None:
+        return False, "bad_project"
+    try:
+        for cid in env_containers(pid) or []:
+            _docker(["docker", "rm", "-f", cid], timeout=60)
+        left = env_containers(pid)
+    except FileNotFoundError:
+        return False, "docker_missing"
+    if left is None:
+        return False, "docker_unavailable"
+    if left:
+        return False, "container_left"
+    return remove_tree(base, pid)
+
+
 def remove_env(base, project_id):
-    """Container and folders gone (rmtree does not follow links)."""
-    done = _docker(["docker", "rm", "-f", container_name(project_id)], timeout=60)
-    ok = done.returncode == 0 or b"No such container" in done.stderr
-    shutil.rmtree(env_paths(base, project_id)["root"], ignore_errors=True)
+    """Container and folders gone, checked (see erase_env). True only when nothing is left."""
+    ok, _reason = erase_env(base, project_id)
     return ok
 
 
@@ -425,8 +513,13 @@ def prepare(conn, cfg, base, project_id, user_id, load_meta, load_content, calle
     wanted = account_mode(conn, user_id)
     paths = env_paths(base, pid)
     with project_lock(pid):
+        # 0.8.98 (#457): a workspace deleted meanwhile gets no new container or folder. Its erasure runs
+        # under this lock too, so it either comes after this check or this check sees the deletion.
+        if not project_exists(conn, pid):
+            raise ValueError("project_gone")
         if row is not None and (row.get("reset_requested_at") or row.get("mode") != wanted) and not others_active(conn, pid, caller):
-            remove_env(base, pid)
+            if not remove_env(base, pid):
+                raise RuntimeError("env_reset_failed")
             with conn.cursor() as cur:
                 cur.execute("DELETE FROM %s WHERE project_id=%%s" % ENV_TABLE, (pid,))
             row = None
@@ -498,7 +591,17 @@ def tend(conn, cfg, base, log=print):
             if pid in busy_projects(conn):
                 continue
             if action in ("reset", "delete"):
-                remove_env(base, pid)
+                # 0.8.98 (#457): the row goes only when container and folder are gone; otherwise it stays
+                # and the removal is tried again after a pause (the log says what was left, never contents).
+                if time.monotonic() < _REMOVE_RETRY.get(pid, 0):
+                    continue
+                ok, why = erase_env(base, pid)
+                if not ok:
+                    _REMOVE_RETRY[pid] = time.monotonic() + 300
+                    log("[env %s] %s failed: %s, next attempt in 5 minutes" % (pid[:8], action, why))
+                    done.append((pid, action + "_failed"))
+                    continue
+                _REMOVE_RETRY.pop(pid, None)
                 with conn.cursor() as cur:
                     cur.execute("DELETE FROM %s WHERE project_id=%%s" % ENV_TABLE, (pid,))
             elif action == "pause":
@@ -509,3 +612,119 @@ def tend(conn, cfg, base, log=print):
         log("[env %s] %s" % (pid[:8], action))
         done.append((pid, action))
     return done
+
+
+# ----------------------------------------------------------------------------- erasure (0.8.98, #457)
+
+def project_exists(conn, project_id):
+    """True while the workspace (a project or a chat's hidden workspace) has its row."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT 1 AS one FROM stu_console_projects WHERE id=%s LIMIT 1", (project_id,))
+        return cur.fetchone() is not None
+
+
+def erasure_ready(conn):
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT project_id, reason, attempts, next_attempt_at, last_error FROM %s LIMIT 0" % ERASE_TABLE)
+        return True
+    except Exception:
+        return False
+
+
+def process_erasures(conn, base, log=print, limit=10):
+    """Carry out the due erasure requests. A request whose workspace still exists (its deletion was
+    rolled back) is dropped without touching anything. Returns (project id, outcome) with outcome
+    "erased", "kept", "invalid" or "failed:<reason>"."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT project_id, attempts FROM %s WHERE next_attempt_at <= NOW() "
+                    "ORDER BY next_attempt_at, project_id LIMIT %%s" % ERASE_TABLE, (int(limit),))
+        rows = cur.fetchall()
+    done = []
+    for row in rows:
+        raw = str(row["project_id"] or "")
+        pid = valid_project_id(raw)
+        if pid is None:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM %s WHERE project_id=%%s" % ERASE_TABLE, (raw,))
+            log("[env ?] erasure request without a valid workspace id dropped")
+            done.append((raw, "invalid"))
+            continue
+        with project_lock(pid):
+            if project_exists(conn, pid):
+                with conn.cursor() as cur:
+                    cur.execute("DELETE FROM %s WHERE project_id=%%s" % ERASE_TABLE, (pid,))
+                log("[env %s] erasure dropped: the workspace still exists" % pid[:8])
+                done.append((pid, "kept"))
+                continue
+            ok, why = erase_env(base, pid)
+            if ok:
+                with conn.cursor() as cur:
+                    cur.execute("DELETE FROM %s WHERE project_id=%%s" % ERASE_TABLE, (pid,))
+                _REMOVE_RETRY.pop(pid, None)
+                log("[env %s] erased (container and folder gone)" % pid[:8])
+                done.append((pid, "erased"))
+                continue
+            wait = erase_backoff(row.get("attempts"))
+            with conn.cursor() as cur:
+                cur.execute("UPDATE %s SET attempts=attempts+1, last_error=%%s, "
+                            "next_attempt_at=DATE_ADD(NOW(), INTERVAL %%s SECOND) WHERE project_id=%%s" % ERASE_TABLE,
+                            (why[:32], int(wait), pid))
+            log("[env %s] erasure failed: %s, next attempt in %d s" % (pid[:8], why, wait))
+            done.append((pid, "failed:" + why))
+    return done
+
+
+def leftover_ids(base):
+    """Workspace ids that have a folder under <base>/envs/ or a CoreAI environment container (by name or
+    label). Only CoreAI's own envs folder and containers are looked at. None when docker does not answer."""
+    ids = set()
+    envs = os.path.join(base, "envs")
+    if os.path.isdir(envs) and not os.path.islink(envs):
+        ids.update(name for name in os.listdir(envs) if valid_project_id(name))
+    try:
+        names = _docker(["docker", "ps", "-a", "--filter", "name=" + NAME_PREFIX, "--format", "{{.Names}}"], timeout=30)
+        labels = _docker(["docker", "ps", "-a", "--filter", "label=coreai.env", "--format", '{{.Label "coreai.env"}}'], timeout=30)
+    except FileNotFoundError:
+        return sorted(ids)
+    if names.returncode != 0 or labels.returncode != 0:
+        return None
+    for name in names.stdout.decode("ascii", "ignore").split():
+        if name.startswith(NAME_PREFIX) and valid_project_id(name[len(NAME_PREFIX):]):
+            ids.add(name[len(NAME_PREFIX):])
+    ids.update(v for v in labels.stdout.decode("ascii", "ignore").split() if valid_project_id(v))
+    return sorted(ids)
+
+
+def orphans(conn, base):
+    """Environments left over from workspaces that no longer exist and that no request covers yet, for an
+    operator's review. Returns (ids, projects_in_database); ids is None when docker does not answer."""
+    ids = leftover_ids(base)
+    with conn.cursor() as cur:
+        cur.execute("SELECT COUNT(*) AS n FROM stu_console_projects")
+        total = int((cur.fetchone() or {}).get("n") or 0)
+    if ids is None:
+        return None, total
+    left = []
+    for pid in ids:
+        if project_exists(conn, pid):
+            continue
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1 AS one FROM %s WHERE project_id=%%s" % ERASE_TABLE, (pid,))
+            if cur.fetchone() is not None:
+                continue
+        left.append(pid)
+    return left, total
+
+
+def queue_orphans(conn, ids):
+    """Requests for reviewed leftovers (reason orphan). The worker checks again that each workspace is gone."""
+    queued = 0
+    for pid in ids:
+        if valid_project_id(pid) is None or project_exists(conn, pid):
+            continue
+        with conn.cursor() as cur:
+            cur.execute("INSERT INTO %s (project_id, reason) VALUES (%%s, 'orphan') "
+                        "ON DUPLICATE KEY UPDATE project_id=project_id" % ERASE_TABLE, (pid,))
+            queued += cur.rowcount == 1
+    return queued

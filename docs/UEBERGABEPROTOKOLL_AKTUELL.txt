@@ -1,3 +1,21 @@
+COREAI: TCI INTERFACE // DELETING A WORKSPACE REMOVES ITS LASTING ENVIRONMENT // 09.12.2026
+Source version: 0.8.98; base main: 0.8.97 (114b418d, PR #472).
+Main chronology: #468 = 0.8.93, #469 = 0.8.94, #470 = 0.8.95, #471 = 0.8.96, #472 = 0.8.97.
+
+Issue #457 (P0): container and folder of a deleted workspace's lasting environment stayed on the server. Lifecycle now:
+1. PHP (inside the deleting transaction): coreui_env_erasure_request() in api/console_project_store.php writes rows into stu_console_env_erasures (migration 067, no FK). Callers: coreui_project_delete (own transaction when the caller has none), coreui_console_session_delete_tx (the chat's hidden workspace, before the session DELETE), coreui_account_delete_tx (projects and env rows of the account, after the account_busy check). Reasons: project, chat, account; orphan only via the reviewed CLI. Without 067: deletion works, stu__log_error type env_erasure_migration_missing with a count.
+2. Worker (tools/ember_py_worker.py main loop, every 30 s between jobs, also with STU_EMBER_ENV_ENABLED off): ember_project_env.process_erasures() takes up to 10 due rows; under project_lock: project still exists -> row dropped ("kept"); else erase_env(): env_containers() by name ^/?ember-env-<id>$ and label coreai.env=<id>, docker rm -f each, list again; only with none left remove_tree() (no link followed, envs folder must not be a link, folder must be gone afterwards). Success -> row deleted. Failure -> attempts+1, last_error (docker_missing, docker_unavailable, container_left, files_left, unsafe_path), next_attempt_at = NOW() + 60 s * 2^attempts, at most 3600 s.
+3. prepare() raises project_gone under the same lock, so no new folder or container for a deleted workspace. A reset that cannot remove the old environment raises env_reset_failed (UI text in js/coreui-project-files.js, English in js/coreui-ui-lang-en.js). tend() keeps the env row of a failed reset or idle deletion and pauses that workspace for 5 minutes (_REMOVE_RETRY, in memory).
+4. Leftovers from before 0.8.98: tools/ember_py_worker.py --env-orphans (lists, changes nothing), --env-orphans-queue (after review; refuses without Docker answer or with an empty projects table). Native: on the host as root; Compose: inside the pyworker container. Both preflights warn with the count.
+
+Tests: scripts/env-erasure-worker-selftest.py (offline with SQLite and a docker stand-in; live part with Docker and ember-py:2), scripts/env-erasure-selftest.php (SQLite; DB part rolled back when api/config.local.php exists or COREUI_SELFTEST_DB=1). Checked here against MariaDB 10.11 with all migrations 001 to 067 (067 applied twice), plus a scratch end-to-end run (real PHP deletions committed, worker module with pymysql and a docker stand-in, restart, retry, orphan CLI). Not run here: the live Docker part (no Docker daemon in this environment). It runs in both preflights on the host.
+
+Registered: both preflights (file list, worker test, PHP test in the database block, migration 067 check, leftover warning), scripts/preflight-sync-selftest.py (REQUIRED_TESTS and the CI check), .github/workflows/preflight-sync-gate.yml (php -l, both tests).
+Open for the operator: run the update (migration 067), then the preflight; if it reports leftovers, review them with --env-orphans and queue them with --env-orphans-queue. Backups and host snapshots are outside this removal.
+Next: file uploads in a "Do it in the browser" task (#25), then #453 and #452; #459 needs an architecture decision.
+Tests and gates: see the PR. No assertion removed. Migration 067 is new (issue #457); no installer, Modelfile or Ollama change. Full host preflight pending.
+
+--- PREVIOUS STATE ---
 COREAI: TCI INTERFACE // DO IT IN THE BROWSER: ACCEPTANCE CASES ON THE WRITE PATH, WITH THE FIXES THEY FOUND // 09.12.2026
 Source version: 0.8.97; base main: 0.8.96 (7fccf41c, PR #471).
 Main chronology: #467 = 0.8.92, #468 = 0.8.93, #469 = 0.8.94, #470 = 0.8.95, #471 = 0.8.96.

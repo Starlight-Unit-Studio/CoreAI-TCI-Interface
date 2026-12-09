@@ -483,6 +483,14 @@ function coreui_console_session_delete_tx(PDO $pdo, int $uid, string $sessionId,
   // (own memories only; rolled back with everything else when the delete fails).
   if ($deleteMemories) $counts['memories_deleted'] = coreui_memory_origin_delete_chat($pdo, $uid, $sessionId);
 
+  // 0.8.98 (#457): the chat's hidden workspace goes with the chat (ON DELETE CASCADE); its lasting
+  // environment (container and folder) is removed by the worker once this transaction is committed.
+  if (coreui_chat_workspace_ready($pdo)) {
+    $stWorkspace = $pdo->prepare('SELECT id FROM stu_console_projects WHERE user_id=? AND workspace_session_id=?');
+    $stWorkspace->execute([$uid, $sessionId]);
+    coreui_env_erasure_request($pdo, $stWorkspace->fetchAll(PDO::FETCH_COLUMN) ?: [], 'chat');
+  }
+
   $stDeleteSession = $pdo->prepare(
     'DELETE FROM stu_console_sessions WHERE id=? AND user_id=? AND archived_at IS NOT NULL LIMIT 1'
   );

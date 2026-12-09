@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.97: Do it in the browser, acceptance cases on the write path with the fixes they found.
+# CoreAI: TCI Interface 0.8.98: deleting a workspace removes its lasting environment (container, then folder, checked).
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -314,6 +314,8 @@ UI_FILES=(
   tools/ember_project_env.py
   scripts/project-env-store-selftest.php
   scripts/project-env-worker-selftest.py
+  scripts/env-erasure-worker-selftest.py
+  scripts/env-erasure-selftest.php
   scripts/project-env-ui-selftest.cjs
   api/model_provider.php
   scripts/external-provider-selftest.php
@@ -397,6 +399,7 @@ UI_FILES=(
   database/migrations/064_task_goals.sql
   database/migrations/065_task_jobs.sql
   database/migrations/066_browse_write.sql
+  database/migrations/067_env_erasures.sql
   api/console_task_journal.php
   scripts/task-journal-selftest.php
   scripts/task-goals-selftest.php
@@ -934,6 +937,16 @@ else
   fail "Lasting work environment worker self-test: ${project_lasting_env_worker_test:-Unknown error}"
 fi
 
+# 0.8.98 (#457): the worker erases the environment (container, then folder) of a deleted workspace, checks
+# that both are gone and keeps a failed request for a later attempt; with Docker and the sandbox image real
+# containers by name and by label.
+env_erasure_worker_test=''
+if env_erasure_worker_test="$(python3 "$PROJECT_ROOT/scripts/env-erasure-worker-selftest.py" 2>&1)"; then
+  ok 'Environment erasure (worker): container before folder, link-safe, failed requests kept and retried, reviewed leftovers.'
+else
+  fail "Environment erasure worker self-test: ${env_erasure_worker_test:-Unknown error}"
+fi
+
 # 0.7.79: the Dockerfile, one tag everywhere and, with Docker, Node.js tests behind the sandbox walls.
 sandbox_image_test=''
 if sandbox_image_test="$(python3 "$PROJECT_ROOT/scripts/sandbox-image-selftest.py" 2>&1)"; then
@@ -1465,6 +1478,15 @@ if command -v php >/dev/null 2>&1; then
     ok 'Delete account: permissions, confirmation, files and complete deletion (with rollback) verified.'
   else
     fail "Account deletion-self-test: ${delete_test:-Unknown error}"
+  fi
+
+  # 0.8.98 (#457): project, chat and account deletions request the erasure of their environments in the same
+  # transaction (on the database, rolled back); PHP itself never touches the disk or docker.
+  env_erasure_test=''
+  if env_erasure_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/env-erasure-selftest.php" 2>&1)"; then
+    ok 'Environment erasure: project, chat and account deletions hand their environments to the worker (with rollback) verified.'
+  else
+    fail "Environment erasure self-test: ${env_erasure_test:-Unknown error}"
   fi
 
   # 0.5.85: settings per account (password, signing out, name and e-mail; on the database rolled back).
@@ -3160,6 +3182,27 @@ if command -v php >/dev/null 2>&1; then
       ok 'Migration 064: owner-scoped task verification goals ready.'
     else
       fail 'Migration 064 missing: registered task goals cannot be verified.'
+    fi
+
+    if php -r "require '$PROJECT_ROOT/api/db.php'; require '$PROJECT_ROOT/api/console_project_store.php'; exit(coreui_env_erasure_ready(stu_pdo()) ? 0 : 1);" >/dev/null 2>&1; then
+      ok 'Migration 067: erasure requests for the environments of deleted workspaces ready.'
+    else
+      fail 'Migration 067 missing: environments of deleted workspaces cannot be erased.'
+    fi
+
+    # 0.8.98 (#457): environments left over from workspaces deleted before this version. Only listed here;
+    # nothing is changed. The operator reviews the list and queues it for the worker.
+    env_orphans_report=''
+    env_orphans_code=0
+    env_orphans_report="$(python3 "$PROJECT_ROOT/tools/ember_py_worker.py" --config "$PROJECT_ROOT/api/config.local.php" --env-orphans 2>&1)" || env_orphans_code=$?
+    if [[ "$env_orphans_code" == 0 && "$env_orphans_report" =~ deleted\ workspaces:\ ([0-9]+)\  ]]; then
+      if [[ "${BASH_REMATCH[1]}" == 0 ]]; then
+        ok 'No leftover environments of deleted workspaces.'
+      else
+        warn "Leftover environments of deleted workspaces: ${BASH_REMATCH[1]} (nothing was changed). Review them with python3 tools/ember_py_worker.py --config api/config.local.php --env-orphans, then queue them with --env-orphans-queue."
+      fi
+    else
+      warn 'Leftover environments of deleted workspaces could not be listed (worker, database or Docker did not answer). Nothing was changed.'
     fi
 
     if php -r "require '$PROJECT_ROOT/api/browse_handoff.php'; exit(coreui_browse_handoff_crypto_ready() ? 0 : 1);" >/dev/null 2>&1; then
