@@ -450,6 +450,7 @@
     cancelled: 'Abgebrochen.',
     env_full: 'Die Arbeitsumgebung ist voll. Setze sie zurück, dann startet der nächste Befehl eine neue.',
     env_start_failed: 'Die Arbeitsumgebung ließ sich nicht starten.',
+    env_reset_failed: 'Die alte Arbeitsumgebung ließ sich nicht vollständig entfernen. Versuche es gleich noch einmal.',
     unsafe_target: 'Ein Link oder Ordner im Arbeitsordner steht einer gespeicherten Datei im Weg.'
   };
   // 0.8.45 (#274): the workspace's lasting environment.
@@ -648,6 +649,7 @@
     sandbox_stop_unconfirmed: 'Der Sandbox-Container ließ sich nicht sicher beenden.',
     env_full: 'Die Arbeitsumgebung ist voll. Setze sie unter „Ausführen“ zurück.',
     env_start_failed: 'Die Arbeitsumgebung ließ sich nicht starten.',
+    env_reset_failed: 'Die alte Arbeitsumgebung ließ sich nicht vollständig entfernen. Versuche es gleich noch einmal.',
     unsafe_target: 'Ein Link oder Ordner im Arbeitsordner steht einer gespeicherten Datei im Weg.'
   };
   var PROC_STOPPED = { idle: ' · niemand hat mehr hingesehen', time_limit: ' · längste Laufzeit erreicht', worker_stopped: ' · Sandbox-Dienst neu gestartet' };

@@ -88,6 +88,14 @@ function coreui_account_delete_tx(PDO $pdo, int $uid): array {
     "SELECT queue_id FROM stu_console_model_queue WHERE user_id = ? AND status IN ('queued','running') LIMIT 1", [$uid]));
   if ($busy !== []) throw new RuntimeException('account_busy');
 
+  // 0.8.98 (#457): every workspace of the account (projects and the hidden workspaces of its chats) goes
+  // by ON DELETE CASCADE; their lasting environments (containers and folders) are removed by the worker
+  // once this transaction is committed. Requested here, inside it, so a rollback leaves no request.
+  coreui_env_erasure_request($pdo, array_merge(
+    coreui_account_delete_column($pdo, 'SELECT id FROM stu_console_projects WHERE user_id = ?', [$uid]),
+    coreui_account_delete_column($pdo, 'SELECT project_id FROM stu_console_project_envs WHERE user_id = ?', [$uid])
+  ), 'account');
+
   $counts = ['sessions_deleted' => 0, 'messages_deleted' => 0, 'knowledge_sources_deleted' => 0, 'memories_deleted' => 0];
   $artifactKeys = [];
   $mediaPaths = [];
