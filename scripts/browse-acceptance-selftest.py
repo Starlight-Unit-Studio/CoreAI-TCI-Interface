@@ -23,8 +23,14 @@ cards the way api/console_browse_write.php and api/console_browse_input.php writ
 - leaving the site ends its permission, the other site is asked on its own, a form that posts to
   another site is refused before any question;
 - two jobs of two people at the same time: neither uses the other's permission or answers.
+- 0.8.99: a file the person attached to the task, with the real file list (tools/coreai_browse_files.py)
+  on the same stand-in: the site, the file and the form each confirmed, the same file into the same
+  field again is a duplicate, the multipart POST carries exactly the attached bytes once, no file
+  name in the log or the rows; a locked chat has no files.
 """
 
+import email.parser
+import email.policy
 import hashlib
 import http.server
 import importlib.util
@@ -89,6 +95,7 @@ if not LIVE:
         sys.modules["playwright.sync_api"] = sync
 
 import coreai_browse_write as bw  # noqa: E402
+import coreai_browse_files as bf  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("ember_browse_worker", TOOLS / "ember_browse_worker.py")
 w = importlib.util.module_from_spec(spec)
@@ -170,7 +177,14 @@ import coreai_browse_handoff as h  # noqa: E402
 
 SCHEMA = """
 CREATE TABLE stu_ember_browse_jobs (id INTEGER PRIMARY KEY, status TEXT, channel TEXT, recipient_uid INTEGER, session_id TEXT,
-  write_scope TEXT NULL, wait_kind TEXT NULL, wait_info TEXT NULL, wait_key TEXT NULL, wait_until TEXT NULL, wait_seq INTEGER NOT NULL DEFAULT 0);
+  write_scope TEXT NULL, wait_kind TEXT NULL, wait_info TEXT NULL, wait_key TEXT NULL, wait_until TEXT NULL, wait_seq INTEGER NOT NULL DEFAULT 0,
+  trigger_message_id INTEGER NULL, worker_pid INTEGER NULL);
+CREATE TABLE stu_console_sessions (id TEXT PRIMARY KEY, user_id INTEGER, locked_at TEXT NULL);
+CREATE TABLE stu_chat_messages (id INTEGER PRIMARY KEY, channel TEXT, alliance_id INTEGER NULL, user_id INTEGER, session_id TEXT,
+  deleted_at TEXT NULL, file_uuid TEXT NULL);
+CREATE TABLE stu_console_message_attachments (message_id INTEGER, media_uuid TEXT, user_id INTEGER, position INTEGER);
+CREATE TABLE stu_console_media (uuid TEXT PRIMARY KEY, user_id INTEGER, orig_name TEXT, stored_name TEXT, mime_type TEXT,
+  file_size INTEGER, rel_path TEXT);
 CREATE TABLE stu_ember_browse_inputs (id INTEGER PRIMARY KEY AUTOINCREMENT, job_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
   wait_seq INTEGER NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE stu_ember_browse_writes (id INTEGER PRIMARY KEY AUTOINCREMENT, job_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
@@ -252,7 +266,7 @@ ARTICLE = ("'''Testdorf''' ist ein kleines Dorf am Fluss.\n\n== Geschichte ==\nD
            "Die Kirche stammt aus dem 15. Jahrhundert, die Mühle aus dem 18.\n\n== Verkehr ==\nDer Bahnhof liegt im Norden.")
 SECTION = "\n\n== Vereine ==\nDer Heimatverein pflegt seit 1980 das Dorfarchiv."
 RECORD = {"wiki": [], "konto": [], "kontakt": [], "bestellung": [], "langsam": [], "injektion": [], "privat": [], "fremd": [],
-          "b": [], "logins": []}
+          "b": [], "logins": [], "bewerbung": []}
 LOCK = threading.Lock()
 
 
@@ -278,6 +292,13 @@ def wiki_form(text, summary="", minor=False, note=""):
 
 
 PAGES_A = {
+    "/bewerbung": html("Bewerbung", """<h1>Bewerbung</h1>
+<form action="/bewerbung" method="post" enctype="multipart/form-data">
+ <label for="cv">Lebenslauf</label> <input id="cv" name="cv" type="file" accept=".pdf">
+ <label for="note">Anschreiben</label> <textarea id="note" name="note"></textarea>
+ <input type="hidden" name="token" value="formtoken">
+ <button type="submit">Hochladen</button>
+</form>"""),
     "/wiki/Testdorf": html("Testdorf", "<h1>Testdorf</h1><p>Ein kleines Dorf am Fluss.</p><a href='/wiki/Testdorf/bearbeiten'>Bearbeiten</a>"),
     "/konto": html("Mein Konto", """<h1>Kontoeinstellungen</h1>
 <form id="konto" action="/konto" method="post">
@@ -345,8 +366,19 @@ def make_handler(pages, tag):
 
         def _form(self):
             length = int(self.headers.get("Content-Length") or 0)
-            return {k: v[0] for k, v in urllib.parse.parse_qs(self.rfile.read(length).decode("utf-8", "replace"),
-                                                               keep_blank_values=True).items()}
+            body = self.rfile.read(length)
+            ctype = str(self.headers.get("Content-Type") or "")
+            if ctype.startswith("multipart/form-data"):
+                # 0.8.99: a file goes out as (name, bytes), a text field as its text.
+                msg = email.parser.BytesParser(policy=email.policy.HTTP).parsebytes(
+                    f"Content-Type: {ctype}\r\n\r\n".encode("ascii") + body)
+                out = {}
+                for part in msg.iter_parts():
+                    key = part.get_param("name", header="content-disposition")
+                    data = part.get_payload(decode=True) or b""
+                    out[key] = (part.get_filename(), data) if part.get_filename() is not None else data.decode("utf-8", "replace")
+                return out
+            return {k: v[0] for k, v in urllib.parse.parse_qs(body.decode("utf-8", "replace"), keep_blank_values=True).items()}
 
         def signed_in(self):
             return "sid=ok" in (self.headers.get("Cookie") or "")
@@ -429,6 +461,7 @@ db = FakeDb(str(tmp / "test.sqlite"), SCHEMA)
 CFG = dict(w.DEFAULTS, STU_EMBER_BROWSE_ALLOW_PRIVATE="1", STU_EMBER_BROWSE_MIN_SOURCES="1", STU_EMBER_LOCK_NAMESPACE="test",
            STU_EMBER_BROWSE_SCREENSHOT_DIR=str(tmp / "shots"))
 RUN = "b" * 32
+MEDIA_ROOT = tmp / "root"
 LOGIN = {"user": "lena", "pass": "Geheim-Passwort-42"}
 
 
@@ -524,19 +557,23 @@ def ref_of(prompt, label):
     return -1
 
 
-def run_job(job_id, script, start, uid=5, scope="write", user_message="", goal="Aufgabe im Browser", person=None, logs=None):
-    db.run("INSERT INTO stu_ember_browse_jobs (id, status, channel, recipient_uid, session_id, write_scope, wait_seq) "
-           "VALUES (?, 'running', 'console', ?, 'chat-1', ?, 0)", job_id, uid, scope)
+def run_job(job_id, script, start, uid=5, scope="write", user_message="", goal="Aufgabe im Browser", person=None, logs=None,
+            message=None):
+    db.run("INSERT INTO stu_ember_browse_jobs (id, status, channel, recipient_uid, session_id, write_scope, wait_seq, "
+           "trigger_message_id, worker_pid) VALUES (?, 'running', 'console', ?, 'chat-0001', ?, 0, ?, ?)",
+           job_id, uid, scope, message, os.getpid())
     job = db.one("SELECT * FROM stu_ember_browse_jobs WHERE id=?", job_id)
     job.update(goal=f"{goal} (Auftrag {job_id})", max_steps=len(script), start_url=start)
     logs = logs if logs is not None else []
     pause = w.DbHandoff(db, CFG, job, logs.append)
     gate = bw.WriteGate(db, job, pause, RUN, log=logs.append) if scope == "write" else None
+    # 0.8.99: the real file list of the job's trigger message (only a write job gets one, as in process_job).
+    files = bf.JobFiles(db, job, MEDIA_ROOT, log=logs.append) if scope == "write" and message else None
     said = []
     SCRIPTS[job_id] = {"script": script, "prompts": [], "systems": []}
     result = w.run_browse(CFG, job, logs.append, push_frame=lambda *a: None,
                           say=lambda text, kind="step": said.append(text), user_message=user_message,
-                          handoff_io=pause, write_io=gate)
+                          handoff_io=pause, write_io=gate, files_io=files)
     mine = SCRIPTS[job_id]
     summary, steps, _, _, notes = result
     return {"summary": summary, "steps": steps, "notes": notes, "said": said, "prompts": mine["prompts"], "log": logs,
@@ -790,6 +827,50 @@ check([c["kind"] for c in max_.cards] == ["write_site"] and step_has(results["ma
 check([row["status"] for row in results["lena"]["rows"]] == ["granted", "done"]
       and [row["status"] for row in results["max"]["rows"]] == ["denied"], "each job keeps its own requests")
 passed.append("two jobs at once")
+
+# --- 9. 0.8.99: a file the person attached, with the real file list and the real gate
+CV = b"%PDF-1.4\n% Lebenslauf Lena\n" + os.urandom(3000)
+CV_ID = "c" * 32
+(MEDIA_ROOT / "var" / "console_media").mkdir(parents=True)
+(MEDIA_ROOT / "var" / "console_media" / f"{CV_ID}.pdf").write_bytes(CV)
+db.run("INSERT INTO stu_console_sessions VALUES ('chat-0001', 5, NULL)")
+db.run("INSERT INTO stu_chat_messages VALUES (900, 'console', NULL, 5, 'chat-0001', NULL, NULL)")
+db.run("INSERT INTO stu_console_media VALUES (?, 5, 'Lebenslauf Lena.pdf', ?, 'application/pdf', ?, ?)",
+       CV_ID, CV_ID + ".pdf", len(CV), f"var/console_media/{CV_ID}.pdf")
+db.run("INSERT INTO stu_console_message_attachments VALUES (900, ?, 5, 0)", CV_ID)
+person = with_person(5, [130], {"site": "allow", "commit": ["confirm", "confirm"]})
+r = run_job(130, [
+    lambda p: {"action": "upload", "ref": ref_of(p, "Lebenslauf"), "file": 1},
+    lambda p: {"action": "upload", "ref": ref_of(p, "Lebenslauf"), "file": 1},
+    lambda p: {"action": "type", "ref": ref_of(p, "Anschreiben"), "text": "Anbei mein Lebenslauf."},
+    lambda p: {"action": "click", "ref": ref_of(p, "Hochladen")},
+    lambda p: {"action": "done", "summary": "Beworben."},
+], BASE_A + "/bewerbung", user_message="[[browser-aufgabe]] Bewirb dich dort mit meinem Lebenslauf.", message=900)
+person.halt.set()
+check(kinds(person) == [("write_site", SITE_A), ("write_commit", "upload"), ("write_commit", "upload")],
+      f"the site, the file and the form are each confirmed: {kinds(person)} {r['steps']}")
+first = person.cards[1]["info"]
+check(first["label"] == "Lebenslauf" and [(f["label"], f["preview"]) for f in first["fields"]]
+      == [("Lebenslauf", f"Lebenslauf Lena.pdf ({bf.size_label(len(CV))})")], f"the file's card: {first}")
+last = {f["label"]: f["preview"] for f in person.cards[2]["info"]["fields"]}
+check(last == {"Lebenslauf": f"Lebenslauf Lena.pdf ({bf.size_label(len(CV))})", "Anschreiben": "Anbei mein Lebenslauf."}
+      and "formtoken" not in json.dumps(person.cards), f"the form's card lists the chosen file: {last}")
+check(step_has(r, "genau das wurde schon abgeschickt") and "commit_duplicate" in r["events"],
+      f"the same file into the same field again is a duplicate: {r['steps']} {r['events']}")
+check(len(RECORD["bewerbung"]) == 1 and RECORD["bewerbung"][0].get("cv") == ("Lebenslauf Lena.pdf", CV)
+      and RECORD["bewerbung"][0].get("note") == "Anbei mein Lebenslauf.", "the multipart POST carries exactly the attached bytes, once")
+check([row["status"] for row in r["rows"]] == ["granted", "done", "done"], f"rows {r['rows']}")
+stored = json.dumps(db.rows("SELECT * FROM stu_ember_browse_write_log WHERE job_id=130") + r["rows"], ensure_ascii=False)
+check("Lebenslauf Lena" not in stored and "Anbei" not in stored, "no file name and no content in the log or the rows")
+check(any("DATEIEN DER PERSON" in p and "1) „Lebenslauf Lena.pdf“" in p for p in SCRIPTS[130]["prompts"]), "the Core saw the file list")
+db.run("UPDATE stu_console_sessions SET locked_at=datetime('now') WHERE id='chat-0001'")
+person = with_person(5, [131], {"site": "allow", "commit": ["confirm"]})
+r = run_job(131, [lambda p: {"action": "upload", "ref": ref_of(p, "Lebenslauf"), "file": 1},
+                  lambda p: {"action": "done", "summary": "gesperrt"}], BASE_A + "/bewerbung", message=900)
+person.halt.set()
+check(step_has(r, "BLOCKIERT upload") and not person.cards and len(RECORD["bewerbung"]) == 1
+      and "DATEIEN DER PERSON" not in SCRIPTS[131]["prompts"][0], f"a locked chat has no files: {r['steps']}")
+passed.append("attached file")
 
 check(db.rows("SELECT id FROM stu_ember_browse_jobs WHERE wait_kind IS NOT NULL") == [], "no card is left open")
 print(f"CoreAI browser acceptance (live): {', '.join(passed)} OK")

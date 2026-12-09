@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.98: deleting a workspace removes its lasting environment (container, then folder, checked).
+# CoreAI: TCI Interface 0.8.99: "Do it in the browser" uploads the files attached to the task, each after a confirmation.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -643,6 +643,7 @@ UI_FILES=(
   scripts/browse-write-ui-selftest.cjs
   scripts/browse-task-selftest.py
   scripts/browse-acceptance-selftest.py
+  scripts/browse-upload-selftest.py
   scripts/web-search-selftest.php
   scripts/progressive-web-search-selftest.php
   scripts/web-search-fallback-selftest.php
@@ -670,6 +671,7 @@ UI_FILES=(
   api/browse_write.php
   api/console_browse_write.php
   tools/coreai_browse_write.py
+  tools/coreai_browse_files.py
   api/browse_logins.php
   js/coreui-browser-logins.js
   api/core_install.php
@@ -910,6 +912,15 @@ if browse_acceptance_rules="$(COREAI_BROWSE_LIVE=0 python3 "$PROJECT_ROOT/script
   ok 'Browser acceptance rules: page dialogs, forms sending to another site, appending, show changes and the card preview verified.'
 else
   fail "Browser acceptance self-test failed: $(printf '%s\n' "$browse_acceptance_rules" | tail -n 3)"
+fi
+
+# 0.8.99: uploads in a browser task, only of the files the person attached to the task's message.
+# The live part runs in the browser worker below.
+browse_upload_rules=''
+if browse_upload_rules="$(COREAI_BROWSE_LIVE=0 python3 "$PROJECT_ROOT/scripts/browse-upload-selftest.py" 2>&1)"; then
+  ok 'Browser upload rules: only the task message'"'"'s own attachments of a running write job, read without links or other sizes, and the Core rules verified.'
+else
+  fail "Browser upload self-test failed: $(printf '%s\n' "$browse_upload_rules" | tail -n 3)"
 fi
 
 # 0.7.77 (P10 B): project runs in the worker; with Docker and the sandbox image real runs in the sandbox.
@@ -3438,7 +3449,7 @@ if command -v php >/dev/null 2>&1; then
         if browse_task_live="$(runuser -u www-data -- env COREAI_BROWSE_LIVE=1 TMPDIR=/tmp \
             PLAYWRIGHT_BROWSERS_PATH="$PROJECT_ROOT/var/playwright" HOME="$PROJECT_ROOT/var/worker-home" \
             "$PROJECT_ROOT/var/venv/bin/python" "$PROJECT_ROOT/scripts/browse-task-selftest.py" 2>&1)"; then
-          ok 'Browser task (real Chromium run): site asked once, every submit confirmed and sent once, search stays reading, buying and uploads blocked.'
+          ok 'Browser task (real Chromium run): site asked once, every submit confirmed and sent once, search stays reading, buying blocked, uploads only with attached files.'
         else
           fail "Browser task live test: $(printf '%s\n' "$browse_task_live" | tail -n 3)"
         fi
@@ -3449,6 +3460,14 @@ if command -v php >/dev/null 2>&1; then
           ok 'Browser acceptance (real Chromium run): wiki editor, account form, page dialogs, sign-in then write, timeout after the submit, injection, origin change and two jobs at once.'
         else
           fail "Browser acceptance live test: $(printf '%s\n' "$browse_acceptance_live" | tail -n 3)"
+        fi
+        browse_upload_live=''
+        if browse_upload_live="$(runuser -u www-data -- env COREAI_BROWSE_LIVE=1 TMPDIR=/tmp \
+            PLAYWRIGHT_BROWSERS_PATH="$PROJECT_ROOT/var/playwright" HOME="$PROJECT_ROOT/var/worker-home" \
+            "$PROJECT_ROOT/var/venv/bin/python" "$PROJECT_ROOT/scripts/browse-upload-selftest.py" 2>&1)"; then
+          ok 'Browser upload (real Chromium run): the attached file only after the confirmation, sent once with exactly its bytes, everything else refused before any question.'
+        else
+          fail "Browser upload live test: $(printf '%s\n' "$browse_upload_live" | tail -n 3)"
         fi
         web_providers_worker=''
         if web_providers_worker="$(runuser -u www-data -- env COREAI_BROWSE_LIVE=1 TMPDIR=/tmp HOME="$PROJECT_ROOT/var/worker-home" \

@@ -26,8 +26,10 @@ on:
       - 'scripts/browse-logins-ui-selftest.cjs'
       - 'tools/coreai_browse_handoff.py'
       - 'tools/coreai_browse_write.py'
+      - 'tools/coreai_browse_files.py'
       - 'scripts/browse-task-selftest.py'
       - 'scripts/browse-acceptance-selftest.py'
+      - 'scripts/browse-upload-selftest.py'
       - 'tools/ember_browse_worker.py'
       - 'tools/requirements-browse.txt'
       - 'js/console-app.js'
@@ -49,6 +51,7 @@ on:
       - 'api/console_browse_input.php'
       - 'tools/coreai_browse_handoff.py'
       - 'tools/coreai_browse_sessions.py'
+      - 'tools/coreai_browse_files.py'
       - 'tools/ember_browse_worker.py'
       - 'api/browse_logins.php'
       - 'api/browse_pwm.php'
@@ -90,7 +93,7 @@ jobs:
           php -l api/console_browse_pwm.php
           php -l api/config.php
           php -l scripts/browse-logins-selftest.php
-          python3 -m py_compile tools/coreai_browse_handoff.py tools/coreai_browse_sessions.py tools/ember_browse_worker.py scripts/browse-handoff-selftest.py scripts/browse-sessions-selftest.py scripts/browse-acceptance-selftest.py
+          python3 -m py_compile tools/coreai_browse_handoff.py tools/coreai_browse_sessions.py tools/ember_browse_worker.py scripts/browse-handoff-selftest.py scripts/browse-sessions-selftest.py scripts/browse-acceptance-selftest.py tools/coreai_browse_files.py scripts/browse-upload-selftest.py
           node --check js/console-app.js
           node --check js/coreui-browser-logins.js
           node --check scripts/browse-takeover-ui-selftest.cjs
@@ -120,6 +123,8 @@ jobs:
         run: COREAI_BROWSE_LIVE=1 python3 scripts/browse-task-selftest.py
       - name: Browser acceptance in Chromium (wiki editor, account form, page dialogs, sign-in then write, timeout, injection, origin change, two jobs)
         run: COREAI_BROWSE_LIVE=1 python3 scripts/browse-acceptance-selftest.py
+      - name: Browser upload in Chromium (only the attached files, confirmed, sent once)
+        run: COREAI_BROWSE_LIVE=1 python3 scripts/browse-upload-selftest.py
       - name: Install the UI browser test
         run: |
           npm install --no-save playwright
