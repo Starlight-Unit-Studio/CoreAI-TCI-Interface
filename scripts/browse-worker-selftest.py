@@ -379,7 +379,7 @@ check(w.additional_browse_sources("https://other.example/", "https://one.example
       "no companion loading for unrelated jobs or URLs containing credentials")
 chat = (ROOT / "api" / "chat.php").read_text(encoding="utf-8")
 check("ADD COLUMN IF NOT EXISTS model VARCHAR(160) NULL" in chat and "$numCtx = ember_profile_num_ctx($model);" in chat
-      and "max_steps, model, num_ctx, context_json)" in chat and "$model = coreui_provider_job_choice($model);" in chat,
+      and "max_steps, model, num_ctx, context_json\"" in chat and "$model = coreui_provider_job_choice($model);" in chat,
       "chat stores the effective Core with the job")
 check('if model_override and not worker_provider.is_external_choice(chosen_cfg["STU_EMBER_MODEL"]):' in src
       and 'worker_provider.bind_job(job_cfg, run, "research", conn)' in src

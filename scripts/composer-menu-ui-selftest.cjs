@@ -70,7 +70,9 @@ const HARNESS = theme => `<!doctype html><html lang="de" data-coreui-theme="${th
 <body style="margin:0"><div class="app-layout" style="height:100vh;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end">
 <main class="messages" style="flex:1"><div class="messages-inner" id="rows"></div></main>${footer}</div>
 <script src="/js/coreui-composer-menu.js"></script></body></html>`;
-const ALL_ON = {ok: true, guest: false, tools: {image: {on: true, why: ''}, web: {on: true, why: ''}, browse: {on: true, why: ''}, deep: {on: true, why: ''}}, planned: ['connectors']};
+const ALL_ON = {ok: true, guest: false, tools: {image: {on: true, why: ''}, web: {on: true, why: ''}, browse: {on: true, why: ''}, task: {on: true, why: ''},
+  deep: {on: true, why: ''}}, planned: ['connectors']};
+// IMAGE_OFF is the answer of a server before 0.8.96: it names no browser task.
 const IMAGE_OFF = {ok: true, guest: false, tools: {image: {on: false, why: 'Für dein Konto gerade nicht freigegeben'}, web: {on: true, why: ''},
   browse: {on: false, why: 'Für dein Konto gerade nicht freigegeben'}, deep: {on: false, why: 'Nicht für Gäste'}}, planned: ['connectors']};
 
@@ -128,8 +130,11 @@ const item = (page, id, force = false) => page.click('#composerMenu .cm-item[dat
       return {
         image: M.parse('[[bild]] ein Fuchs im Schnee'), large: M.parse('  [[bild:gross]]\nein Schloss'), web: M.parse('[[websuche]] Wetter Köln'),
         browse: M.parse('[[recherche]] Öffnungszeiten'), none: M.parse('Ein [[bild]] mitten im Text'), odd: M.parse('[[bild:klein]] x'),
+        task: M.parse('[[browser-aufgabe]] Trag mich ins Formular ein'), taskOdd: M.parse('[[browser-aufgabe:x]] y'),
+        taskIcon: M.icon('task').startsWith('<svg class="msg-intent-icon"'),
         empty: M.parse(''), nil: M.parse(null),
-        labels: [M.label({tool: 'image', size: 'normal'}), M.label({tool: 'image', size: 'large'}), M.label({tool: 'web'}), M.label({tool: 'browse'}), M.label(null)],
+        labels: [M.label({tool: 'image', size: 'normal'}), M.label({tool: 'image', size: 'large'}), M.label({tool: 'web'}), M.label({tool: 'browse'}),
+          M.label({tool: 'task'}), M.label(null)],
         icon: M.icon('image').startsWith('<svg class="msg-intent-icon"'), noIcon: M.icon('x'),
       };
     });
@@ -144,7 +149,11 @@ const item = (page, id, force = false) => page.click('#composerMenu .cm-item[dat
     assert.equal(pure.odd.intent, null, 'unknown marks are text');
     assert.deepEqual(pure.empty, {intent: null, text: '', label: ''});
     assert.equal(pure.nil.text, '');
-    assert.deepEqual(pure.labels, ['Bild erstellen', 'Bild erstellen · Groß', 'Websuche', 'Recherche', '']);
+    assert.deepEqual(pure.labels, ['Bild erstellen', 'Bild erstellen · Groß', 'Websuche', 'Recherche', 'Im Browser erledigen', '']);
+    assert.deepEqual(pure.task, {intent: {tool: 'task', size: 'normal'}, text: 'Trag mich ins Formular ein', label: 'Im Browser erledigen'},
+      '0.8.96: the browser task');
+    assert.equal(pure.taskOdd.intent, null, 'the browser task mark has no options');
+    assert(pure.taskIcon, 'the browser task has its symbol in the bubble');
     assert(pure.icon && pure.noIcon === '', 'symbols for the bubble');
 
     for (const count of [1, 2, 4]) {
@@ -197,11 +206,12 @@ const item = (page, id, force = false) => page.click('#composerMenu .cm-item[dat
     assert.equal(m.expanded, 'true');
     assert.equal(m.role, 'menu');
     assert.deepEqual(m.titles, ['Anhängen', 'Werkzeuge', 'Konnektoren']);
-    assert.deepEqual(m.items.map(i => i.id), ['photos', 'files', 'image', 'web', 'browse', 'deep', 'connectors'], 'no camera on a desktop');
+    assert.deepEqual(m.items.map(i => i.id), ['photos', 'files', 'image', 'web', 'browse', 'task', 'deep', 'connectors'], 'no camera on a desktop');
     assert(m.items.every(i => i.role === 'menuitem'));
     const by = id => m.items.find(i => i.id === id);
-    assert.deepEqual([by('photos').label, by('files').label, by('image').label, by('web').label, by('browse').label, by('deep').label, by('connectors').label],
-      ['Fotos', 'Dateien', 'Bild erstellen', 'Websuche', 'Recherche', 'Deep Research', 'Konnektoren']);
+    assert.deepEqual([by('photos').label, by('files').label, by('image').label, by('web').label, by('browse').label, by('task').label, by('deep').label,
+      by('connectors').label], ['Fotos', 'Dateien', 'Bild erstellen', 'Websuche', 'Recherche', 'Im Browser erledigen', 'Deep Research', 'Konnektoren']);
+    assert.deepEqual([by('task').off, by('task').detail], [false, 'Füllt Formulare aus, du bestätigst jedes Absenden'], 'the browser task is offered');
     assert.equal(by('files').detail, 'PDF, Audio, Video, Dokumente');
     assert.equal(by('image').detail, 'Deine CoreAI malt ein Bild zu deiner Nachricht');
     assert.equal(by('image').off, false);
@@ -283,6 +293,9 @@ const item = (page, id, force = false) => page.click('#composerMenu .cm-item[dat
       r.voice = M.consume('', true);
       M.set('browse');
       r.browse = M.consume('Fahrplan', false);
+      M.set('task');
+      r.taskChip = M.current();
+      r.task = M.consume('Trag mich bei example.org ein', false);
       M.set('image', 'large');
       r.markedOnly = M.marked('ein Turm', false);
       r.kept = M.current();
@@ -299,6 +312,8 @@ const item = (page, id, force = false) => page.click('#composerMenu .cm-item[dat
     assert.deepEqual(sent.keep, {tool: 'web', size: 'normal'});
     assert.equal(sent.voice, '[[websuche]]', 'with files only (a Stimmsequenz) the mark goes alone');
     assert.equal(sent.browse, '[[recherche]] Fahrplan');
+    assert.deepEqual(sent.taskChip, {tool: 'task', size: 'normal'});
+    assert.equal(sent.task, '[[browser-aufgabe]] Trag mich bei example.org ein', 'the browser task mark');
     assert.equal(sent.markedOnly, '[[bild:gross]] ein Turm', 'an edit: marked ...');
     assert.deepEqual(sent.kept, {tool: 'image', size: 'large'}, '... and the chip stays until the edit is saved');
     assert.equal(sent.markedEmpty, '', 'nothing to mark');
@@ -373,6 +388,10 @@ const item = (page, id, force = false) => page.click('#composerMenu .cm-item[dat
     assert.deepEqual([image.off, image.aria, image.detail], [true, 'true', 'Für dein Konto gerade nicht freigegeben']);
     assert.equal(m.items.find(i => i.id === 'browse').off, true);
     assert.equal(m.items.find(i => i.id === 'web').off, false);
+    const task = m.items.find(i => i.id === 'task');
+    assert.deepEqual([task.off, task.detail], [true, 'Auf diesem Server noch nicht eingerichtet'], 'a server that names no browser task: greyed');
+    await item(off.page, 'task', true);
+    assert.equal((await chipState(off.page)).hidden, true, 'the browser task cannot be chosen there');
     await item(off.page, 'image', true);
     assert.equal((await chipState(off.page)).hidden, true, 'a tool that is off cannot be chosen');
     const dark = await off.page.evaluate(() => getComputedStyle(document.getElementById('composerMenu')).backgroundColor);

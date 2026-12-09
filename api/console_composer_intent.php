@@ -4,6 +4,11 @@ declare(strict_types=1);
 /*
  * CoreAI 0.6.43: a tool chosen in the + menu of the input field.
  *
+ * 0.8.96: [[browser-aufgabe]] ("Im Browser erledigen") is the browser with changes: Mara may fill
+ * in forms on a website the person allows, and the person confirms every submit, post, save or
+ * delete in the browser card (api/browse_write.php). The intent is a browse intent with
+ * 'write' => true, so the live view and the work loop treat it as the browser.
+ *
  * The page puts a short mark in front of the message: [[bild]], [[bild:gross]], [[websuche]]
  * or [[recherche]]. It is stored with the message, so the chip stays in the person's bubble,
  * after a reload, an edit or a new answer. For Mara the mark becomes a clear instruction
@@ -12,9 +17,10 @@ declare(strict_types=1);
  * account may not use is not forced: Mara is told it is not available and says so.
  */
 
-const COREUI_COMPOSER_INTENT_RE = '~^\s*\[\[(bild(?::gross)?(?::[124])?(?::(?:edit|edit-kreativ|real|kreativ|disclose|edit-disclose))?|websuche|recherche|deep-research(?:-edit:\d{1,18})?)\]\]\s*~u';
+const COREUI_COMPOSER_INTENT_RE = '~^\s*\[\[(bild(?::gross)?(?::[124])?(?::(?:edit|edit-kreativ|real|kreativ|disclose|edit-disclose))?|websuche|recherche|browser-aufgabe|deep-research(?:-edit:\d{1,18})?)\]\]\s*~u';
 
-/** The tool chosen for a message (pure): ['tool' => image|web|browse, 'size' => normal|large] or null. */
+/** The tool chosen for a message (pure): ['tool' => image|web|browse|deep, 'size' => normal|large] or null;
+ *  [[browser-aufgabe]] adds 'write' => true to the browse intent. */
 function coreui_composer_intent_peek(string $message): ?array {
   if (preg_match(COREUI_COMPOSER_INTENT_RE, $message, $m) !== 1) return null;
   if (preg_match('~^bild(?::gross)?(?::([124]))?(?::(edit|edit-kreativ|real|kreativ|disclose|edit-disclose))?$~', $m[1], $count) === 1) {
@@ -31,6 +37,7 @@ function coreui_composer_intent_peek(string $message): ?array {
     'bild' => ['tool' => 'image', 'size' => 'normal'],
     'bild:gross' => ['tool' => 'image', 'size' => 'large'],
     'websuche' => ['tool' => 'web', 'size' => 'normal'],
+    'browser-aufgabe' => ['tool' => 'browse', 'size' => 'normal', 'write' => true],
     default => ['tool' => 'browse', 'size' => 'normal'],
   };
 }
@@ -67,7 +74,7 @@ function coreui_composer_intent_label(array $intent): string {
       . (($intent['size'] ?? '') === 'large' ? ' (groß)' : '')
       . (isset($intent['count']) ? ' · ' . (int)$intent['count'] . ((int)$intent['count'] === 1 ? ' Bild' : ' Bilder') : ''),
     'web' => 'Websuche',
-    'browse' => 'Recherche',
+    'browse' => !empty($intent['write']) ? 'Im Browser erledigen' : 'Recherche',
     'deep' => isset($intent['edit']) ? 'Deep Research · Plan ändern' : 'Deep Research',
     default => '',
   };
@@ -77,7 +84,8 @@ function coreui_composer_intent_label(array $intent): string {
 function coreui_composer_intent_hint(array $intent, bool $allowed): string {
   $tool = (string)($intent['tool'] ?? '');
   if (!$allowed) {
-    $what = $tool === 'image' ? 'Bilder zu malen' : ($tool === 'web' || $tool === 'deep' ? 'im Netz zu suchen' : 'Webseiten zu recherchieren');
+    $what = $tool === 'image' ? 'Bilder zu malen' : ($tool === 'web' || $tool === 'deep' ? 'im Netz zu suchen'
+      : (!empty($intent['write']) ? 'Aufgaben im Browser zu erledigen' : 'Webseiten zu recherchieren'));
     return "AUSWAHL IM MENUE: Die Person moechte, dass du ein Werkzeug nutzt, das fuer dieses Konto gerade nicht freigegeben ist ("
       . $what . "). Sag das kurz und freundlich und hilf, so gut es ohne geht.";
   }
@@ -88,8 +96,13 @@ function coreui_composer_intent_hint(array $intent, bool $allowed): string {
     'web' => "AUSWAHL IM MENUE: Die Person hat \"Websuche\" gewaehlt. Suche zuerst im Netz: antworte NUR mit [WEB: genaue Suchbegriffe] und sonst nichts.",
     // Deep Research never reaches the prompt (coreui_dr_reply answers with a plan); this is a safe default.
     'deep' => "AUSWAHL IM MENUE: Die Person hat \"Deep Research\" gewaehlt. Antworte kurz, dass du einen Rechercheplan erstellst.",
-    default => "AUSWAHL IM MENUE: Die Person hat \"Recherche\" gewaehlt. Lies selbst Webseiten: antworte NUR mit "
-      . "[BROWSE: was du herausfinden sollst] und sonst nichts.",
+    default => !empty($intent['write'])
+      ? "AUSWAHL IM MENUE: Die Person hat \"Im Browser erledigen\" gewaehlt. Erledige die Aufgabe selbst im Browser: "
+        . "antworte NUR mit [BROWSE: was du auf welcher Webseite erledigen sollst, mit allen Angaben aus ihrer Nachricht] "
+        . "und sonst nichts. Formulare fuellst du dort aus; die Person erlaubt jede Webseite und bestaetigt jedes "
+        . "Absenden, Senden, Speichern oder Loeschen selbst. Kaufen, bezahlen, bestellen und Konten anlegen gibt es nie."
+      : "AUSWAHL IM MENUE: Die Person hat \"Recherche\" gewaehlt. Lies selbst Webseiten: antworte NUR mit "
+        . "[BROWSE: was du herausfinden sollst] und sonst nichts.",
   };
 }
 
@@ -139,8 +152,11 @@ function coreui_composer_intent_ensure(array $intent, string $reply, string $use
   };
 }
 
-/** The answer of api/composer_tools.php (pure). */
-function coreui_composer_tools_answer(bool $guest, bool $image, bool $web, bool $browse, ?array $imageQuota = null): array {
+/**
+ * The answer of api/composer_tools.php (pure). 0.8.96: $task is "Im Browser erledigen" (the browser
+ * with the person's confirmation for changes): never for guests, needs the browser and migration 066.
+ */
+function coreui_composer_tools_answer(bool $guest, bool $image, bool $web, bool $browse, ?array $imageQuota = null, bool $task = false): array {
   $off = $guest ? 'Im Admin Core für Gäste deaktiviert' : 'Für dein Konto gerade nicht freigegeben';
   $imageOff = $off;
   if ($guest && is_array($imageQuota) && (int)($imageQuota['limit'] ?? 0) > 0
@@ -154,10 +170,12 @@ function coreui_composer_tools_answer(bool $guest, bool $image, bool $web, bool 
   }
   // 0.7.38: Deep Research needs the web search and is not for guests.
   $deep = $web && !$guest;
+  $task = $task && $browse && !$guest;
   return ['ok' => true, 'guest' => $guest, 'tools' => [
     'image' => $imageTool,
     'web' => ['on' => $web, 'why' => $web ? '' : $off],
     'browse' => ['on' => $browse, 'why' => $browse ? '' : $off],
+    'task' => ['on' => $task, 'why' => $task ? '' : ($guest ? 'Nicht für Gäste' : ($browse ? 'Auf diesem Server noch nicht eingerichtet' : $off))],
     'deep' => ['on' => $deep, 'why' => $deep ? '' : ($guest ? 'Nicht für Gäste' : 'Braucht die Websuche, die für dein Konto gerade nicht freigegeben ist')],
   ], 'planned' => ['connectors']];
 }

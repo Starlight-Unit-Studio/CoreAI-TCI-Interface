@@ -1,3 +1,22 @@
+COREAI: TCI INTERFACE // DO IT IN THE BROWSER: FORMS AFTER PERMISSION PER SITE AND CONFIRMATION PER SUBMISSION // 09.12.2026
+Source version: 0.8.96; base: 0.8.95 (PR #470, open when this was written; this branch is built on its head 2c8ded17).
+Main chronology: #466 = 0.8.91, #467 = 0.8.92, #468 = 0.8.93, #469 = 0.8.94, #470 = 0.8.95.
+
+Issue #25 part 2: the browser worker uses the write gate of 0.8.94 (tools/coreai_browse_write.py, migration 066, api/console_browse_write.php).
+
+Composer: new + menu entry "Im Browser erledigen" (tool id "task" in js/coreui-composer-menu.js, mark [[browser-aufgabe]], a browse intent with write => true in api/console_composer_intent.php). api/composer_tools.php answers tools.task (on only for a non-guest account with browser research and coreui_browse_write_ready, i.e. migration 066). An older server without tools.task shows the entry greyed out. Mara's instruction for the menu choice: answer only with [BROWSE: ...] with all details of the person's message.
+
+Server: api/chat.php ember_browse_task_allowed(uid) (browser on, not a guest, migration 066; cached per request). ember_composer_intent_allowed uses it for the write intent. ember_browse_enqueue sets write_scope 'write' and max_steps 24 only when the trigger message itself carries [[browser-aufgabe]] and the recipient is allowed; every other job keeps the old INSERT (write_scope NULL, max_steps 12). Mara's own [BROWSE] choice never writes.
+
+Worker (tools/ember_browse_worker.py): process_job builds a WriteGate only for write_scope 'write'. run_browse: wstate on = forms enabled and gate.enabled(); action_system(write_enabled) adds ACTION_WRITE (item 7) and the stricter never line; the prompt carries the person's own words (write_request_text, mark stripped, 1500 chars) as data; type limit 4000 in a task, 500 otherwise. do_action: classify (read/draft/commit/forbidden); forbidden raises BrowseBlocked; draft/commit need write["site"]() (asked once per site; refusals remembered per task); commit goes through write["commit"] with the fields read by FORM_FIELDS_JS (hidden, password, file, buttons, disabled and sensitive fields skipped; vault values redacted), the click runs once via click_once inside gate.commit, the result line (WRITE_RESULT_STEP) tells the Core done or unclear. Enter in a non-search field is a commit (action send for a message form). Uploads always blocked. Search forms ask nothing. At most 8 questions. left_origin is reported on each step. gate.stopped ends writing ("Du hast Änderungen beendet, Mara liest nur noch") and rebuilds the prompt without the task.
+
+Tests: new scripts/browse-task-selftest.py (rules offline with COREAI_BROWSE_LIVE=0; live part with Playwright and a local test site). composer-intent-selftest.php, composer-menu-ui-selftest.cjs and browse-worker-selftest.py updated. Registered in both preflights, preflight-sync-selftest.py, browser-handoff.yml and preflight-sync-gate.yml. Scratch checks on MariaDB 10.11 (not in the repository): the whole path with the real WriteGate, DbHandoff, PHP coreui_browse_write_decide and Chromium (two pauses, POST exactly once, rows and log without values, lock back); refusal; refused site; ember_browse_enqueue for task, research, Mara's own choice and a guest.
+
+Not in this version: file uploads in a task; acceptance on real sites (part 3).
+Next: issue #25 part 3 (acceptance cases on real sites), then uploads.
+Tests and gates: see the PR. No assertion removed. No migration, installer, Modelfile or Ollama change. Full host preflight pending.
+
+--- PREVIOUS STATE ---
 COREAI: TCI INTERFACE // IMAGE PROFILE SELF-TEST INDEPENDENT OF THE LICENSE ACCEPTANCE, ENGLISH TERMINAL LINES // 09.12.2026
 Source version: 0.8.95; base main: 0.8.94 (1e4071fd, PR #469).
 Main chronology: #465 = 0.8.90, #466 = 0.8.91, #467 = 0.8.92, #468 = 0.8.93, #469 = 0.8.94.

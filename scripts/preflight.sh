@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.95: image profile self-test independent of the server's license acceptance, English terminal lines.
+# CoreAI: TCI Interface 0.8.96: Do it in the browser, Mara fills in forms after permission per site and confirmation per submission.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -668,6 +668,7 @@ UI_FILES=(
   scripts/browse-write-selftest.py
   scripts/browse-write-selftest.php
   scripts/browse-write-ui-selftest.cjs
+  scripts/browse-task-selftest.py
   scripts/web-search-selftest.php
   scripts/progressive-web-search-selftest.php
   scripts/web-search-fallback-selftest.php
@@ -913,6 +914,15 @@ if browse_write_rules="$(COREAI_BROWSE_LIVE=0 python3 "$PROJECT_ROOT/scripts/bro
   fi
 else
   fail "Browser write gate self-test failed: $(printf '%s\n' "$browse_write_rules" | tail -n 3)"
+fi
+
+# 0.8.96: "Im Browser erledigen". The worker asks the person before the first entry on a website and
+# before every submit; research jobs keep their rules. The live part runs in the browser worker below.
+browse_task_rules=''
+if browse_task_rules="$(COREAI_BROWSE_LIVE=0 python3 "$PROJECT_ROOT/scripts/browse-task-selftest.py" 2>&1)"; then
+  ok 'Browser task rules: write section only with forms, the person'"'"'s words as data, result lines and the gate wiring verified.'
+else
+  fail "Browser task self-test failed: $(printf '%s\n' "$browse_task_rules" | tail -n 3)"
 fi
 
 # 0.7.77 (P10 B): project runs in the worker; with Docker and the sandbox image real runs in the sandbox.
@@ -2413,6 +2423,12 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
       ok 'Browser write gate (browser worker container): site permission, single-use confirmation, no second submission and a log without values.'
     else
       fail "Browser write gate live test: $(printf '%s\n' "$browse_write_live" | tail -n 3)"
+    fi
+    browse_task_live=''
+    if browse_task_live="$(compose exec -T -e COREAI_BROWSE_LIVE=1 browse python3 scripts/browse-task-selftest.py 2>&1)"; then
+      ok 'Browser task (real Chromium run): site asked once, every submit confirmed and sent once, search stays reading, buying and uploads blocked.'
+    else
+      fail "Browser task live test: $(printf '%s\n' "$browse_task_live" | tail -n 3)"
     fi
     web_providers_worker=''
     if web_providers_worker="$(compose exec -T -e COREAI_BROWSE_LIVE=1 browse python3 scripts/web-search-providers-selftest.py 2>&1)"; then

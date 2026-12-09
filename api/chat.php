@@ -33,6 +33,7 @@ require_once __DIR__ . '/weather_live.php';
 require_once __DIR__ . '/image_gen.php';
 require_once __DIR__ . '/image_work_diagnostic.php';
 require_once __DIR__ . '/console_composer_intent.php';
+require_once __DIR__ . '/browse_write.php';
 require_once __DIR__ . '/deep_research_store.php';
 require_once __DIR__ . '/notifications_store.php';
 require_once __DIR__ . '/usage_store.php';
@@ -2936,11 +2937,17 @@ function ember_browse_enqueue(
     );
     $selected->execute([$triggerMessageId, $recipientUid, $sessionId]);
     $triggerMessage = $selected->fetchColumn();
-    if (!is_string($triggerMessage)
-        || !coreui_agent_browse_available(coreui_composer_intent_peek($triggerMessage), true)) return false;
+    $triggerIntent = is_string($triggerMessage) ? coreui_composer_intent_peek($triggerMessage) : null;
+    if (!is_string($triggerMessage) || !coreui_agent_browse_available($triggerIntent, true)) return false;
   } catch (Throwable $e) {
     return false; // Missing/legacy schema or scope mismatch never opens Playwright.
   }
+  // 0.8.96: only the person's own [[browser-aufgabe]] message makes a job that may ask to change
+  // things (write_scope 'write'); every other job reads only. The worker asks the person for each
+  // website and each submit; nothing the Core writes can set this.
+  $writeScope = (($triggerIntent['tool'] ?? '') === 'browse' && !empty($triggerIntent['write'])
+    && ember_browse_task_allowed((int)$recipientUid)) ? 'write' : null;
+  $maxSteps = $writeScope === 'write' ? 24 : 12;
   ember_browse_ensure_schema($pdo);
   if ($ch === 'console' && $triggerMessageId !== null && $triggerMessageId > 0) {
     try {
@@ -2968,13 +2975,16 @@ function ember_browse_enqueue(
   $startUrl = coreui_browse_goal_start_url($goal);
   try {
     try {
-      coreui_task_jobs_atomic($pdo,static function()use($pdo,$goal,$startUrl,$ch,$recipientUid,$sessionId,$triggerMessageId,$triggerUid,$model,$numCtx,$contextJson):void {
+      coreui_task_jobs_atomic($pdo,static function()use($pdo,$goal,$startUrl,$ch,$recipientUid,$sessionId,$triggerMessageId,$triggerUid,$model,$numCtx,$contextJson,$writeScope,$maxSteps):void {
+      // The write column only for a browser task: a research job never needs migration 066.
       $st = $pdo->prepare(
         "INSERT INTO stu_ember_browse_jobs
-           (status, goal, start_url, channel, recipient_uid, session_id, trigger_message_id, trigger_user_id, max_steps, model, num_ctx, context_json)
-         VALUES ('queued', ?, ?, ?, ?, ?, ?, ?, 12, ?, ?, ?)"
+           (status, goal, start_url, channel, recipient_uid, session_id, trigger_message_id, trigger_user_id, max_steps, model, num_ctx, context_json"
+           . ($writeScope !== null ? ", write_scope" : "") . ")
+         VALUES ('queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?" . ($writeScope !== null ? ", ?" : "") . ")"
       );
-      $st->execute([$goal, $startUrl, $ch, $recipientUid, $sessionId, $triggerMessageId, $triggerUid, $model, $numCtx, $contextJson]);
+      $st->execute(array_merge([$goal, $startUrl, $ch, $recipientUid, $sessionId, $triggerMessageId, $triggerUid, $maxSteps, $model, $numCtx, $contextJson],
+        $writeScope !== null ? [$writeScope] : []));
       coreui_task_jobs_created($pdo,(int)$recipientUid,$sessionId,'browse',(int)$pdo->lastInsertId());
       });
     } catch (Throwable $eColumns) {
@@ -6069,12 +6079,30 @@ function ember_image_hint(string $channel, $imageUrl, bool $compact, int $uid): 
   return coreui_image_capability_hint($compact);
 }
 
+/**
+ * 0.8.96: "Im Browser erledigen" ([[browser-aufgabe]]) for this account: the browser is on, the
+ * account is no guest and migration 066 keeps the person's decisions (cached per request).
+ */
+function ember_browse_task_allowed(int $uid): bool {
+  static $known = [];
+  if ($uid <= 0 || !ember_browse_enabled()) return false;
+  if (!array_key_exists($uid, $known)) {
+    try {
+      $pdo = stu_pdo();
+      $known[$uid] = !coreui_ai_account_is_guest($pdo, $uid) && coreui_browse_write_ready($pdo);
+    } catch (Throwable $e) {
+      $known[$uid] = false;
+    }
+  }
+  return $known[$uid];
+}
+
 /** 0.6.43: whether this account may use the tool chosen in the + menu. */
 function ember_composer_intent_allowed(array $intent, int $uid): bool {
   return match ((string)($intent['tool'] ?? '')) {
     'image' => ember_image_allowed($uid),
     'web' => ember_web_enabled(),
-    'browse' => ember_browse_enabled(),
+    'browse' => empty($intent['write']) ? ember_browse_enabled() : ember_browse_task_allowed($uid),
     default => false,
   };
 }
