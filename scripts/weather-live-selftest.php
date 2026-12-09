@@ -224,7 +224,7 @@ wx_test(str_contains($chat, "static fn(array \$tool): array => ember_weather_rou
   && substr_count($chat, 'static fn(string $prompt): ?string => ember_generated_image_review(') === 2,
   'both work loops route NRW weather and pass optional Vision review, operator toggle remains');
 wx_test(substr_count($chat, 'coreui_weather_browse_hint()') === 2 && str_contains($chat, '$startUrl = coreui_browse_goal_start_url($goal);')
-  && str_contains($chat, '$st->execute([$goal, $startUrl, $ch,'), 'Mara knows the WDR place search; the browser starts at the address of its goal');
+  && str_contains($chat, '$st->execute(array_merge([$goal, $startUrl, $ch,'), 'Mara knows the WDR place search; the browser starts at the address of its goal');
 $voiceSrc = (string)file_get_contents($root . '/api/voice_transcribe.php');
 wx_test(str_contains($voiceSrc, "if (in_array('browse', \$tools, true) && function_exists('coreui_weather_browse_hint')) \$task .= \"\\n\" . coreui_weather_browse_hint();"),
   'after a voice message too');
