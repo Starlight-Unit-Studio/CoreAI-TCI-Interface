@@ -234,6 +234,8 @@ function coreui_account_delete_tx(PDO $pdo, int $uid): array {
   coreui_account_delete_rows($pdo, "UPDATE ember_memories SET user_id = NULL WHERE user_id = ?", [$uid]);
   // 0.9.0 (#453): what the chats did not take and what only pointed at this account.
   coreui_account_delete_sweep($pdo, $uid);
+  // 0.9.0: the mail threads it took part in; one nobody takes part in afterwards goes below.
+  $mailThreads = array_map('intval', coreui_account_delete_column($pdo, 'SELECT thread_id FROM stu_mail_participants WHERE user_id = ?', [$uid]));
   foreach ([
     'DELETE FROM stu_console_model_queue WHERE user_id = ?',
     'DELETE FROM stu_chat_reactions WHERE user_id = ?',
@@ -249,9 +251,15 @@ function coreui_account_delete_tx(PDO $pdo, int $uid): array {
     coreui_account_delete_rows($pdo, $sql, [$uid]);
   }
   $counts['messages_deleted'] += coreui_account_delete_rows($pdo, 'DELETE FROM stu_chat_messages WHERE user_id = ?', [$uid]);
-  // 0.9.0: a mail thread nobody takes part in any more goes with its messages.
-  coreui_account_delete_rows($pdo, 'DELETE FROM stu_mail_messages WHERE thread_id NOT IN (SELECT thread_id FROM stu_mail_participants)', []);
-  coreui_account_delete_rows($pdo, 'DELETE FROM stu_mail_threads WHERE id NOT IN (SELECT thread_id FROM stu_mail_participants)', []);
+  // 0.9.0: a mail thread of the account that nobody takes part in any more goes with its messages
+  // (only its own threads: a thread someone else is just creating is never touched).
+  foreach (array_chunk(array_values(array_unique($mailThreads)), 500) as $chunk) {
+    $in = implode(',', array_fill(0, count($chunk), '?'));
+    coreui_account_delete_rows($pdo,
+      "DELETE FROM stu_mail_messages WHERE thread_id IN ({$in}) AND thread_id NOT IN (SELECT thread_id FROM stu_mail_participants)", $chunk);
+    coreui_account_delete_rows($pdo,
+      "DELETE FROM stu_mail_threads WHERE id IN ({$in}) AND id NOT IN (SELECT thread_id FROM stu_mail_participants)", $chunk);
+  }
 
   // The account itself; settings, profile, logins, releases and the rest
   // follow by ON DELETE CASCADE.

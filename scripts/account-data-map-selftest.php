@@ -407,6 +407,12 @@ try {
   $own('stu_mail_participants', 'user_id = ?', [$uid]);
   $own('stu_mail_messages', 'sender_user_id = ?', [$uid]);
   $own('stu_mail_threads', 'id = ?', [$alone]);
+  // A notice someone else sent into the account's own thread goes with that thread.
+  $ins('stu_mail_messages', ['thread_id' => $alone, 'sender_user_id' => $boss, 'body' => "{$M}-notice", 'created_at' => $now]);
+  $own('stu_mail_messages', 'thread_id = ?', [$alone]);
+  // A thread someone else is just creating (no participant yet) is not the account's and stays.
+  $stranger = $ins('stu_mail_threads', ['subject' => "{$O}-new", 'created_at' => $now]);
+  $theirs('stu_mail_threads', 'id = ?', [$stranger]);
   $theirs('stu_mail_threads', 'id = ?', [$shared]);
   $theirs('stu_mail_messages', 'sender_user_id = ?', [$other]);
   $theirs('stu_mail_participants', 'user_id = ?', [$other]);
