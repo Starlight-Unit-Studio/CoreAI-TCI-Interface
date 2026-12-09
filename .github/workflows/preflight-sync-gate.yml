@@ -72,10 +72,11 @@ jobs:
           php -l api/browse_write.php
           php -l api/console_browse_write.php
           php -l scripts/browse-write-selftest.php
-          python3 -m py_compile tools/coreai_browse_write.py scripts/browse-write-selftest.py scripts/browse-task-selftest.py
+          python3 -m py_compile tools/coreai_browse_write.py scripts/browse-write-selftest.py scripts/browse-task-selftest.py scripts/browse-acceptance-selftest.py
           php scripts/browse-write-selftest.php
           COREAI_BROWSE_LIVE=1 python3 scripts/browse-write-selftest.py
           COREAI_BROWSE_LIVE=0 python3 scripts/browse-task-selftest.py
+          COREAI_BROWSE_LIVE=0 python3 scripts/browse-acceptance-selftest.py
       - name: PHP syntax of plan build and workflow regression contracts
         run: |
           set -eu

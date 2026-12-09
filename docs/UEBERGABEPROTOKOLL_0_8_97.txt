@@ -1,0 +1,16 @@
+COREAI: TCI INTERFACE // DO IT IN THE BROWSER: ACCEPTANCE CASES ON THE WRITE PATH, WITH THE FIXES THEY FOUND // 09.12.2026
+Source version: 0.8.97; base main: 0.8.96 (7fccf41c, PR #471).
+Main chronology: #467 = 0.8.92, #468 = 0.8.93, #469 = 0.8.94, #470 = 0.8.95, #471 = 0.8.96.
+
+Issue #25 part 3: acceptance cases on the write path. New scripts/browse-acceptance-selftest.py: a rules part without a browser (COREAI_BROWSE_LIVE=0) and a live part that runs run_browse of tools/ember_browse_worker.py in Chromium with the real WriteGate (tools/coreai_browse_write.py), DbHandoff and sealed sign-in values, a scripted Core and a stand-in person, against two local test sites (127.0.0.1 and localhost as two origins). Cases: wiki editor, account form with modal, page confirm dialogs (one with costs), sign-in wall then write, a server answering 25 s after the submit, planted instructions (site refused, action refused, research job), origin change A to B to A, a form posting to B, two jobs of two accounts at once. About 3 minutes.
+
+Worker fixes found by the cases (tools/ember_browse_worker.py): type with "mode":"append" (type_mode, type_into with CARET_END_JS, ACTION_WRITE text); page dialogs answered by on_dialog (write_dialog_answer: alert accepted, confirm/beforeunload only while dialogs["commit"] and not FORBIDDEN_RE or DIALOG_COST_RE, everything else dismissed; dialog_note in the step line); write_target_reason refuses a form whose action/formaction (INSPECT_JS target) is another origin, before the site question in a click and the type-with-submit path; run_confirmed wraps click_once and send_field with watch_requests and confirmed_outcome (a declined page question, a request still open after COMMIT_SETTLE_MS = 6000 or a failed one: unclear).
+
+Write gate (tools/coreai_browse_write.py): PREVIEW_RE knows "Änderungen zeigen", "Unterschiede anzeigen", "Show changes", "Diff"; preview() shows start … end for long fields (MAX_PREVIEW 300), card_info and its shrink loop use it.
+
+Registered: both preflights (file list, rules block, live block in the browse container and the native venv as www-data), scripts/preflight-sync-selftest.py REQUIRED_TESTS, .github/workflows/browser-handoff.yml (path, py_compile, live step), .github/workflows/preflight-sync-gate.yml (py_compile, COREAI_BROWSE_LIVE=0).
+
+Not tested from here: real third-party sites (a test there would publish real content). Manual acceptance for the owner on a site they control (own wiki or test forum, own account form): see the PR checklist.
+Not in this version: file uploads in a task.
+Next: file uploads in a task (issue #25 checklist), then language packs (#49, low priority).
+Tests and gates: see the PR. No assertion removed. No migration, installer, Modelfile or Ollama change. Full host preflight pending.

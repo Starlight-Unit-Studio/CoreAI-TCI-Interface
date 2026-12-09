@@ -1289,6 +1289,9 @@ ACTION_WRITE = (
     "die Person um Erlaubnis, und jedes Abschicken bestaetigt sie einzeln; du klickst den Knopf einfach, die "
     "Rueckfrage uebernimmt CoreAI. Was abgelehnt wurde oder bei dem unklar ist, ob es angekommen ist, wiederholst "
     "du nie. Melde mit \"done\" genau, was erledigt ist und was nicht.\n"
+    "   Um Text an einen vorhandenen Inhalt anzuhaengen (ein Abschnitt am Ende eines Wiki-Artikels, ein Satz in "
+    "einem Profil), nutze {\"action\":\"type\",\"ref\":N,\"text\":\"...\",\"mode\":\"append\"}; ohne mode ersetzt "
+    "type den ganzen Inhalt des Feldes. Eine Vorschau oder \"Aenderungen zeigen\" darfst du jederzeit ansehen.\n"
 )
 
 
@@ -1736,7 +1739,16 @@ INSPECT_JS = r"""
   }
   const submit = !!form && ((tag === 'button' && (type === '' || type === 'submit')) || (tag === 'input' && ['submit', 'image'].includes(type)));
   const link = tag === 'a' && !!el.getAttribute('href');
-  return { tag, type, protected: isProtected, form: kind, submit, editable: !!el.isContentEditable, link };
+  // 0.8.97: where the form sends its data (the button's formaction first), as an origin.
+  let target = '';
+  if (form) {
+    const raw = (submit && el.getAttribute('formaction')) || form.getAttribute('action') || '';
+    try {
+      const u = new URL(raw || location.href, document.baseURI);
+      target = (u.protocol === 'http:' || u.protocol === 'https:') ? u.origin : u.protocol;
+    } catch (e) { target = 'invalid:'; }
+  }
+  return { tag, type, protected: isProtected, form: kind, submit, editable: !!el.isContentEditable, link, target };
 }
 """
 
@@ -2646,8 +2658,21 @@ def point_at(loc, env, label, click=True):
 DIRECT_FILL_TYPES = {"date", "time", "datetime-local", "month", "week", "color", "range", "number"}
 
 
-def type_into(page, loc, info, text, env):
-    """Tippt sichtbar in Stuecken; nach jedem Stueck ein Live-Bild."""
+CARET_END_JS = (
+    "(el) => { const n = String(el.value || '').length; "
+    "try { el.setSelectionRange(n, n); } catch (e) { return false; } el.scrollTop = el.scrollHeight; return true; }"
+)
+
+
+def type_mode(act):
+    """0.8.97: "append" haengt an den Inhalt des Feldes an (ein Abschnitt am Ende eines Artikels),
+    alles andere ersetzt ihn wie bisher (rein)."""
+    mode = str((act or {}).get("mode") or "").strip().lower()
+    return "append" if mode in ("append", "anhaengen", "anhängen", "ende", "end", "am ende") else "replace"
+
+
+def type_into(page, loc, info, text, env, append=False):
+    """Tippt sichtbar in Stuecken; nach jedem Stueck ein Live-Bild. append: ans Ende des Inhalts."""
     frame = env.get("frame") or (lambda label: None)
     name = env.get("name") or "Mara"
     if info.get("tag") == "input" and info.get("type") in DIRECT_FILL_TYPES:
@@ -2656,8 +2681,15 @@ def type_into(page, loc, info, text, env):
         return
     if info.get("editable"):
         loc.click(timeout=5000)
-        page.keyboard.press("Control+A")
-        page.keyboard.press("Delete")
+        if append:
+            page.keyboard.press("Control+End")
+        else:
+            page.keyboard.press("Control+A")
+            page.keyboard.press("Delete")
+    elif append:
+        loc.focus(timeout=5000)
+        if not loc.evaluate(CARET_END_JS):
+            page.keyboard.press("End")
     else:
         loc.fill("", timeout=8000)
     for chunk in split_chunks(text):
@@ -2761,6 +2793,128 @@ def write_draft_ok(env, info):
         raise BrowseBlocked("Auf dieser Webseite hast du keine Änderungen erlaubt")
 
 
+# 0.8.97: Dialoge der Seite. Eine Rueckfrage der Seite (confirm, "Seite verlassen?") beantwortet Mara
+# nur innerhalb einer Aktion, die die Person bestaetigt hat, und nie eine ueber Geld, Konten oder
+# Abos; eine Meldung (alert) hat nur OK; eine Eingabe (prompt) und alles andere lehnt sie ab, wie
+# Playwright es ohne Zuhoerer tut. Der Core liest, was die Seite fragte oder meldete.
+DIALOG_COST_RE = re.compile(
+    r"(?<![\w-])(?:kostenpflichtig\w*|kosten\w*|geb[uü]hr\w*|costs?|fees?|charges?|charged)(?![\w-])|[€$£]", re.I)
+COMMIT_SETTLE_MS = 6000
+
+
+def write_dialog_answer(kind, message, committing):
+    """"accept" oder "dismiss" fuer einen Dialog der Seite (rein)."""
+    kind = str(kind or "")
+    message = str(message or "")
+    if kind == "alert":
+        return "accept"
+    if committing and kind in ("confirm", "beforeunload") \
+            and not browse_write.FORBIDDEN_RE.search(message) and not DIALOG_COST_RE.search(message):
+        return "accept"
+    return "dismiss"
+
+
+def dialog_note(seen):
+    """Was die Seite gefragt oder gemeldet hat, fuer die Schrittzeile des Cores (rein)."""
+    parts = []
+    for item in seen or []:
+        text = re.sub(r"\s+", " ", str(item.get("message") or "")).strip()[:160]
+        if item.get("type") == "alert":
+            parts.append(f"die Seite meldete: „{text}“")
+        else:
+            asked = f"„{text}“" if text else "ob sie die Seite verlassen darf"
+            parts.append(f"die Seite fragte: {asked}, {'bestätigt' if item.get('answer') == 'accept' else 'abgelehnt'}")
+    return f" ({'; '.join(parts)})" if parts else ""
+
+
+def write_target_reason(info, url):
+    """0.8.97: ein Formular, das seine Daten an eine andere Webseite schickt, uebernimmt Mara in
+    einer Aufgabe nicht (die Person hat nur diese Webseite erlaubt). None: in Ordnung (rein)."""
+    info = info or {}
+    target = str(info.get("target") or "")
+    if not target or info.get("form") == "search":
+        return None
+    here = browse_write.origin(url)
+    if here is not None and browse_write.origin(target) == here:
+        return None
+    host = urlsplit(target).hostname or target.rstrip(":/")[:60] or "?"
+    return f"Dieses Formular schickt seine Daten an eine andere Webseite ({host}); das übernimmt Mara nicht"
+
+
+class watch_requests:
+    """0.8.97: die Anfragen, die eine bestaetigte Aktion an die eigene Webseite schickt (Seitenwechsel,
+    fetch, XHR). Noch offen oder gescheitert heisst: ob es angekommen ist, ist unklar."""
+
+    def __init__(self, page):
+        self.page = page
+        self.site = browse_write.origin(page.url)
+        self.open = set()
+        self.failed = 0
+        self.seen = 0
+        page.on("request", self._request)
+        page.on("requestfinished", self._finished)
+        page.on("requestfailed", self._failed)
+
+    def _request(self, request):
+        try:
+            mine = request.is_navigation_request() and request.frame == self.page.main_frame
+            mine = mine or (request.resource_type in ("xhr", "fetch", "document")
+                            and browse_write.origin(request.url) == self.site)
+        except Exception:
+            mine = False
+        if mine:
+            self.open.add(request)
+            self.seen += 1
+
+    def _finished(self, request):
+        self.open.discard(request)
+
+    def _failed(self, request):
+        if request in self.open:
+            self.open.discard(request)
+            self.failed += 1
+
+    def settle(self, timeout_ms):
+        waited = 0
+        while self.open and waited < timeout_ms:
+            self.page.wait_for_timeout(200)
+            waited += 200
+
+    def stop(self):
+        for event, fn in (("request", self._request), ("requestfinished", self._finished), ("requestfailed", self._failed)):
+            try:
+                self.page.remove_listener(event, fn)
+            except Exception:
+                pass
+
+
+def confirmed_outcome(seen, pending, failed):
+    """"done" oder "unclear" nach einer bestaetigten Aktion (rein): eine abgelehnte Rueckfrage der
+    Seite, eine noch offene oder gescheiterte Anfrage machen den Ausgang unklar."""
+    if any(item.get("type") != "alert" and item.get("answer") != "accept" for item in seen or []):
+        return "unclear"
+    return "unclear" if pending or failed else "done"
+
+
+def run_confirmed(page, env, act):
+    """Fuehrt die bestaetigte Aktion act() genau einmal aus; Dialoge der Seite gelten waehrend dessen
+    als Teil der Aktion. Gibt "done", "failed" oder "unclear" zurueck."""
+    dialogs = env.get("dialogs") or {"commit": False, "seen": []}
+    mark = len(dialogs["seen"])
+    watch = watch_requests(page)
+    dialogs["commit"] = True
+    try:
+        result = act()
+        if result == "done":
+            watch.settle(COMMIT_SETTLE_MS)
+    finally:
+        dialogs["commit"] = False
+        watch.stop()
+    if result != "done":
+        return result
+    return confirmed_outcome(dialogs["seen"][mark:], len(watch.open), watch.failed)
+
+
 def click_once(page, loc, env, name):
     """Der bestaetigte Klick, genau einmal. "failed" nur, wenn der Knopf sicher nicht gedrueckt wurde."""
     try:
@@ -2768,11 +2922,15 @@ def click_once(page, loc, env, name):
             return "failed"
     except Exception:
         return "failed"
-    point_at(loc, env, f"Klick: {name[:60]}")
-    url_before = page.url
-    loc.click(timeout=15000)
-    _wait_navigated(page, url_before, timeout=8000)
-    return "done"
+
+    def press():
+        point_at(loc, env, f"Klick: {name[:60]}")
+        url_before = page.url
+        loc.click(timeout=15000)
+        _wait_navigated(page, url_before, timeout=8000)
+        return "done"
+
+    return run_confirmed(page, env, press)
 
 
 def truthy(value, default=True):
@@ -2859,6 +3017,10 @@ def do_action(page, act, env):
             if verdict in ("draft", "commit"):
                 if info.get("form") == "upload" or action == "upload":
                     raise BrowseBlocked("Datei-Uploads übernimmt Mara noch nicht; das machst du selbst")
+                if info.get("submit") or verdict == "commit":
+                    far = write_target_reason(info, page.url)
+                    if far:
+                        raise BrowseBlocked(far)
                 if not write["site"]():
                     raise BrowseBlocked("Auf dieser Webseite hast du keine Änderungen erlaubt")
             if verdict == "commit":
@@ -2900,24 +3062,34 @@ def do_action(page, act, env):
                 raise BrowseBlocked(write_forbidden_reason(name, info))
             if info.get("form") != "search" and not write["site"]():
                 raise BrowseBlocked("Auf dieser Webseite hast du keine Änderungen erlaubt")
-        say(f"Tippe „{text[:40]}“ in „{name[:40]}“" if name else f"Tippe „{text[:40]}“")
+        append = type_mode(act) == "append"
+        if submit and write and info.get("form") != "search":
+            far = write_target_reason(info, page.url)
+            if far:
+                raise BrowseBlocked(far)
+        if append:
+            say(f"Ergänze „{text[:40]}“ am Ende von „{name[:40]}“" if name else f"Ergänze „{text[:40]}“")
+        else:
+            say(f"Tippe „{text[:40]}“ in „{name[:40]}“" if name else f"Tippe „{text[:40]}“")
         point_at(loc, env, f"Feld: {name[:60]}")
-        type_into(page, loc, info, text, env)
+        type_into(page, loc, info, text, env, append=append)
         how = ""
         if submit and write and info.get("form") != "search":
             action = write_submit_action(info)
 
             def send_field():
-                sent = submit_field(page, loc, info)
-                return "done" if sent in ("navigated", "updated", "form") else "unclear"
+                def press():
+                    sent = submit_field(page, loc, info)
+                    return "done" if sent in ("navigated", "updated", "form") else "unclear"
+                return run_confirmed(page, env, press)
 
             result = write["commit"](loc, info, f"Eingabe in „{name[:60] or 'Feld'}“", action, send_field)
-            return (f'type [{act.get("ref", "-")}] "{text[:40]}" -> {action}: '
+            return (f'type [{act.get("ref", "-")}] "{text[:40]}"{" am Ende" if append else ""} -> {action}: '
                     f'{WRITE_RESULT_STEP.get(result, result)}', False, None)
         if submit:
             say("Schicke die Eingabe ab")
             how = submit_field(page, loc, info)
-        return (f'type [{act.get("ref", "-")}] "{text[:40]}" submit={how or "nein"}', False, None)
+        return (f'type [{act.get("ref", "-")}] "{text[:40]}"{" am Ende" if append else ""} submit={how or "nein"}', False, None)
     if a == "select":
         option = str(act.get("option") or act.get("value") or act.get("text") or "").strip()
         if not option:
@@ -3182,6 +3354,23 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handof
         )
         install_network_guard(ctx, cfg, log)
         page = ctx.new_page()
+        # 0.8.97: Dialoge der Seite bewusst beantworten (write_dialog_answer) und dem Core melden.
+        dialogs = {"commit": False, "seen": []}
+
+        def on_dialog(dialog):
+            kind, message = str(getattr(dialog, "type", "") or ""), str(getattr(dialog, "message", "") or "")
+            answer = write_dialog_answer(kind, message, dialogs["commit"])
+            try:
+                if answer == "accept":
+                    dialog.accept()
+                else:
+                    dialog.dismiss()
+            except Exception:
+                pass
+            dialogs["seen"].append({"type": kind, "message": vault.redact(message)[:300], "answer": answer})
+            log(f"  dialog der seite ({kind}): {answer}")
+
+        page.on("dialog", on_dialog)
         # 0.8.57: gespeicherte Anmeldungen dieses Auftrags. applied: Seiten, deren Anmeldung geprueft
         # wurde; states: was davon geladen ist; origins: wo der lokale Speicher schon steht; pending:
         # Anmeldungen, die die Person behalten will, bis sie abgeschlossen sind; used: zum
@@ -3982,10 +4171,12 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handof
                 "restore_search": restore_search,
                 "search": new_search,
                 "handoff": can_handoff,
+                "dialogs": dialogs,
                 "login_wanted": login_wanted,
                 "before_goto": lambda url, _step=step: before_goto(url, _step),
             }
             url_before = page.url
+            dialog_mark = len(dialogs["seen"])
             try:
                 desc, done, summ = do_action(page, act, env)
             except PersonWanted:
@@ -3995,7 +4186,7 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handof
                 continue
             except BrowseBlocked as exc:
                 tell(f"Nicht erlaubt: {exc}", "warn")
-                steps.append(f"step{step}: BLOCKIERT {act.get('action')}: {exc}")
+                steps.append(f"step{step}: BLOCKIERT {act.get('action')}: {exc}{dialog_note(dialogs['seen'][dialog_mark:])}")
                 if stall >= 2:
                     steps.append(f"step{step}: abbruch (blockierte aktion wiederholt)")
                     break
@@ -4006,9 +4197,10 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handof
                 continue
             except Exception as exc:
                 tell(f"Das ging nicht: {short_error(exc)[:120]}", "warn")
-                steps.append(f"step{step}: fehler {act.get('action')}: {short_error(exc)}")
+                steps.append(f"step{step}: fehler {act.get('action')}: {short_error(exc)}"
+                             f"{dialog_note(dialogs['seen'][dialog_mark:])}")
                 continue
-            steps.append(f"step{step}: {desc}")
+            steps.append(f"step{step}: {desc}{dialog_note(dialogs['seen'][dialog_mark:])}")
             if act.get("action") == "scroll":
                 up = desc.endswith("up")
                 text_state["offset"] = max(0, offset + (-TEXT_STEP if up else TEXT_STEP))
