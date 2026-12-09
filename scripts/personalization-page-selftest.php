@@ -209,7 +209,7 @@ pz_test(str_contains($sum, '$slot = ember_global_lock_acquire(300);') && str_con
 foreach (['config/nginx.conf.template', 'config/runtime/nginx.conf.template'] as $template) {
   pz_test(str_contains($read($template), '|personalization|memory_summary|'), "nginx allows memory_summary: $template");
 }
-pz_test(str_contains($read('api/account_export.php'), "'memory_summary' => coreui_memory_summary_export(\$pdo, (int)\$uid),"), 'export');
+pz_test(str_contains($read('api/account_export_store.php'), "'memory_summary' => coreui_memory_summary_export(\$pdo, (int)\$uid),"), 'export');
 $html = $read('settings.html');
 foreach (['pzMain', 'personaMemoryEnabled', 'pzSummaryOpen', 'pzSummaryDialog', 'pzSummaryMore', 'pzSummaryMenu', 'pzSummaryInfo', 'pzSummaryWipe', 'pzInfo',
     'pzWipeConfirm', 'pzAskForm', 'personaAdaptStyle', 'pzReferences', 'pzRefFile', 'personaTone', 'personaWarmth', 'personaEnthusiasm', 'personaEmoji',

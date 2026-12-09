@@ -140,7 +140,7 @@ foreach (['config/nginx.conf.template', 'config/runtime/nginx.conf.template'] as
   pet_test(str_contains($read($template), '|memory_summary|pets|'), "nginx allows pets: $template");
 }
 pet_test(str_contains($read('api/account_delete.php'), "SELECT CONCAT('var/console_media/', stored_name) FROM stu_user_pets WHERE user_id = ?")
-  && str_contains($read('api/account_export.php'), "'pets' => coreui_pet_own(\$pdo, (int)\$uid),"), 'account deletion and export');
+  && str_contains($read('api/account_export_store.php'), "'pets' => coreui_pet_own(\$pdo, (int)\$uid),"), 'account deletion and export');
 $html = $read('settings.html');
 $at = strpos($html, 'id="view-pets"');
 $view = substr($html, $at, strpos($html, '</section>', strpos($html, 'id="petDeleteConfirm"')) - $at);

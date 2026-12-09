@@ -95,7 +95,9 @@ jobs:
             scripts/native-tools-selftest.php scripts/plan-autocontinue-selftest.php \
             scripts/agent-loop-selftest.php scripts/project-files-selftest.php \
             scripts/chat-workspace-selftest.php scripts/project-env-selftest.php \
-            api/account_delete.php scripts/env-erasure-selftest.php; do
+            api/account_delete.php scripts/env-erasure-selftest.php \
+            api/account_data_map.php api/account_export_store.php api/account_export.php api/admin.php \
+            scripts/account-data-map-selftest.php; do
             php -l "$file"
           done
       - name: Offline preflight regression suite (no production database)
@@ -204,6 +206,7 @@ jobs:
           php scripts/project-env-selftest.php
           php scripts/env-erasure-selftest.php
           python3 scripts/env-erasure-worker-selftest.py
+          COREUI_SELFTEST_DB=0 php scripts/account-data-map-selftest.php
   operations-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 10

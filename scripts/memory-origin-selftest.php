@@ -485,7 +485,7 @@ origin_test($once($memories, "require_once __DIR__ . '/memory_origin.php';")
   && $once($memories, 'UNIX_TIMESTAMP(created_at) AS created_ts, UNIX_TIMESTAMP(updated_at) AS updated_ts'),
   'Settings > Memory: entries made there are the person\'s, the list carries date and origin');
 origin_test($once($read('api/admin.php'), "VALUES (?, ?, ?, ?, ?, ?, NOW(), 'admin')"), 'Admin Core entries are marked');
-origin_test($once($read('api/account_export.php'), "(coreui_memory_origin_ready(\$pdo) ? ',source_kind,source_session_id' : '')"), 'the account export carries the origin');
+origin_test($once($read('api/account_export_store.php'), "(coreui_memory_origin_ready(\$pdo) ? ',source_kind,source_session_id' : '')"), 'the account export carries the origin');
 $migration = $read('database/migrations/060_memory_origin.sql');
 origin_test(str_contains($migration, 'ADD COLUMN IF NOT EXISTS source_kind VARCHAR(16) NULL AFTER character_id')
   && str_contains($migration, 'ADD COLUMN IF NOT EXISTS source_session_id VARCHAR(40) NULL AFTER source_kind')

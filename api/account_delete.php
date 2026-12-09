@@ -10,11 +10,17 @@ declare(strict_types=1);
  * logins. The database part is one transaction (all or nothing); files are
  * removed only after the commit, and only under the known storage folders.
  * Who may delete whom is decided by coreui_account_delete_refusal().
+ *
+ * 0.9.0 (#453): api/account_data_map.php names what happens to every table;
+ * scripts/account-data-map-selftest.php checks it on a database. Rows of others
+ * that only named this account as the one who acted keep the row without the
+ * link, and the administration log keeps entries about it without names.
  */
 
 require_once __DIR__ . '/console_session_store.php';
 require_once __DIR__ . '/knowledge_store.php';
 require_once __DIR__ . '/profile_store.php';
+require_once __DIR__ . '/deep_research_store.php';
 
 /**
  * Why the actor may not delete the target ('' = allowed). Pure, so the rules
@@ -62,6 +68,72 @@ function coreui_account_delete_column(PDO $pdo, string $sql, array $params): arr
     $state = (string)$e->getCode();
     if ($state === '42S02' || $state === '42S22' || str_contains($e->getMessage(), 'no such table')) return [];
     throw $e;
+  }
+}
+
+/** Keys of an administration log entry that name a person; removed from entries about a deleted account. */
+const COREUI_ACCOUNT_DELETE_AUDIT_PERSONAL = ['username', 'old_username', 'display_name', 'email', 'name', 'label',
+  'device', 'device_label', 'user_agent', 'ip'];
+
+/** An administration log entry about a deleted account without names, e-mail or devices (pure). */
+function coreui_account_delete_audit_detail(?string $json): ?string {
+  if ($json === null || trim($json) === '') return $json;
+  $detail = json_decode($json, true);
+  if (!is_array($detail)) return null;
+  foreach (COREUI_ACCOUNT_DELETE_AUDIT_PERSONAL as $key) unset($detail[$key]);
+  if ($detail === []) return null;
+  $out = json_encode($detail, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+  return is_string($out) ? $out : null;
+}
+
+/**
+ * 0.9.0 (#453): inside the deleting transaction, after the chats. Removes what has no foreign key
+ * to the account and was not reached through a chat, and clears the account from rows of others
+ * that only name it as the one who acted. The administration log keeps its entries about the
+ * account, without names, e-mail addresses or devices.
+ */
+function coreui_account_delete_sweep(PDO $pdo, int $uid): void {
+  // Deep research runs whose chat is already gone (no foreign key to the account).
+  if (coreui_dr_ready($pdo)) {
+    foreach (['stu_deep_research_events', 'stu_deep_research_sources', 'stu_deep_research_evidence', 'stu_deep_research_memory'] as $table) {
+      coreui_account_delete_rows($pdo, "DELETE FROM {$table} WHERE run_id IN (SELECT id FROM stu_deep_research_runs WHERE user_id = ?)", [$uid]);
+    }
+    coreui_account_delete_rows($pdo, 'DELETE FROM stu_deep_research_runs WHERE user_id = ?', [$uid]);
+  }
+  // Browser records still addressed to the account (a job of another chat channel).
+  foreach (['stu_ember_browse_frames', 'stu_ember_browse_steps'] as $table) {
+    coreui_account_delete_rows($pdo, "DELETE FROM {$table} WHERE recipient_uid = ?", [$uid]);
+  }
+  // Older chat parts: mutes of its characters, the mail it sent.
+  coreui_account_delete_rows($pdo, 'DELETE FROM stu_chat_mutes WHERE character_id IN (SELECT id FROM stu_characters WHERE user_id = ?)', [$uid]);
+  coreui_account_delete_rows($pdo, 'DELETE FROM stu_mail_messages WHERE sender_user_id = ?', [$uid]);
+  // Rows of others that only name this account as the one who acted.
+  foreach ([
+    'UPDATE stu_users SET root_entity_granted_by_user_id = NULL WHERE root_entity_granted_by_user_id = ?',
+    'UPDATE stu_user_policies SET updated_by = NULL WHERE updated_by = ?',
+    'UPDATE stu_user_model_access SET granted_by = NULL WHERE granted_by = ?',
+    'UPDATE stu_profile_photos SET reviewed_by_user_id = NULL WHERE reviewed_by_user_id = ?',
+    'UPDATE stu_ember_browse_jobs SET trigger_user_id = NULL WHERE trigger_user_id = ?',
+    'UPDATE stu_ember_py_jobs SET trigger_user_id = NULL WHERE trigger_user_id = ?',
+    "UPDATE stu_chat_mutes SET muted_by_user_id = 0, muted_by_character_id = '' WHERE muted_by_user_id = ?",
+    "UPDATE stu_alliances SET created_by_user_id = 0, created_by_character_id = '' WHERE created_by_user_id = ?",
+  ] as $sql) {
+    coreui_account_delete_rows($pdo, $sql, [$uid]);
+  }
+  // The administration log: entries about the account keep action, time and numbers only.
+  $audit = [];
+  try {
+    $st = $pdo->prepare("SELECT id, detail_json FROM stu_admin_audit WHERE target_type IN ('user', 'account') AND target_id = ? "
+      . 'AND detail_json IS NOT NULL');
+    $st->execute([(string)$uid]);
+    $audit = $st->fetchAll(PDO::FETCH_ASSOC) ?: [];
+  } catch (PDOException $e) {
+    if ((string)$e->getCode() !== '42S02' && !str_contains($e->getMessage(), 'no such table')) throw $e;
+  }
+  $scrub = $audit === [] ? null : $pdo->prepare('UPDATE stu_admin_audit SET detail_json = ? WHERE id = ?');
+  foreach ($audit as $row) {
+    $clean = coreui_account_delete_audit_detail(isset($row['detail_json']) ? (string)$row['detail_json'] : null);
+    if ($clean !== $row['detail_json']) $scrub->execute([$clean, (int)$row['id']]);
   }
 }
 
@@ -160,6 +232,8 @@ function coreui_account_delete_tx(PDO $pdo, int $uid): array {
     "DELETE FROM ember_memories WHERE (scope = 'user' AND user_id = ?) "
     . "OR (scope = 'character' AND character_id IN (SELECT id FROM stu_characters WHERE user_id = ?))", [$uid, $uid]);
   coreui_account_delete_rows($pdo, "UPDATE ember_memories SET user_id = NULL WHERE user_id = ?", [$uid]);
+  // 0.9.0 (#453): what the chats did not take and what only pointed at this account.
+  coreui_account_delete_sweep($pdo, $uid);
   foreach ([
     'DELETE FROM stu_console_model_queue WHERE user_id = ?',
     'DELETE FROM stu_chat_reactions WHERE user_id = ?',
@@ -175,6 +249,9 @@ function coreui_account_delete_tx(PDO $pdo, int $uid): array {
     coreui_account_delete_rows($pdo, $sql, [$uid]);
   }
   $counts['messages_deleted'] += coreui_account_delete_rows($pdo, 'DELETE FROM stu_chat_messages WHERE user_id = ?', [$uid]);
+  // 0.9.0: a mail thread nobody takes part in any more goes with its messages.
+  coreui_account_delete_rows($pdo, 'DELETE FROM stu_mail_messages WHERE thread_id NOT IN (SELECT thread_id FROM stu_mail_participants)', []);
+  coreui_account_delete_rows($pdo, 'DELETE FROM stu_mail_threads WHERE id NOT IN (SELECT thread_id FROM stu_mail_participants)', []);
 
   // The account itself; settings, profile, logins, releases and the rest
   // follow by ON DELETE CASCADE.

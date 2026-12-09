@@ -74,7 +74,7 @@ personal_expect(str_contains($html,'coreui-personalization-settings.js')
   'personalization UI does not call server');
 personal_expect(str_contains(personal_source('js/console-app.js'),'!showSuggestedPrompts'),
   'suggested prompt switch is decorative');
-personal_expect(str_contains(personal_source('api/account_export.php'),
+personal_expect(str_contains(personal_source('api/account_export_store.php'),
   "'personalization' => coreui_personalization_load"),
   'data export omits preferences');
 personal_expect(str_contains(personal_source('database/migrations/022_user_personalization.sql'),

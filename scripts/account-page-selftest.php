@@ -163,7 +163,7 @@ a_test(str_contains($page, 'Verwende 3 bis 20 Kleinbuchstaben, Zahlen, Punkte, U
 a_test((bool)preg_match('~<script src="\./js/coreui-account-settings\.js\?v=\d{25}"></script>~', $page), 'script tag with version');
 a_test(str_contains($read('api/profile_stats.php'), "'username' => coreui_username_get(\$pdo, \$uid),")
   && str_contains($read('js/coreui-profile-stats.js'), "var sub = [profile.username ? '@' + profile.username : '', profile.role || ''];"), 'profile head shows the @name');
-a_test(str_contains($read('api/account_export.php'), "'account_page' => ['username' => coreui_username_get(\$pdo, \$uid), 'plan' => coreui_plan_get(\$pdo, \$uid)],"), 'account export');
+a_test(str_contains($read('api/account_export_store.php'), "'account_page' => ['username' => coreui_username_get(\$pdo, \$uid), 'plan' => coreui_plan_get(\$pdo, \$uid)],"), 'account export');
 a_test(str_contains($read('js/settings.js'), "document.addEventListener('coreai:profile-saved', function (event) {"), 'name shared with Profil');
 a_test(str_contains($read('ROADMAP.md'), '| **P30: Workspace und Intranet-Betrieb** |') && str_contains($read('ROADMAP.md'), '**Erstellerprofil**'), 'roadmap: Workspace with Erstellerprofil');
 foreach (['scripts/preflight.sh', 'scripts/preflight-native.sh'] as $pf) {

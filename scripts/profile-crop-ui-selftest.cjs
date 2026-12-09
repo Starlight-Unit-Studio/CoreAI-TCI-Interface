@@ -24,7 +24,7 @@ const backend = fs.readFileSync(path.join(root,'api/profile_store.php'),'utf8');
 const endpoint = fs.readFileSync(path.join(root,'api/profile.php'),'utf8');
 const media = fs.readFileSync(path.join(root,'api/profile_media.php'),'utf8');
 const deleteApi = fs.readFileSync(path.join(root,'api/account_delete.php'),'utf8');
-const exportApi = fs.readFileSync(path.join(root,'api/account_export.php'),'utf8');
+const exportApi = fs.readFileSync(path.join(root,'api/account_export.php'),'utf8') + fs.readFileSync(path.join(root,'api/account_export_store.php'),'utf8');
 for (const id of ['profileCropDialog','profileCropCanvas','profileCropBox','profileCropApply',
   'profileCropCancel','profileCropReset','editUserAvatar','editAssistantAvatar']) {
   assert(html.includes('id="'+id+'"'),id+' exists');

@@ -1,6 +1,6 @@
 # CoreAI: detailed capability catalog
 
-**Scope:** CoreAI source 0.8.99. [Product README](../README.md) | [Changelog](../CHANGELOG.md) | [Roadmap](../ROADMAP.md) | [Implementation matrix](COREUI_FEATURE_MATRIX.md)
+**Scope:** CoreAI source 0.9.0. [Product README](../README.md) | [Changelog](../CHANGELOG.md) | [Roadmap](../ROADMAP.md) | [Implementation matrix](COREUI_FEATURE_MATRIX.md)
 
 Mara's OpenPet v2 chat Pet uses separate animation states for working, tool-waiting, reviewing, completing, errors, waving and dragging, plus idle gaze poses. Touch controls support tapping, double-tapping and dragging; legacy Pets remain compatible.
 
@@ -144,6 +144,8 @@ Mara can list, search and read persisted PDF text layers, DOCX body text and sup
 - Use Lockdown mode, controlled sessions, account-wide sign-out and role-protected endpoints; uploads and generated files are access checked.
 - Configure **Web Push and/or e-mail notifications** for eligible long tasks, security events and owner update alerts.
 - Manage accounts, roles, limits, audit and operator functions through the separate **Admin Core**. Only the owner sets the server-wide login layout (Terra-Net or classic) and plain-text welcome greeting. Both layouts share current authentication; welcome suggestions rotate locally across four distinct, permission-aware cards without a model call.
+- **Export data** (Settings > Data controls, `api/account_export_store.php`, format version 2) copies every table that holds account data into one JSON file: settings, chats and their details, memories, knowledge, projects (without file contents, which the project ZIP has), skills, deep research, browser tasks, Python runs, work steps, notifications, usage, sign-ins, passkeys by name, the security log and older chat records. Secrets (hashes, tokens, two-factor and passkey keys, PIN, push keys, cookies, password manager secrets, typed browser values) and the Core's thinking stay out; `not_included` names each omission. The administration log shows "you" or "an administrator".
+- **Deleting an account** (Admin Core, `api/account_delete.php`) removes every row of the account in one transaction, also deep research runs without their chat, browser records without their job and mail it sent; rows of others keep their content without the link to it; the administration log keeps its entries about it without names, e-mail or devices, and the deletion entry holds only the account number and role. `api/account_data_map.php` names the rule for every table; `scripts/account-data-map-selftest.php` checks the map against the schema and copies and deletes a full account on a test database. Self-service deletion and automatic removal of inactive guest accounts are not part of this version.
 - Manage **Ollama models**: inspect/install/update/delete eligible Cores, protect built-in defaults and map installed Original/Uncensored variants to a TCI tier.
 - Control image licensing, optional services, mail settings, backup/update operations, tool permissions and server diagnostics.
 - Update through the owner-only built-in host updater after initial setup, or through the official SSH installer; preserve accounts and user data.

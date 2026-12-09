@@ -3002,8 +3002,8 @@
     'Chats teilst du bisher über ⋮ > Teilen als Markdown-Datei. Links zum Teilen gibt es noch nicht.': 'For now you share chats with ⋮ > Share as a Markdown file. Links for sharing do not exist yet.',
     'Persönliche Daten zusammenführen': 'Merge personal data',
     'Daten aus einem CoreAI-Export in dieses Konto übernehmen.': 'Take over data from a CoreAI export into this account.',
-    'Eine private JSON-Datei mit Profil, Einstellungen, Memories, RAG-Chunks und Unterhaltungen. Geheimnisse und interne Thinking-Daten bleiben draußen.':
-      'A private JSON file with profile, settings, memories, RAG chunks and conversations. Secrets and internal thinking data stay out.',
+    'Eine private JSON-Datei mit allem, was dein Konto gespeichert hat: Profil, Einstellungen, Chats, Memories, Wissen, Projekte, Skills, Browser- und Sicherheitsverlauf. Passwörter, Schlüssel, Codes und Thinking-Daten bleiben draußen; Projektdateien lädst du als ZIP im Projekt.':
+      'A private JSON file with everything your account has stored: profile, settings, chats, memories, knowledge, projects, skills, browser and security history. Passwords, keys, codes and thinking data stay out; download project files as a ZIP in the project.',
     'Exportieren': 'Export',
     'KI-Herkunft prüfen': 'Check AI origin',
     'Bild, Audio, Video, PDF, DOCX oder Text auf Herkunftsnachweise prüfen. Die Datei bleibt auf deinem CoreAI-Server und wird nicht gespeichert. Eine fehlende Kennzeichnung beweist keinen menschlichen Ursprung.':
