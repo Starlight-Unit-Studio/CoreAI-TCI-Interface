@@ -60,7 +60,9 @@ COMMIT_WORDS = (
     ("submit", r"einreichen|abgeben|submit|eintragen|weiter\s+und\s+absenden"),
 )
 COMMIT_RES = tuple((action, re.compile(r"(?<![\w-])(?:" + words + r")(?![\w-])", re.I)) for action, words in COMMIT_WORDS)
-PREVIEW_RE = re.compile(r"(?<![\w-])(?:vorschau|preview|entwurf\s+ansehen|ansehen)(?![\w-])", re.I)
+# 0.8.97: "Änderungen zeigen" (a wiki's diff) is a look at the draft too.
+PREVIEW_RE = re.compile(r"(?<![\w-])(?:vorschau|preview|entwurf\s+ansehen|ansehen|(?:[aä]nderungen|unterschiede)\s+(?:zeigen|anzeigen)"
+                        r"|show\s+changes|diff)(?![\w-])", re.I)
 SEARCH_RE = re.compile(r"(?<![\w-])(?:suchen|suche|search|finden|find|filter\w*|sortieren|sort|go|los)(?![\w-])", re.I)
 FORBIDDEN_FORMS = ("login", "payment", "signup")
 
@@ -172,21 +174,33 @@ def stored_fields(fields):
     )
 
 
+def preview(flat, limit=MAX_PREVIEW):
+    """A field's text for the card in at most limit characters. 0.8.97: a longer text shows its start
+    and its end ("start … end"), so what Mara added at the end of an article is on the card."""
+    if len(flat) <= limit:
+        return flat
+    if limit < 40:
+        return flat[:limit]
+    head = limit // 4
+    return flat[:head] + " … " + flat[-(limit - head - 3):]
+
+
 def card_info(write_id, url, action, label, fields, title=""):
     """What the card shows during the pause (wait_info): the fields with what Mara wrote into them.
     Cleared when the pause ends. Kept below MAX_INFO so it is never cut into broken JSON."""
-    entries = []
+    entries, flats = [], []
     for name, value in _field_list(fields):
         flat = re.sub(r"[\x00-\x1f\x7f]+", " ", value)
-        entries.append({"label": name, "length": len(value), "preview": flat[:MAX_PREVIEW]})
+        flats.append(flat)
+        entries.append({"label": name, "length": len(value), "preview": preview(flat)})
     info = {"id": int(write_id), "origin": origin(url) or "", "page": page(url), "action": action,
             "label": re.sub(r"\s+", " ", str(label or "")).strip()[:120], "title": str(title or "")[:120],
             "fields": entries}
     limit = MAX_PREVIEW
     while len(json.dumps(info, ensure_ascii=False)) > MAX_INFO and limit > 0:
         limit = max(0, limit - 60)
-        for entry in entries:
-            entry["preview"] = entry["preview"][:limit]
+        for entry, flat in zip(entries, flats):
+            entry["preview"] = preview(flat, limit)
     return info
 
 
