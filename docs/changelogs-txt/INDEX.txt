@@ -502,3 +502,4 @@ Jede Version liegt als eigenstaendige UTF-8-TXT-Datei vor.
 * CHANGELOG_0_8_96.txt
 * CHANGELOG_0_8_97.txt
 * CHANGELOG_0_8_98.txt
+* CHANGELOG_0_8_99.txt

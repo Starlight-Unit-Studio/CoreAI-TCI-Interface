@@ -1,3 +1,23 @@
+COREAI: TCI INTERFACE // "DO IT IN THE BROWSER" UPLOADS THE FILES ATTACHED TO THE TASK // 09.12.2026
+Source version: 0.8.99; base main: 0.8.98 (f7e398a5, PR #473).
+Main chronology: #469 = 0.8.94, #470 = 0.8.95, #471 = 0.8.96, #472 = 0.8.97, #473 = 0.8.98.
+
+Issue #25 (part: controlled upload of files explicitly supplied for that job). Flow:
+1. tools/ember_browse_worker.py process_job(): only for write_scope 'write' it builds browse_files.JobFiles(conn, job, <repo root>, log=log) and passes it to run_browse(files_io=...). run_browse lists the files once when the write state is on; only with files does the Core get the upload rule (action_system(upload_enabled=True)) and the block "DATEIEN DER PERSON" (prompt_lines: number, quoted name, size, type).
+2. tools/coreai_browse_files.py JobFiles.list(): TURN_SQL checks the job (id, status running, worker_pid = this process, channel console, write_scope write) together with the trigger message (same user and session, console, alliance_id NULL, deleted_at NULL) and the chat (stu_console_sessions.locked_at NULL). Then stu_console_message_attachments in position order (legacy stu_chat_messages.file_uuid when there are none), each stu_console_media row of the same user with rel_path below var/console_media or assets/chat_media, at most 10. Any exception -> [] and a log line with the type name only.
+3. JobFiles.read(entry): realpath of the media folder, os.open(name, O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK), fstat regular file, size == DB size, at most 32 MiB; FileRefused messages carry no path.
+4. do_upload(): field via FILE_INPUT_JS (element, label control, single file input of the form or of up to 6 ancestors, single one of the page; two -> refused). classify(field, "upload") with protected=False (sign-in and payment stay forbidden), write_target_reason (cross-origin form), file numbers, multiple, accept, 64 MiB together; then write["site"]() (site card), then read; then write["commit"](..., "upload", perform, fields=[(field, "name (size)")], still=re-list + field still there, note=...). perform: set_input_files with the bytes read before the card, inside run_confirmed.
+5. Without files: upload, click on a file control, typing/selecting/checking in an upload form stay refused as before (UPLOAD_NONE_REASON). With files a click on a file control is refused with UPLOAD_CLICK_REASON. FORM_FIELDS_JS lists file inputs that hold files, so the later submit card names the chosen file.
+No PHP change: api/console_browse_write.php already accepts the action 'upload' and the card already has the button "Hochladen". No migration, no UI, no installer, no Modelfile, no Ollama change.
+
+Tests: scripts/browse-upload-selftest.py (offline part with SQLite and the real statements; live part in Chromium with a scripted Core, a gate stand-in, a files stand-in and multipart test pages; COREAI_BROWSE_LIVE=0 for the offline part only). scripts/browse-acceptance-selftest.py case 9 "attached file" (real JobFiles, real WriteGate, real pause on SQLite). TURN_SQL and the attachment statements were also run against MariaDB 10.11 with the real schema (order, another person's media, locked chat, deleted message, another worker, a research job). Mutation checks: 27, see the changelog; the two halves of the doubled size check cover each other, both removed fail a test.
+
+Registered: both preflights (file list, rules part, live part in the browser worker), scripts/preflight-sync-selftest.py (REQUIRED_TESTS), .github/workflows/preflight-sync-gate.yml (py_compile, offline part), .github/workflows/browser-handoff.yml (live part).
+Open for the operator: after the update run the preflight. A test on the server: attach a small PDF or image to a message, choose "Im Browser erledigen" and ask Mara to upload it on a test page with a file field (for example an own test form). Expected: the site card, then the card "Hochladen" with the file name and size, then the form card listing the file.
+Next: #453 and #452; #459 needs an architecture decision; language packs #49 later.
+Tests and gates: see the PR. No assertion removed. No migration, installer, Modelfile or Ollama change. Full host preflight pending.
+
+--- PREVIOUS STATE ---
 COREAI: TCI INTERFACE // DELETING A WORKSPACE REMOVES ITS LASTING ENVIRONMENT // 09.12.2026
 Source version: 0.8.98; base main: 0.8.97 (114b418d, PR #472).
 Main chronology: #468 = 0.8.93, #469 = 0.8.94, #470 = 0.8.95, #471 = 0.8.96, #472 = 0.8.97.

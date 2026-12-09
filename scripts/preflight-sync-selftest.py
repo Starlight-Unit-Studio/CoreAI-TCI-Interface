@@ -86,6 +86,8 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     "scripts/browse-write-ui-selftest.cjs",
     "scripts/browse-task-selftest.py",
     "scripts/browse-acceptance-selftest.py",
+    # 0.8.99 (#25): uploads of the files the person attached to a browser task.
+    "scripts/browse-upload-selftest.py",
     # 0.8.98 (#457): erasure of a deleted workspace's environment (PHP handoff and worker).
     "scripts/env-erasure-selftest.php",
     "scripts/env-erasure-worker-selftest.py",
