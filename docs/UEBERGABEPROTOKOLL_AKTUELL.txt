@@ -1,5 +1,5 @@
 COREAI: TCI INTERFACE // DO IT IN THE BROWSER: FORMS AFTER PERMISSION PER SITE AND CONFIRMATION PER SUBMISSION // 09.12.2026
-Source version: 0.8.96; base: 0.8.95 (PR #470, open when this was written; this branch is built on its head 2c8ded17).
+Source version: 0.8.96; base main: 0.8.95 (03d86e78, PR #470).
 Main chronology: #466 = 0.8.91, #467 = 0.8.92, #468 = 0.8.93, #469 = 0.8.94, #470 = 0.8.95.
 
 Issue #25 part 2: the browser worker uses the write gate of 0.8.94 (tools/coreai_browse_write.py, migration 066, api/console_browse_write.php).
