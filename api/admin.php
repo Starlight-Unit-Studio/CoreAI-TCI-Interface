@@ -564,8 +564,8 @@ if ($action === 'user_delete') {
     if (function_exists('stu__log_error')) stu__log_error(['type' => 'admin_user_delete_failed', 'actor' => $actorId, 'message' => $e->getMessage()]);
     stu_json(['ok' => false, 'error' => 'user_delete_failed'], 500);
   }
+  // 0.9.0 (#453): the entry keeps the account number and role, never its name or e-mail.
   coreui_admin_audit($pdo, $actorId, 'user_delete', 'user', (string)$targetId, [
-    'username' => (string)$target['username'],
     'role' => coreui_role_name((int)$target['permission_level'], (int)($target['is_guest'] ?? 0) === 1),
     'sessions' => $deleted['sessions_deleted'],
     'messages' => $deleted['messages_deleted'],

@@ -1,0 +1,18 @@
+COREAI: TCI INTERFACE // ACCOUNT DATA: A MAP OF EVERY TABLE, A COMPLETE COPY, A COMPLETE DELETION // 09.12.2026
+Source version: 0.9.0; base main: 0.8.99 (fc550c45, PR #474).
+Main chronology: #470 = 0.8.95, #471 = 0.8.96, #472 = 0.8.97, #473 = 0.8.98, #474 = 0.8.99.
+
+Issue #453, part 1 of 2 (data map, complete export, deletion gaps, administration log without names). Flow:
+1. api/account_data_map.php: COREUI_ACCOUNT_DATA_MAP, table => link (columns naming an account), export (section path or ''), delete (account, cascade, explicit, chat, unlinked, kept, expires, none), note. 98 tables. A new table needs an entry, or scripts/account-data-map-selftest.php fails.
+2. api/account_export_store.php coreui_account_export_build($pdo, $uid): throws RuntimeException('account_not_found'); every section through coreui_export_rows() (missing table = [], every other error stops the export). Secrets are never selected; recovery codes only as recovery_codes_set; the account log via coreui_export_audit_rows() ("you" / "an administrator"); coreui_account_export_not_included() lists the omissions. api/account_export.php: POST, CSRF, build, audit 'account.data_exported', send.
+3. api/account_delete.php coreui_account_delete_tx(): after the chats, jobs, files, knowledge and memories it calls coreui_account_delete_sweep() (deep research by account, orphaned browser steps and frames by recipient_uid, mutes of own characters, mail sent, actor columns of others cleared, audit details about the account scrubbed by coreui_account_delete_audit_detail()), then the explicit deletes, the characters, the chat messages, and the mail threads it took part in that nobody takes part in any more (collected before its participations go).
+4. api/admin.php user_delete: the audit entry holds role and counts only (operator decision 09.12.2026: account number and role).
+5. settings.html and js/coreui-ui-lang-en.js: the description under Export data names what the file holds and what stays out.
+No migration, installer, Modelfile or Ollama change.
+
+Tests: scripts/account-data-map-selftest.php (offline: schema against the map, account columns, deletion rules against the code, recorded export statements, audit helper, wiring; on a database: one account with a row in every table it can own, a second account and an owner; copy and deletion checked, rolled back; MariaDB 10.11 scratch database with migrations 001 to 067). 23 of 23 deliberate faults caught. Nine existing tests read the export from the store, assertions unchanged.
+
+Registered: both preflights (file list, database run after the account deletion test), scripts/preflight-sync-selftest.py (REQUIRED_TESTS, CI_PRIVACY_TESTS), .github/workflows/preflight-sync-gate.yml (php -l, offline run). README, docs/CAPABILITIES.md, docs/PRIVACY_OPERATOR_GUIDE.md describe the current state.
+Open for the operator: after the update run the preflight (the data map test runs on the real database in a rolled-back transaction). Decide and publish how long the administration log is kept; the source keeps it without automatic retention.
+Next: #453 part 2 (0.9.1): self-service account deletion in Settings > Data controls (password and typed word, owner protected) and removal of guest accounts 30 days after their last activity (configurable). Then #452; #459 needs an architecture decision; language packs #49 later.
+Tests and gates: see the PR. No assertion removed. Full host preflight pending.

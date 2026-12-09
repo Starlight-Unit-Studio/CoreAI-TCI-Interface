@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.99: "Do it in the browser" uploads the files attached to the task, each after a confirmation.
+# CoreAI: TCI Interface 0.9.0: every table with account data is mapped; the data copy is complete without secrets and a deletion leaves nothing behind.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -363,6 +363,8 @@ UI_FILES=(
   api/auth_session_store.php
   api/account_security.php
   api/account_export.php
+  api/account_export_store.php
+  api/account_data_map.php
   api/skills.php
   skills/catalog.json
   scripts/skills-selftest.php
@@ -454,6 +456,7 @@ UI_FILES=(
   scripts/update-selftest.php
   api/account_delete.php
   scripts/account-delete-selftest.php
+  scripts/account-data-map-selftest.php
   api/account_admin.php
   scripts/account-admin-selftest.php
   api/user_policy.php
@@ -1173,7 +1176,7 @@ fi
 
 if grep -Fq 'coreui_ollama_model_exists' "$PROJECT_ROOT/api/user_settings.php" \
     && grep -Fq 'password_change' "$PROJECT_ROOT/api/account_security.php" \
-    && grep -Fq 'thinking_content_exported' "$PROJECT_ROOT/api/account_export.php" \
+    && grep -Fq 'thinking_content_exported' "$PROJECT_ROOT/api/account_export_store.php" \
     && grep -Fq 'loadAccountSecurity()' "$PROJECT_ROOT/js/settings.js"; then
   ok 'Account security, secure data export and validated Ollama model selection are included.'
 else
@@ -1489,6 +1492,16 @@ if command -v php >/dev/null 2>&1; then
     ok 'Delete account: permissions, confirmation, files and complete deletion (with rollback) verified.'
   else
     fail "Account deletion-self-test: ${delete_test:-Unknown error}"
+  fi
+
+  # 0.9.0 (#453): every table that can hold account data has a place in the data map; the copy holds every
+  # section without secrets or rows of others, and the deletion leaves no row pointing at the account
+  # (on the database, rolled back).
+  data_map_test=''
+  if data_map_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/account-data-map-selftest.php" 2>&1)"; then
+    ok 'Account data map: every table mapped; data copy complete without secrets; deletion complete (with rollback) verified.'
+  else
+    fail "Account data map self-test: ${data_map_test:-Unknown error}"
   fi
 
   # 0.8.98 (#457): project, chat and account deletions request the erasure of their environments in the same

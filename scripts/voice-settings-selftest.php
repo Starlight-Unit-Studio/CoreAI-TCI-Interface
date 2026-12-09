@@ -159,7 +159,7 @@ vs_test(str_contains($inputJs, 'if (state.dictation) makeButton(); else dropButt
 $migration = $read('database/migrations/036_voice_choice.sql');
 vs_test(str_contains($migration, 'ADD COLUMN IF NOT EXISTS voice_de VARCHAR(32) NULL') && str_contains($migration, 'ADD COLUMN IF NOT EXISTS input_language VARCHAR(8) NULL')
   && str_contains($migration, 'ADD COLUMN IF NOT EXISTS dictation TINYINT(1) NULL') && str_contains($migration, "VALUES ('036_voice_choice')"), 'migration 036');
-vs_test(str_contains($read('api/account_export.php'), "'voice' => coreui_voice_prefs(\$pdo, (int)\$uid) + ['auto_read' => coreui_voice_auto_read(\$pdo, (int)\$uid)],"),
+vs_test(str_contains($read('api/account_export_store.php'), "'voice' => coreui_voice_prefs(\$pdo, (int)\$uid) + ['auto_read' => coreui_voice_auto_read(\$pdo, (int)\$uid)],"),
   'the export carries the voice settings');
 $settings = $read('settings.html');
 foreach (['id="vsVoiceOpen"', 'id="vsLanguage"', 'id="vsDictation"', 'id="vsRecordingsOpen"', 'id="vsVoiceDialog"', 'id="vsRecDialog"',

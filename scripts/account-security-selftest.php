@@ -9,7 +9,8 @@ function security_test_expect(bool $condition, string $message): void {
 
 $sessionStore = (string)file_get_contents($root . '/api/auth_session_store.php');
 $securityApi = (string)file_get_contents($root . '/api/account_security.php');
-$exportApi = (string)file_get_contents($root . '/api/account_export.php');
+// 0.9.0: the endpoint and the store that builds the copy.
+$exportApi = (string)file_get_contents($root . '/api/account_export.php') . (string)file_get_contents($root . '/api/account_export_store.php');
 $modelCatalog = (string)file_get_contents($root . '/api/model_catalog.php');
 $settingsApi = (string)file_get_contents($root . '/api/user_settings.php');
 $settingsJs = (string)file_get_contents($root . '/js/settings.js');

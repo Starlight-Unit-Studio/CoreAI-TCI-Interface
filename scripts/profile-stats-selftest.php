@@ -172,7 +172,7 @@ foreach (['config/nginx.conf.template', 'config/runtime/nginx.conf.template'] as
 $migration = $read('database/migrations/029_usage_counter.sql');
 p_test(str_contains($migration, 'CREATE TABLE IF NOT EXISTS stu_usage_daily') && str_contains($migration, 'ON DELETE CASCADE')
   && str_contains($migration, "'usage_counting_since'") && str_contains($migration, "('029_usage_counter')"), 'migration 029');
-p_test(str_contains($read('api/account_export.php'), "'usage_daily' =>"), 'account export includes the counted numbers');
+p_test(str_contains($read('api/account_export_store.php'), "'usage_daily' =>"), 'account export includes the counted numbers');
 p_test((bool)preg_match('~<script src="\./js/coreui-profile-stats\.js\?v=\d{25}"></script>~', $read('settings.html')), 'settings.html loads coreui-profile-stats.js');
 foreach (['scripts/preflight.sh', 'scripts/preflight-native.sh'] as $f) {
   $pre = $read($f);

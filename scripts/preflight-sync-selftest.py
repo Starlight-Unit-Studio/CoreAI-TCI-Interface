@@ -91,9 +91,13 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     # 0.8.98 (#457): erasure of a deleted workspace's environment (PHP handoff and worker).
     "scripts/env-erasure-selftest.php",
     "scripts/env-erasure-worker-selftest.py",
+    # 0.9.0 (#453): the data map, the complete copy and the complete deletion of an account.
+    "scripts/account-data-map-selftest.php",
 )
 # Run by the offline CI job as well (no database, no Docker image there).
 CI_ERASURE_TESTS = ("php scripts/env-erasure-selftest.php", "python3 scripts/env-erasure-worker-selftest.py")
+# 0.9.0 (#453): the offline part of the account data map (every table mapped, copy without secrets).
+CI_PRIVACY_TESTS = ("COREUI_SELFTEST_DB=0 php scripts/account-data-map-selftest.php",)
 RULE_FILES = ("AGENTS.md", "CLAUDE.md", "docs/VERSIONING_POLICY.md")
 
 
@@ -158,6 +162,9 @@ def verify_ci(root: Path) -> list[str]:
     for line in CI_ERASURE_TESTS:
         if not re.search(r"(?m)^\s+" + re.escape(line) + r"\s*$", ci):
             failures.append(f"CI: environment erasure regression is not executed: {line}")
+    for line in CI_PRIVACY_TESTS:
+        if not re.search(r"(?m)^\s+" + re.escape(line) + r"\s*$", ci):
+            failures.append(f"CI: account data map regression is not executed: {line}")
     deployment_test = "scripts/content-origin-deployment-selftest.py"
     if not (root / deployment_test).is_file() or not re.search(r"(?m)^\s+python3 " + re.escape(deployment_test) + r" coreai-origin-php-test\s*$", ci):
         failures.append("CI: content origin deployment regression is not executed")

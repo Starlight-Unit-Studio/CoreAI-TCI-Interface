@@ -31,6 +31,20 @@ Record the controller name and postal and electronic contact details, representa
 
 The default values in source are not verified retention periods for a live installation. A local configuration override, external provider, reverse proxy, backup or worker may change the result. Inspect all enabled components and processors. Do not promise that data is never transferred, stored or used for training by another provider unless supported by evidence and applicable contracts.
 
+## Access and erasure in the source
+
+What the source does is listed here so the notice can describe it; verify it on the live installation, including every backup and processor.
+
+| Topic | Behaviour in the source |
+|---|---|
+| Data map | `api/account_data_map.php` lists every database table with the columns that name an account, the place in the export and the deletion rule: removed with the account, removed by a foreign key, removed with the chats, removed explicitly, kept without the link to the account, kept as a record, expiring by itself, or holding nothing about a person. `scripts/account-data-map-selftest.php` fails when a table or an account column is missing, and on a test database copies and deletes a full account (rolled back). |
+| Export (Art. 15, Art. 20 where applicable) | **Settings > Data controls > Export data** builds one JSON file (format version 2) from every table that holds account data. Secrets (password and code hashes, tokens, two-factor and passkey keys, PIN, push keys, cookies, password manager secrets, typed browser values) and the Core's internal thinking are never included; a `not_included` list names each omission and where the files are (Settings > Storage, the project ZIP). The account's administration log appears with "you" or "an administrator", without naming the administrator. |
+| Deletion (Art. 17) | An owner or admin deletes an account in Admin Core. One database transaction removes every row of the account, then its files and, through the Python worker, its work environments. Rows of other accounts that only name it as the one who acted keep their content without that link; global memories it added stay without it. |
+| Kept after deletion | Administration log entries about the account: action, time and numbers, without user name, e-mail, display name, device or network address; the deletion entry holds the account number, its role and how much was removed. Shared groups the account founded stay without the link to it. Decide and publish how long the administration log is kept; the source has no automatic retention for it. |
+| Pseudonymous counters | Abuse counters store an HMAC-SHA256 (server secret) of a network or account; whoever holds the secret can test a known address against them, so treat them as pseudonymous personal data. They expire with their time window. |
+| Not reached | Backups, host snapshots, web server and proxy logs, mail provider copies, external Core or search providers, files a person already downloaded or sent to a website. Your own retention rules apply to them. |
+| Not in this source version | Self-service deletion by the person and automatic removal of inactive guest accounts. Until they exist, publish how a person asks for erasure and delete the account in Admin Core. |
+
 ## Terminal-device access
 
 Inventory cookies, local/session storage, PWA/service-worker storage and browser/session persistence. Explain each purpose and duration, and evaluate whether each operation is strictly necessary to provide the service expressly requested under section 25(2) TDDDG; otherwise obtain any required prior consent under section 25(1). A privacy notice is not itself consent. Do not introduce tracking or a blanket consent banner merely because the software is free.
