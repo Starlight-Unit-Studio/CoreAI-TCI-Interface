@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.8.94: permission before Mara's browser changes things on a website (prepared, not yet reachable).
+# CoreAI: TCI Interface 0.8.95: image profile self-test independent of the server's license acceptance, English terminal lines.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -1206,7 +1206,7 @@ if command -v php >/dev/null 2>&1; then
   if time_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/message-time-selftest.php" 2>&1)"; then
     ok '0.6.29: time zones in chat (messages, list, UTC database and local time) verified.'
   else
-    fail "Zeit-self-test: ${time_test:-Unknown error}"
+    fail "Time self-test: ${time_test:-Unknown error}"
   fi
 
   live_test=''
@@ -3345,7 +3345,7 @@ if command -v php >/dev/null 2>&1; then
             "$PROJECT_ROOT/var/venv/bin/python" "$PROJECT_ROOT/scripts/browse-worker-selftest.py" 2>&1)"; then
           ok 'Browser (real Chromium run): filled form, thinking screenshots, blocked login/contact and blocked local network.'
         else
-          fail "Browser-Livetest: ${browse_live:-Unknown error}"
+          fail "Browser live test: ${browse_live:-Unknown error}"
         fi
         browse_handoff_live=''
         if browse_handoff_live="$(runuser -u www-data -- env COREAI_BROWSE_LIVE=1 TMPDIR=/tmp \

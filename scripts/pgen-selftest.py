@@ -2,6 +2,7 @@
 """Offline pGen regressions: strict 9B lock, 4B/9B worker routing and isolation."""
 from __future__ import annotations
 import copy
+import hashlib
 import importlib.util
 import json
 import tempfile
@@ -255,17 +256,46 @@ with tempfile.TemporaryDirectory(prefix='pgen-selftest-') as name:
     assert svc.health()['pgen'][profiles.QUALITY]['ready']
     # Regression: installing weights requires suitable hardware but does not
     # require an explicit CoreAI license-checkbox receipt. 9B inference does.
-    assert not svc.quality_license_accepted()
-    from unittest.mock import patch
-    existing_paths = svc.profile_paths.pop(profiles.QUALITY)
-    svc.quality_hardware_ready = lambda: True
-    with patch.object(worker.threading, 'Thread') as thread:
-        assert svc.install_quality(), '9B installation must start before UI consent'
-        thread.assert_called_once()
-        thread.return_value.start.assert_called_once()
-    assert not svc.quality_license_accepted(), 'download must not silently record consent'
-    svc.pgen_installing = False
-    svc.profile_paths[profiles.QUALITY] = existing_paths
+    # 0.8.95: the receipt lives in the installation (var/cache/generator-license.json), and an
+    # operator who accepted the 9B license there made this test fail. The checks read their own
+    # copy of the license text and their own receipt; the installation's receipt is never read.
+    licence_root = tmp / 'licence-root'
+    (licence_root / 'licenses').mkdir(parents=True)
+    (licence_root / 'var' / 'cache').mkdir(parents=True)
+    licence_text = (ROOT / 'licenses' / 'FLUX-NON-COMMERCIAL-v2.1.txt').read_bytes()
+    (licence_root / 'licenses' / 'FLUX-NON-COMMERCIAL-v2.1.txt').write_bytes(licence_text)
+    receipt = licence_root / 'var' / 'cache' / 'generator-license.json'
+    installed_root = worker.ROOT
+    worker.ROOT = licence_root
+    try:
+        assert not svc.quality_license_accepted()
+        from unittest.mock import patch
+        existing_paths = svc.profile_paths.pop(profiles.QUALITY)
+        svc.quality_hardware_ready = lambda: True
+        with patch.object(worker.threading, 'Thread') as thread:
+            assert svc.install_quality(), '9B installation must start before UI consent'
+            thread.assert_called_once()
+            thread.return_value.start.assert_called_once()
+        assert not svc.quality_license_accepted(), 'download must not silently record consent'
+        assert not receipt.exists(), 'installing writes no receipt'
+        svc.pgen_installing = False
+        svc.profile_paths[profiles.QUALITY] = existing_paths
+        # The receipt itself: only an explicit acceptance of exactly this license text counts.
+        accepted = {'accepted': True, 'license_sha256': hashlib.sha256(licence_text).hexdigest()}
+        receipt.write_text(json.dumps(accepted), encoding='utf-8')
+        assert svc.quality_license_accepted(), 'an acceptance of this license text counts'
+        for wrong in ({'license_sha256': '0' * 64}, {'accepted': 'yes'}, {'accepted': False}):
+            receipt.write_text(json.dumps(dict(accepted, **wrong)), encoding='utf-8')
+            assert not svc.quality_license_accepted(), 'not an acceptance: ' + json.dumps(wrong)
+        receipt.write_text('{', encoding='utf-8')
+        assert not svc.quality_license_accepted(), 'a broken receipt is no acceptance'
+        real = licence_root / 'var' / 'cache' / 'elsewhere.json'
+        real.write_text(json.dumps(accepted), encoding='utf-8')
+        receipt.unlink()
+        receipt.symlink_to(real)
+        assert not svc.quality_license_accepted(), 'a linked receipt is no acceptance'
+    finally:
+        worker.ROOT = installed_root
     import inspect
     handler_source = inspect.getsource(worker.make_handler)
     assert "encoder_mode == 'magic'" in handler_source and "data.get('user_license_accepted') is not True" in handler_source, (

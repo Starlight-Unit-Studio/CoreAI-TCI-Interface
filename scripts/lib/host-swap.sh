@@ -75,15 +75,15 @@ coreui_ensure_host_swap() (
     return 0
   fi
   if [[ "$swapfile" != /* || "$lockfile" != /* ]]; then
-    coreui_swap_warn 'Unsicherer Swap- oder Lock-Dateipfad. Einrichtung uebersprungen.'
+    coreui_swap_warn 'Unsafe swap or lock file path. Setup skipped.'
     return 0
   fi
   if [[ ! "$size_gib" =~ ^[1-9][0-9]?$ ]] || (( size_gib > 64 )); then
-    coreui_swap_warn 'COREUI_SWAP_SIZE_GIB muss zwischen 1 und 64 liegen.'
+    coreui_swap_warn 'COREUI_SWAP_SIZE_GIB must be between 1 and 64.'
     return 0
   fi
   if [[ ! "$swappiness" =~ ^(0|[1-9][0-9]{0,2})$ ]] || (( swappiness > 200 )); then
-    coreui_swap_warn 'COREUI_SWAP_SWAPPINESS muss zwischen 0 und 200 liegen.'
+    coreui_swap_warn 'COREUI_SWAP_SWAPPINESS must be between 0 and 200.'
     return 0
   fi
 
@@ -98,7 +98,7 @@ coreui_ensure_host_swap() (
   # Protect repeated CoreUI runs and coordinate with other STU installers
   # that use the same lockfile.
   if [[ -L "$lockfile" || ( -e "$lockfile" && ! -f "$lockfile" ) ]]; then
-    coreui_swap_warn 'Unsicherer Swap-Lockpfad. Einrichtung uebersprungen.'
+    coreui_swap_warn 'Unsafe swap lock path. Setup skipped.'
     return 0
   fi
   if ! exec {lockfd}>"$lockfile"; then
@@ -133,7 +133,7 @@ coreui_ensure_host_swap() (
   free_kib="$(df -Pk "$directory" 2>/dev/null | awk 'NR == 2 { print $4 }' || true)"
   required_kib=$(( (size_gib + 1) * 1024 * 1024 ))
   if [[ ! "$free_kib" =~ ^[0-9]+$ ]] || (( free_kib < required_kib )); then
-    coreui_swap_warn "Mindestens ${size_gib} GiB plus 1 GiB freie Reserve erforderlich."
+    coreui_swap_warn "At least ${size_gib} GiB plus 1 GiB of free reserve is required."
     return 0
   fi
 

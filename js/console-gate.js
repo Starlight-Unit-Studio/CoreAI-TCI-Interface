@@ -7,7 +7,7 @@
   var projectUrl = new URL('../', scriptUrl);
 
   window.EMBER_COREUI = Object.freeze({
-    version: '0.8.94',
+    version: '0.8.95',
     projectUrl: projectUrl.href,
     apiUrl: new URL('api/', projectUrl).href
   });
