@@ -102,7 +102,10 @@ check(w.write_dialog_answer("confirm", "Nachricht wirklich senden?", True) == "a
 check(w.write_dialog_answer("beforeunload", "", True) == "accept", "leaving the page is part of a confirmed send")
 for kind, message, committing in (("confirm", "Nachricht wirklich senden?", False), ("confirm", "Jetzt kostenpflichtig bestellen?", True),
                                   ("confirm", "Konto erstellen und fortfahren?", True), ("prompt", "Ihr Name?", True),
-                                  ("beforeunload", "", False), ("confirm", "Abonnieren Sie unseren Newsletter?", True)):
+                                  ("beforeunload", "", False), ("confirm", "Abonnieren Sie unseren Newsletter?", True),
+                                  # costs without a word for buying: the cost check on its own
+                                  ("confirm", "Für diesen Beitrag fällt eine Gebühr an. Fortfahren?", True),
+                                  ("confirm", "This will cost 5 credits. Continue?", True), ("confirm", "Weiter für 4,99 €?", True)):
     check(w.write_dialog_answer(kind, message, committing) == "dismiss", f"declined: {kind} {message!r} committing={committing}")
 check(w.write_dialog_answer("alert", "Bitte E-Mail angeben", False) == "accept", "an alert only has OK")
 check(w.dialog_note([{"type": "confirm", "message": "Nachricht wirklich senden?", "answer": "accept"},
@@ -635,6 +638,18 @@ check(step_has(r, "die Seite fragte: „Jetzt kostenpflichtig bestellen?“, abg
       f"the Core reads that it was declined and that the outcome is unclear: {r['steps']}")
 check([row["status"] for row in r["rows"]] == ["granted", "unclear"] and len([c for c in person.cards if c["kind"] == "write_commit"]) == 1,
       f"an unclear action is never asked or tried again: {r['rows']} {kinds(person)}")
+
+# the same page question when Mara sends from the field itself (the form of a message field)
+person = with_person(5, [112], {"site": "allow", "commit": ["confirm"]})
+r = run_job(112, [
+    lambda p: {"action": "type", "ref": ref_of(p, "Betreff"), "text": "Noch eine Frage"},
+    lambda p: {"action": "type", "ref": ref_of(p, "Nachricht"), "text": "Gibt es Essen?", "submit": True},
+    lambda p: {"action": "done", "summary": "Gesendet."},
+], BASE_A + "/kontakt", user_message="[[browser-aufgabe]] Frag per Kontaktformular nach Essen.")
+person.halt.set()
+check(RECORD["kontakt"][1:] == [{"betreff": "Noch eine Frage", "nachricht": "Gibt es Essen?"}]
+      and step_has(r, "die Seite fragte: „Nachricht wirklich senden?“, bestätigt") and step_has(r, "von der Person bestaetigt und ausgefuehrt"),
+      f"sent from the field: the page's question is part of the confirmed send, sent once: {RECORD['kontakt']} {r['steps']}")
 passed.append("page confirm dialogs")
 
 # --- 4. a sign-in wall: the person signs in on the card, Mara continues the same job
@@ -722,6 +737,14 @@ r = run_job(111, [
 person.halt.set()
 check(RECORD["b"] == [] and step_has(r, "an eine andere Webseite (localhost)")
       and [c["kind"] for c in person.cards] == ["write_site"], f"a form that posts to another site is refused before any question: {r['steps']} {kinds(person)}")
+person = with_person(5, [113], {"site": "allow", "commit": ["confirm"]})
+r = run_job(113, [
+    lambda p: {"action": "type", "ref": ref_of(p, "Meinung"), "text": "Gut", "submit": True},
+    lambda p: {"action": "done", "summary": "?"},
+], BASE_A + "/fremd", user_message="[[browser-aufgabe]] Nimm an der Umfrage teil: Gut.")
+person.halt.set()
+check(RECORD["b"] == [] and step_has(r, "an eine andere Webseite (localhost)")
+      and [c["kind"] for c in person.cards] == ["write_site"], f"also when Mara would send from the field: {r['steps']} {kinds(person)}")
 passed.append("origin change")
 
 # --- 8. two jobs of two people at the same time
