@@ -571,6 +571,7 @@ import coreai_web_search as web_search  # noqa: E402  (0.8.59: blocked engines, 
 import coreai_web_providers as web_providers  # noqa: E402  (0.8.79: Tavily, Ollama, hard free limits)
 import coreai_browse_handoff as handoff  # noqa: E402
 import coreai_browse_sessions as saved_logins  # noqa: E402
+import coreai_browse_write as browse_write  # noqa: E402  (0.8.94: changes only with the person's say)
 import coreai_worker_provider as worker_provider  # noqa: E402
 
 FETCH_MAX_BYTES = 2_000_000
@@ -3916,12 +3917,19 @@ def process_job(conn, cfg, job, log):
         if person.ready:
             person.clear()
         vault.clear()
+        # 0.8.94: nothing this job asked, got confirmed or was granted stays open after its end.
+        try:
+            browse_write.finish_job(conn, int(job["id"]))
+        except Exception as exc:
+            log(f"[job {job['id']}] write requests: {type(exc).__name__}")
 
 
 # ----------------------------------------------------------------------------- main
 
 
 _RUNNING = True
+# 0.8.94: this run of the worker. Write requests of another run are never used (coreai_browse_write).
+WRITE_RUN_KEY = hashlib.sha256(os.urandom(32)).hexdigest()[:32]
 
 
 def _stop(*_):
@@ -3974,6 +3982,11 @@ def main():
     ensure_frames_table(conn)
     ensure_inputs_table(conn)
     cleanup_browse_frames(conn, cfg)
+    # 0.8.94: requests of an earlier run are void; one it left running is "unclear", never repeated.
+    try:
+        browse_write.recover(conn, WRITE_RUN_KEY, log)
+    except Exception as exc:
+        log(f"Write requests of an earlier run: {type(exc).__name__}")
 
     try:
         while _RUNNING:

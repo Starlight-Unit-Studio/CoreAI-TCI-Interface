@@ -81,6 +81,9 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     "scripts/ui-language-admin-ui-selftest.cjs",
     "scripts/ui-language-login-selftest.cjs",
     "scripts/ui-language-login-ui-selftest.cjs",
+    "scripts/browse-write-selftest.php",
+    "scripts/browse-write-selftest.py",
+    "scripts/browse-write-ui-selftest.cjs",
 )
 RULE_FILES = ("AGENTS.md", "CLAUDE.md", "docs/VERSIONING_POLICY.md")
 

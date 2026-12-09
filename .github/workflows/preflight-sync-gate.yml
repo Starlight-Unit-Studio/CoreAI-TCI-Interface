@@ -34,7 +34,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
-          extensions: mbstring, pdo_sqlite, zip, curl, gd
+          extensions: mbstring, pdo_sqlite, zip, curl, gd, sodium
           coverage: none
       - name: Install document and audio tools for real fixtures
         run: sudo apt-get update && sudo apt-get install -y poppler-utils ffmpeg
@@ -66,6 +66,15 @@ jobs:
           python3 -m py_compile tools/coreai_web_providers.py scripts/web-search-providers-selftest.py
           php scripts/web-search-providers-selftest.php
           COREAI_BROWSE_LIVE=1 python3 scripts/web-search-providers-selftest.py
+      - name: Browser write permission (endpoint, worker gate and both together)
+        run: |
+          set -eu
+          php -l api/browse_write.php
+          php -l api/console_browse_write.php
+          php -l scripts/browse-write-selftest.php
+          python3 -m py_compile tools/coreai_browse_write.py scripts/browse-write-selftest.py
+          php scripts/browse-write-selftest.php
+          COREAI_BROWSE_LIVE=1 python3 scripts/browse-write-selftest.py
       - name: PHP syntax of plan build and workflow regression contracts
         run: |
           set -eu
@@ -224,3 +233,4 @@ jobs:
       - run: node scripts/ui-language-admin-ui-selftest.cjs
       - run: node scripts/ui-language-login-selftest.cjs
       - run: node scripts/ui-language-login-ui-selftest.cjs
+      - run: node scripts/browse-write-ui-selftest.cjs

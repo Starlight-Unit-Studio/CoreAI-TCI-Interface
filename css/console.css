@@ -3567,6 +3567,196 @@ audio.msg-image {
   margin-inline: auto;
 }
 
+/* 0.8.94: Mara asks before she changes anything on a site, and before every action others see. */
+.browse-live-write {
+  display: grid;
+  margin-top: 12px;
+  padding: 14px;
+  gap: 10px;
+  border: 1px solid var(--line-amber);
+  background: var(--panel-amb);
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+}
+
+.browse-live-write[hidden],
+.browse-write-target[hidden],
+.browse-write-fields[hidden],
+.browse-write-stop[hidden] {
+  display: none;
+}
+
+.browse-write-head {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+}
+
+.browse-write-mark {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border: 1px solid var(--line-strong);
+  background: var(--panel-solid);
+  color: var(--amb);
+  font: 700 18px/1 var(--coreui-font, "Rajdhani"), sans-serif;
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+}
+
+.browse-write-heading {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.browse-write-title {
+  color: var(--txt);
+  font: 700 17px/1.25 var(--coreui-font, "Rajdhani"), sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.browse-write-page {
+  overflow: hidden;
+  color: #56617a;
+  font: 500 13px/1.3 var(--coreui-font, "Rajdhani"), sans-serif;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.browse-write-text,
+.browse-write-target {
+  margin: 0;
+  color: var(--txt);
+  font: 500 15px/1.4 var(--coreui-font, "Rajdhani"), sans-serif;
+}
+
+.browse-write-target span {
+  color: #56617a;
+}
+
+.browse-write-label {
+  overflow-wrap: anywhere;
+}
+
+.browse-write-fields {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  gap: 6px;
+  list-style: none;
+}
+
+.browse-write-fields li {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  background: var(--panel-solid);
+  font: 500 14px/1.35 var(--coreui-font, "Rajdhani"), sans-serif;
+}
+
+.browse-write-fields li > span {
+  display: grid;
+  gap: 2px;
+}
+
+.browse-write-fields strong {
+  color: #56617a;
+  font-size: 13px;
+}
+
+.browse-write-value {
+  color: var(--txt);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.browse-write-fields small {
+  color: #56617a;
+}
+
+.browse-write-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.browse-write-yes {
+  min-height: 40px;
+  padding: 8px 18px;
+  border: 1px solid var(--amb);
+  background: linear-gradient(100deg, #f2b45c, #e29b39) #e29b39;
+  color: #1d1406;
+  font: 700 15px/1.2 var(--coreui-font, "Rajdhani"), sans-serif;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 9px 100%, 0 calc(100% - 9px));
+}
+
+.browse-write-no,
+.browse-write-stop {
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid var(--line-strong);
+  background: var(--panel-solid);
+  color: var(--txt);
+  font: 600 15px/1.2 var(--coreui-font, "Rajdhani"), sans-serif;
+  cursor: pointer;
+}
+
+.browse-write-stop {
+  margin-left: auto;
+  border-color: transparent;
+  background: transparent;
+  color: #56617a;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.browse-write-yes:disabled,
+.browse-write-no:disabled,
+.browse-write-stop:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.browse-write-yes:not(:disabled):hover,
+.browse-write-yes:not(:disabled):focus-visible {
+  outline: none;
+  box-shadow: var(--glow-amb);
+  filter: brightness(1.05);
+}
+
+.browse-write-no:not(:disabled):hover,
+.browse-write-no:not(:disabled):focus-visible {
+  border-color: var(--cx);
+  color: var(--cx);
+  outline: none;
+}
+
+.browse-write-stop:not(:disabled):hover,
+.browse-write-stop:not(:disabled):focus-visible {
+  color: var(--txt);
+  outline: none;
+}
+
+@media (max-width: 640px) {
+  .browse-live-write {
+    padding: 12px;
+  }
+
+  .browse-write-actions > button {
+    flex: 1 1 auto;
+  }
+
+  .browse-write-stop {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+}
+
 /* 0.8.56: on a phone the card and the bar use the whole width; 16 px text keeps the page from zooming. */
 @media (max-width: 640px) {
   .browse-live.expanded.person {
