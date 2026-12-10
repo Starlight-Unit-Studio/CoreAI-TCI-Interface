@@ -165,6 +165,8 @@ function coreui_account_export_build(PDO $pdo, int $uid): array {
     'profile' => coreui_profile_load($pdo, $uid),
     'profile_media' => coreui_export_profile_media($pdo, $uid),
     'ai_settings' => coreui_ai_settings_load($pdo, $uid),
+    'core_context_preferences' => coreui_export_rows($pdo,
+      'SELECT core_name,num_ctx,updated_at FROM stu_user_core_contexts WHERE user_id=? ORDER BY core_name', [$uid]),
     'personalization' => coreui_personalization_load($pdo,(int)$uid),
     // 0.7.0: Mara's overview of the memories (Settings > Personalisierung > Erinnerungszusammenfassung).
     'memory_summary' => coreui_memory_summary_export($pdo, (int)$uid),

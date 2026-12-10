@@ -29,6 +29,7 @@ const COREUI_ACCOUNT_DATA_MAP = [
   'stu_coreui_profiles' => ['link' => ['user_id'], 'export' => 'profile', 'delete' => 'cascade'],
   'stu_coreui_profile_media' => ['link' => ['user_id'], 'export' => 'profile_media', 'delete' => 'cascade', 'note' => 'Files removed after the commit.'],
   'stu_user_ai_settings' => ['link' => ['user_id'], 'export' => 'ai_settings', 'delete' => 'cascade'],
+  'stu_user_core_contexts' => ['link' => ['user_id'], 'export' => 'core_context_preferences', 'delete' => 'cascade'],
   'stu_user_personalization' => ['link' => ['user_id'], 'export' => 'personalization', 'delete' => 'cascade'],
   'stu_user_general_settings' => ['link' => ['user_id'], 'export' => 'general_settings', 'delete' => 'cascade'],
   'stu_user_voice_settings' => ['link' => ['user_id'], 'export' => 'voice_vocabulary', 'delete' => 'cascade'],

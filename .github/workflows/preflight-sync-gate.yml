@@ -3,9 +3,51 @@ on:
   pull_request:
   workflow_dispatch:
 jobs:
+  core-context-database:
+    name: core-context-database
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_DATABASE: coreai_context_test
+          MARIADB_USER: coreai_test
+          MARIADB_PASSWORD: fixture_password
+          MARIADB_ROOT_PASSWORD: fixture_root_password
+        ports:
+          - 13306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      COREUI_SELFTEST_DB: '1'
+      COREUI_DB_HOST: 127.0.0.1
+      COREUI_DB_PORT: '13306'
+      COREUI_DB_NAME: coreai_context_test
+      COREUI_DB_USER: coreai_test
+      COREUI_DB_PASS: fixture_password
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, pdo_mysql, pdo_sqlite, curl, sodium
+          coverage: none
+      - name: Apply the actual migrations and repeat the new migration
+        run: |
+          set -eu
+          for migration in database/migrations/*.sql database/migrations/068_core_context_preferences.sql; do
+            docker exec -i "${{ job.services.mariadb.id }}" sh -ec 'exec mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" "$MARIADB_DATABASE"' < "$migration"
+          done
+      - name: Verify native context writes, account export and deletion with rollback
+        run: |
+          set -eu
+          php scripts/core-context-memory-selftest.php
+          php scripts/account-data-map-selftest.php
   content-origin-runtime:
     name: content-origin-runtime
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -25,7 +67,7 @@ jobs:
           docker run --rm --entrypoint python3 coreai-origin-worker-test -c 'import c2pa, pymysql; print("Trusted worker SDK imports verified.")'
   preflight-sync-gate:
     name: preflight-sync-gate
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       COREUI_ORIGIN_PYTHON: python3
@@ -97,7 +139,8 @@ jobs:
             scripts/chat-workspace-selftest.php scripts/project-env-selftest.php \
             api/account_delete.php scripts/env-erasure-selftest.php \
             api/account_data_map.php api/account_export_store.php api/account_export.php api/admin.php \
-            scripts/account-data-map-selftest.php; do
+            scripts/account-data-map-selftest.php api/ai_settings.php api/core_context_store.php \
+            scripts/core-context-memory-selftest.php; do
             php -l "$file"
           done
       - name: Offline preflight regression suite (no production database)
@@ -167,6 +210,7 @@ jobs:
           php scripts/task-goals-selftest.php
           php scripts/context-capabilities-selftest.php
           php scripts/ai-context-selftest.php
+          COREUI_SELFTEST_DB=0 php scripts/core-context-memory-selftest.php
           php scripts/context-budget-selftest.php
           php scripts/insights-selftest.php
           php scripts/user-policy-selftest.php
@@ -208,7 +252,7 @@ jobs:
           python3 scripts/env-erasure-worker-selftest.py
           COREUI_SELFTEST_DB=0 php scripts/account-data-map-selftest.php
   operations-browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
