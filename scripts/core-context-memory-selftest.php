@@ -146,6 +146,16 @@ catch (RuntimeException $e) { context_memory_test($e->getMessage() === 'fixture_
 $pdo->failMemoryWrite = false;
 context_memory_test($read() === $before && $rows() === $beforeRows && !$pdo->inTransaction(),
   'failed preference write rolls back both current profile and memory');
+$pdo->beginTransaction();
+$pdo->exec("UPDATE stu_user_ai_settings SET system_prompt='caller work' WHERE user_id=7");
+$outerBefore = $read(); $outerRows = $rows(); $pdo->failMemoryWrite = true;
+try { $save(32768); context_memory_test(false, 'an outer transaction must see the actual write failure'); }
+catch (RuntimeException $e) { context_memory_test($e->getMessage() === 'fixture_memory_write_failed', 'outer write failure propagated'); }
+$pdo->failMemoryWrite = false;
+context_memory_test($pdo->inTransaction() && $read() === $outerBefore && $rows() === $outerRows,
+  'a failed nested save restores both settings without discarding earlier caller work');
+$pdo->rollBack();
+context_memory_test($read() === $before, 'the caller still controls its own rollback');
 $choose('qwen3.5:35b');
 define('STU_CHAT_LIB', 1);
 require $root . '/api/chat.php';
@@ -188,6 +198,19 @@ if (is_file($root . '/api/config.local.php') || getenv('COREUI_SELFTEST_DB') ===
     $insert->execute([$b, "context-b-{$name}@coreui.invalid"]);
     coreui_ai_settings_save($db, $a, ['model_override'=>'qwen3.5:35b', 'num_ctx'=>32768]);
     coreui_ai_settings_save($db, $b, ['model_override'=>'qwen3.5:35b', 'num_ctx'=>8192]);
+    try {
+      coreui_core_context_transaction($db, $a, true, static function () use ($db, $a): void {
+        coreui_ai_settings_save($db, $a, ['model_override'=>'qwen3.5:35b', 'num_ctx'=>4096]);
+        throw new RuntimeException('fixture_nested_failure');
+      });
+      context_memory_test(false, 'MariaDB: nested failure must propagate');
+    } catch (RuntimeException $e) {
+      context_memory_test($e->getMessage() === 'fixture_nested_failure', 'MariaDB: nested failure propagated');
+    }
+    context_memory_test($db->inTransaction() && coreui_ai_settings_load($db, $a)['num_ctx'] === 32768
+      && coreui_core_context_read($db, $a, 'qwen3.5:35b') === 32768
+      && coreui_core_context_read($db, $b, 'qwen3.5:35b') === 8192,
+      'MariaDB: savepoints undo both writes and retain earlier caller work');
     coreui_ai_settings_patch($db, $a, ['model_override'=>'gemma4:e4b']);
     context_memory_test(coreui_ai_settings_load($db, $a)['num_ctx'] === null, 'MariaDB: an unvisited Core keeps its default');
     coreui_ai_settings_save($db, $a, ['model_override'=>'gemma4:e4b', 'num_ctx'=>65536]);

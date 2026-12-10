@@ -59,7 +59,9 @@ function coreui_core_context_seed(PDO $pdo, int $uid, array $current, string $de
 function coreui_core_context_transaction(PDO $pdo, int $uid, bool $enabled, callable $action): mixed {
   if (!$enabled) return $action([]);
   $own = !$pdo->inTransaction();
+  $savepoint = 'coreui_context_' . bin2hex(random_bytes(6));
   if ($own) $pdo->beginTransaction();
+  else $pdo->exec('SAVEPOINT ' . $savepoint);
   try {
     $sql = 'SELECT model_override, num_ctx FROM stu_user_ai_settings WHERE user_id = ?';
     if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'sqlite') $sql .= ' FOR UPDATE';
@@ -68,9 +70,16 @@ function coreui_core_context_transaction(PDO $pdo, int $uid, bool $enabled, call
     $current = $st->fetch(PDO::FETCH_ASSOC);
     $result = $action(is_array($current) ? $current : []);
     if ($own) $pdo->commit();
+    else $pdo->exec('RELEASE SAVEPOINT ' . $savepoint);
     return $result;
   } catch (Throwable $e) {
-    if ($own && $pdo->inTransaction()) $pdo->rollBack();
+    if ($pdo->inTransaction()) {
+      if ($own) $pdo->rollBack();
+      else {
+        $pdo->exec('ROLLBACK TO SAVEPOINT ' . $savepoint);
+        $pdo->exec('RELEASE SAVEPOINT ' . $savepoint);
+      }
+    }
     throw $e;
   }
 }
