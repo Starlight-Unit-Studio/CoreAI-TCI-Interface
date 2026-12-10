@@ -15,6 +15,24 @@ require_once __DIR__ . '/guest_access.php';
 require_once __DIR__ . '/core_tier_variants.php';
 require_once __DIR__ . '/model_provider.php';
 require_once __DIR__ . '/context_runtime.php';
+require_once __DIR__ . '/core_context_store.php';
+
+/** Resolve metadata before opening a profile transaction. Cloud stubs keep provider defaults. */
+function coreui_ai_core_context_target(PDO $pdo, string $choice): array {
+  $default = defined('STU_EMBER_MODEL') ? (string)STU_EMBER_MODEL : 'ember-coreui:latest';
+  $key = coreui_core_context_key($choice, $default);
+  if ($key === null) return ['key'=>null, 'choices'=>[]];
+  $effective = coreui_tier_variant_effective($pdo, $choice !== '' ? $choice : $default);
+  if (coreui_context_runtime($effective)['runtime'] !== 'local') return ['key'=>null, 'choices'=>[]];
+  return ['key'=>$key, 'choices'=>coreui_ai_num_ctx_choices($effective)];
+}
+
+/** Revalidate remembered values against today's operator/model/account limits. */
+function coreui_ai_core_context_restore(?int $tokens, array $choices, array $policy): ?int {
+  if ($tokens === null || !in_array($tokens, $choices, true)) return null;
+  $tokens = coreui_context_tokens(coreui_user_policy_ctx_clamp($tokens, $policy));
+  return in_array($tokens, $choices, true) ? $tokens : null;
+}
 
 function coreui_ai_settings_schema_ready(PDO $pdo): bool {
   try {
@@ -235,32 +253,40 @@ function coreui_ai_settings_save(PDO $pdo, int $uid, array $input): array {
   // 0.6.10: English is never dropped silently either: without migration 024 only German can be stored.
   $withLanguage = coreui_ai_language_schema_ready($pdo);
   if (!$withLanguage && $value['main_language'] !== 'de') throw new RuntimeException('missing_schema_024');
-  $st = $pdo->prepare(
-    'INSERT INTO stu_user_ai_settings '
-    . '(user_id, system_prompt, memory_enabled, thinking_enabled, memory_limit, num_predict, temperature, provider, model_override'
-    . ($withCtx ? ', num_ctx' : '') . ($withLanguage ? ', main_language' : '') . ', updated_at) '
-    . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?' . ($withCtx ? ', ?' : '') . ($withLanguage ? ', ?' : '') . ', NOW()) '
-    . 'ON DUPLICATE KEY UPDATE system_prompt = VALUES(system_prompt), memory_enabled = VALUES(memory_enabled), '
-    . 'thinking_enabled = VALUES(thinking_enabled), memory_limit = VALUES(memory_limit), '
-    . 'num_predict = VALUES(num_predict), temperature = VALUES(temperature), '
-    . 'provider = VALUES(provider), model_override = VALUES(model_override), '
-    . ($withCtx ? 'num_ctx = VALUES(num_ctx), ' : '') . ($withLanguage ? 'main_language = VALUES(main_language), ' : '') . 'updated_at = NOW()'
-  );
-  $params = [
-    $uid,
-    $value['system_prompt'],
-    $value['memory_enabled'] ? 1 : 0,
-    $value['thinking_enabled'] ? 1 : 0,
-    $value['memory_limit'],
-    $value['num_predict'],
-    $value['temperature'],
-    $value['provider'],
-    $value['model_override'] !== '' ? $value['model_override'] : null,
-  ];
-  if ($withCtx) $params[] = $value['num_ctx'];
-  if ($withLanguage) $params[] = $value['main_language'];
-  $st->execute($params);
-  return $value;
+  $remember = $withCtx && coreui_core_context_ready($pdo);
+  $target = $remember ? coreui_ai_core_context_target($pdo, $value['model_override']) : ['key'=>null];
+  return coreui_core_context_transaction($pdo, $uid, $remember, static function (array $current) use (
+      $pdo, $uid, $value, $withCtx, $withLanguage, $remember, $target): array {
+    if ($remember) coreui_core_context_seed($pdo, $uid, $current,
+      defined('STU_EMBER_MODEL') ? (string)STU_EMBER_MODEL : 'ember-coreui:latest');
+    $st = $pdo->prepare(
+      'INSERT INTO stu_user_ai_settings '
+      . '(user_id, system_prompt, memory_enabled, thinking_enabled, memory_limit, num_predict, temperature, provider, model_override'
+      . ($withCtx ? ', num_ctx' : '') . ($withLanguage ? ', main_language' : '') . ', updated_at) '
+      . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?' . ($withCtx ? ', ?' : '') . ($withLanguage ? ', ?' : '') . ', NOW()) '
+      . 'ON DUPLICATE KEY UPDATE system_prompt = VALUES(system_prompt), memory_enabled = VALUES(memory_enabled), '
+      . 'thinking_enabled = VALUES(thinking_enabled), memory_limit = VALUES(memory_limit), '
+      . 'num_predict = VALUES(num_predict), temperature = VALUES(temperature), '
+      . 'provider = VALUES(provider), model_override = VALUES(model_override), '
+      . ($withCtx ? 'num_ctx = VALUES(num_ctx), ' : '') . ($withLanguage ? 'main_language = VALUES(main_language), ' : '') . 'updated_at = NOW()'
+    );
+    $params = [
+      $uid,
+      $value['system_prompt'],
+      $value['memory_enabled'] ? 1 : 0,
+      $value['thinking_enabled'] ? 1 : 0,
+      $value['memory_limit'],
+      $value['num_predict'],
+      $value['temperature'],
+      $value['provider'],
+      $value['model_override'] !== '' ? $value['model_override'] : null,
+    ];
+    if ($withCtx) $params[] = $value['num_ctx'];
+    if ($withLanguage) $params[] = $value['main_language'];
+    $st->execute($params);
+    if ($remember) coreui_core_context_write($pdo, $uid, $target['key'], $value['num_ctx']);
+    return $value;
+  });
 }
 
 /**
@@ -278,25 +304,47 @@ function coreui_ai_settings_patch(PDO $pdo, int $uid, array $patch): array {
     'thinking_enabled' => array_key_exists('thinking_enabled', $patch) ? (bool)$patch['thinking_enabled'] : (bool)$d['thinking_enabled'],
     'model_override' => array_key_exists('model_override', $patch) ? trim((string)$patch['model_override']) : '',
   ];
-  $updates = implode(', ', array_map(static fn(string $c): string => "{$c} = VALUES({$c})", array_keys($patch)));
-  // 0.8.15: a Core chosen in the menu ends the "Externe API" Core-Pfad of 0.8.11 for good.
-  if (array_key_exists('model_override', $patch)) {
-    $updates .= ", provider = 'local'";
-    $current = coreui_ai_settings_load($pdo, $uid);
-    if ((string)$current['model_override'] !== $value['model_override'] && coreui_ai_num_ctx_schema_ready($pdo)) {
-      $updates .= ', num_ctx = NULL';
+  $withCtx = array_key_exists('model_override', $patch) && coreui_ai_num_ctx_schema_ready($pdo);
+  $remember = $withCtx && coreui_core_context_ready($pdo);
+  $target = $remember ? coreui_ai_core_context_target($pdo, $value['model_override']) : ['key'=>null, 'choices'=>[]];
+  $policy = $remember ? coreui_user_policy_load($pdo, $uid) : [];
+  return coreui_core_context_transaction($pdo, $uid, $remember, static function (array $current) use (
+      $pdo, $uid, $patch, $d, $value, $withCtx, $remember, $target, $policy): array {
+    $updates = implode(', ', array_map(static fn(string $c): string => "{$c} = VALUES({$c})", array_keys($patch)));
+    $restored = null;
+    // 0.8.15: a Core chosen in the menu ends the "Externe API" Core-Pfad of 0.8.11 for good.
+    if (array_key_exists('model_override', $patch)) {
+      $updates .= ", provider = 'local'";
+      if ($remember) {
+        $default = defined('STU_EMBER_MODEL') ? (string)STU_EMBER_MODEL : 'ember-coreui:latest';
+        coreui_core_context_seed($pdo, $uid, $current, $default);
+        $same = $target['key'] !== null
+          && coreui_core_context_key((string)($current['model_override'] ?? ''), $default) === $target['key'];
+        $saved = $same ? coreui_context_tokens($current['num_ctx'] ?? null)
+          : coreui_core_context_read($pdo, $uid, $target['key']);
+        $restored = coreui_ai_core_context_restore($saved, $target['choices'], $policy);
+        $updates .= ', num_ctx = VALUES(num_ctx)';
+      } else {
+        $current = coreui_ai_settings_load($pdo, $uid);
+        if ((string)$current['model_override'] !== $value['model_override'] && $withCtx) {
+          $updates .= ', num_ctx = NULL';
+        }
+      }
     }
-  }
-  $st = $pdo->prepare(
-    'INSERT INTO stu_user_ai_settings '
-    . '(user_id, system_prompt, memory_enabled, thinking_enabled, memory_limit, num_predict, temperature, provider, model_override, updated_at) '
-    . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW()) '
-    . 'ON DUPLICATE KEY UPDATE ' . $updates . ', updated_at = NOW()'
-  );
-  $st->execute([$uid, $d['system_prompt'], $d['memory_enabled'] ? 1 : 0, $value['thinking_enabled'] ? 1 : 0,
-    $d['memory_limit'], $d['num_predict'], $d['temperature'], $d['provider'],
-    $value['model_override'] !== '' ? $value['model_override'] : null]);
-  return array_intersect_key($value, $patch);
+    $st = $pdo->prepare(
+      'INSERT INTO stu_user_ai_settings '
+      . '(user_id, system_prompt, memory_enabled, thinking_enabled, memory_limit, num_predict, temperature, provider, model_override'
+      . ($remember ? ', num_ctx' : '') . ', updated_at) '
+      . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?' . ($remember ? ', ?' : '') . ', NOW()) '
+      . 'ON DUPLICATE KEY UPDATE ' . $updates . ', updated_at = NOW()'
+    );
+    $params = [$uid, $d['system_prompt'], $d['memory_enabled'] ? 1 : 0, $value['thinking_enabled'] ? 1 : 0,
+      $d['memory_limit'], $d['num_predict'], $d['temperature'], $d['provider'],
+      $value['model_override'] !== '' ? $value['model_override'] : null];
+    if ($remember) $params[] = $restored;
+    $st->execute($params);
+    return array_intersect_key($value, $patch);
+  });
 }
 
 function coreui_operator_runtime_load(PDO $pdo): array {

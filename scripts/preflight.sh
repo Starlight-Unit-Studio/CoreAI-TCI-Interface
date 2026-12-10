@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.0: every table with account data is mapped; the data copy is complete without secrets and a deletion leaves nothing behind.
+# CoreAI: TCI Interface 0.9.1: chosen context windows are remembered per account and local Core; export, deletion and database round trips verified.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -432,6 +432,7 @@ UI_FILES=(
   database/migrations/065_task_jobs.sql
   database/migrations/066_browse_write.sql
   database/migrations/067_env_erasures.sql
+  database/migrations/068_core_context_preferences.sql
   api/console_task_journal.php
   scripts/task-journal-selftest.php
   scripts/task-goals-selftest.php
@@ -458,9 +459,11 @@ UI_FILES=(
   scripts/insights-ui-selftest.cjs
   scripts/insights-chat-visibility-ui-selftest.cjs
   scripts/ai-context-selftest.php
+  scripts/core-context-memory-selftest.php
   scripts/context-capabilities-selftest.php
   api/context_capabilities.php
   api/context_runtime.php
+  api/core_context_store.php
   api/ollama_metadata.php
   api/ollama_errors.php
   scripts/ollama-errors-selftest.php
@@ -1445,6 +1448,12 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     fail 'Migration 062 missing: Mara cannot keep sign-ins or reach password managers. Run scripts/stack.sh migrate.'
   fi
 
+  if compose exec -T php php -r 'require "api/db.php"; require "api/core_context_store.php"; exit(coreui_core_context_ready(stu_pdo()) ? 0 : 1);' >/dev/null 2>&1; then
+    ok 'Migration 068: account context preferences per local Core ready.'
+  else
+    fail 'Migration 068 missing: Core changes cannot restore saved context windows. Run scripts/stack.sh migrate.'
+  fi
+
   if compose exec -T php php -r 'require "api/db.php"; require "api/context_runtime.php"; exit(coreui_context_snapshots_ready(stu_pdo()) ? 0 : 1);' >/dev/null 2>&1; then
     ok 'Migration 063: browser and research context snapshots ready.'
   else
@@ -1664,6 +1673,13 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     ok 'Context capabilities: exact model metadata, large windows, provider isolation and per-call provenance verified.'
   else
     fail "Context capability self-test failed: ${context_capabilities_test:-Unknown error}"
+  fi
+
+  core_context_memory_test=''
+  if core_context_memory_test="$(compose exec -T php php scripts/core-context-memory-selftest.php 2>&1)"; then
+    ok 'Context preferences: each account and Core retains its chosen window; defaults, limits, rollback and deletion verified.'
+  else
+    fail "Core context memory self-test failed: ${core_context_memory_test:-Unknown error}"
   fi
 
   ai_context_test=''

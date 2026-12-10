@@ -1,0 +1,18 @@
+COREAI: TCI INTERFACE // CONTEXT WINDOWS REMEMBERED PER ACCOUNT AND LOCAL CORE // 10.12.2026
+Source version: 0.9.1; base main: 0.9.0 (0a7781f2, PR #475).
+Main chronology: #471 = 0.8.96, #472 = 0.8.97, #473 = 0.8.98, #474 = 0.8.99, #475 = 0.9.0.
+
+Operator report: Qwen text Cores returned HTTP 400 before producing tokens. The service error said the prompt exceeded its currently available context. Explicitly choosing 32K made the operator's Qwen work. The Core menu had reset num_ctx to NULL on every Core change since 0.8.71. The operator requested automatic handling on Core switches for all installations.
+
+Flow:
+1. Migration 068_core_context_preferences: stu_user_core_contexts (user_id, canonical logical core_name, explicit num_ctx, updated_at), primary key (user_id, core_name), ON DELETE CASCADE to stu_users. All installations get the table through the normal migration runner. No account data is prefilled at migration time.
+2. api/core_context_store.php: canonical local keys, readiness, owner-scoped read/write/delete, lazy seeding of the active pre-update choice, transaction wrapper with SELECT FOR UPDATE on the active profile. A caller's transaction remains open. Missing 068 keeps the old reset behavior until the normal migration is applied; both preflights fail their schema check when it is missing.
+3. api/ai_settings.php: resolve effective Core metadata before opening the transaction. Full saves record the explicit choice (NULL forgets it). Menu changes seed the outgoing legacy value if needed and restore the target's saved value. Unknown targets use Core default. Exact sizes and current operator/model/account limits are revalidated. A policy-clamped window does not replace the original remembered preference. Thinking-only patches do not change preferences. Local tier variants share their logical Core's choice; cloud tags, remote_host stubs and external Cores use no local preference.
+4. Account data map: the new table is exported as core_context_preferences (core_name, num_ctx, updated_at) for the account only; account deletion cascades. scripts/account-data-map-selftest.php seeds and checks both accounts' preferences alongside all existing data.
+5. Runtime contract unchanged: a restored value reaches the real request option builder; an active request keeps its fixed model/window, the next request uses the new selection. No automatic retry of a refused generation.
+
+Tests: scripts/core-context-memory-selftest.php uses the real PHP settings functions, a loopback metadata service and transactional SQLite. It also runs native database round trips in a rolled-back transaction when a database is configured. Both preflights register it and check migration 068. The unconditional Preflight Sync workflow lints and runs it offline; a new core-context-database job applies all SQL migrations to MariaDB 10.11, applies 068 again, then runs the real database context and account-data-map tests. Syntax, regression and gate results are recorded in the PR; full deployment-host preflight remains pending.
+
+Behavior for fresh accounts: choose a window once for a local Core; later switches restore it. There is no global Qwen 32K rule, no automatic maximum and no change to the operator's Modelfile or inference service. Existing active explicit choices are preserved on their first post-update save or switch.
+Open for the operator: update normally and run the matching full preflight on the deployment host before production acceptance. The source merge is not a live deployment.
+Other ongoing work from 0.9.0 remains separate: #453 part 2 (self-service deletion and guest retention), #452, the architecture decision for #459 and later language packs #49.

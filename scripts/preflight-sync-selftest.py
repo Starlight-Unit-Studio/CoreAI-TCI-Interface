@@ -43,6 +43,7 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     "scripts/task-jobs-worker-selftest.py",
     "scripts/task-goals-selftest.php",
     "scripts/context-capabilities-selftest.php",
+    "scripts/core-context-memory-selftest.php",
     "scripts/appearance-selftest.php",
     "scripts/owner-appearance-ui-selftest.cjs",
     "scripts/operations-selftest.php",

@@ -240,6 +240,7 @@ try {
     $put('stu_coreui_profile_media', ['uuid' => $id32("pm{$u}"), 'user_id' => $u, 'slot' => 'user', 'original_name' => "{$tag}-avatar.png",
       'stored_name' => "pm{$u}.png", 'mime_type' => 'image/png', 'file_size' => 1], 'user_id = ?', [$u]);
     $put('stu_user_ai_settings', ['user_id' => $u, 'system_prompt' => "{$tag}-prompt"], 'user_id = ?', [$u]);
+    $put('stu_user_core_contexts', ['user_id' => $u, 'core_name' => "{$tag}-context:latest", 'num_ctx' => 32768], 'user_id = ?', [$u]);
     $put('stu_user_personalization', ['user_id' => $u, 'preferences_json' => '{"tone":"standard"}'], 'user_id = ?', [$u]);
     $put('stu_user_general_settings', ['user_id' => $u, 'thinking_level' => 'high'], 'user_id = ?', [$u]);
     $put('stu_user_voice_settings', ['user_id' => $u, 'vocabulary' => "{$tag}-vocab"], 'user_id = ?', [$u]);
@@ -444,6 +445,7 @@ try {
   $expect = [
     'stu_users' => "mine-{$s}@", 'stu_usernames' => "mn{$s}", 'stu_coreui_profiles' => "{$M}-profile", 'stu_coreui_profile_media' => "{$M}-avatar",
     'stu_user_ai_settings' => "{$M}-prompt", 'stu_user_voice_settings' => "{$M}-vocab", 'stu_user_policies' => 'pro', 'stu_user_model_access' => "{$M}-core",
+    'stu_user_core_contexts' => "{$M}-context:latest",
     'stu_user_skills' => "{$M}-skill", 'stu_user_pets' => "{$M}-pet", 'stu_push_subscriptions' => "{$M}-push", 'stu_usage_daily' => "{$M}-model",
     'stu_coreui_pgen_user_licenses' => $h("lic{$uid}"), 'stu_kv' => "{$M}-kv", 'stu_auth_sessions' => "{$M}-device", 'stu_passkeys' => "{$M}-passkey",
     'stu_security_events' => "{$M}-event", 'stu_password_resets' => "{$M}-ua", 'stu_admin_audit' => 'account.session_revoked',
