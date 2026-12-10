@@ -2,6 +2,7 @@ COREAI: TCI INTERFACE // 0.9.1 // 10.12.2026
 
 ## 0.9.1 - Remember the context window for each local Core
 
+- Pin the affected CI jobs to Ubuntu 24.04 after the floating runner image could not install browser fonts, FFmpeg or Poppler. Keep all regression assertions.
 - Keep each account's explicit context window for each logical local Core. Previously a menu switch reset the window to Core default; returning to a Core with a small configured window could make Ollama immediately reject the full prompt. Switching back now restores the deliberately selected window, such as a previously saved 32K choice. A Core without a saved choice keeps its own default; the first visit does not guess a window from its family name.
 - Preserve the active explicit choice on the first switch or profile save after updating. Save the active profile and its preference together in a transaction, serialize competing changes through the profile row, retain a caller's transaction, and roll back both on a write failure. Thinking-only changes leave the preferences alone. Selecting Use Core default removes the saved override.
 - Revalidate restored windows against the currently offered exact sizes, operator limit and account limit. A temporary account limit does not overwrite the original remembered choice. Keep the logical Core identity independent of its effective tier variant. Cloud stubs and external Cores receive no local window, and a running turn retains its pinned Core and context snapshot.

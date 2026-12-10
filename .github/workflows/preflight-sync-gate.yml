@@ -5,7 +5,7 @@ on:
 jobs:
   core-context-database:
     name: core-context-database
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     services:
       mariadb:
@@ -47,7 +47,7 @@ jobs:
           php scripts/account-data-map-selftest.php
   content-origin-runtime:
     name: content-origin-runtime
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -67,7 +67,7 @@ jobs:
           docker run --rm --entrypoint python3 coreai-origin-worker-test -c 'import c2pa, pymysql; print("Trusted worker SDK imports verified.")'
   preflight-sync-gate:
     name: preflight-sync-gate
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       COREUI_ORIGIN_PYTHON: python3
@@ -252,7 +252,7 @@ jobs:
           python3 scripts/env-erasure-worker-selftest.py
           COREUI_SELFTEST_DB=0 php scripts/account-data-map-selftest.php
   operations-browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
