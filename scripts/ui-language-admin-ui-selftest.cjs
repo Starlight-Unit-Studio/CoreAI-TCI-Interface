@@ -37,7 +37,8 @@ const SAMPLE_SENTENCES = ['Hallo, ich bin Mara. Schön, dass du da bist.', 'Dein
 NAMES.push(...SAMPLE_SENTENCES);
 const withoutNames = text => NAMES.reduce((rest, name) => rest === name ? rest : rest.split(name).join('#'), text);
 // Texts that read the same in German and English: names, brands, codes and words both languages share.
-const SAME_BOTH = new Set(['ADMIN CORE', 'MEMORIES', 'ADMIN', 'ID', 'CORES', 'Plan', 'PLAN', 'PLAN PLUS', 'Python', 'Limits', 'Free', 'Go', 'Plus', 'Pro', 'CAPTCHA', 'BROWSER', 'PYTHON',
+// Fixed English public-document links retain their own language in both interfaces.
+const SAME_BOTH = new Set(['Legal notice','Privacy','ADMIN CORE', 'MEMORIES', 'ADMIN', 'ID', 'CORES', 'Plan', 'PLAN', 'PLAN PLUS', 'Python', 'Limits', 'Free', 'Go', 'Plus', 'Pro', 'CAPTCHA', 'BROWSER', 'PYTHON',
   'COREAI: TCI INTERFACE', 'CoreAI: TCI Interface', 'OPTIONAL', 'PORT', 'RAM', 'Engine', 'APACHE-2.0', 'SYSTEM', 'COREAI ENTFERNEN', 'Terra-Net',
   'Test A · Qwen3-4B', 'Test B · Magic Uncensored', 'https://api.example.com/v1', 'smtp.example.com', 'coreai@example.com',
   'Memory (global)', 'EDIT', 'SCOPE', 'GLOBAL', 'USER', 'CHARACTER', 'Audit']);
@@ -143,6 +144,10 @@ const api = {
     const context = await browser.newContext({viewport: {width: 1280, height: 900}, locale: 'de-DE', timezoneId: 'Europe/Berlin'});
     const deletionRequests = [];
     const retentionRequests = [];
+    const noticeRequests = [];
+    let noticeReads = 0;
+    let fixtureRole = 0;
+    let noticeState = {source:'configuration',updated_at:null,revision:'a'.repeat(64),texts:{privacy:{de:'Eigene Datenwege <script>keine Ausführung</script>',en:'Own provider choices'},imprint:{de:'Eigener Betreiber ?lang=de',en:'Independent operator'}}};
     let auditPolicy = {configured:false,days:null,recommended_days:90};
     let accountDeleted = false;
     await context.addInitScript(() => {
@@ -187,6 +192,12 @@ const api = {
       if (rel.startsWith('api/')) {
         if (route.request().method() === 'POST') {
           const body = JSON.parse(route.request().postData() || '{}');
+          if (rel === 'api/admin.php' && url.searchParams.get('action') === 'legal_notices_publish') {
+            noticeRequests.push({body,csrf:route.request().headers()['x-coreui-csrf']});
+            if (noticeRequests.length===1) return route.fulfill({status:503,json:{ok:false,error:'legal_notice_unavailable'}});
+            noticeState={source:'published',updated_at:1796986800,revision:'b'.repeat(64),texts:body.texts};
+            return route.fulfill({json:{ok:true,notices:noticeState}});
+          }
           if (rel === 'api/admin.php' && url.searchParams.get('action') === 'audit_retention_save') {
             retentionRequests.push({body,csrf:route.request().headers()['x-coreui-csrf']});
             if (retentionRequests.length === 1) return route.fulfill({status:500,json:{ok:false,error:'audit_retention_save_failed'}});
@@ -206,6 +217,11 @@ const api = {
         }
         if (rel === 'api/admin.php' && url.searchParams.get('action') === 'audit') {
           return route.fulfill({json:{...admin(url),retention:auditPolicy}});
+        }
+        if (rel === 'api/auth.php') return route.fulfill({json:{...api['auth.php'](url),permission_level:fixtureRole}});
+        if (rel === 'api/admin.php' && url.searchParams.get('action') === 'legal_notices') {
+          noticeReads++;
+          return route.fulfill({json:{ok:true,notices:noticeState}});
         }
         const handler = api[rel.slice(4)];
         return route.fulfill({json: handler ? handler(url) : {ok: true}});
@@ -377,6 +393,40 @@ const api = {
     await page.click('#saveAuditRetention');await settle();
     await check('admin-audit',['No automatic pruning selected.']);
 
+    // --- Installation-owned legal information, with no automatic publication ---------------------------
+    await show('admin-rechtliches');
+    await page.waitForFunction(()=>!document.getElementById('legalEditorFields').hidden);
+    await settle();
+    await check('admin-rechtliches',['Legal information','Text preview','PUBLISH NOTICES']);
+    assert.equal(noticeReads,1);assert.equal(noticeRequests.length,0);
+    assert.equal(await page.locator('#view-admin-rechtliches a[lang="en"]').nth(0).getAttribute('href'),'../api/privacy_notice.php?document=imprint&lang=en');
+    assert.equal(await page.locator('#view-admin-rechtliches a[lang="en"]').nth(1).getAttribute('href'),'../api/privacy_notice.php?lang=en');
+    assert.equal(await page.inputValue('#legalPrivacyDe'),noticeState.texts.privacy.de,'operator text stays German');
+    await page.fill('#legalImprintDe','Neuer Betreiber <img src=x onerror=alert(1)>');
+    await page.selectOption('#legalPreviewChoice','imprint:de');await settle();
+    assert.equal(await page.textContent('#legalTextPreview'),'Neuer Betreiber <img src=x onerror=alert(1)>');
+    assert.equal(await page.locator('#legalTextPreview img').count(),0,'preview is plain text');
+    page.once('dialog',dialog=>dialog.dismiss());await page.click('#publishLegalNotices');await settle();
+    assert.equal(noticeRequests.length,0,'cancel leaves publication untouched');
+    page.once('dialog',dialog=>dialog.accept());await page.click('#publishLegalNotices');await settle();
+    assert.equal(await page.textContent('#adminFlash'),'The legal information could not be published. Your input is preserved.');
+    assert.equal(await page.inputValue('#legalImprintDe'),'Neuer Betreiber <img src=x onerror=alert(1)>');
+    page.once('dialog',dialog=>dialog.accept());await page.click('#publishLegalNotices');await settle();
+    assert.equal(await page.textContent('#adminFlash'),'Legal information published.');
+    assert.equal(noticeRequests.length,2);
+    for (const request of noticeRequests) {
+      assert.equal(request.csrf,'tok');assert.equal(request.body.confirm,'publish');assert.equal(request.body.revision,'a'.repeat(64));
+      assert.equal(request.body.texts.privacy.de,noticeState.texts.privacy.de);
+      assert.equal(request.body.texts.imprint.en,'Independent operator');
+      assert.equal(request.body.texts.imprint.de,'Neuer Betreiber <img src=x onerror=alert(1)>');
+    }
+    await page.click('#reloadLegalNotices');await settle();
+    assert.equal(await page.inputValue('#legalImprintDe'),noticeState.texts.imprint.de,'published text reloads');
+    await page.setViewportSize({width:390,height:844});
+    await page.evaluate(()=>window.dispatchEvent(new Event('resize')));await settle();
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'legal editor fits a phone');
+    await page.setViewportSize({width:1280,height:900});await settle();
+
     // --- Back to German --------------------------------------------------------------------------------
     await language('de');
     assert.equal(await page.evaluate(() => document.documentElement.lang), 'de', 'the page is German again');
@@ -387,6 +437,12 @@ const api = {
     }
     await show('admin-uebersicht');
     assert.equal(await page.textContent('#adminIdentity'), OWNER + ' // INHABER');
+    fixtureRole=1;
+    await page.reload();await page.waitForFunction(()=>/ADMIN/.test(document.getElementById('adminIdentity').textContent));
+    assert.equal(await page.locator('#tab-admin-rechtliches').isVisible(),false,'ordinary admin cannot open publisher');
+    const readsBefore=noticeReads;
+    await page.goto(ORIGIN+'/admin/index.html#admin-rechtliches');await settle();
+    assert.equal(noticeReads,readsBefore,'direct hash does not fetch owner text for another role');
     assert.deepEqual(errors, [], 'no page errors');
   } finally {
     await browser.close();

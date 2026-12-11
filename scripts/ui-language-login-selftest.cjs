@@ -136,9 +136,9 @@ for (const file of PAGES) {
 }
 // Brands, names, versions and examples that read the same in English.
 const SAME_HTML = new Set(['Starlight Unit Studios', 'name@domain.tld', 'COREAI:', 'TCI INTERFACE', 'TCI Core Mara Thorne', 'TCI CORE // ONLINE',
-  'MARA THORNE', 'MARA', 'CODE', 'TERRA-NET MATRIX INIT…', 'Privacy']);
+  'MARA THORNE', 'MARA', 'CODE', 'TERRA-NET MATRIX INIT…', 'Privacy', 'Legal notice']);
 // The two links to the privacy notice: one German (lang="de"), one English (lang="en"), in every interface language.
-const OWN_LANGUAGE = {'Datenschutz': '<a href="./api/privacy_notice.php?lang=de" lang="de">Datenschutz</a>'};
+const OWN_LANGUAGE = {'Impressum':'<a href="./api/privacy_notice.php?document=imprint&amp;lang=de" lang="de">Impressum</a>', 'Datenschutz': '<a href="./api/privacy_notice.php?lang=de" lang="de">Datenschutz</a>'};
 // Mara's greeting: js/coreui-login-stage.js writes it in the interface language; the span is marked as written.
 const GREETING = 'Schön, dass du da bist. Melde dich an, dann legen wir los.';
 const VERSION_LINE = /^(?:QUANTUM SOFTWARE \/\/ N-73 \/\/ v|COREAI: TCI INTERFACE \/\/ N-73 \/\/ v|© 2023-2026 Patrick Schildgen · Starlight Unit Studios \/\/ CoreAI: TCI Interface v)\d+\.\d+\.\d+$/;

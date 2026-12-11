@@ -49,7 +49,7 @@
         tabs.forEach(function (tab) {
           var text = String(tab.textContent || '').toLocaleLowerCase();
           var found = !query || text.indexOf(query) !== -1;
-          tab.hidden = !found || adminOff;
+          tab.hidden = !found || adminOff || tab.dataset.authorized === '0';
           if (!tab.hidden) visible++;
         });
         group.hidden = !!adminOff || (!!query && visible === 0);

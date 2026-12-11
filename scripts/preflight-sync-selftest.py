@@ -48,6 +48,8 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     "scripts/owner-appearance-ui-selftest.cjs",
     "scripts/operations-selftest.php",
     "scripts/privacy-notice-selftest.php",
+    "scripts/legal-notice-selftest.php",
+    "scripts/legal-notice-http-selftest.py",
     "scripts/document-tools-selftest.php",
     "scripts/document-protocol-selftest.php",
     "scripts/document-followup-selftest.php",
@@ -102,7 +104,8 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
 # Run by the offline CI job as well (no database, no Docker image there).
 CI_ERASURE_TESTS = ("php scripts/env-erasure-selftest.php", "python3 scripts/env-erasure-worker-selftest.py")
 # 0.9.0 (#453): the offline part of the account data map (every table mapped, copy without secrets).
-CI_PRIVACY_TESTS = ("COREUI_SELFTEST_DB=0 php scripts/audit-retention-selftest.php",
+CI_PRIVACY_TESTS = ("php scripts/legal-notice-selftest.php", "python3 scripts/legal-notice-http-selftest.py",
+    "COREUI_SELFTEST_DB=0 php scripts/audit-retention-selftest.php",
     "COREUI_SELFTEST_DB=0 php scripts/account-data-map-selftest.php",
     "COREUI_SELFTEST_DB=0 php scripts/account-file-erasure-selftest.php",
     "python3 scripts/account-file-erasure-worker-selftest.py")

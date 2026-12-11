@@ -169,3 +169,8 @@ assert.ok(read('js/coreui-settings-menu.js').includes("doc.addEventListener('tou
   read('js/coreui-settings-menu.js').includes("doc.addEventListener('touchend'"),
   'swipe navigation is implemented alongside keyboard and button access');
 console.log('CoreAI settings: 25 categories, 5 honest planning pages, migrated live controls, header Expert/Admin, responsive swipe navigation OK');
+
+// Owner-scoped categories remain denied after menu refresh/filter/reveal operations.
+assert.ok(read('js/coreui-settings-menu.js').includes("tab.dataset.authorized === '0'"), 'filter preserves explicit category authorization');
+assert.ok(admin.includes('id="tab-admin-rechtliches" data-authorized="0"'), 'legal publisher starts denied');
+assert.ok(read('js/coreui-admin-legal.js').includes("dataset.authorized = bridge.role === 0 ? '1' : '0'"), 'authenticated owner role controls category permission');

@@ -26,6 +26,7 @@ require_once __DIR__ . '/update_store.php';
 require_once __DIR__ . '/files_store.php';
 require_once __DIR__ . '/operations_store.php';
 require_once __DIR__ . '/appearance_store.php';
+require_once __DIR__ . '/legal_notice_store.php';
 
 $pdo = stu_pdo();
 $actorId = stu_require_user_id();
@@ -357,6 +358,12 @@ if ($method === 'GET') {
     stu_json(['ok' => true, 'lines' => coreui_admin_tail(coreui_admin_log_path(), $limit)]);
   }
 
+  if ($action === 'legal_notices') {
+    if ($actorLevel!==0) stu_json(['ok'=>false,'error'=>'owner_only'],403);
+    try { stu_json(['ok'=>true,'notices'=>coreui_legal_notice_load()]); }
+    catch(Throwable $e) { stu_json(['ok'=>false,'error'=>'legal_notice_unavailable'],503); }
+  }
+
   if ($action === 'audit') {
     $limit = max(1, min(500, (int)($_GET['limit'] ?? 100)));
     $st = $pdo->query(
@@ -372,6 +379,18 @@ if ($method === 'GET') {
 if ($method !== 'POST') stu_json(['ok' => false, 'error' => 'method_not_allowed'], 405);
 stu_require_csrf();
 $body = stu_read_json_body();
+
+if ($action === 'legal_notices_publish') {
+  try {
+    $notices=coreui_legal_notice_publish($actorId,$actorLevel,$body['texts'] ?? null,$body['confirm'] ?? null,$body['revision'] ?? null);
+    coreui_admin_audit($pdo,$actorId,'legal_notices_publish','app_settings','legal_notices',['languages'=>['de','en']]);
+    stu_json(['ok'=>true,'notices'=>$notices]);
+  } catch(Throwable $e) {
+    $known=['owner_only','legal_notice_confirmation_required','invalid_legal_notice','legal_notice_changed'];
+    $error=in_array($e->getMessage(),$known,true) ? $e->getMessage() : 'legal_notice_unavailable';
+    stu_json(['ok'=>false,'error'=>$error],$error==='owner_only' ? 403 : 400);
+  }
+}
 
 if ($action === 'audit_retention_save') {
   try { stu_json(['ok'=>true,'retention'=>coreui_audit_retention_save($pdo,$actorId,$actorLevel,$body['days'] ?? null,$body['confirm'] ?? null,time())]); }

@@ -194,6 +194,10 @@ jobs:
           php -l api/privacy_notice_view.php
           php -l scripts/privacy-notice-selftest.php
           php scripts/privacy-notice-selftest.php
+          php -l api/legal_notice_store.php
+          php -l scripts/legal-notice-selftest.php
+          php scripts/legal-notice-selftest.php
+          python3 scripts/legal-notice-http-selftest.py
           php -l api/auth_session_store.php
           php -l api/admin.php
           php -l api/helpers.php

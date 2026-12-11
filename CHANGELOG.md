@@ -1,5 +1,13 @@
 # CoreAI: TCI Interface
 
+## 0.9.5 - Installation-owned legal and privacy notices in Admin Core
+
+- Continue #452 with an owner-only Legal information area for independent installations: create/edit the legal/imprint and privacy notices in German and English, preview the unchanged plain text, and explicitly publish all four together. Never supply Studio controller details, external providers or inferred legal bases for another operator.
+- Reuse the public notice endpoint, adding a separate imprint document query without a new nginx/PHP entrypoint. Preserve existing privacy URLs and local text constants until the first publication. Add public German/English imprint links before sign-in and in settings. Public rendering remains session/database independent, GET/HEAD-only, mobile accessible, CSP-protected and escaped.
+- Store intentionally public text under the existing update-preserved var tree using validated UTF-8, strict four-document schema, owner/CSRF/confirmation gates, a locked optimistic revision check and atomic rename. Reject stale publication, bad payloads, corrupt data and unsupported links. Blank publication explicitly means missing text; corrupted storage returns HTTP 503 instead of resurrecting old configuration. Never rewrite executable configuration or log notice bodies.
+- Add actual filesystem and anonymous PHP HTTP regressions and register them in both preflights and strict CI. Extend actual Chromium administration cases for unchanged operator text, plain-text preview, cancel, HTTP error/retry, publish/reload, CSRF, phone layout and role isolation. Preserve localization assertions while adding legal-link language cases.
+- Document operator responsibility, configuration priority, update preservation, reviewed-version record keeping and operational failure handling. The editor does not establish legal completeness or publish real operator details automatically.
+
 ## 0.9.4 - Explicit administration audit retention
 
 - Continue #453 with owner-only, CSRF-protected retention controls under Admin Core > Audit: 30, 90, 180 or 365 days, or no automatic pruning. Suggest 90 days as a technical starting point without selecting it for any installation. Opening the page and saving unrelated settings never activate cleanup; a separate confirmed save explains that existing older entries are also affected.

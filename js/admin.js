@@ -28,7 +28,8 @@
     'admin-memory': function () { return loadMemories(); },
     'admin-lore': function () { return loadLore(false); },
     'admin-protokoll': function () { return loadLogs(); },
-    'admin-audit': function () { return loadAudit(); }
+    'admin-audit': function () { return loadAudit(); },
+    'admin-rechtliches': function () { return window.CoreUIAdminLegal.load(); }
   };
 
   function show(message, error) {
@@ -1462,6 +1463,7 @@
       csrfToken = data.csrf_token || '';
       actorLevel = Number(data.permission_level);
       actorId = Number(data.user_id) || 0;
+      window.CoreUIAdminLegal.init({api:api,post:post,show:show,role:actorLevel});
       var adminOption = document.querySelector('#newUserLevel option[value="1"]');
       if (adminOption && actorLevel > 0) adminOption.disabled = true;
       if (identity) {

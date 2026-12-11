@@ -29,7 +29,7 @@ const NAMES = [SENT_TO];
 const withoutNames = text => NAMES.reduce((rest, name) => rest === name ? rest : rest.split(name).join('#'), text);
 // Texts that read the same in German and English: names, brands, versions and words both languages share.
 const SAME_BOTH = new Set(['COREAI:', 'TCI INTERFACE', 'COREAI: TCI INTERFACE', 'TCI Core Mara Thorne', 'TCI CORE // ONLINE', 'MARA THORNE', 'MARA', 'CODE',
-  'Starlight Unit Studios', 'name@domain.tld', 'Datenschutz', 'Privacy', '|', 'TERRA-NET MATRIX INIT…', 'Terra-Net-Uplink']);
+  'Starlight Unit Studios', 'name@domain.tld', 'Datenschutz', 'Privacy', 'Legal notice', '|', 'TERRA-NET MATRIX INIT…', 'Terra-Net-Uplink']);
 // Mara's time over her greeting, a version line.
 const SAME_BOTH_LIKE = [/^MARA \/\/ \d\d:\d\d$/, /^(?:QUANTUM SOFTWARE|COREAI: TCI INTERFACE) \/\/ N-73 \/\/ v\d+\.\d+\.\d+$/, /^© 2023-2026 Patrick Schildgen · Starlight Unit Studios \/\/ CoreAI: TCI Interface v\d+\.\d+\.\d+$/];
 const GREETINGS_EN = ['Good morning. I’m ready when you are. Sign in and let’s get started.', 'Good to see you. Sign in and let’s get started.',
@@ -172,6 +172,7 @@ const api = {
     await settle();
     await check('login.html', ['SIGN IN', 'ACCESS', 'NEW HERE? REGISTER', 'CHAT AS GUEST', 'PASSWORD', 'SIGN IN WITH PASSKEY',
       '© 2023-2026 Patrick Schildgen · Starlight Unit Studios. All rights reserved.']);
+    assert.equal(await page.locator('a[lang="en"][href="./api/privacy_notice.php?document=imprint&lang=en"]').textContent(),'Legal notice','public legal link keeps its English language');
     const greeting = await page.textContent('#loginMaraGreeting');
     assert.ok(GREETINGS_EN.includes(greeting), 'Mara greets in English: ' + greeting);
 

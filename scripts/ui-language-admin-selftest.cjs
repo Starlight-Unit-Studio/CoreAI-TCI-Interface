@@ -128,11 +128,15 @@ const SAME_HTML = new Set(['Admin Core', 'ADMIN CORE', 'Start', 'Audit', 'Memory
   // The commands that start the voice and the image test (marked translate="no").
   'sudo bash /opt/ember-coreui/scripts/tts-spike.sh', 'sudo bash /opt/ember-coreui/scripts/image-spike.sh',
   // The phrase that confirms removing CoreAI: the server compares it, so it is typed in German in every language.
-  'COREAI ENTFERNEN']);
+  'COREAI ENTFERNEN', 'Privacy', 'Legal notice']);
 const usedSameHtml = new Set();
 let htmlChecked = 0;
 for (const [text, where] of html) {
   htmlChecked++;
+  if (text === 'Datenschutz') {
+    assert.ok(page.includes('<a href="../api/privacy_notice.php?lang=de" target="_blank" rel="noopener" lang="de">Datenschutz</a>'), 'German privacy link retains its own language');
+    continue;
+  }
   // The version in the head of the page.
   if (SAME_HTML.has(text) || /^COREAI: TCI INTERFACE \/\/ v\d+\.\d+\.\d+$/.test(text)) {
     if (SAME_HTML.has(text)) usedSameHtml.add(text);
@@ -313,7 +317,7 @@ const NOT_SHOWN = {
 const SAME = new Set(['ADMIN', 'Browser', 'Python', 'Limits', 'Plan', 'PLAN', 'EDIT', 'Tavily', 'STARTTLS', 'Engine', 'Status',
   // The names of the plans (api/plans.php).
   'Free', 'Go', 'Plus', 'Pro']);
-const FILES = ['js/admin.js', 'js/coreui-uninstall-admin.js', 'js/coreui-image-ab.js', 'js/coreui-image-samples.js', 'js/coreui-voice-samples.js',
+const FILES = ['js/admin.js', 'js/coreui-admin-legal.js', 'js/coreui-uninstall-admin.js', 'js/coreui-image-ab.js', 'js/coreui-image-samples.js', 'js/coreui-voice-samples.js',
   'js/coreui-admin-websearch.js', 'js/coreui-admin-mail.js'];
 const usedParts = new Set();
 const usedNotShown = new Set();
