@@ -58,6 +58,12 @@ function coreui_auth_session_issue(PDO $pdo, int $uid, int $hours = 720): ?array
 
   $pdo->beginTransaction();
   try {
+    // A returning guest is active before its new sign-in becomes visible to retention.
+    // The guest row update and the sign-in insertion commit together.
+    require_once __DIR__ . '/guest_retention.php';
+    if (coreui_guest_retention_ready($pdo) && !coreui_guest_activity($pdo,$uid,time())) {
+      throw new RuntimeException('user_not_found');
+    }
     $pdo->prepare(
       "UPDATE stu_auth_sessions SET revoked_at=NOW(), revoked_reason='token_rotated' "
       . 'WHERE user_id=? AND token_hash=? AND revoked_at IS NULL'

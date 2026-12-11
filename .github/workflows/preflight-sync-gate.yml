@@ -37,13 +37,14 @@ jobs:
       - name: Apply the actual migrations and repeat the new migration
         run: |
           set -eu
-          for migration in database/migrations/*.sql database/migrations/068_core_context_preferences.sql; do
+          for migration in database/migrations/*.sql database/migrations/068_core_context_preferences.sql database/migrations/069_guest_retention.sql; do
             docker exec -i "${{ job.services.mariadb.id }}" sh -ec 'exec mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" "$MARIADB_DATABASE"' < "$migration"
           done
       - name: Verify native context writes, account export and deletion with rollback
         run: |
           set -eu
           php scripts/core-context-memory-selftest.php
+          php scripts/account-lifecycle-selftest.php
           php scripts/account-data-map-selftest.php
   content-origin-runtime:
     name: content-origin-runtime
@@ -140,7 +141,8 @@ jobs:
             api/account_delete.php scripts/env-erasure-selftest.php \
             api/account_data_map.php api/account_export_store.php api/account_export.php api/admin.php \
             scripts/account-data-map-selftest.php api/ai_settings.php api/core_context_store.php \
-            scripts/core-context-memory-selftest.php; do
+            scripts/core-context-memory-selftest.php api/account_self_delete.php api/guest_retention.php api/helpers.php \
+            scripts/account-lifecycle-selftest.php; do
             php -l "$file"
           done
       - name: Offline preflight regression suite (no production database)
@@ -211,6 +213,7 @@ jobs:
           php scripts/context-capabilities-selftest.php
           php scripts/ai-context-selftest.php
           COREUI_SELFTEST_DB=0 php scripts/core-context-memory-selftest.php
+          COREUI_SELFTEST_DB=0 php scripts/account-lifecycle-selftest.php
           php scripts/context-budget-selftest.php
           php scripts/insights-selftest.php
           php scripts/user-policy-selftest.php
@@ -262,6 +265,7 @@ jobs:
       - run: npm install --no-save playwright
       - run: npx playwright install --with-deps chromium
       - run: node scripts/operations-ui-selftest.cjs --browser
+      - run: node scripts/data-controls-ui-selftest.cjs
       - run: node scripts/login-stage-selftest.cjs
       - run: node scripts/owner-appearance-ui-selftest.cjs
       - run: node scripts/composer-menu-ui-selftest.cjs

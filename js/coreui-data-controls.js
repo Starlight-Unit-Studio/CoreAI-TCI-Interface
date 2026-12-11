@@ -23,6 +23,12 @@
     // 0.7.38: the server answers csrf_failed (api/helpers.php stu_require_csrf); csrf_invalid stays for older answers.
     csrf_failed: 'Die Sitzung ist abgelaufen. Bitte lade die Seite neu.',
     csrf_invalid: 'Die Sitzung ist abgelaufen. Bitte lade die Seite neu.',
+    invalid_current_password: 'Das aktuelle Passwort stimmt nicht.',
+    account_delete_confirmation_required: 'Bitte gib das angezeigte Bestätigungswort ein.',
+    protected_account: 'Inhaber- und Systemkonten können hier nicht gelöscht werden.',
+    password_required: 'Für die Selbstlöschung ist ein Konto mit Passwort erforderlich. Wende dich an den Betreiber.',
+    account_busy: 'Ich arbeite noch in deinem Konto. Beende die laufenden Aufgaben und versuche es danach erneut.',
+    rate_limited: 'Zu viele Versuche. Bitte warte 15 Minuten.',
     session_migration_required: 'Die Chats sind auf diesem Server noch nicht eingerichtet.'
   };
   function errText(err, fallback) { return ERRORS[err && err.code] || fallback; }
@@ -52,6 +58,10 @@
     $('dcDeleteNote').textContent = (s.active + s.archived ? chats(s.active + s.archived) + ' samt Nachrichten und Dateien.' : 'Keine Chats.') + locked;
     $('dcArchiveAll').disabled = state.busy || s.active === 0;
     $('dcDeleteAll').disabled = state.busy || s.active + s.archived === 0;
+    $('dcDeleteAccount').disabled = state.busy || !state.selfDelete || !state.selfDelete.allowed;
+    var reason = state.selfDelete && state.selfDelete.reason;
+    $('dcAccountNote').textContent = reason ? ERRORS[reason] || 'Die Kontolöschung ist auf diesem Server noch nicht verfügbar.'
+      : 'Dein Konto mit Chats, Dateien und Einstellungen endgültig löschen. Exportiere vorher, was du behalten möchtest.';
   }
 
   function load() {
@@ -59,6 +69,7 @@
     state.loading = true;
     return request('GET', 'data_summary').then(function (d) {
       state.summary = {active: d.active, archived: d.archived, locked: d.locked};
+      state.selfDelete = d.self_delete || {allowed: false, reason: 'unavailable'};
       state.loaded = true;
       render();
     }).catch(function (err) {
@@ -76,9 +87,10 @@
   }
   function closeDialog(id) {
     $(id).hidden = true;
+    if (id === 'dcAccountConfirm') { $('dcAccountPassword').value = ''; $('dcAccountWord').value = ''; }
     if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
   }
-  ['dcArchiveConfirm', 'dcDeleteConfirm'].forEach(function (id) {
+  ['dcArchiveConfirm', 'dcDeleteConfirm','dcAccountConfirm'].forEach(function (id) {
     $(id).addEventListener('keydown', function (e) { if (e.key === 'Escape' && !state.busy) { e.preventDefault(); closeDialog(id); } });
     $(id).addEventListener('click', function (e) { if (e.target === $(id) && !state.busy) closeDialog(id); });
   });
@@ -149,6 +161,42 @@
       ok.disabled = !wordOk();
       $('dcDeleteCancel').disabled = false;
       render();
+    });
+  });
+
+  function accountWordOk() {
+    var typed = $('dcAccountWord').value.trim().toLocaleUpperCase('de-DE');
+    var shown = window.CoreUIUiLanguage ? String(window.CoreUIUiLanguage.t('LÖSCHEN')).toLocaleUpperCase('de-DE') : 'LÖSCHEN';
+    return typed === 'LÖSCHEN' || typed === shown;
+  }
+  function accountInputs() {
+    $('dcAccountOk').disabled = state.busy || !accountWordOk() || !$('dcAccountPassword').value;
+  }
+  ['dcAccountWord','dcAccountPassword'].forEach(function (id) {
+    $(id).addEventListener('input',accountInputs);
+  });
+  $('dcDeleteAccount').addEventListener('click', function () {
+    if (state.busy || !state.selfDelete || !state.selfDelete.allowed) return;
+    $('dcAccountPassword').value = ''; $('dcAccountWord').value = '';
+    $('dcAccountError').textContent = '';
+    accountInputs();
+    openDialog('dcAccountConfirm',$('dcAccountPassword'));
+  });
+  $('dcAccountCancel').addEventListener('click', function () { if (!state.busy) closeDialog('dcAccountConfirm'); });
+  $('dcAccountOk').addEventListener('click', function () {
+    if (state.busy || !accountWordOk() || !$('dcAccountPassword').value) return;
+    state.busy = true;
+    $('dcAccountOk').disabled = true; $('dcAccountCancel').disabled = true;
+    render();
+    var body = {password: $('dcAccountPassword').value,
+      confirmation: $('dcAccountWord').value.trim().toLocaleUpperCase('de-DE')};
+    var pending = request('POST','account_delete',body);
+    $('dcAccountPassword').value = '';
+    pending.then(function () { window.location.assign('login.html'); }).catch(function (err) {
+      $('dcAccountError').textContent = errText(err,'Dein Konto ließ sich nicht löschen. Bitte versuche es gleich noch einmal.');
+    }).then(function () {
+      state.busy = false; $('dcAccountCancel').disabled = false;
+      accountInputs(); render();
     });
   });
 

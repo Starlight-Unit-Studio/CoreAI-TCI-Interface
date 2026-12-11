@@ -6,6 +6,26 @@
 (function (root) {
   'use strict';
   var texts = {
+    "Konto löschen": "Delete account",
+    "Dein Konto mit Chats, Dateien und Einstellungen endgültig löschen. Exportiere vorher, was du behalten möchtest.": "Permanently delete your account with its chats, files and settings. Export what you want to keep first.",
+    "Dein Konto endgültig löschen?": "Permanently delete your account?",
+    "Deine Chats, Dateien, Projekte, Skills, Memories und Einstellungen werden gelöscht. Du wirst auf allen Geräten abgemeldet. Das lässt sich nicht rückgängig machen.": "Your chats, files, projects, skills, memories and settings will be deleted. You will be signed out on every device. This cannot be undone.",
+    "Aktuelles Passwort": "Current password",
+    "KONTO ENDGÜLTIG LÖSCHEN": "PERMANENTLY DELETE ACCOUNT",
+    "Bitte gib das angezeigte Bestätigungswort ein.": "Please type the confirmation word shown.",
+    "Inhaber- und Systemkonten können hier nicht gelöscht werden.": "Owner and system accounts cannot be deleted here.",
+    "Für die Selbstlöschung ist ein Konto mit Passwort erforderlich. Wende dich an den Betreiber.": "Self-service deletion requires an account with a password. Contact the operator.",
+    "Ich arbeite noch in deinem Konto. Beende die laufenden Aufgaben und versuche es danach erneut.": "I am still working in your account. End the running tasks and try again afterwards.",
+    "Zu viele Versuche. Bitte warte 15 Minuten.": "Too many attempts. Please wait 15 minutes.",
+    "Die Kontolöschung ist auf diesem Server noch nicht verfügbar.": "Account deletion is not available on this server yet.",
+    "Dein Konto ließ sich nicht löschen. Bitte versuche es gleich noch einmal.": "Your account could not be deleted. Please try again in a moment.",
+    "Inaktive Gastkonten löschen": "Delete inactive guest accounts",
+    "Nach 7 Tagen": "After 7 days",
+    "Nach 14 Tagen": "After 14 days",
+    "Nach 30 Tagen": "After 30 days",
+    "Nach 90 Tagen": "After 90 days",
+    "Nie automatisch": "Never automatically",
+    "Nach der letzten Nutzung, im nächsten Bereinigungslauf bei einem Seitenaufruf. Laufende Aufgaben werden abgewartet.": "After the last use, in the next cleanup round triggered by a page request. Running tasks are allowed to finish.",
     // Settings navigation and owner defaults (0.6.71).
     'NUR INHABER': 'OWNER ONLY',
     'Darstellung und Begrüßung': 'Appearance and welcome',

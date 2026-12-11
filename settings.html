@@ -6,19 +6,19 @@
   <meta name="language" content="de-DE" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#f0f4fa" />
-  <meta name="application-version" content="0.9.1" />
+  <meta name="application-version" content="0.9.2" />
   <meta name="application-name" content="CoreAI: TCI Interface" />
   <meta name="robots" content="noindex,nofollow" />
   <title>CoreAI: TCI Interface - Einstellungen</title>
   <link rel="stylesheet" href="./css/console.css?v=0435188199695611985236396" />
-  <link rel="stylesheet" href="./css/settings.css?v=0112815647300450179765735" />
+  <link rel="stylesheet" href="./css/settings.css?v=0264341167089316401678840" />
   <link rel="stylesheet" href="./css/coreui-profile-crop.css?v=0852949496159567452926853" />
   <link rel="stylesheet" href="./css/coreui-update.css?v=0362480532788383300048352" />
   <link rel="stylesheet" href="./css/coreui-theme.css?v=0811414017836201231739959" />
   <link rel="stylesheet" href="./css/coreui-settings-theme.css?v=1142906450847234350551167" />
-  <script src="./js/console-gate.js?v=1160203541604433802597421"></script>
+  <script src="./js/console-gate.js?v=0144779575577060872844679"></script>
   <script src="./js/coreui-preferences.js?v=0640482205043228853645977"></script>
-  <script src="./js/coreui-ui-lang-en.js?v=0842428407282004468169692"></script>
+  <script src="./js/coreui-ui-lang-en.js?v=0009929952568690945629014"></script>
   <script src="./js/coreui-ui-language.js?v=0809143000417607672201611"></script>
   <link rel="stylesheet" href="./css/coreui-softglass.css?v=0153004357286450490722998" />
   <link rel="stylesheet" href="./css/coreui-skills-settings.css?v=0460716281769593269690612" />
@@ -104,7 +104,7 @@
           <h1>EINSTELLUNGEN</h1>
         </div>
       </div>
-      <div class="settings-version">COREAI: TCI INTERFACE // v0.9.1</div>
+      <div class="settings-version">COREAI: TCI INTERFACE // v0.9.2</div>
       <div class="cfg-header-actions" aria-label="Schnellzugriffe Einstellungen">
         <label class="cfg-header-expert" for="settingsExpertToggle" title="Technische Einstellungen in allen Kategorien anzeigen oder ausblenden">
           <span>EXPERTENMODUS</span>
@@ -1678,8 +1678,22 @@
               <div class="sec-copy"><strong id="dcLabel-delete">Alle Chats löschen</strong><small id="dcDeleteNote"></small></div>
               <button class="arc-btn dc-btn dc-danger" id="dcDeleteAll" type="button" aria-describedby="dcLabel-delete" disabled>Alle löschen</button>
             </div>
+            <div class="sec-row dc-row">
+              <div class="sec-copy"><strong id="dcLabel-account">Konto löschen</strong><small id="dcAccountNote">Dein Konto mit Chats, Dateien und Einstellungen endgültig löschen. Exportiere vorher, was du behalten möchtest.</small></div>
+              <button class="arc-btn dc-btn dc-danger" id="dcDeleteAccount" type="button" aria-describedby="dcLabel-account" disabled>Konto löschen</button>
+            </div>
           </section>
 
+          <div class="sec-confirm" id="dcAccountConfirm" hidden role="dialog" aria-modal="true" aria-labelledby="dcAccountTitle">
+            <div class="sec-confirm-box">
+              <h3 id="dcAccountTitle">Dein Konto endgültig löschen?</h3>
+              <p>Deine Chats, Dateien, Projekte, Skills, Memories und Einstellungen werden gelöscht. Du wirst auf allen Geräten abgemeldet. Das lässt sich nicht rückgängig machen.</p>
+              <label class="dc-typed" for="dcAccountPassword"><span>Aktuelles Passwort</span><input id="dcAccountPassword" type="password" autocomplete="current-password" maxlength="1024" /></label>
+              <label class="dc-typed" for="dcAccountWord"><span>Gib zum Bestätigen <b>LÖSCHEN</b> ein.</span><input id="dcAccountWord" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" /></label>
+              <p class="sec-confirm-error" id="dcAccountError" role="alert"></p>
+              <div class="sec-actions"><button class="settings-action danger" id="dcAccountOk" type="button" disabled>KONTO ENDGÜLTIG LÖSCHEN</button><button class="settings-action compact" id="dcAccountCancel" type="button">ABBRECHEN</button></div>
+            </div>
+          </div>
           <div class="sec-confirm" id="dcArchiveConfirm" hidden role="dialog" aria-modal="true" aria-labelledby="dcArchiveTitle">
             <div class="sec-confirm-box">
               <h3 id="dcArchiveTitle">Alle Chats archivieren?</h3>
@@ -1878,7 +1892,7 @@
   <script src="./js/coreui-skills-settings.js?v=0950390610606964478792989"></script>
   <script src="./js/coreui-keyboard-settings.js?v=0462958741389577493789578"></script>
   <script src="./js/coreui-usage-settings.js?v=0093915906277954218176119"></script>
-  <script src="./js/coreui-data-controls.js?v=0895548738394975307185429"></script>
+  <script src="./js/coreui-data-controls.js?v=0812268739478876049929798"></script>
   <script src="./js/coreui-notify.js?v=0216725685306799371838583"></script>
   <script src="./js/coreui-notify-settings.js?v=0180900766828442110480559"></script>
   <script src="./js/coreui-profile-stats.js?v=0174772439228682346837259"></script>
