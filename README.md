@@ -10,7 +10,7 @@
 
 **TCI Cores are defaults, not an exclusive model requirement.** CoreAI supports other compatible Ollama models, including **language models from Hugging Face that have been installed through Ollama**. The owner can select installed models and grant access to individual models for other accounts. Model format, capabilities and permissions still matter. Local Ollama load failures retain a bounded architecture, memory, runner or file-error category plus the installed runtime version in the work details and fixed guidance in the chat; private error text and server paths are not copied there. No separate application framework needs to be installed.
 
-**Current source version: `0.9.4`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
+**Current source version: `0.9.5`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
 
 **Animated chat companion:** Mara's OpenPet v2 Pet uses distinct work, waiting, review, completion, failure and interaction animations; tap to wave, double tap to jump, drag for directional movement, and (on desktop) move the pointer nearby for idle gaze. Other compatible Pet formats remain supported.
 
@@ -219,7 +219,9 @@ This is an inventory of **implemented, user-facing functions**, not a claim that
 
 ## Deployment privacy
 
-The login and settings pages link to a public German/English privacy notice for the current installation. Operators must publish their reviewed, deployment-specific plain-text notice in the local configuration (STU_PRIVACY_NOTICE_DE / STU_PRIVACY_NOTICE_EN) before external users or guests provide personal data. The software distributor is not automatically the controller of an independent installation. See the [operator privacy guide](docs/PRIVACY_OPERATOR_GUIDE.md) for the actual processing, provider, retention and rights inventory. A missing notice is visibly identified as missing; the software does not establish legal compliance automatically.
+**Admin Core > Legal information** lets each installation owner create and edit its own legal/imprint and privacy notices in German and English, preview the plain text, and explicitly publish all four together. Other roles cannot publish. Notices contain the operator's own contact details, actual data flows and reviewed wording; CoreAI inserts no Studio controller or default external provider. Blank notices are visibly identified as missing. Existing `STU_PRIVACY_NOTICE_DE/EN` and optional `STU_IMPRINT_NOTICE_DE/EN` constants remain the fallback until the first publication. Published text under `var/legal_notices` overrides these text constants and survives normal updates, which preserve `var/`. Stale editors are refused using a revision check. The public pages need neither a database connection nor a session, accept only GET/HEAD, escape markup, and offer language links and mobile zoom. Legal/imprint links use `api/privacy_notice.php?document=imprint&lang=de` or `lang=en`; existing privacy links remain valid. Text editing does not verify legal completeness, discover actual processors or replace the operator's review.
+
+The login and settings pages link to a public German/English privacy notice for the current installation. Operators must publish their reviewed, deployment-specific plain-text notices through Admin Core or the local text configuration before external users or guests provide personal data. The software distributor is not automatically the controller of an independent installation. See the [operator privacy guide](docs/PRIVACY_OPERATOR_GUIDE.md) for the actual processing, provider, retention and rights inventory. A missing notice is visibly identified as missing; the software does not establish legal compliance automatically.
 
 ## Integrations and API connections
 

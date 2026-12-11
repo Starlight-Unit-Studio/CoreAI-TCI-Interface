@@ -119,9 +119,9 @@ const SAME_HTML = new Set(['Teams', 'TEAMS', 'CoreAI', 'Starlight Unit Studios',
   'Pets', 'Plugins', 'COREAI // SYSTEM', 'System', 'Memory', 'Skills', 'Admin Core', 'English (Beta)', 'THEME', 'SoftGlass UI',
   'CoreAI Holo', 'Cyan', 'px', 'OP', 'MA', 'Mara', 'Highlights', 'OPERATOR', 'TCI CORE', 'COREAI', '(Expert)', 'ENGLISH', 'Emoji',
   'Design', 'Marketing', 'RAG-LITE', 'PRIVATE CHUNKS', '0 CHUNKS', 'COREAI // SKILLS', 'Name', 'Plan', 'NAME', 'VERSION', 'CORE',
-  'QUANTUM SOFTWARE', 'COREAI: TCI INTERFACE', 'PUSH', 'Push', 'COREAI: TCI INTERFACE // N-73', 'Privacy']);
+  'QUANTUM SOFTWARE', 'COREAI: TCI INTERFACE', 'PUSH', 'Push', 'COREAI: TCI INTERFACE // N-73', 'Privacy', 'Legal notice']);
 // The footer links to the privacy notice in both languages, each named in its own language.
-const KEPT_HTML = {'Datenschutz': 'the link to the German privacy notice (lang="de"), next to the English one'};
+const KEPT_HTML = {'Impressum':'the German legal-notice link, named in its own language', 'Datenschutz': 'the link to the German privacy notice (lang="de"), next to the English one'};
 let htmlChecked = 0;
 for (const [text, where] of html) {
   htmlChecked++;
@@ -133,6 +133,8 @@ for (const [text, where] of html) {
   english(text, where);
 }
 assert.match(page, /<a href="\.\/api\/privacy_notice\.php\?lang=de" lang="de">Datenschutz<\/a> \| <a href="\.\/api\/privacy_notice\.php\?lang=en" lang="en">Privacy<\/a>/);
+
+assert.match(page, /<a href="\.\/api\/privacy_notice\.php\?document=imprint&amp;lang=de" lang="de">Impressum<\/a> \| <a href="\.\/api\/privacy_notice\.php\?document=imprint&amp;lang=en" lang="en">Legal notice<\/a>/);
 
 // --- The scripts ---------------------------------------------------------------------------------
 // A fragment → examples of the whole text it is part of, or the fragment whose examples hold it.

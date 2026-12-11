@@ -1,3 +1,17 @@
+COREAI: TCI INTERFACE // INSTALLATION-OWNED LEGAL NOTICES // 11.12.2026
+Source version: 0.9.5; base main 0.9.4 / PR #479 at 40cd065c0127485040a13ad475dbf9adbe972920. All 17 workflows passed for its exact head e053c8dccd71385bf4d25978b064feb768daba86. 0.9.3 / #478 added durable account file erasure. Deployment acceptance for these source versions remains separate.
+
+Explicit operator requirement for #452: every installer independently configures its own providers/email and must be able to create its own imprint and privacy notice in Admin Core. The source must not treat all installations as one Studio-hosted service or prescribe Studio controller/contact/provider data.
+
+New api/legal_notice_store.php handles four reviewed public plain-text documents, configuration fallback, strict UTF-8/schema/size validation, owner/confirmation gates, locked revision checks and atomic publication to var/legal_notices/published.json. The file is preserved by existing var update exclusions. No DB/schema/runtime DDL, secrets, executable config writes or outgoing calls. Existing constants remain until first explicit publication. Empty published fields explicitly stay empty instead of falling back. Missing store uses config; corrupt or unsupported linked store fails closed. Source/helper data remains blocked by the existing nginx rules.
+
+The existing public api/privacy_notice.php stays GET/HEAD-only with CSP and no sessions or DB. document=imprint selects a separate document and preserves language navigation. Rendering escapes operator text without rewriting words/URLs; failure returns 503 with an unavailable message. Public legal links exist on login/settings. js/coreui-admin-legal.js owns the editor, local text preview and explicit publish confirmation, with API actions behind current admin identity, owner role and CSRF. API audit records only the publication event/languages, never notice bodies. New and upgraded installations publish nothing automatically.
+
+Tests: legal-notice-selftest.php exercises real filesystem publication, permissions, role/confirmation, invalid/stale data, IO failures, fallback/empty/corrupt/link cases and escaping. legal-notice-http-selftest.py copies the real endpoint/helpers/config into an isolated fixture app and exercises actual anonymous PHP GET/HEAD, method refusals, both kinds/languages, headers, no cookie, escaped text and 503. Both run in both preflights and CI. The extended English administration Chromium test covers preview without HTML, cancel, error/retry, CSRF/revision, publication/reload, phone fit and non-owner isolation. Final CI evidence belongs in the PR; actual operator text review/publication remains an installation decision.
+
+Keep broader #452 acceptance open: software editing and public links are not a legal-compliance finding. #453 still has backup/restore, old copies/concurrent producer and actual policy acceptance work. Next requested source work is #459: offline release verification in CoreAI, public-source monitoring in the already-created private Quantum-License-Monitor repository, no telemetry or remote lock.
+
+
 COREAI: TCI INTERFACE // EXPLICIT AUDIT RETENTION // 11.12.2026
 Source version: 0.9.4; base main 0.9.3 / PR #478 at f4f2800361ecd936768031c0b75469bc21b9f851, after 0.9.2 / #477. All 17 workflows passed for the exact 0.9.3 final head; its deployment-host acceptance remains pending.
 

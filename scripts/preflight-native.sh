@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.4: password-confirmed self-deletion and activity-based guest retention.
+# CoreAI: TCI Interface 0.9.5: password-confirmed self-deletion and activity-based guest retention.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -73,7 +73,10 @@ UI_FILES=(
   api/public_shell.php
   api/privacy_notice.php
   api/privacy_notice_view.php
+  api/legal_notice_store.php
   scripts/privacy-notice-selftest.php
+  scripts/legal-notice-selftest.php
+  scripts/legal-notice-http-selftest.py
   css/coreui-shell.css
   js/coreui-shell.js
   scripts/operations-selftest.php
@@ -113,6 +116,7 @@ UI_FILES=(
   css/coreui-profile-crop.css
   scripts/profile-crop-ui-selftest.cjs
   js/admin.js
+  js/coreui-admin-legal.js
   css/settings.css
   css/coreui-theme.css
   js/coreui-settings-menu.js
@@ -1522,6 +1526,20 @@ if command -v php >/dev/null 2>&1; then
     ok 'Account file erasure: minimal durable intent, transaction rollback, queue failure and own references verified.'
   else
     fail "Account file erasure self-test: ${account_file_erasure_test:-Unknown error}"
+  fi
+
+  legal_notice_test=''
+  if legal_notice_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/legal-notice-selftest.php" 2>&1)"; then
+    ok 'Legal notices: installation-owned texts, owner publication, safe storage, config fallback and escaping verified.'
+  else
+    fail "Legal notice self-test: ${legal_notice_test:-Unknown error}"
+  fi
+
+  legal_notice_http_test=''
+  if legal_notice_http_test="$(runuser -u www-data -- python3 "$PROJECT_ROOT/scripts/legal-notice-http-selftest.py" 2>&1)"; then
+    ok 'Legal notices: isolated anonymous HTTP, method guards, four documents and unavailable-store handling verified.'
+  else
+    fail "Legal notice HTTP self-test: ${legal_notice_http_test:-Unknown error}"
   fi
 
   audit_retention_test=''
