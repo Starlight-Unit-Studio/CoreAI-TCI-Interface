@@ -1,5 +1,14 @@
 # CoreAI: TCI Interface
 
+## 0.9.6 - Offline signed source-manifest diagnostics
+
+- Continue #459 with separate crypto, manifest/source-access and diagnostic modules plus explicit signer/verifier CLIs. Use local OpenSSL Ed25519 with domain-separated canonical payloads and independently supplied public anchors; no embedded default/test trust key, outbound licence communication, installation reporting, remote lock or runtime enforcement.
+- Bind source metadata to the product, version, exact commit and declared SHA-256 bytes/protected rules. The source signer reads immutable committed Git blobs, refuses dirty/unsupported/private source and exclusive output collisions, and creates no private keys. Existing ZIP/checksum pairs and startup/update paths stay untouched.
+- Authenticate before source reads; reject duplicate JSON keys, unsafe paths and unsupported links/types. Distinguish ordinary code/UI/translation and third-party byte changes from protected content/marker findings. Diagnostics explicitly leave legal status undetermined. Scope is declared file bytes; unlisted files, filesystem metadata and whole archives/containers are not assessed.
+- Support individually reviewed, separately signed permission receipts bound to exact release, path, finding, observed digest and expiry. Reject unsigned, wrong-domain/key/release/expiry metadata. An exception never relabels a modified snapshot as original.
+- Register real temporary-key/OpenSSL, immutable-Git-source, filesystem, CLI, tampering, legitimate modifications, marker/permission, rotation and no-network regressions in both preflights and strict CI. Update P24 to preserve the historical rejection of #23/#24 installation collection and the approved split to a separate private Studio monitoring service.
+- Document scope, local statuses, custody/rotation requirements and remaining activation. No production signing key, official anchor, signed official release, archive-signing/update integration or public monitoring service is provisioned by this source slice.
+
 ## 0.9.5 - Installation-owned legal and privacy notices in Admin Core
 
 - Continue #452 with an owner-only Legal information area for independent installations: create/edit the legal/imprint and privacy notices in German and English, preview the unchanged plain text, and explicitly publish all four together. Never supply Studio controller details, external providers or inferred legal bases for another operator.

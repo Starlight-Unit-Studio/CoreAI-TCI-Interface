@@ -48,6 +48,7 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     "scripts/owner-appearance-ui-selftest.cjs",
     "scripts/operations-selftest.php",
     "scripts/privacy-notice-selftest.php",
+    "scripts/release-verification-selftest.py",
     "scripts/legal-notice-selftest.php",
     "scripts/legal-notice-http-selftest.py",
     "scripts/document-tools-selftest.php",
@@ -109,6 +110,7 @@ CI_PRIVACY_TESTS = ("php scripts/legal-notice-selftest.php", "python3 scripts/le
     "COREUI_SELFTEST_DB=0 php scripts/account-data-map-selftest.php",
     "COREUI_SELFTEST_DB=0 php scripts/account-file-erasure-selftest.php",
     "python3 scripts/account-file-erasure-worker-selftest.py")
+CI_RELEASE_TESTS = ("python3 scripts/release-verification-selftest.py",)
 RULE_FILES = ("AGENTS.md", "CLAUDE.md", "docs/VERSIONING_POLICY.md")
 
 
@@ -176,6 +178,9 @@ def verify_ci(root: Path) -> list[str]:
     for line in CI_PRIVACY_TESTS:
         if not re.search(r"(?m)^\s+" + re.escape(line) + r"\s*$", ci):
             failures.append(f"CI: account data map regression is not executed: {line}")
+    for line in CI_RELEASE_TESTS:
+        if not re.search(r"(?m)^\s+" + re.escape(line) + r"\s*$", ci):
+            failures.append(f"CI: offline release verification regression is not executed: {line}")
     deployment_test = "scripts/content-origin-deployment-selftest.py"
     if not (root / deployment_test).is_file() or not re.search(r"(?m)^\s+python3 " + re.escape(deployment_test) + r" coreai-origin-php-test\s*$", ci):
         failures.append("CI: content origin deployment regression is not executed")

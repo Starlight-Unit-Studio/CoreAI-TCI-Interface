@@ -1,0 +1,86 @@
+{
+  "LICENSE.de.md": {
+    "mode": "exact",
+    "markers": [
+      "CoreAI: TCI Interface"
+    ]
+  },
+  "LICENSE.md": {
+    "mode": "exact",
+    "markers": [
+      "CoreAI: TCI Interface"
+    ]
+  },
+  "LICENSE_HISTORY.md": {
+    "mode": "exact",
+    "markers": [
+      "CoreAI: TCI Interface"
+    ]
+  },
+  "NOTICE.md": {
+    "mode": "exact",
+    "markers": [
+      "CoreAI: TCI Interface"
+    ]
+  },
+  "COPYRIGHT.md": {
+    "mode": "exact",
+    "markers": [
+      "CoreAI: TCI Interface"
+    ]
+  },
+  "TRADEMARKS.md": {
+    "mode": "exact",
+    "markers": [
+      "CoreAI: TCI Interface"
+    ]
+  },
+  "COMMUNITY_POLICY.md": {
+    "mode": "exact",
+    "markers": [
+      "CoreAI: TCI Interface"
+    ]
+  },
+  "index.html": {
+    "mode": "markers",
+    "markers": [
+      "CoreAI: TCI Interface",
+      "Starlight Unit Studios"
+    ]
+  },
+  "login.html": {
+    "mode": "markers",
+    "markers": [
+      "CoreAI: TCI Interface",
+      "Starlight Unit Studios"
+    ]
+  },
+  "app.html": {
+    "mode": "markers",
+    "markers": [
+      "CoreAI: TCI Interface",
+      "Starlight Unit Studios"
+    ]
+  },
+  "settings.html": {
+    "mode": "markers",
+    "markers": [
+      "CoreAI: TCI Interface",
+      "Starlight Unit Studios"
+    ]
+  },
+  "protocols.html": {
+    "mode": "markers",
+    "markers": [
+      "CoreAI: TCI Interface",
+      "Starlight Unit Studios"
+    ]
+  },
+  "admin/index.html": {
+    "mode": "markers",
+    "markers": [
+      "CoreAI: TCI Interface",
+      "Starlight Unit Studios"
+    ]
+  }
+}
