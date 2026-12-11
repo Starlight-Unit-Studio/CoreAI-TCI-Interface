@@ -37,7 +37,7 @@ jobs:
       - name: Apply the actual migrations and repeat the new migration
         run: |
           set -eu
-          for migration in database/migrations/*.sql database/migrations/068_core_context_preferences.sql database/migrations/069_guest_retention.sql; do
+          for migration in database/migrations/*.sql database/migrations/068_core_context_preferences.sql database/migrations/069_guest_retention.sql database/migrations/070_account_file_erasures.sql; do
             docker exec -i "${{ job.services.mariadb.id }}" sh -ec 'exec mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" "$MARIADB_DATABASE"' < "$migration"
           done
       - name: Verify native context writes, account export and deletion with rollback
@@ -45,7 +45,15 @@ jobs:
           set -eu
           php scripts/core-context-memory-selftest.php
           php scripts/account-lifecycle-selftest.php
+          php scripts/account-file-erasure-selftest.php
           php scripts/account-data-map-selftest.php
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Native erasure consumer in the disposable database
+        run: |
+          python3 -m pip install pymysql
+          COREUI_ERASURE_NATIVE=1 python3 scripts/account-file-erasure-worker-selftest.py
   content-origin-runtime:
     name: content-origin-runtime
     runs-on: ubuntu-24.04
@@ -142,7 +150,7 @@ jobs:
             api/account_data_map.php api/account_export_store.php api/account_export.php api/admin.php \
             scripts/account-data-map-selftest.php api/ai_settings.php api/core_context_store.php \
             scripts/core-context-memory-selftest.php api/account_self_delete.php api/guest_retention.php api/helpers.php \
-            scripts/account-lifecycle-selftest.php; do
+            scripts/account-lifecycle-selftest.php api/account_file_erasure.php scripts/account-file-erasure-selftest.php; do
             php -l "$file"
           done
       - name: Offline preflight regression suite (no production database)
@@ -214,6 +222,8 @@ jobs:
           php scripts/ai-context-selftest.php
           COREUI_SELFTEST_DB=0 php scripts/core-context-memory-selftest.php
           COREUI_SELFTEST_DB=0 php scripts/account-lifecycle-selftest.php
+          COREUI_SELFTEST_DB=0 php scripts/account-file-erasure-selftest.php
+          python3 scripts/account-file-erasure-worker-selftest.py
           php scripts/context-budget-selftest.php
           php scripts/insights-selftest.php
           php scripts/user-policy-selftest.php
@@ -266,6 +276,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: node scripts/operations-ui-selftest.cjs --browser
       - run: node scripts/data-controls-ui-selftest.cjs
+      - run: node scripts/settings-tabs-ui-selftest.cjs
       - run: node scripts/login-stage-selftest.cjs
       - run: node scripts/owner-appearance-ui-selftest.cjs
       - run: node scripts/composer-menu-ui-selftest.cjs

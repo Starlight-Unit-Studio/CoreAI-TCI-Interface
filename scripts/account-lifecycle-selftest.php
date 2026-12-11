@@ -20,6 +20,7 @@ final class LifecyclePdo extends PDO {
       permission_level INTEGER,created_at TEXT,guest_last_active_ts INTEGER DEFAULT 0,root_entity_granted_by_user_id INTEGER)');
     $this->exec('CREATE TABLE stu_admin_audit (id INTEGER PRIMARY KEY,actor_user_id INTEGER,action_name TEXT,target_type TEXT,target_id TEXT,detail_json TEXT,created_at TEXT)');
     $this->exec('CREATE TABLE stu_console_sessions (id TEXT PRIMARY KEY,user_id INTEGER,archived_at TEXT)');
+    $this->exec('CREATE TABLE stu_account_file_erasures (id TEXT PRIMARY KEY,subject_id INTEGER,manifest_json TEXT,attempts INTEGER DEFAULT 0,next_attempt_ts INTEGER DEFAULT 0,last_error TEXT)');
     $this->exec('CREATE TABLE stu_ember_browse_jobs (id INTEGER PRIMARY KEY,recipient_uid INTEGER,status TEXT,trigger_user_id INTEGER)');
     $this->exec('CREATE TABLE stu_auth_sessions (id INTEGER PRIMARY KEY,user_id INTEGER REFERENCES stu_users(id) ON DELETE CASCADE)');
     $this->exec('CREATE TABLE stu_user_core_contexts (user_id INTEGER REFERENCES stu_users(id) ON DELETE CASCADE,core_name TEXT,num_ctx INTEGER)');

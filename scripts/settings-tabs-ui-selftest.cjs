@@ -108,7 +108,7 @@ function server(level) {
         return route.fulfill({json: {ok: true, user: {username: sent.username, display_name: sent.display_name, email_changed: sent.username !== 'lena@example.test'}}});
       }
       if (key === 'admin.php' && post && url.searchParams.get('action') === 'user_delete') {
-        return route.fulfill({json: {ok: true, deleted: {sessions_deleted: 2, messages_deleted: 14, files_deleted: 3}}});
+        return route.fulfill({json: {ok: true, deleted: {sessions_deleted: 2, messages_deleted: 14, files_deleted: 0,files_queued:true}}});
       }
       if (key === 'admin.php' && post) return route.fulfill({json: {ok: true, settings: JSON.parse(post).settings}});
       return route.fulfill({json: api[key] ? api[key](url) : {ok: true}});
@@ -508,7 +508,7 @@ const smallText = page => page.evaluate(() => {
     assert.equal(await page.isDisabled('.user-delete-row .danger'), false);
     assert.deepEqual(await smallText(page), [], 'no text below 11 px in the delete panel');
     await page.click('.user-delete-row .danger');
-    await page.waitForFunction(() => /gelöscht: 2 Chats, 14 Nachrichten, 3 Dateien/.test(document.getElementById('adminFlash').textContent));
+    await page.waitForFunction(() => /Das Konto ist gelöscht\. Die Dateilöschung ist vorgemerkt/.test(document.getElementById('adminFlash').textContent));
     const removal = srv.calls.find(c => c.key === 'admin.php' && c.action === 'user_delete');
     assert.deepEqual(removal && removal.post, {user_id: 3, confirm: 'Lena@Example.test'}, 'the deletion is sent with the confirmation');
     // Zugang und Schutz saves every runtime key, like Betrieb.

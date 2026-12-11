@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.2: password-confirmed self-deletion and activity-based guest retention.
+# CoreAI: TCI Interface 0.9.3: password-confirmed self-deletion and activity-based guest retention.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -404,6 +404,7 @@ UI_FILES=(
   database/migrations/067_env_erasures.sql
   database/migrations/068_core_context_preferences.sql
   database/migrations/069_guest_retention.sql
+  database/migrations/070_account_file_erasures.sql
   api/console_task_journal.php
   scripts/task-journal-selftest.php
   scripts/task-goals-selftest.php
@@ -461,6 +462,11 @@ UI_FILES=(
   api/account_delete.php
   api/account_self_delete.php
   api/guest_retention.php
+  api/account_file_erasure.php
+  tools/coreai_file_erasure.py
+  scripts/account-file-erasure-worker-selftest.py
+  scripts/fixtures/account-file-erasure-v1.json
+  scripts/account-file-erasure-selftest.php
   scripts/account-lifecycle-selftest.php
   scripts/account-delete-selftest.php
   scripts/account-data-map-selftest.php
@@ -961,6 +967,13 @@ fi
 # 0.8.98 (#457): the worker erases the environment (container, then folder) of a deleted workspace, checks
 # that both are gone and keeps a failed request for a later attempt; with Docker and the sandbox image real
 # containers by name and by label.
+account_file_erasure_worker_test=''
+if account_file_erasure_worker_test="$(python3 "$PROJECT_ROOT/scripts/account-file-erasure-worker-selftest.py" 2>&1)"; then
+  ok 'Account file erasure: bounded cleanup, descriptor-safe paths, subject fence, restart and retry verified.'
+else
+  fail "Account file erasure worker self-test: ${account_file_erasure_worker_test:-Unknown error}"
+fi
+
 env_erasure_worker_test=''
 if env_erasure_worker_test="$(python3 "$PROJECT_ROOT/scripts/env-erasure-worker-selftest.py" 2>&1)"; then
   ok 'Environment erasure (worker): container before folder, link-safe, failed requests kept and retried, reviewed leftovers.'
@@ -1501,6 +1514,13 @@ if command -v php >/dev/null 2>&1; then
   fi
 
   # 0.5.84: deleting an account (rules, confirmation, files; a full deletion on the database, rolled back).
+  account_file_erasure_test=''
+  if account_file_erasure_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/account-file-erasure-selftest.php" 2>&1)"; then
+    ok 'Account file erasure: minimal durable intent, transaction rollback, queue failure and own references verified.'
+  else
+    fail "Account file erasure self-test: ${account_file_erasure_test:-Unknown error}"
+  fi
+
   account_lifecycle_test=''
   if account_lifecycle_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/account-lifecycle-selftest.php" 2>&1)"; then
     ok 'Account lifecycle: self-deletion with fresh password, owner protection, activity-based guest retention and atomic rollback verified.'
@@ -3209,6 +3229,19 @@ if command -v php >/dev/null 2>&1; then
       ok 'Migration 062: saved browser sign-ins and password manager connections ready.'
     else
       fail 'Migration 062 missing: Mara cannot keep sign-ins or reach password managers.'
+    fi
+
+    if php -r "require '$PROJECT_ROOT/api/db.php'; require '$PROJECT_ROOT/api/account_file_erasure.php'; exit(coreui_account_file_erasure_ready(stu_pdo()) ? 0 : 1);" >/dev/null 2>&1; then
+      ok 'Migration 070: durable account file erasure ready.'
+      if file_erase_failed="$(php -r "require '$PROJECT_ROOT/api/db.php'; require '$PROJECT_ROOT/api/account_file_erasure.php'; echo coreui_account_file_erasure_failure_count(stu_pdo());" 2>/dev/null)"; then
+        if [[ "$file_erase_failed" =~ ^[0-9]+$ ]] && (( file_erase_failed > 0 )); then
+          warn "Account file erasure: $file_erase_failed requests need retry or operator review. See worker logs."
+        fi
+      else
+        fail 'Account file erasure status could not be read.'
+      fi
+    else
+      fail 'Migration 070 missing: account deletion is refused to preserve file cleanup intent.'
     fi
 
     if php -r "require '$PROJECT_ROOT/api/db.php'; require '$PROJECT_ROOT/api/guest_retention.php'; exit(coreui_guest_retention_ready(stu_pdo()) ? 0 : 1);" >/dev/null 2>&1; then

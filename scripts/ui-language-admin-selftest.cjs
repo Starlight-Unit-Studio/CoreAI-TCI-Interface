@@ -151,7 +151,7 @@ const LIMITS = ['Konto 7: 200 Nachrichten pro Tag, Kontextfenster bis 128K, Spei
   'Konto 7: kein Tageslimit, Kontextfenster ohne Grenze, Speicher ohne Grenze.', 'Konto 7: 1 Nachrichten pro Tag, Kontextfenster bis 1M, Speicher 2,5 GB.'];
 const DELETE_NOTE = 'Gelöscht werden alle Chats mit Nachrichten, Anhängen und Dateien, hochgeladenes Wissen, '
   + 'Erinnerungen deiner CoreAI an dieses Konto, Profil und Avatare, Einstellungen, Core-Freigaben und alle Anmeldungen. '
-  + 'Das lässt sich nicht rückgängig machen. Im Audit bleibt nur ein Eintrag mit der E-Mail.';
+  + 'Das lässt sich nicht rückgängig machen. Im Audit bleiben Kontonummer, Rolle und protokollierte Aktionen ohne Namen oder E-Mail.';
 const MISSING = 'Base-URL fehlt, API-Schlüssel fehlt (im Feld API-SCHLÜSSEL einfügen), noch kein externer Core angeboten (CORES VOM ANBIETER LADEN oder von Hand hinzufügen)';
 const MODELS_HINT = 'Welche Cores des Anbieters CoreAI anbietet (höchstens 50). Kontextfenster optional nach Anbieterangabe eintragen; leer bleibt unbekannt. ';
 const ACCOUNT = 'Tavily-Plan Researcher, Verbrauch laut Tavily 12 von 1.000, kein Pay-as-you-go (geprüft am ' + WHEN + ').';
@@ -186,7 +186,7 @@ const PARTS = {
   'Gelöscht werden alle Chats mit Nachrichten, Anhängen und Dateien, hochgeladenes Wissen,': [DELETE_NOTE],
   'Erinnerungen deiner CoreAI an dieses Konto, Profil und Avatare, Einstellungen, Core-Freigaben und alle Anmeldungen.':
     'Gelöscht werden alle Chats mit Nachrichten, Anhängen und Dateien, hochgeladenes Wissen,',
-  'Das lässt sich nicht rückgängig machen. Im Audit bleibt nur ein Eintrag mit der E-Mail.':
+  'Das lässt sich nicht rückgängig machen. Im Audit bleiben Kontonummer, Rolle und protokollierte Aktionen ohne Namen oder E-Mail.':
     'Gelöscht werden alle Chats mit Nachrichten, Anhängen und Dateien, hochgeladenes Wissen,',
   'Bestätigung:': ['Bestätigung: lea@example.com'],
   'Fremde Cores außerhalb von CoreAI und externe Cores für': ['Fremde Cores außerhalb von CoreAI und externe Cores für Lea Berg. Die Cores der TCI brauchen keine Freigabe.',
@@ -378,7 +378,7 @@ const EXPECT = [
   ['Belegt: 1,25 GB. Leer: Standard aller Konten. 0: ohne Grenze.', 'Used: 1.25 GB. Empty: the default of all accounts. 0: no limit.'],
   ['Konto 7: Plan Plus übernommen, Werkzeuge und Limits gesetzt.', 'Account 7: plan Plus applied, tools and limits set.'],
   [DELETE_NOTE, 'Deleted are all chats with messages, attachments and files, uploaded knowledge, your CoreAI\'s memories of this account, profile and '
-    + 'avatars, settings, Core access and all logins. This cannot be undone. Only an entry with the email stays in the audit.'],
+    + 'avatars, settings, Core access and all logins. This cannot be undone. Audit records retain the account number, role and recorded actions without names or email.'],
   ['Fremde Cores außerhalb von CoreAI und externe Cores für Konto 7. Die Cores der TCI brauchen keine Freigabe.',
     'Cores from outside CoreAI and external Cores for account 7. The Cores of the TCI need no access.'],
   ['Memory #12 wirklich löschen?', 'Really delete memory #12?'],

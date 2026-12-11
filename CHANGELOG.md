@@ -1,5 +1,14 @@
 # CoreAI: TCI Interface
 
+## 0.9.3 - Durable account file erasure
+
+- Continue #453: migration 070 records a minimal, versioned file-erasure intent in the same transaction as administration, self-service and guest-account deletion. The request has no account foreign key. Failure to save it, or a missing migration, refuses and rolls back deletion instead of losing file references.
+- The Python worker processes captured storage references after commit, independently of lasting-environment enablement, in bounded checkpointed rounds. Retry categorical failures with backoff across restarts; verify filesystem removal before completing the request. A database failure after an unlink is idempotently recoverable. Existing or restored account IDs block cleanup for operator review.
+- Descriptor-relative, no-follow storage traversal restricts cleanup to known artifact/media/knowledge/profile/photo/archive/voice stores. Preserve requests on unexpected symlinks, hardlinks, file types or entries. Include image and avatar sidecars and previously omitted legacy shared-upload filenames. Never log file paths, account names or content.
+- Distinguish queued erasure from physical completion in the administration response and UI. Correct the outdated confirmation copy that claimed the account email remained in audit. Add own-account pending-erasure status to export without exposing manifests; map the intentional temporary retention of minimal cleanup metadata.
+- Register actual transaction/filesystem regressions, native MariaDB consumer/locking fixtures in a disposable CI database, English/German administration cases, migration checks and aggregate pending-error diagnostics in both preflights and CI. Existing safeguards remain asserted; full deployment-host acceptance remains separate.
+- Document operator-assisted rights requests and backup/restore reconciliation. This does not reconstruct pre-070 orphan references, erase external backups, automatically replay completed historical erasure requests after arbitrary restores, or close the broader privacy issues.
+
 ## 0.9.2 - Self-service account deletion and inactive guest retention
 
 - Continue #453: Settings > Data controls offers Delete account for signed-in accounts with a password. Require the current password and the displayed German or English confirmation word, CSRF and a server-side attempt limit; use the authenticated identity only. Owner and system accounts remain protected, including against forged requests. Guests and accounts without passwords use the operator contact. Running tasks block deletion. Successful deletion invalidates every sign-in and ends the current session.

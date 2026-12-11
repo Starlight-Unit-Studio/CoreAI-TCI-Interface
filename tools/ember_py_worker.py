@@ -58,6 +58,7 @@ from ember_inputs import InputError, resolve_inputs, stage_inputs
 import ember_project_runs
 import ember_project_env
 import ember_project_procs
+import coreai_file_erasure
 
 try:
     import pymysql
@@ -454,6 +455,9 @@ def main():
     # 0.8.98 (#457): erasure requests of deleted workspaces are carried out even with the environments
     # switched off: what they left from an earlier time is still removed.
     erasures_ready = (not args.once) and ember_project_env.erasure_ready(conn)
+    file_erasures_ready = (not args.once) and coreai_file_erasure.ready(conn)
+    if not args.once and not file_erasures_ready:
+        print("[worker] Account file erasure unavailable (migration 070 missing).", flush=True)
     if not args.once and not erasures_ready:
         print("[worker] Environment erasure off (database migration 067 missing).", flush=True)
 
@@ -470,8 +474,17 @@ def main():
         print("[worker] Projektprozesse aus (Migration 048 fehlt).", flush=True)
 
     while not _STOP:
-        if (envs_ready or erasures_ready) and time.monotonic() - envs_tended >= 30:
+        if (envs_ready or erasures_ready or file_erasures_ready) and time.monotonic() - envs_tended >= 30:
             envs_tended = time.monotonic()
+            if file_erasures_ready:
+                try:
+                    result = coreai_file_erasure.process(conn, PROJECT_ROOT, work_base(cfg))
+                    if result['completed'] or result['pending']:
+                        print("[worker] Account file erasure: %d completed, %d pending." % (result['completed'], result['pending']), flush=True)
+                        if result['errors']:
+                            print("[worker] Account file erasure retry reasons: " + ', '.join(sorted(result['errors'])), flush=True)
+                except Exception as exc:
+                    print("[worker] Account file erasure failed: %s" % type(exc).__name__, flush=True)
             if erasures_ready:
                 try:
                     ember_project_env.process_erasures(conn, work_base(cfg), log=lambda m: print("[worker] " + m, flush=True))

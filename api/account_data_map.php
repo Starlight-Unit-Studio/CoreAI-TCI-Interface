@@ -22,6 +22,8 @@ declare(strict_types=1);
  */
 
 const COREUI_ACCOUNT_DATA_MAP = [
+  'stu_account_file_erasures' => ['link'=>['subject_id'],'export'=>'pending_file_erasure','delete'=>'expires',
+    'note'=>'Minimal account number and internal storage references survive deletion without a foreign key until physical cleanup is confirmed. Errors retry; a restored account blocks cleanup for operator review. Export exposes status only, not the manifest.'],
   // The account and its settings.
   'stu_users' => ['link' => ['id', 'root_entity_granted_by_user_id'], 'export' => 'account', 'delete' => 'account',
     'note' => 'Without the password hash. root_entity_granted_by_user_id of other accounts is cleared when this account goes.'],

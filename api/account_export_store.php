@@ -168,6 +168,8 @@ function coreui_account_export_build(PDO $pdo, int $uid): array {
     'generated_at' => gmdate('c'),
     'public_base_url' => defined('STU_PUBLIC_BASE_URL') ? (string)STU_PUBLIC_BASE_URL : '',
     'account' => $accountRows[0],
+    'pending_file_erasure' => coreui_export_rows($pdo,
+      'SELECT id,requested_at,attempts,next_attempt_ts,last_error FROM stu_account_file_erasures WHERE subject_id=? ORDER BY requested_at,id',[$uid]),
     'profile' => coreui_profile_load($pdo, $uid),
     'profile_media' => coreui_export_profile_media($pdo, $uid),
     'ai_settings' => coreui_ai_settings_load($pdo, $uid),

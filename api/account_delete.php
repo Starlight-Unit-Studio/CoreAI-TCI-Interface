@@ -21,6 +21,7 @@ require_once __DIR__ . '/console_session_store.php';
 require_once __DIR__ . '/knowledge_store.php';
 require_once __DIR__ . '/profile_store.php';
 require_once __DIR__ . '/deep_research_store.php';
+require_once __DIR__ . '/account_file_erasure.php';
 
 /**
  * Why the actor may not delete the target ('' = allowed). Pure, so the rules
@@ -213,6 +214,9 @@ function coreui_account_delete_tx(PDO $pdo, int $uid): array {
   coreui_account_delete_rows($pdo, 'DELETE FROM stu_user_pets WHERE user_id = ?', [$uid]);
   // Uploads that never reached a chat, knowledge, avatars, old profile photos.
   $mediaPaths = array_merge($mediaPaths, coreui_account_delete_column($pdo, 'SELECT rel_path FROM stu_console_media WHERE user_id = ?', [$uid]));
+  foreach (coreui_account_delete_column($pdo, 'SELECT filename FROM stu_chat_media WHERE uploader_user_id = ?', [$uid]) as $name) {
+    $mediaPaths[] = 'assets/chat_media/' . $name;
+  }
   coreui_account_delete_rows($pdo, 'DELETE FROM stu_console_media WHERE user_id = ?', [$uid]);
   $knowledgeFiles = coreui_account_delete_column($pdo, 'SELECT stored_name FROM stu_user_knowledge_sources WHERE user_id = ?', [$uid]);
   coreui_account_delete_rows($pdo, 'DELETE FROM stu_user_knowledge_chunks WHERE user_id = ?', [$uid]);
@@ -267,7 +271,7 @@ function coreui_account_delete_tx(PDO $pdo, int $uid): array {
   $del->execute([$uid]);
   if ($del->rowCount() !== 1) throw new RuntimeException('user_delete_conflict');
 
-  return $counts + [
+  $result = $counts + [
     'username' => (string)($user['username'] ?? ''),
     'permission_level' => (int)$user['permission_level'],
     'artifact_keys' => array_values(array_unique($artifactKeys)),
@@ -276,6 +280,8 @@ function coreui_account_delete_tx(PDO $pdo, int $uid): array {
     'profile_files' => $profileFiles,
     'photo_paths' => $photoPaths,
   ];
+  $result['file_erasure_id'] = coreui_account_file_erasure_request($pdo,$uid,$result);
+  return $result;
 }
 
 /** Removes files by bare name from one folder (no paths, no symlinks out). */
@@ -307,50 +313,11 @@ function coreui_account_delete(PDO $pdo, int $uid): array {
   return coreui_account_delete_files($uid, $result);
 }
 
-/** Remove the recorded files only after the caller has committed its deletion. */
+/** Format the committed result; the durable worker intent owns physical file erasure. */
 function coreui_account_delete_files(int $uid, array $result): array {
-  $root = dirname(__DIR__);
-  $files = 0;
-  try {
-    $artifacts = coreui_console_artifact_delete_files($result['artifact_keys']);
-    $files += (int)($artifacts['artifact_files_deleted'] ?? $artifacts['files_deleted'] ?? 0);
-  } catch (Throwable $e) {
-    if (function_exists('stu__log_error')) stu__log_error(['type' => 'account_delete_artifacts', 'user' => $uid, 'message' => $e->getMessage()]);
-  }
-  $media = coreui_console_session_delete_media_files($result['media_paths']);
-  $files += (int)($media['files_deleted'] ?? 0);
-  $files += coreui_account_delete_named_files(coreui_knowledge_upload_dir(), $result['knowledge_files']);
-  // Include private source originals and crop coordinates with the account
-  // deletion. Only names derived from this user's stored avatar UUIDs qualify.
-  $ownedAvatarFiles = $result['profile_files'];
-  foreach ($result['profile_files'] as $name) {
-    $uuid = coreui_profile_media_uuid((string)$name);
-    if ($uuid === null) continue;
-    $ownedAvatarFiles[] = $uuid . '.source.jpg';
-    $ownedAvatarFiles[] = $uuid . '.source.png';
-    $ownedAvatarFiles[] = $uuid . '.crop.json';
-  }
-  $files += coreui_account_delete_named_files(coreui_profile_media_dir(), $ownedAvatarFiles);
-  foreach ($result['photo_paths'] as $rel) {
-    $rel = str_replace('\\', '/', (string)$rel);
-    if (preg_match('~^assets/profile_photos/(pending|approved)/([^/]+)$~', $rel, $m)) {
-      $files += coreui_account_delete_named_files($root . '/assets/profile_photos/' . $m[1], [$m[2]]);
-    }
-  }
-  // Markdown archives of compacted chats (var/console_media/archives/<id>).
-  $archives = $root . '/var/console_media/archives/' . $uid;
-  if (is_dir($archives) && !is_link($archives)) {
-    $files += coreui_account_delete_named_files($archives, array_map('basename', glob($archives . '/*.md') ?: []));
-    @rmdir($archives);
-  }
-
-  // 0.6.1: read-aloud audio of the account (var/voice_cache/<id>).
-  $voice = $root . '/var/voice_cache/' . $uid;
-  if (is_dir($voice) && !is_link($voice)) {
-    $files += coreui_account_delete_named_files($voice, array_map('basename', glob($voice . '/*.{json,wav}', GLOB_BRACE) ?: []));
-    @rmdir($voice);
-  }
-
+  // The committed intent, not this request's lifetime, owns physical cleanup.
+  // A crash between commit and this response must not lose any file reference.
+  if (!preg_match('~^[a-f0-9]{32}$~D',(string)($result['file_erasure_id'] ?? ''))) throw new LogicException('account_file_erasure_intent_missing');
   foreach (['artifact_keys', 'media_paths', 'knowledge_files', 'profile_files', 'photo_paths'] as $key) unset($result[$key]);
-  return $result + ['files_deleted' => $files];
+  return $result + ['files_deleted'=>0,'files_queued'=>true];
 }
