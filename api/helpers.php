@@ -226,6 +226,12 @@ function stu_get_user_id(): ?int {
     if (!isset($guestChecked[$uid])) {
       $guestChecked[$uid] = true;
       try {
+        require_once __DIR__ . '/audit_retention.php';
+        coreui_audit_retention_schedule(stu_pdo());
+      } catch (Throwable $e) {
+        if (function_exists('stu__log_error')) stu__log_error(['type'=>'audit_retention_failed','error'=>'schedule_failed']);
+      }
+      try {
         require_once __DIR__ . '/guest_retention.php';
         $pdo = stu_pdo();
         if (coreui_guest_retention_ready($pdo)) {

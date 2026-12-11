@@ -1,3 +1,15 @@
+COREAI: TCI INTERFACE // EXPLICIT AUDIT RETENTION // 11.12.2026
+Source version: 0.9.4; base main 0.9.3 / PR #478 at f4f2800361ecd936768031c0b75469bc21b9f851, after 0.9.2 / #477. All 17 workflows passed for the exact 0.9.3 final head; its deployment-host acceptance remains pending.
+
+Continuation of #453. The operator approved configurable audit retention and asked for a recommended standard. The interface recommends 90 days as a technical starting point; there is no claimed statutory period. No installation receives an active pruning policy until its owner chooses and confirms one. Admin Core > Audit offers 30, 90, 180 and 365 days or no automatic pruning. The dedicated button and confirmation are separate from general runtime saves.
+
+api/audit_retention.php stores policy and a minimal audit event in one transaction. Non-owner roles, invalid values and missing confirmation refuse changes. No runtime DDL or settings-file fallback is used. api/helpers.php schedules bounded cleanup after authenticated requests, independently from guest migration readiness. Each transaction locks/rechecks the policy, deletes up to 500 strictly older records and records the next run at +300 seconds. A failed checkpoint rolls back deletion. Database FROM_UNIXTIME matches stored date time zones. No traffic and backlog can delay cleanup. Migration 071 adds the created_at/id index only, without selecting a policy or deleting data.
+
+Both preflights register the PHP test; native cases run in a rollback transaction and verify the actual index. SQLite cases cover upgrade preservation, invalid/corrupt policies, roles, confirmation, strict boundary, never, bounded backlog, throttle, failed policy-audit write and checkpoint rollback. Chromium cases exercise opening without mutation, cancel, HTTP failure, retry, CSRF payload, reload and disabling. Final CI evidence belongs in the PR; deployment-host preflight and the operator's actual policy selection remain separate.
+
+Keep #453 open for backup retention/restore, historical/concurrent file producers and deployment-specific acceptance. #452 follows for actual notices, providers and storage. #459 follows with the already-created private Quantum-License-Monitor repository and the separate local verifier; no monitor code or telemetry has been enabled by this change.
+
+
 COREAI: TCI INTERFACE // DURABLE ACCOUNT FILE ERASURE // 11.12.2026
 Source version: 0.9.3; base main: 0.9.2 (85517939, PR #477).
 Main chronology: #475=0.9.0, #476=0.9.1, #477=0.9.2. The operator reports 0.9.2 live and its full target-host preflight green.

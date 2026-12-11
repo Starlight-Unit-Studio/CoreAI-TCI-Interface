@@ -30,6 +30,12 @@ Before a restore, restrict access and stop consumers/producers. Preserve a restr
 
 There is no automatic replay of completed historical erasure requests across arbitrary external restores. Operators must establish and test that process for their actual backup system. Decide audit retention separately from backups; do not assume that deleting audit entries removes copies from old snapshots.
 
+## Administration audit retention
+
+**Admin Core > Audit** lets the owner explicitly choose 30, 90, 180 or 365 days, or no automatic pruning. The interface suggests 90 days as a technical starting point, not a legal deadline. New and upgraded installations retain existing audit records until the owner confirms a choice with the separate **Save retention** button. Confirming a finite period also prunes already-existing older entries. Cleanup processes at most 500 entries per five minutes of authenticated site use after the response; no traffic or a backlog can delay it. Policy changes and their audit entry are atomic, and failed rounds roll back for a later retry. This applies only to the administration audit, independently of backups, error logs, guest expiry and file-erasure intents.
+
+Publish the period actually selected and its purpose in the installation notice. A longer period or no automatic pruning requires its own justification. Account deletion still strips names and e-mail from related audit entries; the selected age limit is a separate lifecycle rule. Retention uses each entry's creation time. Migration 071 adds only a creation-time index and selects no policy. Corrupt or absent policy metadata does not authorize pruning. Reconcile this setting after restoring backups, whose copies are not touched by this cleanup.
+
 ## Acceptance evidence
 
 `scripts/account-file-erasure-selftest.php` exercises the real transaction/compiler and rollback, failure to persist intent, missing migration, owner-only references and response semantics. The optional native database portion always rolls back.

@@ -142,6 +142,8 @@ const api = {
   try {
     const context = await browser.newContext({viewport: {width: 1280, height: 900}, locale: 'de-DE', timezoneId: 'Europe/Berlin'});
     const deletionRequests = [];
+    const retentionRequests = [];
+    let auditPolicy = {configured:false,days:null,recommended_days:90};
     let accountDeleted = false;
     await context.addInitScript(() => {
       try {
@@ -185,6 +187,12 @@ const api = {
       if (rel.startsWith('api/')) {
         if (route.request().method() === 'POST') {
           const body = JSON.parse(route.request().postData() || '{}');
+          if (rel === 'api/admin.php' && url.searchParams.get('action') === 'audit_retention_save') {
+            retentionRequests.push({body,csrf:route.request().headers()['x-coreui-csrf']});
+            if (retentionRequests.length === 1) return route.fulfill({status:500,json:{ok:false,error:'audit_retention_save_failed'}});
+            auditPolicy={configured:true,days:Number(body.days),selected_at:1796986800,recommended_days:90};
+            return route.fulfill({json:{ok:true,retention:auditPolicy}});
+          }
           if (rel === 'api/admin.php' && url.searchParams.get('action') === 'user_delete') {
             deletionRequests.push({body,csrf:route.request().headers()['x-coreui-csrf']});
             if (deletionRequests.length === 1) return route.fulfill({status:503,json:{ok:false,error:'account_file_erasure_migration_required'}});
@@ -195,6 +203,9 @@ const api = {
         }
         if (rel === 'api/admin.php' && url.searchParams.get('action') === 'users' && accountDeleted) {
           return route.fulfill({json:{...USERS,items:USERS.items.filter(user=>user.id!==3)}});
+        }
+        if (rel === 'api/admin.php' && url.searchParams.get('action') === 'audit') {
+          return route.fulfill({json:{...admin(url),retention:auditPolicy}});
         }
         const handler = api[rel.slice(4)];
         return route.fulfill({json: handler ? handler(url) : {ok: true}});
@@ -341,6 +352,30 @@ const api = {
     await page.waitForSelector('#auditRows .audit-item');
     await settle();
     await check('admin-audit', [], ['user_update // user:3', 'jörg // 2026-12-07 09:15:00']);
+
+    assert.equal(retentionRequests.length,0,'opening audit never selects a retention policy');
+    assert.equal(await page.inputValue('#auditRetentionDays'),'');
+    assert.equal(await page.isDisabled('#saveAuditRetention'),true);
+    await check('admin-audit',['No retention period selected. Suggestion: 90 days.','After 180 days','After 365 days']);
+    await page.selectOption('#auditRetentionDays','90');
+    page.once('dialog',dialog=>dialog.dismiss());
+    await page.click('#saveAuditRetention');await settle();
+    assert.equal(retentionRequests.length,0,'cancelling activation sends no request');
+    page.once('dialog',dialog=>dialog.accept());
+    await page.click('#saveAuditRetention');await settle();
+    assert.equal(await page.textContent('#adminFlash'),'The retention period could not be saved.');
+    assert.equal(await page.inputValue('#auditRetentionDays'),'90','failed save preserves choice for retry');
+    page.once('dialog',dialog=>dialog.accept());
+    await page.click('#saveAuditRetention');await settle();
+    assert.equal(await page.textContent('#adminFlash'),'Retention period saved. Backups are unaffected.');
+    assert.equal(retentionRequests.length,2);
+    for (const request of retentionRequests) assert.deepEqual(request,{body:{days:'90',confirm:'apply'},csrf:'tok'});
+    await page.click('#reloadAudit');await settle();
+    assert.equal(await page.inputValue('#auditRetentionDays'),'90','saved policy restored on reload');
+    await page.selectOption('#auditRetentionDays','0');
+    page.once('dialog',dialog=>dialog.accept());
+    await page.click('#saveAuditRetention');await settle();
+    await check('admin-audit',['No automatic pruning selected.']);
 
     // --- Back to German --------------------------------------------------------------------------------
     await language('de');

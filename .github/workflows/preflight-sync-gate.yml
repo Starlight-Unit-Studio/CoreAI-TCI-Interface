@@ -37,7 +37,7 @@ jobs:
       - name: Apply the actual migrations and repeat the new migration
         run: |
           set -eu
-          for migration in database/migrations/*.sql database/migrations/068_core_context_preferences.sql database/migrations/069_guest_retention.sql database/migrations/070_account_file_erasures.sql; do
+          for migration in database/migrations/*.sql database/migrations/068_core_context_preferences.sql database/migrations/069_guest_retention.sql database/migrations/070_account_file_erasures.sql database/migrations/071_audit_retention_index.sql; do
             docker exec -i "${{ job.services.mariadb.id }}" sh -ec 'exec mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" "$MARIADB_DATABASE"' < "$migration"
           done
       - name: Verify native context writes, account export and deletion with rollback
@@ -46,6 +46,7 @@ jobs:
           php scripts/core-context-memory-selftest.php
           php scripts/account-lifecycle-selftest.php
           php scripts/account-file-erasure-selftest.php
+          php scripts/audit-retention-selftest.php
           php scripts/account-data-map-selftest.php
       - uses: actions/setup-python@v6
         with:
@@ -223,6 +224,7 @@ jobs:
           COREUI_SELFTEST_DB=0 php scripts/core-context-memory-selftest.php
           COREUI_SELFTEST_DB=0 php scripts/account-lifecycle-selftest.php
           COREUI_SELFTEST_DB=0 php scripts/account-file-erasure-selftest.php
+          COREUI_SELFTEST_DB=0 php scripts/audit-retention-selftest.php
           python3 scripts/account-file-erasure-worker-selftest.py
           php scripts/context-budget-selftest.php
           php scripts/insights-selftest.php

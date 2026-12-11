@@ -1352,8 +1352,36 @@
     }).catch(function (error) { show('Protokoll: ' + error.message, true); });
   }
 
+  function fillAuditRetention(state) {
+    var card = document.getElementById('auditRetentionCard');
+    card.hidden = actorLevel !== 0;
+    if (card.hidden) return;
+    var days = document.getElementById('auditRetentionDays');
+    days.value = state && state.configured ? String(state.days) : '';
+    document.getElementById('auditRetentionState').textContent = state && state.configured
+      ? (state.days === 0 ? 'Keine automatische Kürzung gewählt.' : 'Die gespeicherte Frist ist aktiv.')
+      : 'Noch keine Frist gewählt. Empfehlung: 90 Tage.';
+    document.getElementById('saveAuditRetention').disabled = !days.value;
+  }
+
+  function saveAuditRetention() {
+    var days = document.getElementById('auditRetentionDays').value;
+    if (actorLevel !== 0 || !days) return;
+    if (!window.confirm(days === '0'
+      ? 'Automatische Kürzung des Admin-Protokolls ausschalten?'
+      : 'Diese Frist entfernt auch bereits vorhandene ältere Admin-Einträge unwiderruflich. Frist anwenden?')) return;
+    var button = document.getElementById('saveAuditRetention');button.disabled = true;
+    post('audit_retention_save', {days:days,confirm:'apply'}).then(function (data) {
+      fillAuditRetention(data.retention);
+      show('Aufbewahrungsfrist gespeichert. Backups bleiben davon unberührt.');
+    }).catch(function () {
+      show('Die Aufbewahrungsfrist konnte nicht gespeichert werden.', true);
+    }).finally(function () { button.disabled = !document.getElementById('auditRetentionDays').value; });
+  }
+
   function loadAudit() {
     return api('audit', null, 'limit=200').then(function (data) {
+      fillAuditRetention(data.retention);
       var list = document.getElementById('auditRows');
       list.innerHTML = '';
       (data.items || []).forEach(function (item) {
@@ -1410,6 +1438,10 @@
     document.getElementById('reloadLogs').addEventListener('click', loadLogs);
     document.getElementById('clearLogs').addEventListener('click', clearLogs);
     document.getElementById('reloadAudit').addEventListener('click', loadAudit);
+    document.getElementById('saveAuditRetention').addEventListener('click', saveAuditRetention);
+    document.getElementById('auditRetentionDays').addEventListener('change', function () {
+      document.getElementById('saveAuditRetention').disabled = !this.value;
+    });
   }
 
   if (!navGroup) return;

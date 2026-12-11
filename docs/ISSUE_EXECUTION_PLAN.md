@@ -14,3 +14,5 @@ Source base: main 0.9.2, PR #477. The operator reports its live update and full 
 | #389, jurisdiction-aware legal assistance | Roadmap issue | Read its acceptance criteria and choose a bounded implementation after the P0 lifecycle and privacy work. Current authoritative sources and jurisdiction boundaries are required; do not imply legal certainty. |
 
 Every implementation slice gets its own numeric version, synchronized public documentation and handover, actual relevant tests, both preflight registrations, the local version guard against fresh main and green required CI before merging. A source merge is separate from target-host deployment and full live preflight. Previously unpublished work must be reconciled with current main and migration numbers before it is reused.
+
+Audit-retention follow-up: 0.9.4 offers an explicit owner-selected administration-audit period (30/90/180/365 days or no pruning), suggesting 90 without silently activating it. Bounded authenticated-request cleanup and atomic policy/audit/checkpoint regressions preserve upgrade records until a confirmed choice. Backup and restore acceptance remain separate.

@@ -59,7 +59,7 @@ const COREUI_ACCOUNT_DATA_MAP = [
   'stu_admin_audit' => ['link' => ['actor_user_id', 'target_id'], 'export' => 'security.account_log', 'delete' => 'kept',
     'note' => 'The administration log stays as a record of what was done. Entries about the deleted account keep only numbers, '
       . 'action and time: names and e-mail addresses are removed from them, and the deletion entry itself holds only the account '
-      . 'number and role. The account number of an administrator who acted stays. Only entries about the account are in its copy.'],
+      . 'number and role. The account number of an administrator who acted stays. Only entries about the account are in its copy. Owner-selected age-based audit retention applies separately; absent a choice, records are not automatically pruned.'],
 
   // Chats and their parts.
   'stu_console_sessions' => ['link' => ['user_id'], 'export' => 'conversation_sessions', 'delete' => 'chat'],

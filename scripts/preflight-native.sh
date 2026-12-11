@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.3: password-confirmed self-deletion and activity-based guest retention.
+# CoreAI: TCI Interface 0.9.4: password-confirmed self-deletion and activity-based guest retention.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -405,6 +405,7 @@ UI_FILES=(
   database/migrations/068_core_context_preferences.sql
   database/migrations/069_guest_retention.sql
   database/migrations/070_account_file_erasures.sql
+  database/migrations/071_audit_retention_index.sql
   api/console_task_journal.php
   scripts/task-journal-selftest.php
   scripts/task-goals-selftest.php
@@ -463,10 +464,12 @@ UI_FILES=(
   api/account_self_delete.php
   api/guest_retention.php
   api/account_file_erasure.php
+  api/audit_retention.php
   tools/coreai_file_erasure.py
   scripts/account-file-erasure-worker-selftest.py
   scripts/fixtures/account-file-erasure-v1.json
   scripts/account-file-erasure-selftest.php
+  scripts/audit-retention-selftest.php
   scripts/account-lifecycle-selftest.php
   scripts/account-delete-selftest.php
   scripts/account-data-map-selftest.php
@@ -1519,6 +1522,13 @@ if command -v php >/dev/null 2>&1; then
     ok 'Account file erasure: minimal durable intent, transaction rollback, queue failure and own references verified.'
   else
     fail "Account file erasure self-test: ${account_file_erasure_test:-Unknown error}"
+  fi
+
+  audit_retention_test=''
+  if audit_retention_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/audit-retention-selftest.php" 2>&1)"; then
+    ok 'Audit retention: explicit owner policy, bounded pruning, strict cutoff, atomic audit and rollback verified.'
+  else
+    fail "Audit retention self-test: ${audit_retention_test:-Unknown error}"
   fi
 
   account_lifecycle_test=''
