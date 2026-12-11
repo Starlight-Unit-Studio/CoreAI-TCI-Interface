@@ -198,6 +198,7 @@ jobs:
           php -l scripts/legal-notice-selftest.php
           php scripts/legal-notice-selftest.php
           python3 scripts/legal-notice-http-selftest.py
+          python3 scripts/release-verification-selftest.py
           php -l api/auth_session_store.php
           php -l api/admin.php
           php -l api/helpers.php

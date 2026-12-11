@@ -18,3 +18,5 @@ Every implementation slice gets its own numeric version, synchronized public doc
 Audit-retention follow-up: 0.9.4 offers an explicit owner-selected administration-audit period (30/90/180/365 days or no pruning), suggesting 90 without silently activating it. Bounded authenticated-request cleanup and atomic policy/audit/checkpoint regressions preserve upgrade records until a confirmed choice. Backup and restore acceptance remain separate.
 
 0.9.5 continues #452 with owner-maintained imprint/privacy text per independent installation, four German/English documents, explicit revision-checked atomic publication and public anonymous views. No real operator details or legal bases are generated or published automatically.
+
+0.9.6 candidate continues #459 with explicit offline source-manifest signing/verification and exact signed permission diagnostics, tested with temporary keys. Production anchors/releases, archive/update integration and the separate private monitoring implementation remain open; no installation telemetry or legal enforcement.

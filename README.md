@@ -10,7 +10,7 @@
 
 **TCI Cores are defaults, not an exclusive model requirement.** CoreAI supports other compatible Ollama models, including **language models from Hugging Face that have been installed through Ollama**. The owner can select installed models and grant access to individual models for other accounts. Model format, capabilities and permissions still matter. Local Ollama load failures retain a bounded architecture, memory, runner or file-error category plus the installed runtime version in the work details and fixed guidance in the chat; private error text and server paths are not copied there. No separate application framework needs to be installed.
 
-**Current source version: `0.9.5`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
+**Current source version: `0.9.6`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
 
 **Animated chat companion:** Mara's OpenPet v2 Pet uses distinct work, waiting, review, completion, failure and interaction animations; tap to wave, double tap to jump, drag for directional movement, and (on desktop) move the pointer nearby for idle gaze. Other compatible Pet formats remain supported.
 
@@ -502,3 +502,5 @@ CoreAI is free to use under a **Community Source license**, **not** an OSI-appro
 **No automatic guarantee:** Not every Ollama model supports audio, vision, reliable tools or large context; not every server runs all optional services. Website access, third-party model licenses and cloud data transfers have their own conditions. Project and chat content stay account scoped, subject to server configuration and authorized tool access.
 
 Copyright © 2023-2026 Patrick Schildgen, Starlight Unit Studios.
+
+**Offline source-signature diagnostics** are available as explicitly invoked tools, separate from normal installation and runtime. They verify an Ed25519-signed source manifest using independently authenticated public keys supplied by the operator, distinguish source-byte changes from protected-marker findings, and can recognize narrowly scoped signed permission receipts. Normal source/translation/operator changes are not automatically licence violations; diagnostics make no legal determination or application lock. No network request or installation telemetry is added. Only declared source bytes are assessed; unlisted files, filesystem metadata and complete archive/container identity remain outside this slice. Production signing keys, official public anchors, actual signed release publication and updater integration are not provisioned automatically. See [offline release verification](docs/OFFLINE_RELEASE_VERIFICATION.md).

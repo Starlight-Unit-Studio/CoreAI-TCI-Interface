@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.5: password-confirmed self-deletion and activity-based guest retention.
+# CoreAI: TCI Interface 0.9.6: password-confirmed self-deletion and activity-based guest retention.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -765,6 +765,14 @@ UI_FILES=(
   api/personalization.php
   database/migrations/022_user_personalization.sql
   scripts/branding-license-selftest.py
+  config/release-protection.json
+  tools/coreai_release_verify.py
+  tools/coreai_release_sign.py
+  tools/release_verification/__init__.py
+  tools/release_verification/crypto.py
+  tools/release_verification/manifest.py
+  tools/release_verification/verify.py
+  scripts/release-verification-selftest.py
   docs/changelogs-txt/CHANGELOG_0_8_60.txt
   docs/UEBERGABEPROTOKOLL_0_8_60.txt
   docs/changelogs-txt/CHANGELOG_0_8_61.txt
@@ -974,6 +982,13 @@ fi
 # 0.8.98 (#457): the worker erases the environment (container, then folder) of a deleted workspace, checks
 # that both are gone and keeps a failed request for a later attempt; with Docker and the sandbox image real
 # containers by name and by label.
+release_verification_report=''
+if release_verification_report="$(python3 "$PROJECT_ROOT/scripts/release-verification-selftest.py" 2>&1)"; then
+  ok 'Offline release verification: temporary-key signatures, source integrity, protected markers, explicit exceptions and no network verified.'
+else
+  fail "Offline release verification self-test: ${release_verification_report:-Unknown error}"
+fi
+
 account_file_erasure_worker_test=''
 if account_file_erasure_worker_test="$(python3 "$PROJECT_ROOT/scripts/account-file-erasure-worker-selftest.py" 2>&1)"; then
   ok 'Account file erasure: bounded cleanup, descriptor-safe paths, subject fence, restart and retry verified.'
