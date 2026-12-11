@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.1: chosen context windows are remembered per account and local Core; export, deletion and database round trips verified.
+# CoreAI: TCI Interface 0.9.2: password-confirmed self-deletion and activity-based guest retention.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -433,6 +433,7 @@ UI_FILES=(
   database/migrations/066_browse_write.sql
   database/migrations/067_env_erasures.sql
   database/migrations/068_core_context_preferences.sql
+  database/migrations/069_guest_retention.sql
   api/console_task_journal.php
   scripts/task-journal-selftest.php
   scripts/task-goals-selftest.php
@@ -488,6 +489,9 @@ UI_FILES=(
   scripts/lib/coreai_exec_tmp.py
   scripts/update-selftest.php
   api/account_delete.php
+  api/account_self_delete.php
+  api/guest_retention.php
+  scripts/account-lifecycle-selftest.php
   scripts/account-delete-selftest.php
   scripts/account-data-map-selftest.php
   api/account_admin.php
@@ -1448,6 +1452,12 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     fail 'Migration 062 missing: Mara cannot keep sign-ins or reach password managers. Run scripts/stack.sh migrate.'
   fi
 
+  if compose exec -T php php -r 'require "api/db.php"; require "api/guest_retention.php"; exit(coreui_guest_retention_ready(stu_pdo()) ? 0 : 1);' >/dev/null 2>&1; then
+    ok 'Migration 069: authenticated guest activity and inactivity retention ready.'
+  else
+    fail 'Migration 069 missing: inactive guest accounts cannot be expired. Run scripts/stack.sh migrate.'
+  fi
+
   if compose exec -T php php -r 'require "api/db.php"; require "api/core_context_store.php"; exit(coreui_core_context_ready(stu_pdo()) ? 0 : 1);' >/dev/null 2>&1; then
     ok 'Migration 068: account context preferences per local Core ready.'
   else
@@ -1816,6 +1826,13 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
   fi
 
   # 0.5.84: deleting an account (rules, confirmation, files; a full deletion on the database, rolled back).
+  account_lifecycle_test=''
+  if account_lifecycle_test="$(compose exec -T php php scripts/account-lifecycle-selftest.php 2>&1)"; then
+    ok 'Account lifecycle: self-deletion with fresh password, owner protection, activity-based guest retention and atomic rollback verified.'
+  else
+    fail "Account lifecycle self-test failed: ${account_lifecycle_test:-Unknown error}"
+  fi
+
   delete_test=''
   if delete_test="$(compose exec -T php php scripts/account-delete-selftest.php 2>&1)"; then
     ok 'Delete account: permissions, confirmation, files and complete deletion (with rollback) verified.'

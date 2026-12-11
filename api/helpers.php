@@ -219,6 +219,24 @@ function stu_get_user_id(): ?int {
       // die Fehlermeldung. Ein Ausfall darf nicht still alle Cookies loeschen.
     }
   }
+  // Authenticated guest activity and opportunistic retention share the account row lock.
+  // CLI workers never prolong a guest's retention merely by running in the background.
+  if (PHP_SAPI !== 'cli') {
+    static $guestChecked = [];
+    if (!isset($guestChecked[$uid])) {
+      $guestChecked[$uid] = true;
+      try {
+        require_once __DIR__ . '/guest_retention.php';
+        $pdo = stu_pdo();
+        if (coreui_guest_retention_ready($pdo)) {
+          if (!coreui_guest_activity($pdo,$uid,time())) { stu_logout(false); return null; }
+          coreui_guest_retention_schedule($pdo,time(),$uid);
+        }
+      } catch (Throwable $e) {
+        if (function_exists('stu__log_error')) stu__log_error(['type'=>'guest_retention_failed','error'=>'activity_failed']);
+      }
+    }
+  }
   return $uid;
 }
 

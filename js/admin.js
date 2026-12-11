@@ -976,6 +976,7 @@
     if (!settings) return;
     document.getElementById('registrationEnabled').checked = boolSetting(settings.registration_enabled);
     document.getElementById('guestEnabled').checked = boolSetting(settings.guest_enabled);
+    document.getElementById('guestRetentionDays').value = settings.guest_retention_days != null ? settings.guest_retention_days : '30';
     document.getElementById('guestMessageLimit').value = settings.guest_message_limit || '5';
     document.getElementById('guestNetworkGuests').value = settings.guest_network_guests || '1';
     document.getElementById('guestDailyMessages').value = settings.guest_daily_messages != null ? settings.guest_daily_messages : '200';
@@ -1299,6 +1300,7 @@
     var settings = {
       registration_enabled: document.getElementById('registrationEnabled').checked ? '1' : '0',
       guest_enabled: document.getElementById('guestEnabled').checked ? '1' : '0',
+      guest_retention_days: document.getElementById('guestRetentionDays').value,
       guest_message_limit: document.getElementById('guestMessageLimit').value,
       guest_network_guests: document.getElementById('guestNetworkGuests').value,
       guest_daily_messages: document.getElementById('guestDailyMessages').value,

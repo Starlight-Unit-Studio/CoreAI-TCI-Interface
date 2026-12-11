@@ -26,7 +26,9 @@ const api = {
 async function open(browser, opts, viewport) {
   opts = opts || {};
   const st = {summary: Object.assign({active: 4, archived: 1, locked: 1}, opts.summary || {}), posts: [], exports: 0, originChecks: [], originResult: {marked:true, valid:true, publisher_trust:'unverified', method:'C2PA', sha256:'fixture-hash'}};
+  st.selfDelete = opts.selfDelete || {allowed:true,reason:''};
   const context = await browser.newContext({viewport: viewport || {width: 1200, height: 900}, locale: 'de-DE', timezoneId: 'Europe/Berlin'});
+  if (opts.language) await context.addInitScript(lang=>localStorage.setItem('emberCoreUI.preferences.v1',JSON.stringify({uiLanguage:lang})),opts.language);
   await context.route('https://coreui.test/**', async route => {
     const req = route.request();
     const u = new URL(req.url());
@@ -37,11 +39,16 @@ async function open(browser, opts, viewport) {
       return route.fulfill({json:{ok:true,result:st.originResult}});
     }
     if (rel === 'api/console_sessions.php') {
-      if (req.method() === 'GET' && u.searchParams.get('action') === 'data_summary') return route.fulfill({json: Object.assign({ok: true, csrf_token: 'tok'}, st.summary)});
+      if (req.method() === 'GET' && u.searchParams.get('action') === 'data_summary') return route.fulfill({json: Object.assign({ok: true, csrf_token: 'tok',self_delete:st.selfDelete}, st.summary)});
       if (req.method() === 'POST') {
         const body = JSON.parse(req.postData() || '{}');
         st.posts.push({body, csrf: req.headers()['x-coreui-csrf']});
         if (opts.fail) return route.fulfill({status: 403, json: {ok: false, error: 'csrf_failed'}});  // what stu_require_csrf answers
+        if (body.action === 'account_delete') {
+          if (opts.accountError) return route.fulfill({status:403,json:{ok:false,error:opts.accountError}});
+          st.selfDeleted = true;
+          return route.fulfill({json:{ok:true,deleted:true}});
+        }
         if (body.action === 'archive_all') {
           const n = st.summary.active;
           st.summary = {active: 0, archived: st.summary.archived + n, locked: st.summary.locked};
@@ -60,6 +67,7 @@ async function open(browser, opts, viewport) {
       return route.fulfill({contentType: 'application/json', headers: {'Content-Disposition': 'attachment; filename="coreai-export.json"'}, body: '{}'});
     }
     if (rel.startsWith('api/')) return route.fulfill({json: api[rel.slice(4)] || {ok: true}});
+    if (rel==='login.html' && st.selfDeleted) return route.fulfill({contentType:'text/html',body:'<title>Signed out</title>'});
     const file = path.join(root, rel || 'index.html');
     if (!fs.existsSync(file)) return route.fulfill({status: 404, body: ''});
     return route.fulfill({contentType: types[path.extname(file)] || 'application/octet-stream', body: fs.readFileSync(file)});
@@ -79,7 +87,7 @@ const texts = (page, sel) => page.$$eval(sel, l => l.map(x => x.textContent.trim
     let {context, page, errors, st} = await open(browser);
     await until(page, () => !document.getElementById('dcArchiveAll').disabled);
     assert.deepEqual(await texts(page, '#view-datenkontrollen .dc-row .sec-copy strong'),
-      ['Geteilte Links', 'Persönliche Daten zusammenführen', 'Daten exportieren', 'KI-Herkunft prüfen', 'Archivierte Chats', 'Alle Chats archivieren', 'Alle Chats löschen']);
+      ['Geteilte Links', 'Persönliche Daten zusammenführen', 'Daten exportieren', 'KI-Herkunft prüfen', 'Archivierte Chats', 'Alle Chats archivieren', 'Alle Chats löschen','Konto löschen']);
     assert.deepEqual(await texts(page, '#view-datenkontrollen .dc-row .kb-planned'), ['In Vorbereitung', 'In Vorbereitung']);
     const pageText = await page.textContent('#view-datenkontrollen');
     for (const gone of ['Modell für alle verbessern', 'Netzwerkzugriff', 'Work zurücksetzen']) assert.ok(!pageText.includes(gone), gone);
@@ -133,6 +141,56 @@ const texts = (page, sel) => page.$$eval(sel, l => l.map(x => x.textContent.trim
     await page.click('#view-datenkontrollen [data-goto="archivierte-chats"]');
     await until(page, () => !document.getElementById('view-archivierte-chats').hidden);
     assert.deepEqual(errors, []);
+    await context.close();
+
+    // Account erasure is a separate confirmation, with a password; cancellation forgets it.
+    ({context,page,errors,st}=await open(browser));
+    await until(page,()=>!document.getElementById('dcDeleteAccount').disabled);
+    await page.click('#dcDeleteAccount');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'dcAccountPassword');
+    await page.fill('#dcAccountPassword','fixture-password');
+    await page.fill('#dcAccountWord','wrong');
+    assert.equal(await page.isDisabled('#dcAccountOk'),true);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.inputValue('#dcAccountPassword'),'');
+    assert.equal(st.posts.length,0,'cancel sends no deletion');
+    await page.click('#dcDeleteAccount');
+    await page.fill('#dcAccountWord','löschen');
+    assert.equal(await page.isDisabled('#dcAccountOk'),true,'word alone is insufficient');
+    await page.fill('#dcAccountPassword','fixture-password');
+    await page.click('#dcAccountOk');
+    await page.waitForURL('https://coreui.test/login.html');
+    assert.deepEqual(st.posts.pop(),{body:{action:'account_delete',password:'fixture-password',confirmation:'LÖSCHEN'},csrf:'tok'});
+    assert.deepEqual(errors,[]);
+    await context.close();
+
+    ({context,page,errors,st}=await open(browser,{language:'en'}));
+    await until(page,()=>document.getElementById('dcDeleteAccount').textContent==='Delete account' && !document.getElementById('dcDeleteAccount').disabled);
+    await page.click('#dcDeleteAccount');
+    await page.fill('#dcAccountPassword','fixture-password');await page.fill('#dcAccountWord','DELETE');
+    await page.click('#dcAccountOk');await page.waitForURL('https://coreui.test/login.html');
+    assert.equal(st.posts.at(-1).body.confirmation,'DELETE','English confirmation reaches server unchanged');
+    assert.deepEqual(errors,[]);await context.close();
+
+    ({context,page,errors,st}=await open(browser,{selfDelete:{allowed:false,reason:'protected_account'}}));
+    await until(page,()=>document.getElementById('dcAccountNote').textContent.includes('Systemkonten'));
+    assert.equal(await page.isDisabled('#dcDeleteAccount'),true,'owner/system deletion is unavailable');
+    assert.equal(st.posts.length,0);
+    await context.close();
+
+    ({context,page,errors,st}=await open(browser,{accountError:'invalid_current_password'}, {width:360,height:640}));
+    await until(page,()=>!document.getElementById('dcDeleteAccount').disabled);
+    await page.click('#dcDeleteAccount');
+    await page.fill('#dcAccountPassword','bad');await page.fill('#dcAccountWord','LÖSCHEN');
+    await page.click('#dcAccountOk');
+    await until(page,()=>document.getElementById('dcAccountError').textContent!=='');
+    assert.equal(await page.textContent('#dcAccountError'),'Das aktuelle Passwort stimmt nicht.');
+    assert.equal(await page.inputValue('#dcAccountPassword'),'','failed request forgets password');
+    assert.equal(await page.isVisible('#dcAccountConfirm'),true);
+    const box=await page.locator('#dcAccountConfirm .sec-confirm-box').boundingBox();
+    assert(box.y>=15 && box.y+box.height<=625,'account dialog stays inside a short phone viewport');
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth),0);
+    assert.deepEqual(errors,[]);
     await context.close();
 
     // An error from the server stays in the dialog.

@@ -2758,6 +2758,9 @@ html[data-coreui-theme="dark"] .settings-body .bl-check.warn { color: var(--amb)
 .settings-body .sec-confirm-box p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.45; }
 .settings-body .sec-confirm-error { color: var(--red) !important; }
 .settings-body .sec-confirm-error:empty { display: none; }
+.settings-body #dcAccountConfirm .sec-confirm-box {
+  box-sizing: border-box; max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow-y: auto;
+}
 @media (max-width: 600px) {
   .settings-body .sec-group { padding: 2px 16px; }
   .settings-body .sec-row { align-items: flex-start; }

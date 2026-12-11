@@ -10,6 +10,7 @@ require_once __DIR__ . '/console_chat_tools.php';
 require_once __DIR__ . '/console_chat_lock_store.php';
 require_once __DIR__ . '/knowledge_store.php';
 require_once __DIR__ . '/data_controls_store.php';
+require_once __DIR__ . '/account_self_delete.php';
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $pdo = stu_pdo();
@@ -26,13 +27,22 @@ if ($method === 'POST') {
   $body = stu_read_json_body();
   $action = strtolower(trim((string)($body['action'] ?? $action)));
   if (str_starts_with($action,'project_') || str_starts_with($action,'chat_lock') || $action === 'chat_unlock'
-    || in_array($action, ['archive_all', 'delete_all', 'workspace_ensure'], true)) stu_require_csrf();
+    || in_array($action, ['archive_all', 'delete_all', 'workspace_ensure','account_delete'], true)) stu_require_csrf();
 }
 
 try {
   // 0.7.32: Settings > Datenkontrollen. Counts, and every chat at once (never the locked ones).
   if ($action === 'data_summary' && $method === 'GET') {
-    stu_json(['ok'=>true] + coreui_data_controls_summary($pdo, (int)$uid) + ['csrf_token'=>stu_csrf_token()]);
+    stu_json(['ok'=>true] + coreui_data_controls_summary($pdo, (int)$uid)
+      + ['self_delete'=>coreui_account_self_delete_state($pdo,(int)$uid),'csrf_token'=>stu_csrf_token()]);
+  }
+  if ($method === 'POST' && $action === 'account_delete') {
+    require_once __DIR__ . '/abuse_guard.php';
+    $attempt = coreui_abuse_count($pdo,coreui_abuse_key($pdo,'account_self_delete',(string)$uid),900,1);
+    if (empty($attempt['ok']) || (int)$attempt['n']>10) stu_json(['ok'=>false,'error'=>'rate_limited'],429);
+    $result = coreui_account_self_delete($pdo,(int)$uid,(string)($body['password'] ?? ''),(string)($body['confirmation'] ?? ''));
+    stu_logout(false);
+    stu_json(['ok'=>true,'deleted'=>true,'files_deleted'=>(int)($result['files_deleted'] ?? 0)]);
   }
   if ($method === 'POST' && $action === 'archive_all') {
     $archived = coreui_data_controls_archive_all($pdo, (int)$uid, (string)($body['confirm'] ?? ''));
@@ -233,9 +243,9 @@ try {
 } catch (RuntimeException $e) {
   $code = $e->getMessage();
   $status = (in_array($code,['session_not_found','project_not_found'],true)) ? 404
-    : (in_array($code, ['session_limit_reached', 'session_must_be_archived', 'session_busy', 'session_delete_conflict'], true) ? 409
+    : (in_array($code, ['session_limit_reached', 'session_must_be_archived', 'session_busy', 'session_delete_conflict','account_busy'], true) ? 409
       : (in_array($code,['missing_schema_032','project_migration_required','chat_lock_migration_required'],true) ? 503
-        : ($code==='chat_pin_temporarily_blocked' ? 429 : 400)));
+        : ($code==='chat_pin_temporarily_blocked' ? 429 : (in_array($code,['invalid_current_password','protected_account','password_required'],true) ? 403 : 400))));
   stu_json(['ok'=>false, 'error'=>$code], $status);
 } catch (Throwable $e) {
   if (function_exists('stu__log_error')) {

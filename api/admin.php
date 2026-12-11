@@ -6,6 +6,7 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/ai_settings.php';
 require_once __DIR__ . '/account_store.php';
 require_once __DIR__ . '/guest_access.php';
+require_once __DIR__ . '/guest_retention.php';
 require_once __DIR__ . '/profile_store.php';
 require_once __DIR__ . '/model_access.php';
 require_once __DIR__ . '/account_delete.php';
@@ -98,6 +99,7 @@ function coreui_admin_setting_rows(PDO $pdo): array {
   $defaults = [
     'registration_enabled' => '0',
     'guest_enabled' => '0',
+    'guest_retention_days' => '30',
     'guest_message_limit' => '5',
     'guest_network_guests' => '1',
     'guest_daily_messages' => '200',
@@ -732,7 +734,7 @@ if ($action === 'memory_delete') {
 
 if ($action === 'settings_save') {
   $whitelist = [
-    'registration_enabled', 'guest_enabled', 'guest_message_limit', 'guest_network_guests', 'guest_daily_messages',
+    'guest_retention_days', 'registration_enabled', 'guest_enabled', 'guest_message_limit', 'guest_network_guests', 'guest_daily_messages',
     'guest_tool_web_enabled', 'guest_tool_browse_enabled', 'guest_tool_python_enabled', 'guest_tool_image_enabled', 'guest_image_daily_limit',
     'captcha_enabled', 'maintenance_enabled', 'maintenance_message',
     'memory_default_enabled', 'user_system_prompt_max_chars',
@@ -747,6 +749,7 @@ if ($action === 'settings_save') {
     $value = trim((string)$incoming[$key]);
     if (str_ends_with($key, '_enabled')) $value = in_array(strtolower($value), ['1', 'true', 'yes', 'on'], true) ? '1' : '0';
     if ($key === 'user_system_prompt_max_chars') $value = (string)max(500, min(12000, (int)$value));
+    if ($key === 'guest_retention_days') $value = (string)coreui_guest_retention_days($value);
     if ($key === 'guest_message_limit') $value = (string)coreui_guest_limit_normalise($value);
     if ($key === 'guest_network_guests') $value = (string)coreui_guest_network_normalise($value);
     if ($key === 'guest_daily_messages') $value = (string)coreui_guest_daily_normalise($value);

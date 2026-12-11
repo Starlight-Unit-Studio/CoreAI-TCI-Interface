@@ -304,6 +304,11 @@ function coreui_account_delete(PDO $pdo, int $uid): array {
     throw $e;
   }
 
+  return coreui_account_delete_files($uid, $result);
+}
+
+/** Remove the recorded files only after the caller has committed its deletion. */
+function coreui_account_delete_files(int $uid, array $result): array {
   $root = dirname(__DIR__);
   $files = 0;
   try {

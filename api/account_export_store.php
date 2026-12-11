@@ -132,6 +132,12 @@ function coreui_account_export_build(PDO $pdo, int $uid): array {
     [$uid]
   );
   if (!$accountRows) throw new RuntimeException('account_not_found');
+  require_once __DIR__ . '/guest_retention.php';
+  if (coreui_guest_retention_ready($pdo)) {
+    $st = $pdo->prepare('SELECT guest_last_active_ts FROM stu_users WHERE id=? LIMIT 1');
+    $st->execute([$uid]);
+    $accountRows[0]['guest_last_active_ts'] = (int)$st->fetchColumn();
+  }
 
   $sessions = coreui_export_rows(
     $pdo,

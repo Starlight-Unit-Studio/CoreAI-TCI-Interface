@@ -94,6 +94,7 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     "scripts/env-erasure-worker-selftest.py",
     # 0.9.0 (#453): the data map, the complete copy and the complete deletion of an account.
     "scripts/account-data-map-selftest.php",
+    "scripts/account-lifecycle-selftest.php",
 )
 # Run by the offline CI job as well (no database, no Docker image there).
 CI_ERASURE_TESTS = ("php scripts/env-erasure-selftest.php", "python3 scripts/env-erasure-worker-selftest.py")
