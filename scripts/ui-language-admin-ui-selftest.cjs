@@ -37,7 +37,8 @@ const SAMPLE_SENTENCES = ['Hallo, ich bin Mara. Schön, dass du da bist.', 'Dein
 NAMES.push(...SAMPLE_SENTENCES);
 const withoutNames = text => NAMES.reduce((rest, name) => rest === name ? rest : rest.split(name).join('#'), text);
 // Texts that read the same in German and English: names, brands, codes and words both languages share.
-const SAME_BOTH = new Set(['ADMIN CORE', 'MEMORIES', 'ADMIN', 'ID', 'CORES', 'Plan', 'PLAN', 'PLAN PLUS', 'Python', 'Limits', 'Free', 'Go', 'Plus', 'Pro', 'CAPTCHA', 'BROWSER', 'PYTHON',
+// Fixed English public-document links retain their own language in both interfaces.
+const SAME_BOTH = new Set(['Legal notice','Privacy','ADMIN CORE', 'MEMORIES', 'ADMIN', 'ID', 'CORES', 'Plan', 'PLAN', 'PLAN PLUS', 'Python', 'Limits', 'Free', 'Go', 'Plus', 'Pro', 'CAPTCHA', 'BROWSER', 'PYTHON',
   'COREAI: TCI INTERFACE', 'CoreAI: TCI Interface', 'OPTIONAL', 'PORT', 'RAM', 'Engine', 'APACHE-2.0', 'SYSTEM', 'COREAI ENTFERNEN', 'Terra-Net',
   'Test A · Qwen3-4B', 'Test B · Magic Uncensored', 'https://api.example.com/v1', 'smtp.example.com', 'coreai@example.com',
   'Memory (global)', 'EDIT', 'SCOPE', 'GLOBAL', 'USER', 'CHARACTER', 'Audit']);
@@ -398,6 +399,8 @@ const api = {
     await settle();
     await check('admin-rechtliches',['Legal information','Text preview','PUBLISH NOTICES']);
     assert.equal(noticeReads,1);assert.equal(noticeRequests.length,0);
+    assert.equal(await page.locator('#view-admin-rechtliches a[lang="en"]').nth(0).getAttribute('href'),'../api/privacy_notice.php?document=imprint&lang=en');
+    assert.equal(await page.locator('#view-admin-rechtliches a[lang="en"]').nth(1).getAttribute('href'),'../api/privacy_notice.php?lang=en');
     assert.equal(await page.inputValue('#legalPrivacyDe'),noticeState.texts.privacy.de,'operator text stays German');
     await page.fill('#legalImprintDe','Neuer Betreiber <img src=x onerror=alert(1)>');
     await page.selectOption('#legalPreviewChoice','imprint:de');await settle();
