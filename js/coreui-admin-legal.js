@@ -51,6 +51,7 @@
   }
   function init(options) {
     bridge = options;
+    document.getElementById('tab-admin-rechtliches').dataset.authorized = bridge.role === 0 ? '1' : '0';
     document.getElementById('tab-admin-rechtliches').hidden = bridge.role !== 0;
     if (bridge.role !== 0) return;
     document.getElementById('publishLegalNotices').addEventListener('click',publish);
