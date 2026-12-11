@@ -466,7 +466,7 @@ try:
     src = open(os.path.join(ROOT, "tools", "ember_py_worker.py"), encoding="utf-8").read()
     loop = src[src.index("    while not _STOP:"):]
     check("erasures_ready = (not args.once) and ember_project_env.erasure_ready(conn)" in src
-          and "if (envs_ready or erasures_ready) and time.monotonic() - envs_tended >= 30:" in loop
+          and "if (envs_ready or erasures_ready or file_erasures_ready) and time.monotonic() - envs_tended >= 30:" in loop
           and loop.index("ember_project_env.process_erasures(") < loop.index("ember_project_env.tend("),
           "the worker carries out requests every 30 seconds, before the idle round, also with environments off")
     check('"--env-orphans"' in src and '"--env-orphans-queue"' in src

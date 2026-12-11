@@ -95,11 +95,15 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     # 0.9.0 (#453): the data map, the complete copy and the complete deletion of an account.
     "scripts/account-data-map-selftest.php",
     "scripts/account-lifecycle-selftest.php",
+    "scripts/account-file-erasure-selftest.php",
+    "scripts/account-file-erasure-worker-selftest.py",
 )
 # Run by the offline CI job as well (no database, no Docker image there).
 CI_ERASURE_TESTS = ("php scripts/env-erasure-selftest.php", "python3 scripts/env-erasure-worker-selftest.py")
 # 0.9.0 (#453): the offline part of the account data map (every table mapped, copy without secrets).
-CI_PRIVACY_TESTS = ("COREUI_SELFTEST_DB=0 php scripts/account-data-map-selftest.php",)
+CI_PRIVACY_TESTS = ("COREUI_SELFTEST_DB=0 php scripts/account-data-map-selftest.php",
+    "COREUI_SELFTEST_DB=0 php scripts/account-file-erasure-selftest.php",
+    "python3 scripts/account-file-erasure-worker-selftest.py")
 RULE_FILES = ("AGENTS.md", "CLAUDE.md", "docs/VERSIONING_POLICY.md")
 
 

@@ -1,3 +1,19 @@
+COREAI: TCI INTERFACE // DURABLE ACCOUNT FILE ERASURE // 11.12.2026
+Source version: 0.9.3; base main: 0.9.2 (85517939, PR #477).
+Main chronology: #475=0.9.0, #476=0.9.1, #477=0.9.2. The operator reports 0.9.2 live and its full target-host preflight green.
+
+Continuation of #453. The committed account deletion previously lost its file references when post-commit unlink failed or the request crashed. Migration 070 and api/account_file_erasure.php now commit a minimal internal-storage manifest and account number without a foreign key in that same transaction. Missing 070 or a failed intent write rolls back account deletion. Account administration, self-service and guest expiry share this path. PHP does not remove these files; the response explicitly reports files_queued instead of claiming physical completion.
+
+The existing Python worker imports tools/coreai_file_erasure.py, checks readiness at startup and processes due requests between jobs even with lasting environments disabled. It locks one intent, refuses a visible/live subject before waiting on its row lock, rechecks the subject with a current locking read, interprets only whitelisted paths using no-follow directory descriptors, and checkpoints bounded partial work. Errors retain the request with backoff and categorical diagnostics. Missing files and a crash after unlink but before commit are retry-safe. Unexpected links, hardlinks, file types, directory entries and restored account IDs block completion. No arbitrary host scan; no names/paths/content in logs. Environment erasure remains separate.
+
+Covered categories: artifacts, console uploads and image-description sidecars, legacy shared uploads (previously omitted filenames), browser screenshots, knowledge, profile/source/crop media, photographs, Markdown archives and read-aloud caches. Pending metadata survives only until cleanup succeeds, and exports show status without manifests. Existing old lost references, external copies/backups and full in-flight producer coverage require separate acceptance. The data-map test explicitly verifies the intentional minimal queue retention and foreign-account isolation rather than silently exempting all account-linked data.
+
+Tests: account-file-erasure-selftest.php (real PHP transaction/compiler, SQLite, optional native rollback) and account-file-erasure-worker-selftest.py (real temporary filesystem, SQLite transaction/restart/crash and guarded committed native CI fixtures with SKIP LOCKED). Shared fixture checks PHP/worker manifest agreement. Both preflights require the module, migration, fixture and tests, check 070 and report failed requests. CI repeats 070, tests native SQL/worker isolation, and runs the actual administration queued/refusal UI cases. Exact final evidence is recorded in the PR; full deployment acceptance for 0.9.3 remains pending.
+
+Next #453 work: configurable owner-chosen audit retention (90 days recommended as a technical starting point; existing logs must not be retroactively purged without the owner's selection), actual backup retention/restore and operator rights handling. Then #452 deployment-specific notices, then #459. The private Starlight-Unit-Studio/Quantum-License-Monitor repository now exists with its initial README; signing/verifier/monitor implementation remains pending. Keep #453/#452 open without operational evidence; no legal-compliance claim.
+
+
+--- PREVIOUS STATE ---
 COREAI: TCI INTERFACE // SELF-SERVICE DELETION AND INACTIVE GUEST RETENTION // 10.12.2026
 Source version: 0.9.2; base main: 0.9.1 (397f6759, PR #476).
 Main chronology: #472=0.8.97, #473=0.8.98, #474=0.8.99, #475=0.9.0, #476=0.9.1.

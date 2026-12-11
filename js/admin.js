@@ -605,6 +605,7 @@
   }
 
   var DELETE_ERRORS = {
+    account_file_erasure_migration_required: 'Die Dateilöschung ist noch nicht eingerichtet. Bitte zuerst CoreAI aktualisieren.',
     account_busy: 'Das Konto arbeitet gerade (laufende Antwort, Browser oder Python). Kurz warten und erneut löschen.',
     protected_account: 'Dieses Konto ist geschützt und kann nicht gelöscht werden.',
     self_delete_blocked: 'Das eigene Konto kann hier nicht gelöscht werden.',
@@ -621,7 +622,7 @@
     td.appendChild(el('p', 'user-delete-title', 'Konto ' + who + ' endgültig löschen?'));
     td.appendChild(el('p', 'model-access-note', 'Gelöscht werden alle Chats mit Nachrichten, Anhängen und Dateien, hochgeladenes Wissen, '
       + 'Erinnerungen deiner CoreAI an dieses Konto, Profil und Avatare, Einstellungen, Core-Freigaben und alle Anmeldungen. '
-      + 'Das lässt sich nicht rückgängig machen. Im Audit bleibt nur ein Eintrag mit der E-Mail.'));
+      + 'Das lässt sich nicht rückgängig machen. Im Audit bleiben Kontonummer, Rolle und protokollierte Aktionen ohne Namen oder E-Mail.'));
     var label = el('label', 'user-delete-confirm');
     label.appendChild(el('span', '', 'Zum Bestätigen eintippen: '));
     label.appendChild(written('code', '', accountName(user)));
@@ -656,7 +657,8 @@
       cancel.disabled = true;
       post('user_delete', { user_id: Number(user.id), confirm: input.value.trim() }).then(function (data) {
         var d = data.deleted || {};
-        show('Konto ' + accountName(user) + ' gelöscht: ' + (d.sessions_deleted || 0) + ' Chats, '
+        if (d.files_queued) show('Das Konto ist gelöscht. Die Dateilöschung ist vorgemerkt; fehlgeschlagene Versuche werden wiederholt.');
+        else show('Konto ' + accountName(user) + ' gelöscht: ' + (d.sessions_deleted || 0) + ' Chats, '
           + (d.messages_deleted || 0) + ' Nachrichten, ' + (d.files_deleted || 0) + ' Dateien.');
         return Promise.all([loadUsers(), loadOverview()]);
       }).catch(function (error) {

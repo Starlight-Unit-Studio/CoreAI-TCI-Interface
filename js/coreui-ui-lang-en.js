@@ -6,6 +6,8 @@
 (function (root) {
   'use strict';
   var texts = {
+    'Die Dateilöschung ist noch nicht eingerichtet. Bitte zuerst CoreAI aktualisieren.': 'File erasure is not set up yet. Please update CoreAI first.',
+    'Das Konto ist gelöscht. Die Dateilöschung ist vorgemerkt; fehlgeschlagene Versuche werden wiederholt.': 'The account has been deleted. File erasure is queued; failed attempts will be retried.',
     'Konto löschen': 'Delete account',
     'Dein Konto mit Chats, Dateien und Einstellungen endgültig löschen. Exportiere vorher, was du behalten möchtest.': 'Permanently delete your account with its chats, files and settings. Export what you want to keep first.',
     'Dein Konto endgültig löschen?': 'Permanently delete your account?',
@@ -3814,8 +3816,8 @@
     'Das eigene Konto kann hier nicht gelöscht werden.': 'Your own account cannot be deleted here.',
     'Die eingetippte Bestätigung stimmt nicht.': 'The typed confirmation does not match.',
     'Das Konto gibt es nicht mehr.': 'The account no longer exists.',
-    'Gelöscht werden alle Chats mit Nachrichten, Anhängen und Dateien, hochgeladenes Wissen, Erinnerungen deiner CoreAI an dieses Konto, Profil und Avatare, Einstellungen, Core-Freigaben und alle Anmeldungen. Das lässt sich nicht rückgängig machen. Im Audit bleibt nur ein Eintrag mit der E-Mail.':
-      'Deleted are all chats with messages, attachments and files, uploaded knowledge, your CoreAI\'s memories of this account, profile and avatars, settings, Core access and all logins. This cannot be undone. Only an entry with the email stays in the audit.',
+    'Gelöscht werden alle Chats mit Nachrichten, Anhängen und Dateien, hochgeladenes Wissen, Erinnerungen deiner CoreAI an dieses Konto, Profil und Avatare, Einstellungen, Core-Freigaben und alle Anmeldungen. Das lässt sich nicht rückgängig machen. Im Audit bleiben Kontonummer, Rolle und protokollierte Aktionen ohne Namen oder E-Mail.':
+      'Deleted are all chats with messages, attachments and files, uploaded knowledge, your CoreAI\'s memories of this account, profile and avatars, settings, Core access and all logins. This cannot be undone. Audit records retain the account number, role and recorded actions without names or email.',
     'Zum Bestätigen eintippen:': 'Type to confirm:',
     'Keine fremden Cores außerhalb von CoreAI in Ollama und keine externen Cores angeboten.': 'No Cores from outside CoreAI in Ollama and no external Cores on offer.',
     'Ollama-Liste gerade nicht erreichbar; gezeigt werden nur bestehende Freigaben.': 'The Ollama list cannot be reached right now; only existing access grants are shown.',

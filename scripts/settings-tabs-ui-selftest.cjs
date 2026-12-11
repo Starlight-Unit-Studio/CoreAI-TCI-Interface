@@ -108,7 +108,7 @@ function server(level) {
         return route.fulfill({json: {ok: true, user: {username: sent.username, display_name: sent.display_name, email_changed: sent.username !== 'lena@example.test'}}});
       }
       if (key === 'admin.php' && post && url.searchParams.get('action') === 'user_delete') {
-        return route.fulfill({json: {ok: true, deleted: {sessions_deleted: 2, messages_deleted: 14, files_deleted: 3}}});
+        return route.fulfill({json: {ok: true, deleted: {sessions_deleted: 2, messages_deleted: 14, files_deleted: 0,files_queued:true}}});
       }
       if (key === 'admin.php' && post) return route.fulfill({json: {ok: true, settings: JSON.parse(post).settings}});
       return route.fulfill({json: api[key] ? api[key](url) : {ok: true}});
@@ -508,7 +508,7 @@ const smallText = page => page.evaluate(() => {
     assert.equal(await page.isDisabled('.user-delete-row .danger'), false);
     assert.deepEqual(await smallText(page), [], 'no text below 11 px in the delete panel');
     await page.click('.user-delete-row .danger');
-    await page.waitForFunction(() => /gelöscht: 2 Chats, 14 Nachrichten, 3 Dateien/.test(document.getElementById('adminFlash').textContent));
+    await page.waitForFunction(() => /Das Konto ist gelöscht\. Die Dateilöschung ist vorgemerkt/.test(document.getElementById('adminFlash').textContent));
     const removal = srv.calls.find(c => c.key === 'admin.php' && c.action === 'user_delete');
     assert.deepEqual(removal && removal.post, {user_id: 3, confirm: 'Lena@Example.test'}, 'the deletion is sent with the confirmation');
     // Zugang und Schutz saves every runtime key, like Betrieb.
@@ -525,7 +525,7 @@ const smallText = page => page.evaluate(() => {
     // Every runtime key travels along (0.7.28: storage_limit_mb, the storage limit for all accounts; 0.7.82:
     // artifact_retention_days, how long Mara's files are kept). 0.8.15: the external adapter has its own
     // button (ADAPTER SPEICHERN), so its keys no longer travel with this save.
-    assert.deepEqual(Object.keys(save.post.settings).sort(), ['artifact_retention_days', 'captcha_enabled', 'guest_daily_messages', 'guest_enabled', 'guest_image_daily_limit', 'guest_message_limit', 'guest_network_guests',
+    assert.deepEqual(Object.keys(save.post.settings).sort(), ['artifact_retention_days', 'captcha_enabled', 'guest_daily_messages', 'guest_enabled', 'guest_image_daily_limit', 'guest_message_limit', 'guest_network_guests', 'guest_retention_days',
       'guest_tool_browse_enabled', 'guest_tool_image_enabled', 'guest_tool_python_enabled', 'guest_tool_web_enabled', 'maintenance_enabled',
       'maintenance_message', 'memory_default_enabled', 'registration_enabled', 'storage_limit_mb', 'tool_browse_enabled', 'tool_image_enabled',
       'tool_python_enabled', 'tool_web_enabled', 'user_system_prompt_max_chars']);

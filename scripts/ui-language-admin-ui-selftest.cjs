@@ -141,6 +141,8 @@ const api = {
   const browser = await chromium.launch({headless: true, executablePath: process.env.PW_CHROMIUM_PATH || undefined, args: ['--no-sandbox']});
   try {
     const context = await browser.newContext({viewport: {width: 1280, height: 900}, locale: 'de-DE', timezoneId: 'Europe/Berlin'});
+    const deletionRequests = [];
+    let accountDeleted = false;
     await context.addInitScript(() => {
       try {
         if (!sessionStorage.getItem('selftest-started')) {
@@ -181,7 +183,19 @@ const api = {
       const url = new URL(route.request().url());
       const rel = decodeURIComponent(url.pathname.replace(/^\//, ''));
       if (rel.startsWith('api/')) {
-        if (route.request().method() === 'POST') return route.fulfill({json: {ok: true, csrf_token: 'tok'}});
+        if (route.request().method() === 'POST') {
+          const body = JSON.parse(route.request().postData() || '{}');
+          if (rel === 'api/admin.php' && url.searchParams.get('action') === 'user_delete') {
+            deletionRequests.push({body,csrf:route.request().headers()['x-coreui-csrf']});
+            if (deletionRequests.length === 1) return route.fulfill({status:503,json:{ok:false,error:'account_file_erasure_migration_required'}});
+            accountDeleted = true;
+            return route.fulfill({json:{ok:true,deleted:{files_deleted:0,files_queued:true}}});
+          }
+          return route.fulfill({json: {ok: true, csrf_token: 'tok'}});
+        }
+        if (rel === 'api/admin.php' && url.searchParams.get('action') === 'users' && accountDeleted) {
+          return route.fulfill({json:{...USERS,items:USERS.items.filter(user=>user.id!==3)}});
+        }
         const handler = api[rel.slice(4)];
         return route.fulfill({json: handler ? handler(url) : {ok: true}});
       }
@@ -262,7 +276,22 @@ const api = {
     await page.waitForSelector('.user-delete-row');
     await settle();
     await check('admin-benutzer', ['Delete the account ' + ACCOUNT + ' (lena@example.test) for good?', 'Confirmation: lena@example.test'], ['lena@example.test']);
-    await page.click('#userRows tr:nth-child(3) .user-delete-toggle');
+    assert.equal(await page.isDisabled('.user-delete-actions .danger'),true,'typed identity required');
+    await page.fill('.user-delete-confirm input','lena@example.test');
+    await page.click('.user-delete-actions .danger');
+    await page.waitForFunction(()=>document.querySelector('.admin-flash, #adminFlash')?.textContent.includes('update CoreAI first'));
+    assert.doesNotMatch(await page.textContent('#adminFlash'),GERMAN,'schema refusal is translated');
+    assert.equal(accountDeleted,false,'missing migration keeps the account');
+    assert.equal(await page.locator('#userRows > tr').count(),4,'account and confirmation remain after refusal');
+    await page.click('.user-delete-actions .danger');
+    await page.waitForFunction(()=>document.querySelectorAll('#userRows > tr').length===2);
+    await settle();
+    assert.equal(deletionRequests.length,2,'one request per explicit attempt');
+    for (const request of deletionRequests) {
+      assert.equal(request.body.user_id,3); assert.equal(request.body.confirm,'lena@example.test'); assert.equal(request.csrf,'tok');
+    }
+    assert.equal(await page.textContent('#adminFlash'),'The account has been deleted. File erasure is queued; failed attempts will be retried.');
+    await check('admin-benutzer');
 
     // --- Zugang und Schutz, Betrieb ------------------------------------------------------------------
     await show('admin-zugang');

@@ -281,7 +281,7 @@ try {
       'source_response_id' => $m2, 'response_floor_id' => $m2, 'mode' => 'regenerate', 'status' => 'done', 'expires_at' => $later], 'user_id = ?', [$u]);
     $put('stu_console_feedback_events', ['user_id' => $u, 'session_id' => $sess, 'message_id' => $m2, 'rating' => 'up', 'status' => 'done'], 'user_id = ?', [$u]);
     $put('stu_console_artifacts', ['id' => $id32("art{$u}"), 'user_id' => $u, 'session_id' => $sess, 'message_id' => $m2, 'job_id' => 0,
-      'storage_key' => "ak{$u}", 'orig_name' => "{$tag}-made.txt", 'mime_type' => 'text/plain', 'file_size' => 1, 'sha256' => $h("a{$u}")], 'user_id = ?', [$u]);
+      'storage_key' => '1/' . $id32("art{$u}"), 'orig_name' => "{$tag}-made.txt", 'mime_type' => 'text/plain', 'file_size' => 1, 'sha256' => $h("a{$u}")], 'user_id = ?', [$u]);
     $put('stu_console_artifact_tombstones', ['artifact_id' => $id32("tomb{$u}"), 'user_id' => $u, 'session_id' => $sess, 'message_id' => $m2,
       'orig_name' => "{$tag}-gone.txt", 'mime_type' => 'text/plain', 'file_size' => 1, 'sha256' => $h("t{$u}"), 'reason' => 'person', 'created_at' => $now],
       'user_id = ?', [$u]);
@@ -426,6 +426,14 @@ try {
     'detail_json' => json_encode(['username' => "other-{$s}@coreui.invalid"])]);
   $theirs('stu_admin_audit', "id = ? AND detail_json LIKE '%other-%'", [$auditOther]);
 
+  // A restored account can have a blocked cleanup intent; status is exportable,
+  // while private storage references and the foreign subject's status are not.
+  $previousErasure=bin2hex(random_bytes(16));$otherErasure=bin2hex(random_bytes(16));
+  $putErasure=$pdo->prepare('INSERT INTO stu_account_file_erasures (id,subject_id,manifest_json,last_error) VALUES (?,?,?,?)');
+  $putErasure->execute([$previousErasure,$uid,json_encode(coreui_account_file_erasure_manifest($uid,[])),'subject_present']);
+  $putErasure->execute([$otherErasure,$other,json_encode(coreui_account_file_erasure_manifest($other,[])),'subject_present']);
+  $theirs('stu_account_file_erasures','id = ? AND subject_id = ?',[$otherErasure,$other]);
+
   // 7. The copy.
   $export = coreui_account_export_build($pdo, $uid);
   $json = (string)json_encode($export, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
@@ -443,6 +451,7 @@ try {
     return $node;
   };
   $expect = [
+    'stu_account_file_erasures' => $previousErasure,
     'stu_users' => "mine-{$s}@", 'stu_usernames' => "mn{$s}", 'stu_coreui_profiles' => "{$M}-profile", 'stu_coreui_profile_media' => "{$M}-avatar",
     'stu_user_ai_settings' => "{$M}-prompt", 'stu_user_voice_settings' => "{$M}-vocab", 'stu_user_policies' => 'pro', 'stu_user_model_access' => "{$M}-core",
     'stu_user_core_contexts' => "{$M}-context:latest",
@@ -490,6 +499,14 @@ try {
   }
   foreach ($map as $table => $entry) {
     if ($table === 'stu_admin_audit') continue;
+    if ($table === 'stu_account_file_erasures') {
+      map_test($count($table,'subject_id = ?',[$uid])===2,'prior and new durable erasure intents outlive the deleted account');
+      $queued=$pdo->prepare('SELECT manifest_json FROM stu_account_file_erasures WHERE subject_id=? AND id=?');
+      $queued->execute([$uid,$result['file_erasure_id']]);$manifest=json_decode((string)$queued->fetchColumn(),true);
+      map_test(($manifest['version'] ?? null)===1 && is_array($manifest['entries'] ?? null),'minimal versioned file intent retained');
+      foreach ($manifest['entries'] as $entry) map_test(array_keys($entry)===['space','path'],'intent contains storage references only');
+      continue;
+    }
     foreach ($entry['link'] as $col) {
       $value = in_array($col, ['character_id', 'created_by_character_id'], true) ? "c_{$s}" : $uid;
       map_test($count($table, "{$col} = ?", [$value]) === 0, "{$table}.{$col} still points at the deleted account");
@@ -526,4 +543,4 @@ $gone->execute([$uid]);
 map_test((int)$gone->fetchColumn() === 0, 'no test account stays behind');
 
 echo "CoreAI account data map: " . count($map) . " tables; a full account copied (every section, nothing of others, no secrets) and deleted "
-  . "(no row points at it, others untouched, the log without names) on the database (rolled back) OK\n";
+  . "(account data removed, minimal erasure intents retained, others untouched, the log without names) on the database (rolled back) OK\n";

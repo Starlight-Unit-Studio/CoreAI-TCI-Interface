@@ -18,6 +18,7 @@
     if (error) node.setAttribute('data-state', 'error'); else node.removeAttribute('data-state');
   }
   var ERRORS = {
+    account_file_erasure_migration_required: 'Die Dateilöschung ist noch nicht eingerichtet. Bitte zuerst CoreAI aktualisieren.',
     archive_all_confirmation_required: 'Das Archivieren wurde nicht bestätigt.',
     delete_all_confirmation_required: 'Das Löschen wurde nicht bestätigt.',
     // 0.7.38: the server answers csrf_failed (api/helpers.php stu_require_csrf); csrf_invalid stays for older answers.

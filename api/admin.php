@@ -560,6 +560,7 @@ if ($action === 'user_delete') {
     if ($code === 'account_busy') stu_json(['ok' => false, 'error' => 'account_busy'], 409);
     if ($code === 'user_not_found') stu_json(['ok' => false, 'error' => 'user_not_found'], 404);
     if ($code === 'protected_account') stu_json(['ok' => false, 'error' => 'protected_account'], 403);
+    if ($code === 'account_file_erasure_migration_required') stu_json(['ok'=>false,'error'=>$code],503);
     if (function_exists('stu__log_error')) stu__log_error(['type' => 'admin_user_delete_failed', 'actor' => $actorId, 'message' => $code]);
     stu_json(['ok' => false, 'error' => 'user_delete_failed'], 500);
   } catch (Throwable $e) {
@@ -574,6 +575,7 @@ if ($action === 'user_delete') {
     'knowledge' => $deleted['knowledge_sources_deleted'],
     'memories' => $deleted['memories_deleted'],
     'files' => $deleted['files_deleted'],
+    'files_queued' => !empty($deleted['files_queued']),
   ]);
   stu_json(['ok' => true, 'deleted' => $deleted]);
 }
