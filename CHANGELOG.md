@@ -1,5 +1,13 @@
 # CoreAI: TCI Interface
 
+## 0.9.7 - Read-aloud preflight contract and visible failure summaries
+
+- Fix the read-aloud self-test's obsolete assertion for the former immediate PHP audio deletion. Check the real durable file-erasure manifest, deletion-transaction handoff and truthful queued response instead; preserve all existing cache, ownership, guest, CSRF, service-failure and settings assertions.
+- Assert that the real account deletion transaction queues exactly its own voice directory. Extend the actual worker filesystem regression with synthetic voice-store plan/audio filenames, a permission failure, persisted retry across worker restart, completed erasure and intact files of another account.
+- Run the full read-aloud regression in strict CI inside the built PHP signing image as the service account, with read-only application source and isolated synthetic fixtures. Require this registration in the sync gate so the former CI coverage gap cannot silently return.
+- Repeat every recorded error at the end of both Compose and Native preflights, preserving details and failing exit status. Warnings alone remain non-blocking. Exercise the actual shipping diagnostic functions and final shell blocks for warning-only success, multiple failures and multiline literal details; register the regression in both preflights and strict CI.
+- No runtime deletion policy, database migration, model parameter or provider configuration changes. Full target-host preflight acceptance remains a deployment check.
+
 ## 0.9.6 - Offline signed source-manifest diagnostics
 
 - Continue #459 with separate crypto, manifest/source-access and diagnostic modules plus explicit signer/verifier CLIs. Use local OpenSSL Ed25519 with domain-separated canonical payloads and independently supplied public anchors; no embedded default/test trust key, outbound licence communication, installation reporting, remote lock or runtime enforcement.

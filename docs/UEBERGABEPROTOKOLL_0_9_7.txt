@@ -1,0 +1,10 @@
+COREAI: TCI INTERFACE // READ-ALOUD PREFLIGHT REPAIR // 11.12.2026
+Source version: 0.9.7. Base main 0.9.6 at bdb3e9e5879e4e25724a251ac8d1c1a7637bef87.
+
+Reproduced the exact blocking "Voice read FAIL: account deletion removes the audio" from the unchanged main test. Its assertion still required the old immediate PHP unlink implementation, removed in 0.9.3 for durable worker cleanup. This is a stale test contract, not evidence that the warnings caused the failure. No runtime deletion policy or model/provider configuration is altered.
+
+The read-aloud regression now checks the actual PHP manifest's account-owned voice entry, transactional handoff and queued response. The real deletion-transaction test asserts the exact voice entry; the worker test erases synthetic plan JSON/audio parts after a permission failure and restart, retaining another account's plan/audio. Existing tests remain mandatory. Strict CI now runs the full read-aloud test inside the actual PHP signing image as UID 33, read-only source and private synthetic fixtures; the sync guard requires it.
+
+Both shipping preflights retain actual failure details and repeat them at the end, preserving failing status and keeping warnings separate. A dependency-free test executes the real diagnostic functions and final blocks for warning-only success, multiple failures and multiline literals. Registered in both preflights and strict CI.
+
+Local validation: reproduced pre-change failure; repaired full read-aloud test with actual local signing runtime; PHP lint and account-file-erasure SQLite transaction tests; 12 worker/filesystem cases; actual-shell summary tests; sync and terminal-language gates. All 6 targeted mutations were detected (voice intent omission, deletion-transaction omission, falsely completed worker cleanup, lost failure details, warning treated as failure, missing signing-image CI registration); original sources restored. Additional exact CI results belong in the PR. A full matching target-host preflight is required after deployment; local/CI checks do not claim access to the operator host.

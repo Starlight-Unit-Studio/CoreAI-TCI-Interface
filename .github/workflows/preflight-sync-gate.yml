@@ -72,6 +72,7 @@ jobs:
           docker run --rm -v "$GITHUB_WORKSPACE:/var/www/coreui:ro" coreai-origin-php-test /opt/coreai-origin/bin/python -I scripts/content-origin-selftest.py OriginTests.test_root_worker_identity_handoff
           docker run --rm --user 33:33 -v "$GITHUB_WORKSPACE:/var/www/coreui:ro" coreai-origin-php-test php scripts/content-origin-images-selftest.php
           docker run --rm --user 33:33 -v "$GITHUB_WORKSPACE:/var/www/coreui:ro" coreai-origin-php-test php scripts/content-origin-text-selftest.php
+          docker run --rm --user 33:33 --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m -e COREUI_SELFTEST_DB=0 -v "$GITHUB_WORKSPACE:/var/www/coreui:ro" coreai-origin-php-test php scripts/voice-read-selftest.php
           docker run --rm --entrypoint docker coreai-origin-worker-test --version
           docker run --rm --entrypoint docker coreai-origin-worker-test buildx version
           docker run --rm --entrypoint python3 coreai-origin-worker-test -c 'import c2pa, pymysql; print("Trusted worker SDK imports verified.")'
@@ -103,6 +104,7 @@ jobs:
           bash -n scripts/preflight.sh scripts/preflight-native.sh
           python3 -m py_compile scripts/preflight-sync-selftest.py scripts/terminal-language-selftest.py
           python3 scripts/preflight-sync-selftest.py --ci
+          python3 scripts/preflight-summary-selftest.py
           python3 scripts/terminal-language-selftest.py
           COREAI_BROWSE_LIVE=0 python3 scripts/browse-worker-selftest.py
           python3 scripts/worker-provider-selftest.py

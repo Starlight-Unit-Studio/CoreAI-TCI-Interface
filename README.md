@@ -10,7 +10,7 @@
 
 **TCI Cores are defaults, not an exclusive model requirement.** CoreAI supports other compatible Ollama models, including **language models from Hugging Face that have been installed through Ollama**. The owner can select installed models and grant access to individual models for other accounts. Model format, capabilities and permissions still matter. Local Ollama load failures retain a bounded architecture, memory, runner or file-error category plus the installed runtime version in the work details and fixed guidance in the chat; private error text and server paths are not copied there. No separate application framework needs to be installed.
 
-**Current source version: `0.9.6`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
+**Current source version: `0.9.7`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
 
 **Animated chat companion:** Mara's OpenPet v2 Pet uses distinct work, waiting, review, completion, failure and interaction animations; tap to wave, double tap to jump, drag for directional movement, and (on desktop) move the pointer nearby for idle gaze. Other compatible Pet formats remain supported.
 
@@ -455,6 +455,8 @@ curl -fsS http://127.0.0.1:9080/api/health.php
 ```
 
 Both preflights also test interrupted tasks against the host's own MariaDB. They create a throwaway database named `coreai_crash_<random>_selftest` with its own temporary user, apply every migration of the release to it, kill real worker processes in the middle of a task and check that the lost run is marked interrupted, that a tool step with an unknown outcome is never repeated, that exactly one reconnect can resume a confirmed checkpoint and only once, that a cancelled run stays cancelled, and that a failed check has to pass before the task can finish. The database and the user are dropped afterwards, also after a failure, and the CoreAI database is never touched. This needs MariaDB root access: inside the database container with Docker Compose, over the local socket for native installs (run the preflight as root).
+
+Both preflights repeat the failed checks, including their diagnostic details, in the final failure summary. Warnings are separate and do not increase the failure count. The read-aloud regression checks the durable account-file cleanup contract; the worker regression removes synthetic cached voice plans and audio parts, preserves other accounts, and retries interrupted cleanup.
 
 The memory origin self-test of both preflights checks storing, confirming and deleting memories and the dates and origins Mara sees against the CoreAI database itself, inside a transaction that is always rolled back, so no test account, chat or memory remains.
 
