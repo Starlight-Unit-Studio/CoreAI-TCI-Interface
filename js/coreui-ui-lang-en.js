@@ -6,6 +6,21 @@
 (function (root) {
   'use strict';
   var texts = {
+    'Bitte auswählen': 'Please choose',
+    'Admin-Protokoll aufbewahren': 'Keep administration audit records',
+    '90 Tage sind ein technischer Vorschlag. Wähle eine passende Frist für deine Installation. Bis zu deiner Auswahl wird nichts automatisch gekürzt.': '90 days is a technical suggestion. Choose an appropriate period for your installation. No automatic pruning occurs until you choose.',
+    'Aufbewahrungsfrist': 'Retention period',
+    'Nach 180 Tagen': 'After 180 days',
+    'Nach 365 Tagen': 'After 365 days',
+    'Nach Bestätigung werden auch ältere Einträge entfernt. Die Bereinigung läuft bei angemeldeten Seitenaufrufen in begrenzten Schritten. Backups und das Fehlerprotokoll haben eigene Regeln.': 'After confirmation, older entries will also be removed. Cleanup runs in bounded rounds during authenticated site use. Backups and error logs have separate rules.',
+    'FRIST SPEICHERN': 'SAVE RETENTION',
+    'Keine automatische Kürzung gewählt.': 'No automatic pruning selected.',
+    'Die gespeicherte Frist ist aktiv.': 'The saved retention period is active.',
+    'Noch keine Frist gewählt. Empfehlung: 90 Tage.': 'No retention period selected. Suggestion: 90 days.',
+    'Automatische Kürzung des Admin-Protokolls ausschalten?': 'Disable automatic pruning of the administration audit?',
+    'Diese Frist entfernt auch bereits vorhandene ältere Admin-Einträge unwiderruflich. Frist anwenden?': 'This period also permanently removes existing older administration records. Apply retention?',
+    'Aufbewahrungsfrist gespeichert. Backups bleiben davon unberührt.': 'Retention period saved. Backups are unaffected.',
+    'Die Aufbewahrungsfrist konnte nicht gespeichert werden.': 'The retention period could not be saved.',
     'Die Dateilöschung ist noch nicht eingerichtet. Bitte zuerst CoreAI aktualisieren.': 'File erasure is not set up yet. Please update CoreAI first.',
     'Das Konto ist gelöscht. Die Dateilöschung ist vorgemerkt; fehlgeschlagene Versuche werden wiederholt.': 'The account has been deleted. File erasure is queued; failed attempts will be retried.',
     'Konto löschen': 'Delete account',

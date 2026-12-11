@@ -7,6 +7,7 @@ require_once __DIR__ . '/ai_settings.php';
 require_once __DIR__ . '/account_store.php';
 require_once __DIR__ . '/guest_access.php';
 require_once __DIR__ . '/guest_retention.php';
+require_once __DIR__ . '/audit_retention.php';
 require_once __DIR__ . '/profile_store.php';
 require_once __DIR__ . '/model_access.php';
 require_once __DIR__ . '/account_delete.php';
@@ -362,7 +363,7 @@ if ($method === 'GET') {
       'SELECT a.id, a.actor_user_id, u.username AS actor, a.action_name, a.target_type, a.target_id, a.detail_json, a.created_at '
       . 'FROM stu_admin_audit a LEFT JOIN stu_users u ON u.id = a.actor_user_id ORDER BY a.id DESC LIMIT ' . $limit
     );
-    stu_json(['ok' => true, 'items' => $st->fetchAll(PDO::FETCH_ASSOC) ?: []]);
+    stu_json(['ok' => true, 'items' => $st->fetchAll(PDO::FETCH_ASSOC) ?: [], 'retention'=>coreui_audit_retention_state($pdo)]);
   }
 
   stu_json(['ok' => false, 'error' => 'unknown_action'], 404);
@@ -371,6 +372,15 @@ if ($method === 'GET') {
 if ($method !== 'POST') stu_json(['ok' => false, 'error' => 'method_not_allowed'], 405);
 stu_require_csrf();
 $body = stu_read_json_body();
+
+if ($action === 'audit_retention_save') {
+  try { stu_json(['ok'=>true,'retention'=>coreui_audit_retention_save($pdo,$actorId,$actorLevel,$body['days'] ?? null,$body['confirm'] ?? null,time())]); }
+  catch (Throwable $e) {
+    $known=['owner_only','invalid_audit_retention','audit_retention_confirmation_required'];
+    $error=in_array($e->getMessage(),$known,true) ? $e->getMessage() : 'audit_retention_save_failed';
+    stu_json(['ok'=>false,'error'=>$error],$error==='owner_only' ? 403 : 400);
+  }
+}
 
 if ($action === 'appearance_save') {
   if ($actorLevel !== 0) stu_json(['ok'=>false,'error'=>'owner_only'],403);

@@ -1,5 +1,12 @@
 # CoreAI: TCI Interface
 
+## 0.9.4 - Explicit administration audit retention
+
+- Continue #453 with owner-only, CSRF-protected retention controls under Admin Core > Audit: 30, 90, 180 or 365 days, or no automatic pruning. Suggest 90 days as a technical starting point without selecting it for any installation. Opening the page and saving unrelated settings never activate cleanup; a separate confirmed save explains that existing older entries are also affected.
+- Store the versioned policy and its minimal audit event atomically. Invalid values, missing confirmation, non-owner roles and failed audit writes refuse the policy change. Missing/corrupt policies authorize no erasure; no filesystem fallback or runtime DDL is used.
+- After authenticated responses, lock and recheck the current policy and process at most 500 older audit rows once per five minutes. Preserve the exact age boundary and recent entries, use the database time-zone conversion for stored dates, and roll back deletions if the checkpoint fails. No traffic or a backlog can delay cleanup. Guest expiry, erasure intents, error logs and backups retain separate rules.
+- Migration 071 adds only the creation-time index, idempotently; it neither chooses a policy nor removes records. Register real SQLite transaction/failure regressions, optional native database rollback cases, and actual Chromium selection/cancel/error/retry/reload/disable cases. Document operational limits and the distinction between a suggested period and the operator's justified policy.
+
 ## 0.9.3 - Durable account file erasure
 
 - Continue #453: migration 070 records a minimal, versioned file-erasure intent in the same transaction as administration, self-service and guest-account deletion. The request has no account foreign key. Failure to save it, or a missing migration, refuses and rolls back deletion instead of losing file references.
