@@ -525,7 +525,7 @@ const smallText = page => page.evaluate(() => {
     // Every runtime key travels along (0.7.28: storage_limit_mb, the storage limit for all accounts; 0.7.82:
     // artifact_retention_days, how long Mara's files are kept). 0.8.15: the external adapter has its own
     // button (ADAPTER SPEICHERN), so its keys no longer travel with this save.
-    assert.deepEqual(Object.keys(save.post.settings).sort(), ['artifact_retention_days', 'captcha_enabled', 'guest_daily_messages', 'guest_enabled', 'guest_image_daily_limit', 'guest_message_limit', 'guest_network_guests',
+    assert.deepEqual(Object.keys(save.post.settings).sort(), ['artifact_retention_days', 'captcha_enabled', 'guest_daily_messages', 'guest_enabled', 'guest_image_daily_limit', 'guest_message_limit', 'guest_network_guests', 'guest_retention_days',
       'guest_tool_browse_enabled', 'guest_tool_image_enabled', 'guest_tool_python_enabled', 'guest_tool_web_enabled', 'maintenance_enabled',
       'maintenance_message', 'memory_default_enabled', 'registration_enabled', 'storage_limit_mb', 'tool_browse_enabled', 'tool_image_enabled',
       'tool_python_enabled', 'tool_web_enabled', 'user_system_prompt_max_chars']);

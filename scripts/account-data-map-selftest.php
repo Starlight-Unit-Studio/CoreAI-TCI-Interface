@@ -281,7 +281,7 @@ try {
       'source_response_id' => $m2, 'response_floor_id' => $m2, 'mode' => 'regenerate', 'status' => 'done', 'expires_at' => $later], 'user_id = ?', [$u]);
     $put('stu_console_feedback_events', ['user_id' => $u, 'session_id' => $sess, 'message_id' => $m2, 'rating' => 'up', 'status' => 'done'], 'user_id = ?', [$u]);
     $put('stu_console_artifacts', ['id' => $id32("art{$u}"), 'user_id' => $u, 'session_id' => $sess, 'message_id' => $m2, 'job_id' => 0,
-      'storage_key' => "ak{$u}", 'orig_name' => "{$tag}-made.txt", 'mime_type' => 'text/plain', 'file_size' => 1, 'sha256' => $h("a{$u}")], 'user_id = ?', [$u]);
+      'storage_key' => '1/' . $id32("art{$u}"), 'orig_name' => "{$tag}-made.txt", 'mime_type' => 'text/plain', 'file_size' => 1, 'sha256' => $h("a{$u}")], 'user_id = ?', [$u]);
     $put('stu_console_artifact_tombstones', ['artifact_id' => $id32("tomb{$u}"), 'user_id' => $u, 'session_id' => $sess, 'message_id' => $m2,
       'orig_name' => "{$tag}-gone.txt", 'mime_type' => 'text/plain', 'file_size' => 1, 'sha256' => $h("t{$u}"), 'reason' => 'person', 'created_at' => $now],
       'user_id = ?', [$u]);
