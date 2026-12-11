@@ -51,6 +51,9 @@ $out = coreui_account_delete_tx($d,42);
 $q = $d->query('SELECT * FROM stu_account_file_erasures')->fetchAll(PDO::FETCH_ASSOC);
 file_erasure_test(count($q)===1 && (int)$q[0]['subject_id']===42 && $q[0]['id']===$out['file_erasure_id'],'one own durable intent');
 $json = $q[0]['manifest_json'];
+$intent = json_decode($json,true,512,JSON_THROW_ON_ERROR);
+file_erasure_test(array_values(array_filter($intent['entries'],static fn(array $entry): bool=>$entry['space']==='voice'))
+  === [['space'=>'voice','path'=>'42']],'the real deletion transaction queues exactly the deleted account voice directory');
 file_erasure_test(str_contains($json,'mine.pdf') && str_contains($json,'legacy-mine.jpg')
   && !str_contains($json,'other') && !str_contains($json,'private-account-name'),'only own internal references, legacy uploads included, no account name');
 file_erasure_test((int)$d->query('SELECT COUNT(*) FROM stu_users WHERE id=42')->fetchColumn()===0,'account gone in the same transaction');

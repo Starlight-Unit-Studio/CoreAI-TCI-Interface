@@ -101,6 +101,8 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     "scripts/account-file-erasure-selftest.php",
     "scripts/audit-retention-selftest.php",
     "scripts/account-file-erasure-worker-selftest.py",
+    "scripts/voice-read-selftest.php",
+    "scripts/preflight-summary-selftest.py",
 )
 # Run by the offline CI job as well (no database, no Docker image there).
 CI_ERASURE_TESTS = ("php scripts/env-erasure-selftest.php", "python3 scripts/env-erasure-worker-selftest.py")
@@ -184,6 +186,11 @@ def verify_ci(root: Path) -> list[str]:
     deployment_test = "scripts/content-origin-deployment-selftest.py"
     if not (root / deployment_test).is_file() or not re.search(r"(?m)^\s+python3 " + re.escape(deployment_test) + r" coreai-origin-php-test\s*$", ci):
         failures.append("CI: content origin deployment regression is not executed")
+    voice_command = 'docker run --rm --user 33:33 --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m -e COREUI_SELFTEST_DB=0 -v "$GITHUB_WORKSPACE:/var/www/coreui:ro" coreai-origin-php-test php scripts/voice-read-selftest.php'
+    if not re.search(r"(?m)^\s+" + re.escape(voice_command) + r"\s*$", ci):
+        failures.append("CI: read-aloud regression must run in the actual signing image as the PHP service account")
+    if not re.search(r"(?m)^\s+python3 scripts/preflight-summary-selftest\.py\s*$", ci):
+        failures.append("CI: final preflight failure-summary regression is not executed")
     return failures
 
 

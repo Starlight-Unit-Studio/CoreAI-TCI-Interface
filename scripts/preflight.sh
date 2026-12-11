@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.6: password-confirmed self-deletion and activity-based guest retention.
+# CoreAI: TCI Interface 0.9.7: durable voice cleanup and repeated final failure details.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -12,6 +12,7 @@ CONFIG_FILE="$PROJECT_ROOT/api/config.local.php"
 COMPOSE_PROJECT='ember-coreui'
 COMPOSE_CMD=()
 FAILURES=0
+FAILURE_MESSAGES=()
 
 ok() {
   printf '[OK]     %s\n' "$*"
@@ -23,6 +24,7 @@ warn() {
 
 fail() {
   printf '[ERROR] %s\n' "$*" >&2
+  FAILURE_MESSAGES+=("$*")
   FAILURES=$((FAILURES + 1))
 }
 
@@ -69,6 +71,14 @@ if preflight_sync_report="$(python3 "$PROJECT_ROOT/scripts/preflight-sync-selfte
   ok 'Preflight synchronization rules verified.'
 else
   fail "Preflight sync contract: ${preflight_sync_report:-Unknown error}"
+fi
+
+# Exercise the real diagnostic functions and final block without host services.
+summary_report=''
+if summary_report="$(python3 "$PROJECT_ROOT/scripts/preflight-summary-selftest.py" 2>&1)"; then
+  ok 'Preflight final failure summaries verified.'
+else
+  fail "Preflight summary self-test: ${summary_report:-Unknown error}"
 fi
 
 # TERMINAL_ENGLISH_GATE: catch mixed-language installer/preflight output.
@@ -600,6 +610,7 @@ UI_FILES=(
   database/migrations/024_account_language.sql
   scripts/voice-service-selftest.py
   scripts/voice-read-selftest.php
+  scripts/preflight-summary-selftest.py
   scripts/voice-wav-fixture.php
   scripts/voice-read-ui-selftest.cjs
   api/voice_transcribe.php
@@ -3851,6 +3862,8 @@ fi
 
 if (( FAILURES > 0 )); then
   printf '\nPreflight failed: %d issue(s).\n' "$FAILURES" >&2
+  printf 'Failed checks (repeated from above):\n' >&2
+  printf '[ERROR] %s\n' "${FAILURE_MESSAGES[@]}" >&2
   exit 1
 fi
 
