@@ -231,6 +231,7 @@ systemctl restart "$FPM_UNIT"
 install -d -m 0770 -o www-data -g www-data \
   "$PROJECT_ROOT/logs" \
   "$PROJECT_ROOT/var/cache" \
+  "$PROJECT_ROOT/var/account-erasure" \
   "$PROJECT_ROOT/var/content-origin" \
   "$PROJECT_ROOT/var/console_media" \
   "$PROJECT_ROOT/var/profile_media" \

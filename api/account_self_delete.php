@@ -49,6 +49,7 @@ function coreui_account_self_delete(PDO $pdo, int $uid, string $password, string
     $pdo->commit();
   } catch (Throwable $e) {
     if ($pdo->inTransaction()) $pdo->rollBack();
+    coreui_erasure_ledger_rollback();
     throw $e;
   }
   return coreui_account_delete_files($uid, $result);

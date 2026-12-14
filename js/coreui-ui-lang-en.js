@@ -49,6 +49,18 @@
     'Die Prüfung auf Reste gelöschter Konten ist fehlgeschlagen.': 'The check for leftovers of deleted accounts failed.',
     'Die gefundenen Reste gelöschter Konten werden unwiderruflich entfernt, Dateien über die Dateilöschung. Jetzt bereinigen?': 'The leftovers of deleted accounts that were found will be removed permanently, files through file erasure. Clean up now?',
     'Die Bereinigung ist fehlgeschlagen. Bitte versuche es erneut.': 'The cleanup failed. Please try again.',
+    // 0.9.9 (#453): deleted accounts that came back with a restored backup (Admin Core > Audit, Settings).
+    'Zurückgekehrte gelöschte Konten': 'Deleted accounts that came back',
+    'Wird die Datenbank aus einem Backup zurückgespielt, kommen darin enthaltene gelöschte Konten zurück. CoreAI merkt sich gelöschte Konten deshalb außerhalb der Datenbank, nur mit Kontonummer und Zeitpunkten, solange ein Backup des Updaters sie noch enthalten kann.': 'When the database is restored from a backup, deleted accounts in it come back. CoreAI therefore remembers deleted accounts outside the database, with the account number and times only, for as long as an updater backup may still hold them.',
+    'Der Updater behält die letzten fünf Backups, keines älter als 90 Tage. Kopien außerhalb von CoreAI erreicht das nicht; nach einer Wiederherstellung aus einer solchen Kopie hier prüfen.': 'The updater keeps the last five backups, none older than 90 days. Copies outside CoreAI are not covered; after restoring from such a copy, check here.',
+    'ERNEUT LÖSCHEN': 'DELETE AGAIN',
+    'Keine gelöschten Konten zurückgekehrt.': 'No deleted accounts have come back.',
+    'Die Prüfung auf zurückgekehrte Konten ist fehlgeschlagen.': 'The check for accounts that came back failed.',
+    'Die Löschliste ist nicht erreichbar. Ohne sie wird nichts gelöscht. Bitte CoreAI aktualisieren oder den Ordner var/account-erasure prüfen.': 'The deletion ledger cannot be reached. Without it nothing is deleted. Please update CoreAI or check the var/account-erasure folder.',
+    'Die Löschliste ist beschädigt. Ohne sie wird nichts gelöscht; der Preflight zeigt, wie sie repariert wird.': 'The deletion ledger is damaged. Without it nothing is deleted; the preflight shows how to repair it.',
+    'Die zurückgekehrten Konten werden mit allen Inhalten erneut unwiderruflich gelöscht, Dateien über die Dateilöschung. Jetzt löschen?': 'The accounts that came back will be deleted again permanently with all their content, files through file erasure. Delete now?',
+    'Das erneute Löschen ist fehlgeschlagen. Bitte versuche es erneut.': 'Deleting again failed. Please try again.',
+    'Die Kontolöschung ist auf diesem Server gerade nicht möglich. Dein Konto bleibt unverändert; bitte wende dich an den Betreiber.': 'Account deletion is not possible on this server right now. Your account stays unchanged; please contact the operator.',
     'Die Dateilöschung ist noch nicht eingerichtet. Bitte zuerst CoreAI aktualisieren.': 'File erasure is not set up yet. Please update CoreAI first.',
     'Das Konto ist gelöscht. Die Dateilöschung ist vorgemerkt; fehlgeschlagene Versuche werden wiederholt.': 'The account has been deleted. File erasure is queued; failed attempts will be retried.',
     'Konto löschen': 'Delete account',
@@ -5095,6 +5107,14 @@
     }],
     [/^Bereinigt: (\d+) Konten\. Übersprungen: (\d+)\. Fehlgeschlagen: (\d+)\.$/, function (m) {
       return 'Cleaned: ' + adminCount(m[1], 'account', 'accounts') + '. Skipped: ' + m[2] + '. Failed: ' + m[3] + '.';
+    }],
+    // 0.9.9 (#453): the restore ledger report and the repeated deletion.
+    [/^Zurückgekehrte gelöschte Konten: (\d+)\.$/, 'Deleted accounts that came back: $1.'],
+    [/^Vorgemerkte Löschungen: (\d+)\. Backups des Updaters: (\d+)\.$/, 'Recorded deletions: $1. Updater backups: $2.'],
+    [/^Vorgemerkte Löschungen: (\d+)\. Die Backup-Liste des Updaters fehlt; alle Einträge bleiben erhalten\.$/,
+      'Recorded deletions: $1. The updater\'s backup list is missing; every entry is kept.'],
+    [/^Erneut gelöscht: (\d+) Konten\. Übersprungen: (\d+)\. Fehlgeschlagen: (\d+)\.$/, function (m) {
+      return 'Deleted again: ' + adminCount(m[1], 'account', 'accounts') + '. Skipped: ' + m[2] + '. Failed: ' + m[3] + '.';
     }],
     [/^Bestätigung: (.+)$/, 'Confirmation: $1'],
     [/^Fremde Cores außerhalb von CoreAI und externe Cores für (.+)\. Die Cores der TCI brauchen keine Freigabe\.$/, function (m) {

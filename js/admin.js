@@ -605,7 +605,15 @@
     return tr;
   }
 
+  var LEDGER_ERRORS = {
+    erasure_ledger_unavailable: 'Die Löschliste ist nicht erreichbar. Ohne sie wird nichts gelöscht. Bitte CoreAI aktualisieren oder den Ordner var/account-erasure prüfen.',
+    erasure_ledger_full: 'Die Löschliste ist nicht erreichbar. Ohne sie wird nichts gelöscht. Bitte CoreAI aktualisieren oder den Ordner var/account-erasure prüfen.',
+    erasure_ledger_invalid: 'Die Löschliste ist beschädigt. Ohne sie wird nichts gelöscht; der Preflight zeigt, wie sie repariert wird.'
+  };
   var DELETE_ERRORS = {
+    erasure_ledger_unavailable: LEDGER_ERRORS.erasure_ledger_unavailable,
+    erasure_ledger_full: LEDGER_ERRORS.erasure_ledger_full,
+    erasure_ledger_invalid: LEDGER_ERRORS.erasure_ledger_invalid,
     account_file_erasure_migration_required: 'Die Dateilöschung ist noch nicht eingerichtet. Bitte zuerst CoreAI aktualisieren.',
     account_busy: 'Das Konto arbeitet gerade (laufende Antwort, Browser oder Python). Kurz warten und erneut löschen.',
     protected_account: 'Dieses Konto ist geschützt und kann nicht gelöscht werden.',
@@ -1435,10 +1443,68 @@
     });
   }
 
+  // 0.9.9 (#453): deleted accounts that came back with a restored backup. Counts only; the owner deletes them again.
+  function fillErasureLedger(report, error) {
+    var state = document.getElementById('erasureLedgerState');
+    var held = document.getElementById('erasureLedgerHeld');
+    var again = document.getElementById('redeleteErasureLedger');
+    again.disabled = true;
+    held.textContent = '';
+    if (!report) {
+      state.textContent = error ? (LEDGER_ERRORS[error] || 'Die Prüfung auf zurückgekehrte Konten ist fehlgeschlagen.') : 'Noch nicht geprüft.';
+      return;
+    }
+    var back = Number(report.returned) || 0;
+    state.textContent = back === 0 ? 'Keine gelöschten Konten zurückgekehrt.' : 'Zurückgekehrte gelöschte Konten: ' + back + '.';
+    held.textContent = 'Vorgemerkte Löschungen: ' + (Number(report.held) || 0) + '. ' + (report.backups_known
+      ? 'Backups des Updaters: ' + (Number(report.backups) || 0) + '.'
+      : 'Die Backup-Liste des Updaters fehlt; alle Einträge bleiben erhalten.');
+    again.disabled = back === 0;
+  }
+
+  function checkErasureLedger() {
+    if (actorLevel !== 0) return Promise.resolve(null);
+    var button = document.getElementById('checkErasureLedger');
+    button.disabled = true;
+    return api('erasure_ledger').then(function (data) {
+      fillErasureLedger(data.report, '');
+    }).catch(function (error) {
+      fillErasureLedger(null, (error && error.message) || 'failed');
+    }).finally(function () { button.disabled = false; });
+  }
+
+  function redeleteErasureLedger() {
+    if (actorLevel !== 0) return;
+    if (!window.confirm('Die zurückgekehrten Konten werden mit allen Inhalten erneut unwiderruflich gelöscht, Dateien über die Dateilöschung. Jetzt löschen?')) return;
+    var again = document.getElementById('redeleteErasureLedger');
+    var check = document.getElementById('checkErasureLedger');
+    again.disabled = true; check.disabled = true;
+    var total = { deleted: 0, skipped: 0, failed: 0 };
+    var rounds = 0;
+    function step(after) {
+      return post('erasure_ledger_redelete', { confirm: 'delete', after: after }).then(function (data) {
+        var r = data.result || {};
+        total.deleted += Number(r.deleted) || 0; total.skipped += Number(r.skipped) || 0; total.failed += Number(r.failed) || 0;
+        rounds++;
+        if (!r.done && rounds < 1000 && /^[0-9]+$/.test(String(r.next || ''))) return step(String(r.next));
+        return null;
+      });
+    }
+    step('0').then(function () {
+      show('Erneut gelöscht: ' + total.deleted + ' Konten. Übersprungen: ' + total.skipped + '. Fehlgeschlagen: ' + total.failed + '.', total.failed > 0);
+    }).catch(function (error) {
+      show(LEDGER_ERRORS[error && error.message] || 'Das erneute Löschen ist fehlgeschlagen. Bitte versuche es erneut.', true);
+    }).finally(function () {
+      check.disabled = false;
+      checkErasureLedger();
+    });
+  }
+
   function loadAudit() {
     return api('audit', null, 'limit=200').then(function (data) {
       fillAuditRetention(data.retention);
       document.getElementById('accountOrphansCard').hidden = actorLevel !== 0;
+      document.getElementById('erasureLedgerCard').hidden = actorLevel !== 0;
       var list = document.getElementById('auditRows');
       list.innerHTML = '';
       (data.items || []).forEach(function (item) {
@@ -1498,6 +1564,8 @@
     document.getElementById('saveAuditRetention').addEventListener('click', saveAuditRetention);
     document.getElementById('checkAccountOrphans').addEventListener('click', checkAccountOrphans);
     document.getElementById('cleanAccountOrphans').addEventListener('click', cleanAccountOrphans);
+    document.getElementById('checkErasureLedger').addEventListener('click', checkErasureLedger);
+    document.getElementById('redeleteErasureLedger').addEventListener('click', redeleteErasureLedger);
     document.getElementById('auditRetentionDays').addEventListener('change', function () {
       document.getElementById('saveAuditRetention').disabled = !this.value;
     });

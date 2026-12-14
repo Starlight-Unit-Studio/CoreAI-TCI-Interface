@@ -54,6 +54,7 @@ function coreui_guest_retention_delete(PDO $pdo, int $uid, int $cutoff): array {
     $pdo->commit();
   } catch (Throwable $e) {
     if ($pdo->inTransaction()) $pdo->rollBack();
+    coreui_erasure_ledger_rollback();
     throw $e;
   }
   return coreui_account_delete_files($uid, $result);

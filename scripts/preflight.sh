@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.8: leftovers of deleted accounts reported and removed by the owner.
+# CoreAI: TCI Interface 0.9.9: restore ledger for deleted accounts and a backup age limit.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -509,6 +509,9 @@ UI_FILES=(
   scripts/account-data-map-selftest.php
   api/account_orphans.php
   scripts/account-orphans-selftest.php
+  api/account_erasure_ledger.php
+  scripts/account-erasure-ledger-selftest.php
+  scripts/lib/erasure-ledger-test-dir.php
   api/account_admin.php
   scripts/account-admin-selftest.php
   api/user_policy.php
@@ -875,7 +878,7 @@ if host_updater_syntax="$(bash -n "$PROJECT_ROOT/scripts/coreai-updater.sh" 2>&1
   if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
     host_updater_test=''
     if host_updater_test="$(bash "$PROJECT_ROOT/tests/update-runner-selftest.sh" 2>&1)"; then
-      ok 'Update service: checking, backup-first, official setup, installation progress, service restart and error cases verified.'
+      ok 'Update service: checking, backup-first, backup limit (five, at most 90 days), official setup, installation progress, service restart and error cases verified.'
     else
       fail "Update service: host updater self-test failed. Details: $(printf '%s\n' "$host_updater_test" | tail -n 12)"
     fi
@@ -1514,6 +1517,31 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     warn 'Account leftovers could not be counted. Check the database connection and the error log.'
   fi
 
+  # 0.9.9 (#453): the restore ledger outside the database. Without it no account is deleted; accounts that came
+  # back with a restored backup are counted, never named. Read only: the report creates no file.
+  ledger_status="$(compose exec -T php php -r 'require "api/db.php"; require "api/account_erasure_ledger.php";
+    try { $d = coreui_erasure_ledger_folder(); if (!is_writable($d)) throw new RuntimeException("erasure_ledger_unavailable");
+      $r = coreui_erasure_ledger_report(stu_pdo(), false, time()); echo "ok ", $r["returned"], " ", $r["held"], " ", $r["backups_known"] ? 1 : 0; }
+    catch (Throwable $e) { echo in_array($e->getMessage(), ["erasure_ledger_unavailable", "erasure_ledger_invalid"], true) ? $e->getMessage() : "failed"; }' 2>/dev/null)" \
+    || ledger_status='failed'
+  if [[ "$ledger_status" =~ ^ok\ ([0-9]+)\ ([0-9]+)\ ([01])$ ]]; then
+    ledger_returned="${BASH_REMATCH[1]}"; ledger_held="${BASH_REMATCH[2]}"; ledger_backups="${BASH_REMATCH[3]}"
+    if (( ledger_returned > 0 )); then
+      warn "Restore ledger: deleted accounts that came back with a restored backup: $ledger_returned. Delete them again in Admin Core > Audit."
+    else
+      ok "Restore ledger: ready; no deleted account has come back (recorded deletions: $ledger_held)."
+    fi
+    if [[ "$ledger_backups" != 1 ]]; then
+      warn 'Restore ledger: the update service has not written its backup list yet; every ledger entry is kept until the next update check.'
+    fi
+  elif [[ "$ledger_status" == 'erasure_ledger_unavailable' ]]; then
+    fail 'Restore ledger: var/account-erasure is missing or not writable for PHP. Account deletions are refused until the installer or update has created it.'
+  elif [[ "$ledger_status" == 'erasure_ledger_invalid' ]]; then
+    fail 'Restore ledger: var/account-erasure/ledger.json is damaged. Account deletions are refused; keep a copy, repair or remove the damaged entry, then run the preflight again.'
+  else
+    warn 'Restore ledger: the report could not be read. Check the database connection and the error log.'
+  fi
+
   if compose exec -T php php -r 'require "api/db.php"; require "api/guest_retention.php"; exit(coreui_guest_retention_ready(stu_pdo()) ? 0 : 1);' >/dev/null 2>&1; then
     ok 'Migration 069: authenticated guest activity and inactivity retention ready.'
   else
@@ -1947,6 +1975,15 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     ok 'Account leftovers: report without account numbers, owner-confirmed batches, skipped running work and batch rollback verified.'
   else
     fail "Account leftovers self-test: ${account_orphans_test:-Unknown error}"
+  fi
+
+  # 0.9.9 (#453): the restore ledger: entries with number and times only, commit and rollback, fail-closed,
+  # backup list, returned accounts and the repeated deletion (offline, temporary folder, SQLite).
+  erasure_ledger_test=''
+  if erasure_ledger_test="$(compose exec -T php php scripts/account-erasure-ledger-selftest.php 2>&1)"; then
+    ok 'Restore ledger: entries without names, commit and rollback, refused deletions without the ledger, backup list, returned accounts and repeated deletion verified.'
+  else
+    fail "Restore ledger self-test: ${erasure_ledger_test:-Unknown error}"
   fi
 
   # 0.8.98 (#457): project, chat and account deletions request the erasure of their environments in the same

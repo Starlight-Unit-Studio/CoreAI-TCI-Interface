@@ -9,6 +9,7 @@ require_once __DIR__ . '/guest_access.php';
 require_once __DIR__ . '/guest_retention.php';
 require_once __DIR__ . '/audit_retention.php';
 require_once __DIR__ . '/account_orphans.php';
+require_once __DIR__ . '/account_erasure_ledger.php';
 require_once __DIR__ . '/profile_store.php';
 require_once __DIR__ . '/model_access.php';
 require_once __DIR__ . '/account_delete.php';
@@ -380,6 +381,15 @@ if ($method === 'GET') {
     try { stu_json(['ok'=>true,'report'=>coreui_account_orphans_report($pdo,dirname(__DIR__))]); }
     catch (Throwable $e) { stu_json(['ok'=>false,'error'=>'account_orphans_unavailable'],503); }
   }
+  // 0.9.9 (#453): deleted accounts that came back with a restored backup, counts only. Read only.
+  if ($action === 'erasure_ledger') {
+    if ($actorLevel !== 0) stu_json(['ok'=>false,'error'=>'owner_only'],403);
+    try { stu_json(['ok'=>true,'report'=>coreui_erasure_ledger_report($pdo,false,time())]); }
+    catch (Throwable $e) {
+      $error=in_array($e->getMessage(),['erasure_ledger_unavailable','erasure_ledger_invalid'],true) ? $e->getMessage() : 'erasure_ledger_report_failed';
+      stu_json(['ok'=>false,'error'=>$error],503);
+    }
+  }
 
   stu_json(['ok' => false, 'error' => 'unknown_action'], 404);
 }
@@ -415,6 +425,18 @@ if ($action === 'account_orphans_clean') {
     $known=['owner_only','orphan_cleanup_confirmation_required','invalid_orphan_cursor','account_file_erasure_migration_required'];
     $error=in_array($e->getMessage(),$known,true) ? $e->getMessage() : 'orphan_cleanup_failed';
     stu_json(['ok'=>false,'error'=>$error],$error==='owner_only' ? 403 : ($error==='orphan_cleanup_failed' ? 500 : 400));
+  }
+}
+
+if ($action === 'erasure_ledger_redelete') {
+  try { stu_json(['ok'=>true,'result'=>coreui_erasure_ledger_redelete($pdo,$actorId,$actorLevel,$body['confirm'] ?? null,$body['after'] ?? null)]); }
+  catch (Throwable $e) {
+    $code=$e->getMessage();
+    if (in_array($code,['erasure_ledger_unavailable','erasure_ledger_invalid','erasure_ledger_full'],true)) stu_json(['ok'=>false,'error'=>$code],503);
+    $known=['owner_only','redelete_confirmation_required','invalid_redelete_cursor'];
+    if (!in_array($code,$known,true) && function_exists('stu__log_error')) stu__log_error(['type'=>'erasure_ledger_redelete_failed','reason'=>'batch']);
+    $error=in_array($code,$known,true) ? $code : 'redelete_failed';
+    stu_json(['ok'=>false,'error'=>$error],$error==='owner_only' ? 403 : ($error==='redelete_failed' ? 500 : 400));
   }
 }
 
@@ -607,6 +629,7 @@ if ($action === 'user_delete') {
     if ($code === 'user_not_found') stu_json(['ok' => false, 'error' => 'user_not_found'], 404);
     if ($code === 'protected_account') stu_json(['ok' => false, 'error' => 'protected_account'], 403);
     if ($code === 'account_file_erasure_migration_required') stu_json(['ok'=>false,'error'=>$code],503);
+    if (in_array($code, ['erasure_ledger_unavailable', 'erasure_ledger_invalid', 'erasure_ledger_full'], true)) stu_json(['ok'=>false,'error'=>$code],503);
     if (function_exists('stu__log_error')) stu__log_error(['type' => 'admin_user_delete_failed', 'actor' => $actorId, 'message' => $code]);
     stu_json(['ok' => false, 'error' => 'user_delete_failed'], 500);
   } catch (Throwable $e) {

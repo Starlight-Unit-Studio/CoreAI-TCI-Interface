@@ -17,6 +17,9 @@ scripts/coreai-updater.sh calls this helper for everything that is JSON:
   follow FILE                           passes the installer output through
                                         (stdin to stdout, the update log) and
                                         turns its milestones into progress
+  backups FOLDER OUT KEEP DAYS          0.9.9: keeps the newest KEEP database
+                                        backups, none older than DAYS, and
+                                        writes their start times to OUT
 
 Every file is written to a temporary file in the same directory and renamed,
 so a reader never sees half a file. Files are 0640 root:33 so the web app can
@@ -397,6 +400,76 @@ def cmd_follow(path):
     return 0
 
 
+# 0.9.9 (#453): the database backups the updater takes before an update are kept
+# for a limited time only. The newest BACKUPS_KEPT stay, none older than
+# BACKUP_MAX_DAYS; a half-written dump left by a crash goes after a day and is
+# listed until then, since it may hold part of the database.
+# backups.json lists the remaining backups as start times only (no names, sizes
+# or contents). The web app reads it to know until when a deleted account may
+# still be inside a backup (api/account_erasure_ledger.php).
+BACKUP_RE = re.compile(r'^coreai-([0-9]{8})-([0-9]{6})-v[0-9A-Za-z.+_-]*\.sql\.gz$')
+BACKUP_PART_RE = re.compile(r'^coreai-[0-9]{8}-[0-9]{6}-v[0-9A-Za-z.+_-]*\.sql\.gz\.part$')
+BACKUP_PART_MAX_AGE = 86400
+
+
+def backup_started(name, info):
+    """The start time in the file name (UTC, written by backup_database), else the file time."""
+    match = BACKUP_RE.match(name)
+    if match:
+        try:
+            stamp = datetime.strptime(match.group(1) + match.group(2), '%Y%m%d%H%M%S')
+            return int(stamp.replace(tzinfo=timezone.utc).timestamp())
+        except ValueError:
+            pass
+    return int(info.st_mtime)
+
+
+def cmd_backups(folder, out, keep, max_days, now_ts=None):
+    """Prunes the built-in backups and writes their start times; prints the number removed."""
+    if not keep.isdigit() or not max_days.isdigit() or int(keep) < 1 or int(max_days) < 1:
+        raise SystemExit('invalid backup limits')
+    keep, max_age = int(keep), int(max_days) * 86400
+    current = int(time.time()) if now_ts is None else now_ts
+    if os.path.islink(folder) or not os.path.isdir(folder):
+        raise SystemExit('backup folder missing')
+    found, partial, removed, failed = [], [], 0, 0
+    with os.scandir(folder) as entries:
+        for entry in entries:
+            if not entry.name.startswith('coreai-'):
+                continue
+            info = entry.stat(follow_symlinks=False)
+            if not stat.S_ISREG(info.st_mode):
+                continue
+            if BACKUP_PART_RE.match(entry.name):
+                if current - int(info.st_mtime) > BACKUP_PART_MAX_AGE:
+                    try:
+                        os.unlink(entry.path)
+                        continue
+                    except OSError:
+                        failed += 1
+                # A half-written dump may still hold what it read: listed while it exists.
+                partial.append(backup_started(entry.name[:-len('.part')], info))
+                continue
+            if entry.name.endswith('.sql.gz'):
+                found.append((backup_started(entry.name, info), entry.path))
+    found.sort(reverse=True)
+    kept = []
+    for position, (started, path) in enumerate(found):
+        if position < keep and current - started <= max_age:
+            kept.append(started)
+            continue
+        try:
+            os.unlink(path)
+            removed += 1
+        except OSError:
+            failed += 1
+            kept.append(started)
+    write_json(out, {'version': 1, 'backups': sorted(kept + partial), 'updated_at': current,
+                     'keep': keep, 'max_days': max_age // 86400})
+    print(removed)
+    return 1 if failed else 0
+
+
 def main(argv):
     if len(argv) < 2:
         raise SystemExit(__doc__)
@@ -423,6 +496,8 @@ def main(argv):
         return cmd_auto_queue(*argv[2:])
     if command == 'follow' and len(argv) == 3:
         return cmd_follow(argv[2])
+    if command == 'backups' and len(argv) == 6:
+        return cmd_backups(*argv[2:])
     raise SystemExit(__doc__)
 
 

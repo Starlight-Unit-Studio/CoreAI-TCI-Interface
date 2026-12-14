@@ -265,6 +265,7 @@ prepare_permissions() {
     "$PROJECT_ROOT/var/php_sessions" \
     "$PROJECT_ROOT/var/update-request" \
     "$PROJECT_ROOT/var/voice_cache" \
+    "$PROJECT_ROOT/var/account-erasure" \
     "$PROJECT_ROOT/var/content-origin" \
     "$PROJECT_ROOT/var/voice-models" \
     "$PROJECT_ROOT/var/image-models" \

@@ -40,15 +40,17 @@ ensure_private_storage_dirs() {
   local voice_models_dir="$PROJECT_ROOT/var/voice-models"
   # 0.6.39: FLUX.2-klein's weights (image service, uid 33).
   local image_models_dir="$PROJECT_ROOT/var/image-models"
+  # 0.9.9 (#453): the restore ledger of deleted accounts (PHP, uid 33).
+  local ledger_dir="$PROJECT_ROOT/var/account-erasure"
   if (( EUID == 0 )); then
     install -d -m 0770 -o 33 -g 33 "$profile_dir" "$knowledge_dir" "$python_dir" "$session_dir" "$request_dir" \
-      "$voice_cache_dir" "$voice_models_dir" "$image_models_dir"
+      "$voice_cache_dir" "$voice_models_dir" "$image_models_dir" "$ledger_dir"
     return
   fi
   mkdir -p "$profile_dir" "$knowledge_dir" "$python_dir" "$session_dir" "$request_dir" "$voice_cache_dir" "$voice_models_dir" \
-    "$image_models_dir"
+    "$image_models_dir" "$ledger_dir"
   chmod 0770 "$profile_dir" "$knowledge_dir" "$python_dir" "$session_dir" "$request_dir" "$voice_cache_dir" "$voice_models_dir" \
-    "$image_models_dir" 2>/dev/null || true
+    "$image_models_dir" "$ledger_dir" 2>/dev/null || true
 }
 
 remove_private_studio_lore_files() {

@@ -2,6 +2,8 @@
 declare(strict_types=1);
 if (PHP_SAPI !== 'cli') exit(1);
 $root = dirname(__DIR__);
+// 0.9.9 (#453): the restore ledger of this test lives in a temporary folder.
+require_once $root . '/scripts/lib/erasure-ledger-test-dir.php';
 require_once $root.'/api/helpers.php';
 require_once $root.'/api/account_delete.php';
 function file_erasure_test(bool $ok, string $why): void {
@@ -31,7 +33,7 @@ $d = new class extends PDO {
     parent::__construct('sqlite::memory:',null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
     $this->sqliteCreateFunction('NOW',static fn(): string=>'2026-12-11 00:00:00');
     $this->exec('PRAGMA foreign_keys=ON');
-    $this->exec('CREATE TABLE stu_users (id INTEGER PRIMARY KEY,username TEXT,permission_level INTEGER,root_entity_granted_by_user_id INTEGER)');
+    $this->exec("CREATE TABLE stu_users (id INTEGER PRIMARY KEY,username TEXT,permission_level INTEGER,root_entity_granted_by_user_id INTEGER,created_at TEXT DEFAULT '2026-01-01 00:00:00')");
     $this->exec('CREATE TABLE stu_console_sessions (id TEXT,user_id INTEGER,archived_at TEXT)');
     $this->exec('CREATE TABLE stu_console_media (user_id INTEGER,rel_path TEXT)');
     $this->exec('CREATE TABLE stu_chat_media (uploader_user_id INTEGER,filename TEXT)');
@@ -55,6 +57,7 @@ file_erasure_test(str_contains($json,'mine.pdf') && str_contains($json,'legacy-m
   && !str_contains($json,'other') && !str_contains($json,'private-account-name'),'only own internal references, legacy uploads included, no account name');
 file_erasure_test((int)$d->query('SELECT COUNT(*) FROM stu_users WHERE id=42')->fetchColumn()===0,'account gone in the same transaction');
 $d->rollBack();
+coreui_erasure_ledger_rollback();
 file_erasure_test((int)$d->query('SELECT COUNT(*) FROM stu_users WHERE id=42')->fetchColumn()===1
   && (int)$d->query('SELECT COUNT(*) FROM stu_account_file_erasures')->fetchColumn()===0,'rollback restores account and removes intent');
 $d->exec("CREATE TRIGGER refuse_erasure BEFORE INSERT ON stu_account_file_erasures BEGIN SELECT RAISE(ABORT,'fixture queue failure'); END");
