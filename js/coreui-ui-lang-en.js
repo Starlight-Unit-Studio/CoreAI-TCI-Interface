@@ -44,7 +44,6 @@
     'Ältere Versionen haben beim Löschen eines Kontos nicht alles entfernt. Die Prüfung zählt nur und zeigt keine Kontonummern, Namen oder Inhalte.': 'Older versions did not remove everything when an account was deleted. The check only counts and shows no account numbers, names or contents.',
     'Noch nicht geprüft.': 'Not checked yet.',
     'Die Bereinigung entfernt diese Reste wie eine Kontolöschung; Dateien gehen über die Dateilöschung. Konten mit laufenden Aufgaben werden übersprungen. Backups bleiben davon unberührt.': 'The cleanup removes these leftovers like an account deletion; files go through file erasure. Accounts with running tasks are skipped. Backups are unaffected.',
-    'PRÜFEN': 'CHECK',
     'RESTE ENTFERNEN': 'REMOVE LEFTOVERS',
     'Keine Reste gelöschter Konten gefunden.': 'No leftovers of deleted accounts found.',
     'Die Prüfung auf Reste gelöschter Konten ist fehlgeschlagen.': 'The check for leftovers of deleted accounts failed.',

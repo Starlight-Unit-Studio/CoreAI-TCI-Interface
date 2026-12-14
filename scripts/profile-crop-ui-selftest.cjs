@@ -23,7 +23,9 @@ const settings = fs.readFileSync(path.join(root,'js/settings.js'),'utf8');
 const backend = fs.readFileSync(path.join(root,'api/profile_store.php'),'utf8');
 const endpoint = fs.readFileSync(path.join(root,'api/profile.php'),'utf8');
 const media = fs.readFileSync(path.join(root,'api/profile_media.php'),'utf8');
+// Since 0.9.3 the account deletion hands its files to the file erasure, which adds the private originals.
 const deleteApi = fs.readFileSync(path.join(root,'api/account_delete.php'),'utf8');
+const erasureApi = fs.readFileSync(path.join(root,'api/account_file_erasure.php'),'utf8');
 const exportApi = fs.readFileSync(path.join(root,'api/account_export.php'),'utf8') + fs.readFileSync(path.join(root,'api/account_export_store.php'),'utf8');
 for (const id of ['profileCropDialog','profileCropCanvas','profileCropBox','profileCropApply',
   'profileCropCancel','profileCropReset','editUserAvatar','editAssistantAvatar']) {
@@ -38,7 +40,9 @@ assert(backend.includes("coreui_profile_source_path") && backend.includes("coreu
   && backend.includes("coreui_profile_crop_pixels"),'Private sources, cleanup and server crop exist');
 assert(endpoint.includes("if ($action === 'avatar_crop')") && media.includes("$variant === 'source'"),
   'Authenticated route for editing own original exists');
-assert(deleteApi.includes("$uuid . '.source.jpg'") && exportApi.includes("source_data_base64"),
+assert(deleteApi.includes("'profile_files' =>") && deleteApi.includes('coreui_account_file_erasure_request')
+  && /foreach \(\['\.source\.jpg','\.source\.png','\.crop\.json'\] as \$suffix\) \$add\('profile',\$uuid\.\$suffix\)/.test(erasureApi)
+  && exportApi.includes("source_data_base64"),
   'Account export and delete include source originals');
 assert(!backend.includes('INSERT INTO ember_memories'),'Changing photo must never write long-term memory');
 
