@@ -97,6 +97,8 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     "scripts/env-erasure-worker-selftest.py",
     # 0.9.0 (#453): the data map, the complete copy and the complete deletion of an account.
     "scripts/account-data-map-selftest.php",
+    # 0.9.8 (#453): leftovers of deleted accounts, report and owner-confirmed clean-up.
+    "scripts/account-orphans-selftest.php",
     "scripts/account-lifecycle-selftest.php",
     "scripts/account-file-erasure-selftest.php",
     "scripts/audit-retention-selftest.php",
@@ -108,6 +110,7 @@ CI_ERASURE_TESTS = ("php scripts/env-erasure-selftest.php", "python3 scripts/env
 CI_PRIVACY_TESTS = ("php scripts/legal-notice-selftest.php", "python3 scripts/legal-notice-http-selftest.py",
     "COREUI_SELFTEST_DB=0 php scripts/audit-retention-selftest.php",
     "COREUI_SELFTEST_DB=0 php scripts/account-data-map-selftest.php",
+    "COREUI_SELFTEST_DB=0 php scripts/account-orphans-selftest.php",
     "COREUI_SELFTEST_DB=0 php scripts/account-file-erasure-selftest.php",
     "python3 scripts/account-file-erasure-worker-selftest.py")
 CI_RELEASE_TESTS = ("python3 scripts/release-verification-selftest.py",)

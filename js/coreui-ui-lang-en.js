@@ -39,6 +39,17 @@
     'Diese Frist entfernt auch bereits vorhandene ältere Admin-Einträge unwiderruflich. Frist anwenden?': 'This period also permanently removes existing older administration records. Apply retention?',
     'Aufbewahrungsfrist gespeichert. Backups bleiben davon unberührt.': 'Retention period saved. Backups are unaffected.',
     'Die Aufbewahrungsfrist konnte nicht gespeichert werden.': 'The retention period could not be saved.',
+    // 0.9.8 (#453): leftovers of deleted accounts (Admin Core > Audit).
+    'Reste gelöschter Konten': 'Leftovers of deleted accounts',
+    'Ältere Versionen haben beim Löschen eines Kontos nicht alles entfernt. Die Prüfung zählt nur und zeigt keine Kontonummern, Namen oder Inhalte.': 'Older versions did not remove everything when an account was deleted. The check only counts and shows no account numbers, names or contents.',
+    'Noch nicht geprüft.': 'Not checked yet.',
+    'Die Bereinigung entfernt diese Reste wie eine Kontolöschung; Dateien gehen über die Dateilöschung. Konten mit laufenden Aufgaben werden übersprungen. Backups bleiben davon unberührt.': 'The cleanup removes these leftovers like an account deletion; files go through file erasure. Accounts with running tasks are skipped. Backups are unaffected.',
+    'PRÜFEN': 'CHECK',
+    'RESTE ENTFERNEN': 'REMOVE LEFTOVERS',
+    'Keine Reste gelöschter Konten gefunden.': 'No leftovers of deleted accounts found.',
+    'Die Prüfung auf Reste gelöschter Konten ist fehlgeschlagen.': 'The check for leftovers of deleted accounts failed.',
+    'Die gefundenen Reste gelöschter Konten werden unwiderruflich entfernt, Dateien über die Dateilöschung. Jetzt bereinigen?': 'The leftovers of deleted accounts that were found will be removed permanently, files through file erasure. Clean up now?',
+    'Die Bereinigung ist fehlgeschlagen. Bitte versuche es erneut.': 'The cleanup failed. Please try again.',
     'Die Dateilöschung ist noch nicht eingerichtet. Bitte zuerst CoreAI aktualisieren.': 'File erasure is not set up yet. Please update CoreAI first.',
     'Das Konto ist gelöscht. Die Dateilöschung ist vorgemerkt; fehlgeschlagene Versuche werden wiederholt.': 'The account has been deleted. File erasure is queued; failed attempts will be retried.',
     'Konto löschen': 'Delete account',
@@ -5077,6 +5088,15 @@
         + adminCount(m[4], 'file', 'files') + '.';
     }],
     [/^Konto (.+) endgültig löschen\?$/, 'Delete the account $1 for good?'],
+    // 0.9.8 (#453): the leftover report and the cleanup result.
+    [/^Reste von (\d+) gelöschten Konten: (\d+) Datenbankzeilen in (\d+) Tabellen, (\d+) Protokolleinträge mit Namen, (\d+) Ordner\.$/, function (m) {
+      return 'Leftovers of ' + adminCount(m[1], 'deleted account', 'deleted accounts') + ': ' + adminCount(m[2], 'database row', 'database rows')
+        + ' in ' + adminCount(m[3], 'table', 'tables') + ', ' + adminCount(m[4], 'audit record with names', 'audit records with names') + ', '
+        + adminCount(m[5], 'folder', 'folders') + '.';
+    }],
+    [/^Bereinigt: (\d+) Konten\. Übersprungen: (\d+)\. Fehlgeschlagen: (\d+)\.$/, function (m) {
+      return 'Cleaned: ' + adminCount(m[1], 'account', 'accounts') + '. Skipped: ' + m[2] + '. Failed: ' + m[3] + '.';
+    }],
     [/^Bestätigung: (.+)$/, 'Confirmation: $1'],
     [/^Fremde Cores außerhalb von CoreAI und externe Cores für (.+)\. Die Cores der TCI brauchen keine Freigabe\.$/, function (m) {
       var who = /^Konto \d+$/.test(m[1]) ? 'account ' + m[1].slice(6) : m[1];

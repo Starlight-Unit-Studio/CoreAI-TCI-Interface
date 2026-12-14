@@ -31,7 +31,9 @@ $request = $body($projectStore, 'coreui_env_erasure_request');
 $projectDelete = $body($projectStore, 'coreui_project_delete');
 $sessionDelete = $body($sessionStore, 'coreui_console_session_delete_tx');
 $accountTx = $body($accountDelete, 'coreui_account_delete_tx');
-erasure_test($request !== '' && $projectDelete !== '' && $sessionDelete !== '' && $accountTx !== '', 'all deletion functions found');
+// 0.9.8 (#453): the contents of an account are removed by their own function, shared with the leftover clean-up.
+$accountContents = $body($accountDelete, 'coreui_account_delete_contents_tx');
+erasure_test($request !== '' && $projectDelete !== '' && $sessionDelete !== '' && $accountTx !== '' && $accountContents !== '', 'all deletion functions found');
 foreach (['request' => $request, 'project delete' => $projectDelete] as $name => $code) {
   erasure_test(preg_match('~\b(unlink|rmdir|exec|shell_exec|system|passthru|proc_open|popen|file_put_contents)\s*\(|docker|ember-env~i', $code) !== 1,
     "{$name}: no filesystem or docker side effects in PHP");
@@ -47,12 +49,19 @@ erasure_test(str_contains($sessionDelete, "if (!\$pdo->inTransaction()) throw ne
   && str_contains($sessionDelete, "coreui_env_erasure_request(\$pdo, \$stWorkspace->fetchAll(PDO::FETCH_COLUMN) ?: [], 'chat');")
   && strpos($sessionDelete, "throw new RuntimeException('session_busy')") < strpos($sessionDelete, 'coreui_env_erasure_request('),
   'chat: the hidden workspace is requested inside the deleting transaction, after the busy check, before the deletion');
-erasure_test(strpos($accountTx, "throw new RuntimeException('account_busy')") < strpos($accountTx, 'coreui_env_erasure_request(')
-  && strpos($accountTx, 'coreui_env_erasure_request(') < strpos($accountTx, 'DELETE FROM stu_users WHERE id = ? AND permission_level <> 0')
-  && str_contains($accountTx, "'SELECT id FROM stu_console_projects WHERE user_id = ?'")
-  && str_contains($accountTx, "'SELECT project_id FROM stu_console_project_envs WHERE user_id = ?'")
-  && str_contains($accountTx, "), 'account');"), 'account: every workspace and environment of the account, after the busy check, before the deletion');
-erasure_test(preg_match('~\b(unlink|rmdir|docker)\b~', substr($accountTx, strpos($accountTx, 'coreui_env_erasure_request('), 400)) !== 1,
+$busyAt = strpos($accountTx, "if (coreui_account_delete_busy(\$pdo, \$uid)) throw new RuntimeException('account_busy');");
+$contentsAt = strpos($accountTx, '$parts = coreui_account_delete_contents_tx($pdo, $uid);');
+$userAt = strpos($accountTx, 'DELETE FROM stu_users WHERE id = ? AND permission_level <> 0');
+$requestAt = strpos($accountContents, 'coreui_env_erasure_request(');
+erasure_test($busyAt !== false && $contentsAt !== false && $userAt !== false && $busyAt < $contentsAt && $contentsAt < $userAt
+  && substr_count($accountTx, 'coreui_account_delete_contents_tx(') === 1,
+  'account: the busy check, then the contents, then the account row');
+erasure_test($requestAt !== false && $requestAt < strpos($accountContents, '$counts = [')
+  && str_contains($accountContents, "if (!\$pdo->inTransaction()) throw new LogicException('delete_transaction_required');")
+  && str_contains($accountContents, "'SELECT id FROM stu_console_projects WHERE user_id = ?'")
+  && str_contains($accountContents, "'SELECT project_id FROM stu_console_project_envs WHERE user_id = ?'")
+  && str_contains($accountContents, "), 'account');"), 'account: every workspace and environment of the account, first in the contents, inside the transaction');
+erasure_test(preg_match('~\b(unlink|rmdir|docker)\b~', $accountContents) !== 1 && preg_match('~\b(unlink|rmdir|docker)\b~', $accountTx) !== 1,
   'account: the erasure itself is left to the worker');
 $migration = $read('database/migrations/067_env_erasures.sql');
 $migrationSql = implode("\n", array_filter(explode("\n", $migration), static fn(string $l): bool => !str_starts_with(ltrim($l), '--')));

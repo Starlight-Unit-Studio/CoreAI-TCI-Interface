@@ -11,6 +11,9 @@ declare(strict_types=1);
 // transaction that is rolled back. The copy holds every own section and nothing of the other
 // account or any secret; after the deletion no row points at the account, the other account is
 // untouched, and the administration log keeps its entries without names.
+// 0.9.8 (#453): the same account deleted the way versions before 0.9.0 did (only the account row and
+// what its foreign keys take along) leaves rows the leftover report finds; the owner's clean-up
+// (api/account_orphans.php) then leaves exactly what the account deletion leaves.
 if (PHP_SAPI !== 'cli') exit(1);
 $root = dirname(__DIR__);
 require_once $root . '/api/config.php';
@@ -18,6 +21,7 @@ require_once $root . '/api/helpers.php';
 require_once $root . '/api/account_data_map.php';
 require_once $root . '/api/account_export_store.php';
 require_once $root . '/api/account_delete.php';
+require_once $root . '/api/account_orphans.php';
 
 function map_test(bool $ok, string $why): void {
   if (!$ok) { fwrite(STDERR, "Account data map FAIL: {$why}\n"); exit(1); }
@@ -492,49 +496,87 @@ try {
   foreach ($others as $table => $rows) {
     foreach ($rows as $i => [$where, $params]) $others[$table][$i][2] = $count($table, $where, $params);
   }
-  $result = coreui_account_delete_tx($pdo, $uid);
-  map_test($result['sessions_deleted'] === 1, 'one chat deleted: ' . json_encode($result['sessions_deleted']));
-  foreach ($mine as $table => $rows) {
-    foreach ($rows as [$where, $params]) map_test($count($table, $where, $params) === 0, "{$table}: a row of the account stays ({$where})");
-  }
-  foreach ($map as $table => $entry) {
-    if ($table === 'stu_admin_audit') continue;
-    if ($table === 'stu_account_file_erasures') {
-      map_test($count($table,'subject_id = ?',[$uid])===2,'prior and new durable erasure intents outlive the deleted account');
-      $queued=$pdo->prepare('SELECT manifest_json FROM stu_account_file_erasures WHERE subject_id=? AND id=?');
-      $queued->execute([$uid,$result['file_erasure_id']]);$manifest=json_decode((string)$queued->fetchColumn(),true);
-      map_test(($manifest['version'] ?? null)===1 && is_array($manifest['entries'] ?? null),'minimal versioned file intent retained');
-      foreach ($manifest['entries'] as $entry) map_test(array_keys($entry)===['space','path'],'intent contains storage references only');
-      continue;
+  // What is left after a deletion: the same for the account deletion and for the clean-up of leftovers.
+  $verifyDeleted = static function (array $result, string $how) use ($pdo, $map, $mine, $others, $count, $uid, $other, $s, $M,
+      $muteBy, $alliance, $otherJob, $otherPy, $otherSkill, $alone, $shared, $auditByBoss, $auditSelf): void {
+    map_test($result['sessions_deleted'] === 1, "{$how}: one chat deleted: " . json_encode($result['sessions_deleted']));
+    foreach ($mine as $table => $rows) {
+      foreach ($rows as [$where, $params]) map_test($count($table, $where, $params) === 0, "{$table}: a row of the account stays ({$where})");
     }
-    foreach ($entry['link'] as $col) {
-      $value = in_array($col, ['character_id', 'created_by_character_id'], true) ? "c_{$s}" : $uid;
-      map_test($count($table, "{$col} = ?", [$value]) === 0, "{$table}.{$col} still points at the deleted account");
+    foreach ($map as $table => $entry) {
+      if ($table === 'stu_admin_audit') continue;
+      if ($table === 'stu_account_file_erasures') {
+        map_test($count($table,'subject_id = ?',[$uid])===2,'prior and new durable erasure intents outlive the deleted account');
+        $queued=$pdo->prepare('SELECT manifest_json FROM stu_account_file_erasures WHERE subject_id=? AND id=?');
+        $queued->execute([$uid,$result['file_erasure_id']]);$manifest=json_decode((string)$queued->fetchColumn(),true);
+        map_test(($manifest['version'] ?? null)===1 && is_array($manifest['entries'] ?? null),'minimal versioned file intent retained');
+        foreach ($manifest['entries'] as $entry) map_test(array_keys($entry)===['space','path'],'intent contains storage references only');
+        continue;
+      }
+      foreach ($entry['link'] as $col) {
+        $value = in_array($col, ['character_id', 'created_by_character_id'], true) ? "c_{$s}" : $uid;
+        map_test($count($table, "{$col} = ?", [$value]) === 0, "{$table}.{$col} still points at the deleted account");
+      }
     }
-  }
-  foreach ($others as $table => $rows) {
-    foreach ($rows as [$where, $params, $before]) {
-      map_test($before > 0 && $count($table, $where, $params) === $before, "{$table}: a row of the other account changed ({$where})");
+    foreach ($others as $table => $rows) {
+      foreach ($rows as [$where, $params, $before]) {
+        map_test($before > 0 && $count($table, $where, $params) === $before, "{$table}: a row of the other account changed ({$where})");
+      }
     }
+    map_test($count('stu_chat_mutes', "id = ? AND muted_by_user_id = 0 AND muted_by_character_id = ''", [$muteBy]) === 1
+      && $count('stu_alliances', "id = ? AND created_by_user_id = 0 AND created_by_character_id = ''", [$alliance]) === 1
+      && $count('stu_ember_browse_jobs', 'id = ? AND trigger_user_id IS NULL', [$otherJob]) === 1
+      && $count('stu_ember_py_jobs', 'id = ? AND trigger_user_id IS NULL', [$otherPy]) === 1
+      && $count('stu_skill_revisions', 'skill_id = ? AND rev = 2 AND user_id IS NULL', [$otherSkill]) === 1
+      && $count('stu_users', 'id = ? AND root_entity_granted_by_user_id IS NULL', [$other]) === 1
+      && $count('stu_user_policies', 'user_id = ? AND updated_by IS NULL', [$other]) === 1
+      && $count('stu_user_model_access', 'user_id = ? AND granted_by IS NULL', [$other]) === 1
+      && $count('stu_profile_photos', 'user_id = ? AND reviewed_by_user_id IS NULL', [$other]) === 1,
+      'rows of others keep everything but the link to the deleted account');
+    map_test($count('stu_mail_threads', 'id = ?', [$alone]) === 0 && $count('stu_mail_threads', 'id = ?', [$shared]) === 1, 'mail threads: the empty one goes');
+    $st = $pdo->prepare('SELECT id, detail_json FROM stu_admin_audit WHERE id IN (?, ?) ORDER BY id');
+    $st->execute([$auditByBoss, $auditSelf]);
+    $kept = $st->fetchAll(PDO::FETCH_KEY_PAIR);
+    map_test(count($kept) === 2 && $kept[$auditByBoss] === '{"new_level":4}' && $kept[$auditSelf] === '{"session_id":5}',
+      'the log keeps its entries about the account without names: ' . json_encode($kept));
+    map_test($count('stu_admin_audit', 'detail_json LIKE ? OR detail_json LIKE ?', ["%mine-{$s}%", "%{$M}%"]) === 0, 'no name of the account left in the log');
+    map_test((int)$pdo->query('SELECT @@in_transaction')->fetchColumn() === 1, 'still inside the transaction (no implicit commit)');
+  };
+  $pdo->exec('SAVEPOINT map_before_delete');
+  $verifyDeleted(coreui_account_delete_tx($pdo, $uid), 'account deletion');
+
+  // 9. 0.9.8 (#453): the same account, deleted the way versions before 0.9.0 did: only the account row and what
+  // its foreign keys take along. The leftovers are found, numbers only, and the clean-up removes them.
+  $pdo->exec('ROLLBACK TO SAVEPOINT map_before_delete');
+  map_test($count('stu_users', 'id = ?', [$uid]) === 1 && $count('stu_chat_messages', 'user_id = ?', [$uid]) > 0, 'back to the account before its deletion');
+  $exists = '';
+  try { coreui_account_orphan_clean_tx($pdo, $uid); } catch (RuntimeException $e) { $exists = $e->getMessage(); }
+  map_test($exists === 'account_exists' && $count('stu_chat_messages', 'user_id = ?', [$uid]) > 0, 'an existing account is never cleaned up as a leftover');
+  $before = coreui_account_orphans_report($pdo, $root);
+  $pdo->prepare('DELETE FROM stu_users WHERE id = ?')->execute([$uid]);
+  $found = [];
+  foreach (coreui_account_orphan_scan_columns($pdo) as [$table, $column]) {
+    $ids = coreui_account_orphan_column_ids($pdo, $table, $column, $uid - 1, 1);
+    if (($ids[$uid] ?? 0) > 0) $found[] = "{$table}.{$column}";
   }
-  map_test($count('stu_chat_mutes', "id = ? AND muted_by_user_id = 0 AND muted_by_character_id = ''", [$muteBy]) === 1
-    && $count('stu_alliances', "id = ? AND created_by_user_id = 0 AND created_by_character_id = ''", [$alliance]) === 1
-    && $count('stu_ember_browse_jobs', 'id = ? AND trigger_user_id IS NULL', [$otherJob]) === 1
-    && $count('stu_ember_py_jobs', 'id = ? AND trigger_user_id IS NULL', [$otherPy]) === 1
-    && $count('stu_skill_revisions', 'skill_id = ? AND rev = 2 AND user_id IS NULL', [$otherSkill]) === 1
-    && $count('stu_users', 'id = ? AND root_entity_granted_by_user_id IS NULL', [$other]) === 1
-    && $count('stu_user_policies', 'user_id = ? AND updated_by IS NULL', [$other]) === 1
-    && $count('stu_user_model_access', 'user_id = ? AND granted_by IS NULL', [$other]) === 1
-    && $count('stu_profile_photos', 'user_id = ? AND reviewed_by_user_id IS NULL', [$other]) === 1,
-    'rows of others keep everything but the link to the deleted account');
-  map_test($count('stu_mail_threads', 'id = ?', [$alone]) === 0 && $count('stu_mail_threads', 'id = ?', [$shared]) === 1, 'mail threads: the empty one goes');
-  $st = $pdo->prepare('SELECT id, detail_json FROM stu_admin_audit WHERE id IN (?, ?) ORDER BY id');
-  $st->execute([$auditByBoss, $auditSelf]);
-  $kept = $st->fetchAll(PDO::FETCH_KEY_PAIR);
-  map_test(count($kept) === 2 && $kept[$auditByBoss] === '{"new_level":4}' && $kept[$auditSelf] === '{"session_id":5}',
-    'the log keeps its entries about the account without names: ' . json_encode($kept));
-  map_test($count('stu_admin_audit', 'detail_json LIKE ? OR detail_json LIKE ?', ["%mine-{$s}%", "%{$M}%"]) === 0, 'no name of the account left in the log');
-  map_test((int)$pdo->query('SELECT @@in_transaction')->fetchColumn() === 1, 'still inside the transaction (no implicit commit)');
+  foreach (['stu_console_sessions.user_id', 'stu_chat_messages.user_id', 'stu_console_media.user_id', 'ember_memories.user_id', 'stu_kv.user_id',
+      'stu_ember_browse_jobs.recipient_uid', 'stu_ember_py_jobs.recipient_uid', 'stu_characters.user_id', 'stu_deep_research_runs.user_id',
+      'stu_users.root_entity_granted_by_user_id', 'stu_user_policies.updated_by', 'stu_mail_participants.user_id', 'stu_alliances.created_by_user_id'] as $want) {
+    map_test(in_array($want, $found, true), "the leftover scan misses {$want}: " . implode(', ', $found));
+  }
+  $scanned = array_map(static fn(array $c): string => $c[0] . '.' . $c[1], coreui_account_orphan_scan_columns($pdo));
+  map_test(!in_array('stu_usernames.user_id', $scanned, true) && !in_array('stu_console_projects.user_id', $scanned, true)
+    && in_array('stu_chat_messages.user_id', $scanned, true) && count($scanned) < count(coreui_account_orphan_columns()),
+    'columns with a foreign key are not scanned: ' . implode(', ', $scanned));
+  map_test(isset(coreui_account_orphan_audit_ids($pdo, $uid - 1)[$uid]), 'the log entry with names about the missing account is found');
+  map_test(in_array($uid, coreui_account_orphan_next_ids($pdo, $root, $uid - 1, 1), true), 'the missing account is next above the cursor');
+  $after = coreui_account_orphans_report($pdo, $root);
+  map_test($after['accounts'] === $before['accounts'] + 1 && $after['rows'] > $before['rows'] && $after['audit_entries'] > $before['audit_entries']
+    && !str_contains((string)json_encode($after), (string)$uid) && !str_contains((string)json_encode($after), $s),
+    'the report counts the leftovers without naming them: ' . json_encode([$before, $after]));
+  $verifyDeleted(coreui_account_orphan_clean_tx($pdo, $uid), 'leftover clean-up');
+  map_test(coreui_account_orphan_column_ids($pdo, 'stu_chat_messages', 'user_id', $uid - 1, 1) === []
+    && !isset(coreui_account_orphan_audit_ids($pdo, $uid - 1)[$uid]), 'nothing of the account is found afterwards');
 } finally {
   if ($pdo->inTransaction()) $pdo->rollBack();
 }
@@ -543,4 +585,5 @@ $gone->execute([$uid]);
 map_test((int)$gone->fetchColumn() === 0, 'no test account stays behind');
 
 echo "CoreAI account data map: " . count($map) . " tables; a full account copied (every section, nothing of others, no secrets) and deleted "
-  . "(account data removed, minimal erasure intents retained, others untouched, the log without names) on the database (rolled back) OK\n";
+  . "(account data removed, minimal erasure intents retained, others untouched, the log without names); leftovers of an incomplete deletion "
+  . "counted without account numbers and cleaned up to the same result, on the database (rolled back) OK\n";
