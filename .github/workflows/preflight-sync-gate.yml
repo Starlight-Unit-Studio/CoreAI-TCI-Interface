@@ -277,6 +277,7 @@ jobs:
           COREUI_SELFTEST_DB=0 php scripts/account-data-map-selftest.php
           COREUI_SELFTEST_DB=0 php scripts/account-orphans-selftest.php
           COREUI_SELFTEST_DB=0 php scripts/account-erasure-ledger-selftest.php
+          node scripts/device-storage-selftest.cjs
   operations-browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

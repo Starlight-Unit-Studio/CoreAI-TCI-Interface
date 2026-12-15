@@ -289,6 +289,8 @@ UI_FILES=(
   scripts/project-ui-selftest.cjs
   database/migrations/055_project_descriptions.sql
   scripts/api-allowlist-selftest.cjs
+  scripts/device-storage-selftest.cjs
+  docs/DEVICE_STORAGE.md
   database/migrations/045_project_files_mara.sql
   api/project_file_tools.php
   scripts/project-file-tools-selftest.php
@@ -2726,6 +2728,12 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
       ok 'API allowlist: all UI endpoints allowed in both Nginx templates.'
     else
       fail 'API allowlist: the UI calls an endpoint blocked by Nginx.'
+    fi
+    # 0.9.10 (#452): every cookie and browser storage entry of the interface matches docs/DEVICE_STORAGE.md.
+    if node "$PROJECT_ROOT/scripts/device-storage-selftest.cjs" >/dev/null 2>&1; then
+      ok 'Device storage: cookies and browser storage match docs/DEVICE_STORAGE.md; deleting the own account clears it from the browser.'
+    else
+      fail 'Device storage: the source and docs/DEVICE_STORAGE.md disagree (an unlisted cookie or storage key, or a stale row).'
     fi
     if node "$PROJECT_ROOT/scripts/tci-chat-message-selftest.cjs" >/dev/null 2>&1; then
       ok 'TCI CORE: chat heading, full-width replies and image completion ordering verified.'

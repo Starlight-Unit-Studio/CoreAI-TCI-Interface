@@ -54,7 +54,7 @@ What the source does is listed here so the notice can describe it; verify it on 
 
 ## Terminal-device access
 
-Inventory cookies, local/session storage, PWA/service-worker storage and browser/session persistence. Explain each purpose and duration, and evaluate whether each operation is strictly necessary to provide the service expressly requested under section 25(2) TDDDG; otherwise obtain any required prior consent under section 25(1). A privacy notice is not itself consent. Do not introduce tracking or a blanket consent banner merely because the software is free.
+Inventory cookies, local/session storage, PWA/service-worker storage and browser/session persistence. Explain each purpose and duration, and evaluate whether each operation is strictly necessary to provide the service expressly requested under section 25(2) TDDDG; otherwise obtain any required prior consent under section 25(1). A privacy notice is not itself consent. Do not introduce tracking or a blanket consent banner merely because the software is free. [DEVICE_STORAGE.md](DEVICE_STORAGE.md) lists what the CoreAI source stores on a visitor's device (two cookies, local storage keys, the microphone recordings in IndexedDB, the service worker and the push subscription), when each is set, what it holds and how long it stays; a self-test keeps it in step with the source. Add what your own proxy, scripts or other services store.
 
 ## Rights and operational duties
 
