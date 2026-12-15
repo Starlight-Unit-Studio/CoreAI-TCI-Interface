@@ -160,7 +160,18 @@ $migration = $read('database/migrations/023_voice_settings.sql');
 voice_test(str_contains($migration, 'CREATE TABLE IF NOT EXISTS stu_user_voice_settings') && str_contains($migration, 'auto_read TINYINT(1) NOT NULL DEFAULT 0')
   && str_contains($migration, 'ON DELETE CASCADE') && str_contains($migration, "VALUES ('023_voice_settings')"), 'migration 023, off by default');
 voice_test(str_contains($read('api/health.php'), "'stu_user_voice_settings',"), 'health checks the table');
-voice_test(str_contains($read('api/account_delete.php'), "\$voice = \$root . '/var/voice_cache/' . \$uid;"), 'account deletion removes the audio');
+// Account deletion now commits a durable intent; PHP must not pretend that
+// physical cleanup already happened. The worker's filesystem test covers it.
+require_once $root . '/api/account_delete.php';
+$deletion = $read('api/account_delete.php');
+voice_test(str_contains($deletion, 'coreui_account_file_erasure_request($pdo,$uid,$result)'),
+  'account deletion queues its file intent in the deletion transaction');
+$manifest = coreui_account_file_erasure_manifest(7, []);
+voice_test(array_values(array_filter($manifest['entries'], static fn(array $entry): bool => $entry['space'] === 'voice'))
+  === [['space' => 'voice', 'path' => '7']], 'the durable intent names only this account voice cache');
+$queued = coreui_account_delete_files(7, ['file_erasure_id' => str_repeat('a', 32)]);
+voice_test($queued['files_queued'] === true && $queued['files_deleted'] === 0,
+  'the response reports queued cleanup rather than completed audio deletion');
 $app = $read('js/console-app.js');
 voice_test(str_contains($app, 'var speak = window.CoreAIVoiceRead.button(record, state.activeSessionId);')
   && str_contains($app, 'window.CoreAIVoiceRead.onAnswer({ id: emberId, session_id: sessionId });'), 'chat: button under Mara answers, auto-read after a new one');
