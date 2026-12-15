@@ -30,6 +30,10 @@
     password_required: 'Für die Selbstlöschung ist ein Konto mit Passwort erforderlich. Wende dich an den Betreiber.',
     account_busy: 'Ich arbeite noch in deinem Konto. Beende die laufenden Aufgaben und versuche es danach erneut.',
     rate_limited: 'Zu viele Versuche. Bitte warte 15 Minuten.',
+    // 0.9.9 (#453): without the restore ledger no account is deleted.
+    erasure_ledger_unavailable: 'Die Kontolöschung ist auf diesem Server gerade nicht möglich. Dein Konto bleibt unverändert; bitte wende dich an den Betreiber.',
+    erasure_ledger_invalid: 'Die Kontolöschung ist auf diesem Server gerade nicht möglich. Dein Konto bleibt unverändert; bitte wende dich an den Betreiber.',
+    erasure_ledger_full: 'Die Kontolöschung ist auf diesem Server gerade nicht möglich. Dein Konto bleibt unverändert; bitte wende dich an den Betreiber.',
     session_migration_required: 'Die Chats sind auf diesem Server noch nicht eingerichtet.'
   };
   function errText(err, fallback) { return ERRORS[err && err.code] || fallback; }

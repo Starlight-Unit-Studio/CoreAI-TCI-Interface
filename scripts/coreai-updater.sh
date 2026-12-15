@@ -29,6 +29,9 @@ STATUS_FILE="$UPDATE_DIR/status.json"
 LOG_FILE="$UPDATE_DIR/update.log"
 LOCK_FILE="$UPDATE_DIR/.lock"
 BACKUPS_KEPT=5
+# 0.9.9 (#453): a backup holds every account as it was; none is kept longer than this.
+BACKUP_MAX_DAYS=90
+BACKUP_LIST="$UPDATE_DIR/backups.json"
 OLLAMA_URL='http://127.0.0.1:11434/api/tags'
 TMP_DIR=''
 
@@ -145,12 +148,26 @@ do_check() {
       finished_at="$(utc_now)"
   fi
   check_now
+  prune_backups
   # Release the check lock before creating a request. The systemd path unit
   # immediately starts the real update worker when request.json appears.
   # The auto-queue helper is inert unless the owner explicitly opted in.
   flock -u 9
   state auto-queue "$REQUEST_DIR/auto.json" "$AVAILABLE_FILE" "$STATUS_FILE" \
     "$REQUEST_FILE" "$UPDATE_DIR/auto-attempt.json" "$(local_commit)"
+}
+
+# 0.9.9 (#453): the newest five backups, none older than 90 days, a crashed half
+# dump after a day. backups.json lists the start times of the rest (nothing else):
+# the web app keeps deleted accounts on its restore ledger while a backup may
+# still hold them. Runs after every backup and with every check (timer, 10 min).
+prune_backups() {
+  local removed
+  if removed="$(state backups "$BACKUP_DIR" "$BACKUP_LIST" "$BACKUPS_KEPT" "$BACKUP_MAX_DAYS")"; then
+    [[ "$removed" == '0' ]] || log "Removed $removed old database backup(s)."
+  else
+    log 'WARNING: Old database backups could not all be removed; the next check tries again.'
+  fi
 }
 
 fail_run() {
@@ -171,9 +188,7 @@ backup_database() {
   [[ "$(gzip -dc "$file.part" | head -c 4096 | wc -c)" -gt 0 ]] || { rm -f -- "$file.part"; return 1; }
   chmod 0600 "$file.part"
   mv -f -- "$file.part" "$file"
-  ls -1t -- "$BACKUP_DIR"/coreai-*.sql.gz 2>/dev/null | tail -n +"$((BACKUPS_KEPT + 1))" | while IFS= read -r old; do
-    rm -f -- "$old"
-  done
+  prune_backups >&2
   printf '%s\n' "${file#"$PROJECT_ROOT/"}"
 }
 

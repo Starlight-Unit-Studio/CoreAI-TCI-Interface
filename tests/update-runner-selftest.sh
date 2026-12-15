@@ -242,11 +242,51 @@ printf 'COREUI_HTTP_PORT=9080\nCOREUI_INSTALL_BROWSE=0\n' > "$APP/var/compose.en
 grep -q '^stack restart pyworker$' "$LOG" || fail 'browse restarted although off'
 # Five backups are kept.
 for i in 1 2 3 4 5; do
-  touch -d "-$i hour" "$APP/var/backups/coreai-2026010$i-000000-v0.5.0.sql.gz"
+  touch -d "-$i hour" "$APP/var/backups/coreai-$(date -u -d "-$i hour" +%Y%m%d-%H%M%S)-v0.5.0.sql.gz"
 done
 printf '{"action":"update","requested_by":5,"restart_ollama":false}' > "$APP/var/update-request/request.json"
 "$UPD" run > /dev/null
 [[ "$(find "$APP/var/backups" -name 'coreai-*.sql.gz' | wc -l)" == 5 ]] || fail 'backups not pruned to 5'
+[[ "$(json "$ST" backup)" == var/backups/coreai-*.sql.gz && -f "$APP/$(json "$ST" backup)" ]] || fail 'the new backup was pruned'
+# 0.9.9 (#453): none older than 90 days, a crashed half dump after a day, and the
+# web app's list holds start times only. The check timer prunes without an update.
+BL="$APP/var/update/backups.json"
+old_backup="$APP/var/backups/coreai-$(date -u -d '-91 days' +%Y%m%d-%H%M%S)-v0.5.0.sql.gz"
+young_backup="$APP/var/backups/coreai-$(date -u -d '-89 days' +%Y%m%d-%H%M%S)-v0.5.0.sql.gz"
+old_part="$APP/var/backups/coreai-$(date -u -d '-2 days' +%Y%m%d-%H%M%S)-v0.5.0.sql.gz.part"
+young_part="$APP/var/backups/coreai-$(date -u +%Y%m%d-%H%M%S)-v0.5.0.sql.gz.part"
+: > "$old_part"; : > "$young_part"; touch -d '-2 days' "$old_part"
+: > "$old_backup"
+"$UPD" check > /dev/null
+[[ ! -e "$old_backup" && ! -e "$old_part" && -e "$young_part" ]] || fail 'the check did not prune by age'
+[[ "$(find "$APP/var/backups" -name 'coreai-*.sql.gz' | wc -l)" == 5 ]] || fail 'the check changed the newest five'
+python3 - "$BL" "$young_part" <<'PY' || fail 'a half dump that is still there is not listed'
+import json, os, sys
+from datetime import datetime, timezone
+data = json.load(open(sys.argv[1]))
+stamp = os.path.basename(sys.argv[2]).split('-')
+started = int(datetime.strptime(stamp[1] + stamp[2], '%Y%m%d%H%M%S').replace(tzinfo=timezone.utc).timestamp())
+assert len(data['backups']) == 6 and started in data['backups'], data
+PY
+rm -f -- "$young_part"
+find "$APP/var/backups" -name 'coreai-*.sql.gz' | sort | head -n 4 | xargs rm -f --
+: > "$young_backup"; touch -d '-91 days' "$young_backup"
+"$UPD" check > /dev/null
+[[ -e "$young_backup" ]] || fail 'a backup of 89 days by its name was removed'
+[[ "$(stat -c '%a %g' "$BL")" == '640 33' ]] || fail 'backups.json 0640 root:33'
+python3 - "$BL" "$APP/var/backups" <<'PY' || fail 'backups.json'
+import json, os, re, sys, time
+data = json.load(open(sys.argv[1]))
+assert set(data) == {'version', 'backups', 'updated_at', 'keep', 'max_days'}, data
+assert data['version'] == 1 and data['keep'] == 5 and data['max_days'] == 90, data
+assert all(isinstance(t, int) for t in data['backups']) and data['backups'] == sorted(data['backups']), data
+names = sorted(n for n in os.listdir(sys.argv[2]) if n.endswith('.sql.gz'))
+assert len(data['backups']) == len(names) == 2, (data, names)
+assert abs(data['backups'][0] - (time.time() - 89 * 86400)) < 600, data
+assert abs(data['updated_at'] - time.time()) < 600, data
+text = open(sys.argv[1]).read()
+assert 'coreai-' not in text and 'v0.5' not in text, text
+PY
 
 # An update cut off (server restart): the next check marks it as interrupted.
 python3 -I "$APP/scripts/lib/coreai_update_state.py" status "$ST" state=running phase=install
@@ -264,4 +304,4 @@ printf '{"action":"update","requested_by":1,"restart_ollama":false}' > "$APP/var
 ! grep -q '^git\|^setup' "$LOG" || fail 'worked while another update held the lock'
 exec 8>&-
 
-echo 'PASS: update check, notes, refused requests, backup first, official setup, installer progress, worker and Ollama restart, failures, pruning, lock'
+echo 'PASS: update check, notes, refused requests, backup first, official setup, installer progress, worker and Ollama restart, failures, pruning by count and age, backup times list, lock'

@@ -5,7 +5,7 @@
   <meta http-equiv="Content-Language" content="de-DE" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#f0f4fa" />
-  <meta name="application-version" content="0.9.8" />
+  <meta name="application-version" content="0.9.9" />
   <meta name="application-name" content="CoreAI: TCI Interface" />
   <meta name="robots" content="noindex,nofollow" />
   <title>CoreAI: TCI Interface - Admin Core</title>
@@ -13,9 +13,9 @@
   <link rel="stylesheet" href="../css/settings.css?v=0264341167089316401678840" />
   <link rel="stylesheet" href="../css/coreui-theme.css?v=0811414017836201231739959" />
   <link rel="stylesheet" href="../css/coreui-settings-theme.css?v=1142906450847234350551167" />
-  <script src="../js/console-gate.js?v=0901008439504611371106611"></script>
+  <script src="../js/console-gate.js?v=0532399056202581152677638"></script>
   <script src="../js/coreui-preferences.js?v=0640482205043228853645977"></script>
-  <script src="../js/coreui-ui-lang-en.js?v=0656544825777088503127463"></script>
+  <script src="../js/coreui-ui-lang-en.js?v=0112417271441457296313584"></script>
   <script src="../js/coreui-ui-language.js?v=0809143000417607672201611"></script>
   <link rel="stylesheet" href="../css/coreui-softglass.css?v=0153004357286450490722998" />
   <link rel="stylesheet" href="../css/coreui-shell.css?v=0509962867709226412469373" />
@@ -66,7 +66,7 @@
       <div class="settings-title-block"><span class="settings-rune" aria-hidden="true">⌬</span>
         <div><div class="settings-kicker">TERRANISCHE SYSTEMKONFIGURATION</div><h1>ADMIN CORE</h1></div>
       </div>
-      <div class="settings-version">COREAI: TCI INTERFACE // v0.9.8</div>
+      <div class="settings-version">COREAI: TCI INTERFACE // v0.9.9</div>
     </header>
     <section class="cfg-admin-auth-gate settings-panel" id="adminAccessGate" role="status" aria-live="polite">
       <h2 id="adminAccessMessage">Berechtigung wird geprüft ...</h2>
@@ -614,6 +614,15 @@
               <button class="settings-action" id="checkAccountOrphans" type="button">PRÜFEN</button>
               <button class="settings-action" id="cleanAccountOrphans" type="button" disabled>RESTE ENTFERNEN</button>
             </section>
+            <section class="settings-panel cfg-card wide" id="erasureLedgerCard" hidden>
+              <h3>Zurückgekehrte gelöschte Konten</h3>
+              <p>Wird die Datenbank aus einem Backup zurückgespielt, kommen darin enthaltene gelöschte Konten zurück. CoreAI merkt sich gelöschte Konten deshalb außerhalb der Datenbank, nur mit Kontonummer und Zeitpunkten, solange ein Backup des Updaters sie noch enthalten kann.</p>
+              <p id="erasureLedgerState" role="status">Noch nicht geprüft.</p>
+              <p id="erasureLedgerHeld"></p>
+              <small>Der Updater behält die letzten fünf Backups, keines älter als 90 Tage. Kopien außerhalb von CoreAI erreicht das nicht; nach einer Wiederherstellung aus einer solchen Kopie hier prüfen.</small>
+              <button class="settings-action" id="checkErasureLedger" type="button">PRÜFEN</button>
+              <button class="settings-action" id="redeleteErasureLedger" type="button" disabled>ERNEUT LÖSCHEN</button>
+            </section>
             <section class="settings-panel cfg-card wide" aria-label="Audit">
               <div class="audit-list" id="auditRows"></div>
             </section>
@@ -647,7 +656,7 @@
   <script src="../js/coreui-settings-menu.js?v=0830037257215789793873352"></script>
   <script src="../js/coreui-settings-tabs.js?v=0131180580469642779294886"></script>
   <script src="../js/coreui-admin-legal.js?v=0966773277904692643208226"></script>
-  <script src="../js/admin.js?v=1163489411700727539047269"></script>
+  <script src="../js/admin.js?v=1202666626250648439696997"></script>
   <script src="../js/coreui-uninstall-admin.js?v=0649467011918338769260080"></script>
   <script src="../js/coreui-image-samples.js?v=0608430115226648333059897"></script>
   <script src="../js/coreui-image-ab.js?v=0824271967402670437164877"></script>

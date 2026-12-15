@@ -58,6 +58,8 @@ services:
       - ./var/uninstall-request:/var/www/coreui/var/uninstall-request
       # 0.6.1: read-aloud audio per account, kept 7 days.
       - ./var/voice_cache:/var/www/coreui/var/voice_cache
+      # 0.9.9 (#453): the restore ledger of deleted accounts lives outside the database.
+      - ./var/account-erasure:/var/www/coreui/var/account-erasure
       # Signing needs its persistent installation identity; the source tree stays read-only.
       - ./var/content-origin:/var/www/coreui/var/content-origin
       - ./uploads/ember_browse:/var/www/coreui/uploads/ember_browse

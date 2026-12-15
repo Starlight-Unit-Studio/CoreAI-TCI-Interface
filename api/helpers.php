@@ -231,6 +231,13 @@ function stu_get_user_id(): ?int {
       } catch (Throwable $e) {
         if (function_exists('stu__log_error')) stu__log_error(['type'=>'audit_retention_failed','error'=>'schedule_failed']);
       }
+      // 0.9.9 (#453): at most once an hour, the restore ledger forgets deletions no backup can hold any more.
+      try {
+        require_once __DIR__ . '/account_erasure_ledger.php';
+        coreui_erasure_ledger_schedule(stu_pdo());
+      } catch (Throwable $e) {
+        if (function_exists('stu__log_error')) stu__log_error(['type'=>'erasure_ledger_failed','error'=>'schedule_failed']);
+      }
       try {
         require_once __DIR__ . '/guest_retention.php';
         $pdo = stu_pdo();

@@ -15,6 +15,10 @@ declare(strict_types=1);
  * scripts/account-data-map-selftest.php checks it on a database. Rows of others
  * that only named this account as the one who acted keep the row without the
  * link, and the administration log keeps entries about it without names.
+ *
+ * 0.9.9 (#453): every deletion is written to the restore ledger outside the
+ * database (api/account_erasure_ledger.php) before its commit; without the
+ * ledger nothing is deleted. A backup restored later cannot hide it.
  */
 
 require_once __DIR__ . '/console_session_store.php';
@@ -22,6 +26,7 @@ require_once __DIR__ . '/knowledge_store.php';
 require_once __DIR__ . '/profile_store.php';
 require_once __DIR__ . '/deep_research_store.php';
 require_once __DIR__ . '/account_file_erasure.php';
+require_once __DIR__ . '/account_erasure_ledger.php';
 
 /**
  * Why the actor may not delete the target ('' = allowed). Pure, so the rules
@@ -273,16 +278,22 @@ function coreui_account_delete_contents_tx(PDO $pdo, int $uid): array {
 /**
  * The database part, inside a transaction the caller started (the self test
  * runs it and rolls back). Returns counts and the files to remove afterwards.
+ * $expectCreated (a repeated deletion of a restored account): the account must
+ * still be the one the restore ledger names.
+ *
+ * The caller commits and then calls coreui_account_delete_files(), or rolls
+ * back and then calls coreui_erasure_ledger_rollback().
  */
-function coreui_account_delete_tx(PDO $pdo, int $uid): array {
+function coreui_account_delete_tx(PDO $pdo, int $uid, ?string $expectCreated = null): array {
   if (!$pdo->inTransaction()) throw new LogicException('delete_transaction_required');
-  $st = $pdo->prepare('SELECT id, username, permission_level FROM stu_users WHERE id = ? LIMIT 1 FOR UPDATE');
+  $st = $pdo->prepare('SELECT id, username, permission_level, created_at FROM stu_users WHERE id = ? LIMIT 1 FOR UPDATE');
   $st->execute([$uid]);
   $user = $st->fetch(PDO::FETCH_ASSOC);
   if (!is_array($user)) throw new RuntimeException('user_not_found');
   if ((int)$user['permission_level'] === 0 || $uid === (int)(defined('STU_EMBER_USER_ID') ? STU_EMBER_USER_ID : 1)) {
     throw new RuntimeException('protected_account');
   }
+  if ($expectCreated !== null && (string)$user['created_at'] !== $expectCreated) throw new RuntimeException('account_changed');
 
   // Work still running for this account (outside its chats) must finish first.
   if (coreui_account_delete_busy($pdo, $uid)) throw new RuntimeException('account_busy');
@@ -299,6 +310,8 @@ function coreui_account_delete_tx(PDO $pdo, int $uid): array {
     'permission_level' => (int)$user['permission_level'],
   ];
   $result['file_erasure_id'] = coreui_account_file_erasure_request($pdo,$uid,$result);
+  // Last: the restore ledger. If it cannot be written, the caller rolls everything back.
+  $result['ledger'] = coreui_erasure_ledger_mark($uid, (string)($user['created_at'] ?? ''), time());
   return $result;
 }
 
@@ -325,6 +338,7 @@ function coreui_account_delete(PDO $pdo, int $uid): array {
     $pdo->commit();
   } catch (Throwable $e) {
     if ($pdo->inTransaction()) $pdo->rollBack();
+    coreui_erasure_ledger_rollback();
     throw $e;
   }
 
@@ -336,6 +350,8 @@ function coreui_account_delete_files(int $uid, array $result): array {
   // The committed intent, not this request's lifetime, owns physical cleanup.
   // A crash between commit and this response must not lose any file reference.
   if (!preg_match('~^[a-f0-9]{32}$~D',(string)($result['file_erasure_id'] ?? ''))) throw new LogicException('account_file_erasure_intent_missing');
-  foreach (['artifact_keys', 'media_paths', 'knowledge_files', 'profile_files', 'photo_paths'] as $key) unset($result[$key]);
+  // The transaction is committed: the ledger entry stops being pending.
+  coreui_erasure_ledger_commit($result['ledger'] ?? null);
+  foreach (['artifact_keys', 'media_paths', 'knowledge_files', 'profile_files', 'photo_paths', 'ledger'] as $key) unset($result[$key]);
   return $result + ['files_deleted'=>0,'files_queued'=>true];
 }

@@ -12,6 +12,8 @@ declare(strict_types=1);
 // account each leave exactly their requests, other accounts' workspaces get none, a rolled back deletion none.
 if (PHP_SAPI !== 'cli') exit(1);
 $root = dirname(__DIR__);
+// 0.9.9 (#453): the restore ledger of this test lives in a temporary folder.
+require_once $root . '/scripts/lib/erasure-ledger-test-dir.php';
 $GLOBALS['erasure_log'] = [];
 function stu__log_error(array $entry): void { $GLOBALS['erasure_log'][] = $entry; }
 function erasure_test(bool $ok, string $why): void {

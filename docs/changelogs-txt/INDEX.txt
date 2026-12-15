@@ -511,3 +511,4 @@ Jede Version liegt als eigenstaendige UTF-8-TXT-Datei vor.
 * CHANGELOG_0_9_5.txt
 * CHANGELOG_0_9_6.txt
 * CHANGELOG_0_9_8.txt
+* CHANGELOG_0_9_9.txt

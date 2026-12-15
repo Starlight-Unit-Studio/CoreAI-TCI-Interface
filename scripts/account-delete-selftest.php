@@ -8,6 +8,8 @@ declare(strict_types=1);
 // back, so no test row stays in the database.
 if (PHP_SAPI !== 'cli') exit(1);
 $root = dirname(__DIR__);
+// 0.9.9 (#453): the restore ledger of this test lives in a temporary folder.
+require_once $root . '/scripts/lib/erasure-ledger-test-dir.php';
 require_once $root . '/api/config.php';
 require_once $root . '/api/helpers.php';
 require_once $root . '/api/account_delete.php';
