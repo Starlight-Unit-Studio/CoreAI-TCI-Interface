@@ -7,6 +7,7 @@
 - `scripts/account-file-erasure-selftest.php` asserts that the real deletion transaction queues exactly the account's read-aloud folder. `scripts/account-file-erasure-worker-selftest.py` erases synthetic cached plans and audio parts after a permission failure and a worker restart and keeps another account's files.
 - CI runs the whole read-aloud self-test in the PHP signing image built from `docker/php/Dockerfile`, as UID 33 with a read-only tree and root and no database; the sync gate requires that line.
 - Both preflights repeat every failed check with its details at the end; the Docker Compose preflight also when it stops early after the file and configuration checks (added here, not in #482). Warnings stay separate. `scripts/preflight-summary-selftest.py` runs the real `ok`, `warn` and `fail` functions and every stop block of both preflights; both preflights, CI and the sync gate require it.
+- Both nginx lists name `site_icon` before `update` again. 0.9.10 had put it between `voice` and `health`, which the read-aloud self-test checks literally, so on 0.9.10 that test stopped there first. nginx allows the same endpoints either way.
 - No change to the deletion itself, migrations, installer, updater or Modelfile.
 
 ## 0.9.10 - Device storage list, browser cleanup after self-deletion and website icons through the server
