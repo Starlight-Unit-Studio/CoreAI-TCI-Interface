@@ -99,6 +99,8 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     "scripts/account-data-map-selftest.php",
     # 0.9.8 (#453): leftovers of deleted accounts, report and owner-confirmed clean-up.
     "scripts/account-orphans-selftest.php",
+    # 0.9.9 (#453): the restore ledger outside the database and the repeated deletion of returned accounts.
+    "scripts/account-erasure-ledger-selftest.php",
     "scripts/account-lifecycle-selftest.php",
     "scripts/account-file-erasure-selftest.php",
     "scripts/audit-retention-selftest.php",
@@ -111,6 +113,7 @@ CI_PRIVACY_TESTS = ("php scripts/legal-notice-selftest.php", "python3 scripts/le
     "COREUI_SELFTEST_DB=0 php scripts/audit-retention-selftest.php",
     "COREUI_SELFTEST_DB=0 php scripts/account-data-map-selftest.php",
     "COREUI_SELFTEST_DB=0 php scripts/account-orphans-selftest.php",
+    "COREUI_SELFTEST_DB=0 php scripts/account-erasure-ledger-selftest.php",
     "COREUI_SELFTEST_DB=0 php scripts/account-file-erasure-selftest.php",
     "python3 scripts/account-file-erasure-worker-selftest.py")
 CI_RELEASE_TESTS = ("python3 scripts/release-verification-selftest.py",)

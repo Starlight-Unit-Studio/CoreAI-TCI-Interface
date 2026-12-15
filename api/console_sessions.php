@@ -244,7 +244,8 @@ try {
   $code = $e->getMessage();
   $status = (in_array($code,['session_not_found','project_not_found'],true)) ? 404
     : (in_array($code, ['session_limit_reached', 'session_must_be_archived', 'session_busy', 'session_delete_conflict','account_busy'], true) ? 409
-      : (in_array($code,['missing_schema_032','project_migration_required','chat_lock_migration_required','account_file_erasure_migration_required'],true) ? 503
+      : (in_array($code,['missing_schema_032','project_migration_required','chat_lock_migration_required','account_file_erasure_migration_required',
+          'erasure_ledger_unavailable','erasure_ledger_invalid','erasure_ledger_full'],true) ? 503
         : ($code==='chat_pin_temporarily_blocked' ? 429 : (in_array($code,['invalid_current_password','protected_account','password_required'],true) ? 403 : 400))));
   stu_json(['ok'=>false, 'error'=>$code], $status);
 } catch (Throwable $e) {

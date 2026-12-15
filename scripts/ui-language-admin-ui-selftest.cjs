@@ -148,6 +148,8 @@ const api = {
     // 0.9.8 (#453): the leftover report and the owner's clean-up.
     const orphanReports = [];
     const orphanCleanups = [];
+    const ledgerReports = [];
+    const ledgerDeletes = [];
     let noticeReads = 0;
     let fixtureRole = 0;
     let noticeState = {source:'configuration',updated_at:null,revision:'a'.repeat(64),texts:{privacy:{de:'Eigene Datenwege <script>keine Ausführung</script>',en:'Own provider choices'},imprint:{de:'Eigener Betreiber ?lang=de',en:'Independent operator'}}};
@@ -213,6 +215,12 @@ const api = {
             if (orphanCleanups.length === 2) return route.fulfill({json:{ok:true,result:{cleaned:1,skipped:1,failed:0,next:'240',done:true}}});
             return route.fulfill({status:500,json:{ok:false,error:'orphan_cleanup_failed'}});
           }
+          if (rel === 'api/admin.php' && url.searchParams.get('action') === 'erasure_ledger_redelete') {
+            ledgerDeletes.push({body,csrf:route.request().headers()['x-coreui-csrf']});
+            if (ledgerDeletes.length === 1) return route.fulfill({json:{ok:true,result:{deleted:10,skipped:0,failed:0,next:'300',done:false}}});
+            if (ledgerDeletes.length === 2) return route.fulfill({json:{ok:true,result:{deleted:1,skipped:1,failed:0,next:'320',done:true}}});
+            return route.fulfill({status:503,json:{ok:false,error:'erasure_ledger_unavailable'}});
+          }
           if (rel === 'api/admin.php' && url.searchParams.get('action') === 'user_delete') {
             deletionRequests.push({body,csrf:route.request().headers()['x-coreui-csrf']});
             if (deletionRequests.length === 1) return route.fulfill({status:503,json:{ok:false,error:'account_file_erasure_migration_required'}});
@@ -232,6 +240,15 @@ const api = {
           return route.fulfill({json:{ok:true,report:orphanReports.length === 1
             ? {accounts:3,rows:41,tables:6,audit_entries:2,folders:1,checked_at:1797286400}
             : {accounts:1,rows:2,tables:2,audit_entries:0,folders:0,checked_at:1797286460}}});
+        }
+        if (rel === 'api/admin.php' && url.searchParams.get('action') === 'erasure_ledger') {
+          ledgerReports.push(fixtureRole);
+          if (ledgerReports.length === 1) return route.fulfill({status:503,json:{ok:false,error:'erasure_ledger_invalid'}});
+          const reports = [null,
+            {returned:2,held:5,backups_known:true,backups:5,oldest_backup:1797000000,checked_at:'2026-12-14T10:00:00+00:00'},
+            {returned:1,held:4,backups_known:false,backups:null,oldest_backup:null,checked_at:'2026-12-14T10:01:00+00:00'},
+            {returned:0,held:4,backups_known:true,backups:0,oldest_backup:null,checked_at:'2026-12-14T10:02:00+00:00'}];
+          return route.fulfill({json:{ok:true,report:reports[Math.min(ledgerReports.length - 1, 3)]}});
         }
         if (rel === 'api/auth.php') return route.fulfill({json:{...api['auth.php'](url),permission_level:fixtureRole}});
         if (rel === 'api/admin.php' && url.searchParams.get('action') === 'legal_notices') {
@@ -437,6 +454,44 @@ const api = {
     assert.equal(orphanCleanups.length, 3, 'a failed batch is not repeated on its own');
     assert.equal(await page.isDisabled('#checkAccountOrphans'), false, 'the check stays available after a failure');
 
+    // 0.9.9 (#453): deleted accounts that came back with a restored backup. Opening checks nothing; a damaged
+    // ledger is named; the owner confirms and deletes again in batches; a missing ledger stops it with its reason.
+    assert.equal(ledgerReports.length, 0, 'opening audit runs no ledger check');
+    assert.equal(await page.isVisible('#erasureLedgerCard'), true, 'the owner sees the ledger card');
+    assert.equal(await page.isDisabled('#redeleteErasureLedger'), true, 'nothing to delete before a check');
+    await check('admin-audit', ['Deleted accounts that came back', 'DELETE AGAIN',
+      'The updater keeps the last five backups, none older than 90 days. Copies outside CoreAI are not covered; after restoring from such a copy, check here.']);
+    await page.click('#checkErasureLedger'); await settle();
+    assert.equal(await page.textContent('#erasureLedgerState'),
+      'The deletion ledger is damaged. Without it nothing is deleted; the preflight shows how to repair it.');
+    assert.equal(await page.isDisabled('#redeleteErasureLedger'), true, 'nothing to delete with a damaged ledger');
+    await page.click('#checkErasureLedger'); await settle();
+    assert.equal(await page.textContent('#erasureLedgerState'), 'Deleted accounts that came back: 2.');
+    assert.equal(await page.textContent('#erasureLedgerHeld'), 'Recorded deletions: 5. Updater backups: 5.');
+    assert.equal(await page.isDisabled('#redeleteErasureLedger'), false);
+    page.once('dialog', dialog => dialog.dismiss());
+    await page.click('#redeleteErasureLedger'); await settle();
+    assert.equal(ledgerDeletes.length, 0, 'cancelling the confirmation sends no request');
+    let ledgerQuestion = '';
+    page.once('dialog', dialog => { ledgerQuestion = dialog.message(); dialog.accept(); });
+    await page.click('#redeleteErasureLedger'); await settle();
+    assert.equal(ledgerQuestion, 'The accounts that came back will be deleted again permanently with all their content, files through file erasure. Delete now?');
+    assert.deepEqual(ledgerDeletes, [{body:{confirm:'delete',after:'0'},csrf:'tok'}, {body:{confirm:'delete',after:'300'},csrf:'tok'}],
+      'two batches, the second from the cursor of the first');
+    assert.equal(await page.textContent('#adminFlash'), 'Deleted again: 11 accounts. Skipped: 1. Failed: 0.');
+    assert.equal(ledgerReports.length, 3, 'the ledger is read again after deleting');
+    assert.equal(await page.textContent('#erasureLedgerState'), 'Deleted accounts that came back: 1.');
+    assert.equal(await page.textContent('#erasureLedgerHeld'), "Recorded deletions: 4. The updater's backup list is missing; every entry is kept.");
+    page.once('dialog', dialog => dialog.accept());
+    await page.click('#redeleteErasureLedger'); await settle();
+    assert.equal(await page.textContent('#adminFlash'),
+      'The deletion ledger cannot be reached. Without it nothing is deleted. Please update CoreAI or check the var/account-erasure folder.');
+    assert.equal(ledgerDeletes.length, 3, 'a failed batch is not repeated on its own');
+    assert.equal(await page.textContent('#erasureLedgerState'), 'No deleted accounts have come back.');
+    assert.equal(await page.textContent('#erasureLedgerHeld'), 'Recorded deletions: 4. Updater backups: 0.');
+    assert.equal(await page.isDisabled('#redeleteErasureLedger'), true, 'nothing left to delete');
+    assert.equal(await page.isDisabled('#checkErasureLedger'), false, 'the check stays available');
+
     // --- Installation-owned legal information, with no automatic publication ---------------------------
     await show('admin-rechtliches');
     await page.waitForFunction(()=>!document.getElementById('legalEditorFields').hidden);
@@ -490,6 +545,8 @@ const api = {
     await page.goto(ORIGIN+'/admin/index.html#admin-audit');await page.waitForSelector('#auditRows .audit-item');await settle();
     assert.equal(await page.isVisible('#accountOrphansCard'),false,'an ordinary admin does not see the leftover card');
     assert.equal(orphanReports.filter(role=>role!==0).length,0,'no leftover check for another role');
+    assert.equal(await page.isVisible('#erasureLedgerCard'),false,'an ordinary admin does not see the ledger card');
+    assert.equal(ledgerReports.filter(role=>role!==0).length,0,'no ledger check for another role');
     assert.deepEqual(errors, [], 'no page errors');
   } finally {
     await browser.close();
