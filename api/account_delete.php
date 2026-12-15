@@ -138,29 +138,25 @@ function coreui_account_delete_sweep(PDO $pdo, int $uid): void {
   }
 }
 
-/**
- * The database part, inside a transaction the caller started (the self test
- * runs it and rolls back). Returns counts and the files to remove afterwards.
- */
-function coreui_account_delete_tx(PDO $pdo, int $uid): array {
-  if (!$pdo->inTransaction()) throw new LogicException('delete_transaction_required');
-  $st = $pdo->prepare('SELECT id, username, permission_level FROM stu_users WHERE id = ? LIMIT 1 FOR UPDATE');
-  $st->execute([$uid]);
-  $user = $st->fetch(PDO::FETCH_ASSOC);
-  if (!is_array($user)) throw new RuntimeException('user_not_found');
-  if ((int)$user['permission_level'] === 0 || $uid === (int)(defined('STU_EMBER_USER_ID') ? STU_EMBER_USER_ID : 1)) {
-    throw new RuntimeException('protected_account');
-  }
-
-  // Work still running for this account (outside its chats) must finish first.
+/** Work still running for an account number outside its chats (a browser or Python job, a queued answer). */
+function coreui_account_delete_busy(PDO $pdo, int $uid): bool {
   $busy = coreui_account_delete_column($pdo,
     "SELECT id FROM stu_ember_browse_jobs WHERE recipient_uid = ? AND status IN ('queued','running') LIMIT 1", [$uid]);
   $busy = array_merge($busy, coreui_account_delete_column($pdo,
     "SELECT id FROM stu_ember_py_jobs WHERE recipient_uid = ? AND status IN ('queued','running') LIMIT 1", [$uid]));
   $busy = array_merge($busy, coreui_account_delete_column($pdo,
     "SELECT queue_id FROM stu_console_model_queue WHERE user_id = ? AND status IN ('queued','running') LIMIT 1", [$uid]));
-  if ($busy !== []) throw new RuntimeException('account_busy');
+  return $busy !== [];
+}
 
+/**
+ * 0.9.8 (#453): everything stored under an account number, inside the caller's transaction, whether the
+ * account row still exists or not: the part of the deletion between its checks and the account row. The
+ * account deletion uses it before it removes the row; the cleanup of leftovers (account_orphans.php)
+ * uses it for numbers whose account is already gone. Returns the counts and the file references.
+ */
+function coreui_account_delete_contents_tx(PDO $pdo, int $uid): array {
+  if (!$pdo->inTransaction()) throw new LogicException('delete_transaction_required');
   // 0.8.98 (#457): every workspace of the account (projects and the hidden workspaces of its chats) goes
   // by ON DELETE CASCADE; their lasting environments (containers and folders) are removed by the worker
   // once this transaction is committed. Requested here, inside it, so a rollback leaves no request.
@@ -265,20 +261,42 @@ function coreui_account_delete_tx(PDO $pdo, int $uid): array {
       "DELETE FROM stu_mail_threads WHERE id IN ({$in}) AND id NOT IN (SELECT thread_id FROM stu_mail_participants)", $chunk);
   }
 
+  return $counts + [
+    'artifact_keys' => array_values(array_unique($artifactKeys)),
+    'media_paths' => array_values(array_unique($mediaPaths)),
+    'knowledge_files' => $knowledgeFiles,
+    'profile_files' => $profileFiles,
+    'photo_paths' => $photoPaths,
+  ];
+}
+
+/**
+ * The database part, inside a transaction the caller started (the self test
+ * runs it and rolls back). Returns counts and the files to remove afterwards.
+ */
+function coreui_account_delete_tx(PDO $pdo, int $uid): array {
+  if (!$pdo->inTransaction()) throw new LogicException('delete_transaction_required');
+  $st = $pdo->prepare('SELECT id, username, permission_level FROM stu_users WHERE id = ? LIMIT 1 FOR UPDATE');
+  $st->execute([$uid]);
+  $user = $st->fetch(PDO::FETCH_ASSOC);
+  if (!is_array($user)) throw new RuntimeException('user_not_found');
+  if ((int)$user['permission_level'] === 0 || $uid === (int)(defined('STU_EMBER_USER_ID') ? STU_EMBER_USER_ID : 1)) {
+    throw new RuntimeException('protected_account');
+  }
+
+  // Work still running for this account (outside its chats) must finish first.
+  if (coreui_account_delete_busy($pdo, $uid)) throw new RuntimeException('account_busy');
+  $parts = coreui_account_delete_contents_tx($pdo, $uid);
+
   // The account itself; settings, profile, logins, releases and the rest
   // follow by ON DELETE CASCADE.
   $del = $pdo->prepare('DELETE FROM stu_users WHERE id = ? AND permission_level <> 0');
   $del->execute([$uid]);
   if ($del->rowCount() !== 1) throw new RuntimeException('user_delete_conflict');
 
-  $result = $counts + [
+  $result = $parts + [
     'username' => (string)($user['username'] ?? ''),
     'permission_level' => (int)$user['permission_level'],
-    'artifact_keys' => array_values(array_unique($artifactKeys)),
-    'media_paths' => array_values(array_unique($mediaPaths)),
-    'knowledge_files' => $knowledgeFiles,
-    'profile_files' => $profileFiles,
-    'photo_paths' => $photoPaths,
   ];
   $result['file_erasure_id'] = coreui_account_file_erasure_request($pdo,$uid,$result);
   return $result;

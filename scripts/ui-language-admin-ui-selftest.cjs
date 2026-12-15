@@ -145,6 +145,9 @@ const api = {
     const deletionRequests = [];
     const retentionRequests = [];
     const noticeRequests = [];
+    // 0.9.8 (#453): the leftover report and the owner's clean-up.
+    const orphanReports = [];
+    const orphanCleanups = [];
     let noticeReads = 0;
     let fixtureRole = 0;
     let noticeState = {source:'configuration',updated_at:null,revision:'a'.repeat(64),texts:{privacy:{de:'Eigene Datenwege <script>keine Ausführung</script>',en:'Own provider choices'},imprint:{de:'Eigener Betreiber ?lang=de',en:'Independent operator'}}};
@@ -204,6 +207,12 @@ const api = {
             auditPolicy={configured:true,days:Number(body.days),selected_at:1796986800,recommended_days:90};
             return route.fulfill({json:{ok:true,retention:auditPolicy}});
           }
+          if (rel === 'api/admin.php' && url.searchParams.get('action') === 'account_orphans_clean') {
+            orphanCleanups.push({body,csrf:route.request().headers()['x-coreui-csrf']});
+            if (orphanCleanups.length === 1) return route.fulfill({json:{ok:true,result:{cleaned:10,skipped:0,failed:0,next:'215',done:false}}});
+            if (orphanCleanups.length === 2) return route.fulfill({json:{ok:true,result:{cleaned:1,skipped:1,failed:0,next:'240',done:true}}});
+            return route.fulfill({status:500,json:{ok:false,error:'orphan_cleanup_failed'}});
+          }
           if (rel === 'api/admin.php' && url.searchParams.get('action') === 'user_delete') {
             deletionRequests.push({body,csrf:route.request().headers()['x-coreui-csrf']});
             if (deletionRequests.length === 1) return route.fulfill({status:503,json:{ok:false,error:'account_file_erasure_migration_required'}});
@@ -217,6 +226,12 @@ const api = {
         }
         if (rel === 'api/admin.php' && url.searchParams.get('action') === 'audit') {
           return route.fulfill({json:{...admin(url),retention:auditPolicy}});
+        }
+        if (rel === 'api/admin.php' && url.searchParams.get('action') === 'account_orphans') {
+          orphanReports.push(fixtureRole);
+          return route.fulfill({json:{ok:true,report:orphanReports.length === 1
+            ? {accounts:3,rows:41,tables:6,audit_entries:2,folders:1,checked_at:1797286400}
+            : {accounts:1,rows:2,tables:2,audit_entries:0,folders:0,checked_at:1797286460}}});
         }
         if (rel === 'api/auth.php') return route.fulfill({json:{...api['auth.php'](url),permission_level:fixtureRole}});
         if (rel === 'api/admin.php' && url.searchParams.get('action') === 'legal_notices') {
@@ -393,6 +408,35 @@ const api = {
     await page.click('#saveAuditRetention');await settle();
     await check('admin-audit',['No automatic pruning selected.']);
 
+    // 0.9.8 (#453): leftovers of deleted accounts. Opening the view checks nothing; the owner checks, confirms and
+    // cleans up in batches with the cursor the server returns; a failure is reported and the report is read again.
+    assert.equal(orphanReports.length, 0, 'opening audit runs no leftover check');
+    assert.equal(await page.isVisible('#accountOrphansCard'), true, 'the owner sees the leftover card');
+    assert.equal(await page.isDisabled('#cleanAccountOrphans'), true, 'nothing to remove before a check');
+    await check('admin-audit', ['Leftovers of deleted accounts', 'Not checked yet.', 'CHECK', 'REMOVE LEFTOVERS']);
+    await page.click('#checkAccountOrphans'); await settle();
+    assert.equal(await page.textContent('#accountOrphansState'),
+      'Leftovers of 3 deleted accounts: 41 database rows in 6 tables, 2 audit records with names, 1 folder.');
+    assert.equal(await page.isDisabled('#cleanAccountOrphans'), false);
+    page.once('dialog', dialog => dialog.dismiss());
+    await page.click('#cleanAccountOrphans'); await settle();
+    assert.equal(orphanCleanups.length, 0, 'cancelling the confirmation sends no request');
+    let orphanQuestion = '';
+    page.once('dialog', dialog => { orphanQuestion = dialog.message(); dialog.accept(); });
+    await page.click('#cleanAccountOrphans'); await settle();
+    assert.equal(orphanQuestion, 'The leftovers of deleted accounts that were found will be removed permanently, files through file erasure. Clean up now?');
+    assert.deepEqual(orphanCleanups, [{body:{confirm:'clean',after:'0'},csrf:'tok'}, {body:{confirm:'clean',after:'215'},csrf:'tok'}],
+      'two batches, the second from the cursor of the first');
+    assert.equal(await page.textContent('#adminFlash'), 'Cleaned: 11 accounts. Skipped: 1. Failed: 0.');
+    assert.equal(orphanReports.length, 2, 'the report is read again after the clean-up');
+    assert.equal(await page.textContent('#accountOrphansState'),
+      'Leftovers of 1 deleted account: 2 database rows in 2 tables, 0 audit records with names, 0 folders.');
+    page.once('dialog', dialog => dialog.accept());
+    await page.click('#cleanAccountOrphans'); await settle();
+    assert.equal(await page.textContent('#adminFlash'), 'The cleanup failed. Please try again.');
+    assert.equal(orphanCleanups.length, 3, 'a failed batch is not repeated on its own');
+    assert.equal(await page.isDisabled('#checkAccountOrphans'), false, 'the check stays available after a failure');
+
     // --- Installation-owned legal information, with no automatic publication ---------------------------
     await show('admin-rechtliches');
     await page.waitForFunction(()=>!document.getElementById('legalEditorFields').hidden);
@@ -443,6 +487,9 @@ const api = {
     const readsBefore=noticeReads;
     await page.goto(ORIGIN+'/admin/index.html#admin-rechtliches');await settle();
     assert.equal(noticeReads,readsBefore,'direct hash does not fetch owner text for another role');
+    await page.goto(ORIGIN+'/admin/index.html#admin-audit');await page.waitForSelector('#auditRows .audit-item');await settle();
+    assert.equal(await page.isVisible('#accountOrphansCard'),false,'an ordinary admin does not see the leftover card');
+    assert.equal(orphanReports.filter(role=>role!==0).length,0,'no leftover check for another role');
     assert.deepEqual(errors, [], 'no page errors');
   } finally {
     await browser.close();

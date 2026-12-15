@@ -1380,9 +1380,65 @@
     }).finally(function () { button.disabled = !document.getElementById('auditRetentionDays').value; });
   }
 
+  // 0.9.8 (#453): leftovers of deleted accounts. Counts only; the owner removes them after a confirmation.
+  function fillAccountOrphans(report) {
+    var state = document.getElementById('accountOrphansState');
+    var clean = document.getElementById('cleanAccountOrphans');
+    if (!report) { state.textContent = 'Noch nicht geprüft.'; clean.disabled = true; return; }
+    var found = Number(report.accounts) || 0;
+    state.textContent = found === 0
+      ? 'Keine Reste gelöschter Konten gefunden.'
+      : 'Reste von ' + found + ' gelöschten Konten: ' + (Number(report.rows) || 0) + ' Datenbankzeilen in '
+        + (Number(report.tables) || 0) + ' Tabellen, ' + (Number(report.audit_entries) || 0) + ' Protokolleinträge mit Namen, '
+        + (Number(report.folders) || 0) + ' Ordner.';
+    clean.disabled = found === 0;
+  }
+
+  function checkAccountOrphans() {
+    if (actorLevel !== 0) return Promise.resolve(null);
+    var button = document.getElementById('checkAccountOrphans');
+    button.disabled = true;
+    return api('account_orphans').then(function (data) {
+      fillAccountOrphans(data.report);
+    }).catch(function () {
+      fillAccountOrphans(null);
+      show('Die Prüfung auf Reste gelöschter Konten ist fehlgeschlagen.', true);
+    }).finally(function () { button.disabled = false; });
+  }
+
+  function cleanAccountOrphans() {
+    if (actorLevel !== 0) return;
+    if (!window.confirm('Die gefundenen Reste gelöschter Konten werden unwiderruflich entfernt, Dateien über die Dateilöschung. Jetzt bereinigen?')) return;
+    var clean = document.getElementById('cleanAccountOrphans');
+    var check = document.getElementById('checkAccountOrphans');
+    clean.disabled = true; check.disabled = true;
+    var total = { cleaned: 0, skipped: 0, failed: 0 };
+    var rounds = 0;
+    function step(after) {
+      return post('account_orphans_clean', { confirm: 'clean', after: after }).then(function (data) {
+        var r = data.result || {};
+        total.cleaned += Number(r.cleaned) || 0; total.skipped += Number(r.skipped) || 0; total.failed += Number(r.failed) || 0;
+        rounds++;
+        if (!r.done && rounds < 1000 && /^[0-9]+$/.test(String(r.next || ''))) return step(String(r.next));
+        return null;
+      });
+    }
+    step('0').then(function () {
+      show('Bereinigt: ' + total.cleaned + ' Konten. Übersprungen: ' + total.skipped + '. Fehlgeschlagen: ' + total.failed + '.', total.failed > 0);
+    }).catch(function (error) {
+      show(error && error.message === 'account_file_erasure_migration_required'
+        ? 'Die Dateilöschung ist noch nicht eingerichtet. Bitte zuerst CoreAI aktualisieren.'
+        : 'Die Bereinigung ist fehlgeschlagen. Bitte versuche es erneut.', true);
+    }).finally(function () {
+      check.disabled = false;
+      checkAccountOrphans();
+    });
+  }
+
   function loadAudit() {
     return api('audit', null, 'limit=200').then(function (data) {
       fillAuditRetention(data.retention);
+      document.getElementById('accountOrphansCard').hidden = actorLevel !== 0;
       var list = document.getElementById('auditRows');
       list.innerHTML = '';
       (data.items || []).forEach(function (item) {
@@ -1440,6 +1496,8 @@
     document.getElementById('clearLogs').addEventListener('click', clearLogs);
     document.getElementById('reloadAudit').addEventListener('click', loadAudit);
     document.getElementById('saveAuditRetention').addEventListener('click', saveAuditRetention);
+    document.getElementById('checkAccountOrphans').addEventListener('click', checkAccountOrphans);
+    document.getElementById('cleanAccountOrphans').addEventListener('click', cleanAccountOrphans);
     document.getElementById('auditRetentionDays').addEventListener('change', function () {
       document.getElementById('saveAuditRetention').disabled = !this.value;
     });

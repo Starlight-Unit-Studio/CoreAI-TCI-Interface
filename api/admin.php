@@ -8,6 +8,7 @@ require_once __DIR__ . '/account_store.php';
 require_once __DIR__ . '/guest_access.php';
 require_once __DIR__ . '/guest_retention.php';
 require_once __DIR__ . '/audit_retention.php';
+require_once __DIR__ . '/account_orphans.php';
 require_once __DIR__ . '/profile_store.php';
 require_once __DIR__ . '/model_access.php';
 require_once __DIR__ . '/account_delete.php';
@@ -373,6 +374,13 @@ if ($method === 'GET') {
     stu_json(['ok' => true, 'items' => $st->fetchAll(PDO::FETCH_ASSOC) ?: [], 'retention'=>coreui_audit_retention_state($pdo)]);
   }
 
+  // 0.9.8 (#453): leftovers of deleted accounts, counts only.
+  if ($action === 'account_orphans') {
+    if ($actorLevel !== 0) stu_json(['ok'=>false,'error'=>'owner_only'],403);
+    try { stu_json(['ok'=>true,'report'=>coreui_account_orphans_report($pdo,dirname(__DIR__))]); }
+    catch (Throwable $e) { stu_json(['ok'=>false,'error'=>'account_orphans_unavailable'],503); }
+  }
+
   stu_json(['ok' => false, 'error' => 'unknown_action'], 404);
 }
 
@@ -398,6 +406,15 @@ if ($action === 'audit_retention_save') {
     $known=['owner_only','invalid_audit_retention','audit_retention_confirmation_required'];
     $error=in_array($e->getMessage(),$known,true) ? $e->getMessage() : 'audit_retention_save_failed';
     stu_json(['ok'=>false,'error'=>$error],$error==='owner_only' ? 403 : 400);
+  }
+}
+
+if ($action === 'account_orphans_clean') {
+  try { stu_json(['ok'=>true,'result'=>coreui_account_orphans_clean($pdo,$actorId,$actorLevel,$body['confirm'] ?? null,$body['after'] ?? null,dirname(__DIR__))]); }
+  catch (Throwable $e) {
+    $known=['owner_only','orphan_cleanup_confirmation_required','invalid_orphan_cursor','account_file_erasure_migration_required'];
+    $error=in_array($e->getMessage(),$known,true) ? $e->getMessage() : 'orphan_cleanup_failed';
+    stu_json(['ok'=>false,'error'=>$error],$error==='owner_only' ? 403 : ($error==='orphan_cleanup_failed' ? 500 : 400));
   }
 }
 

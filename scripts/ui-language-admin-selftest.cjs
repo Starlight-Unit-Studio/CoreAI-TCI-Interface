@@ -165,6 +165,16 @@ const RUNS = ['Lauf vom ' + WHEN + ': 9 von 10 Bildern erzeugt, 1 Fehler (siehe 
   'Lauf vom ' + WHEN + ': 12 von 12 Stimmen gesprochen, Hörproben mit 1 Kernen.'];
 const PARTS = {
   // js/admin.js
+  // 0.9.8 (#453): the leftover report and the cleanup result.
+  'Reste von': ['Reste von 3 gelöschten Konten: 41 Datenbankzeilen in 6 Tabellen, 2 Protokolleinträge mit Namen, 1 Ordner.',
+    'Reste von 1 gelöschten Konten: 1 Datenbankzeilen in 1 Tabellen, 0 Protokolleinträge mit Namen, 0 Ordner.'],
+  'gelöschten Konten:': ['Reste von 3 gelöschten Konten: 41 Datenbankzeilen in 6 Tabellen, 2 Protokolleinträge mit Namen, 1 Ordner.',
+    'Reste von 1 gelöschten Konten: 1 Datenbankzeilen in 1 Tabellen, 0 Protokolleinträge mit Namen, 0 Ordner.'],
+  'Datenbankzeilen in': ['Reste von 3 gelöschten Konten: 41 Datenbankzeilen in 6 Tabellen, 2 Protokolleinträge mit Namen, 1 Ordner.',
+    'Reste von 1 gelöschten Konten: 1 Datenbankzeilen in 1 Tabellen, 0 Protokolleinträge mit Namen, 0 Ordner.'],
+  'Protokolleinträge mit Namen,': ['Reste von 3 gelöschten Konten: 41 Datenbankzeilen in 6 Tabellen, 2 Protokolleinträge mit Namen, 1 Ordner.',
+    'Reste von 1 gelöschten Konten: 1 Datenbankzeilen in 1 Tabellen, 0 Protokolleinträge mit Namen, 0 Ordner.'],
+  'Konten. Übersprungen:': ['Bereinigt: 3 Konten. Übersprungen: 1. Fehlgeschlagen: 0.', 'Bereinigt: 1 Konten. Übersprungen: 0. Fehlgeschlagen: 2.'],
   'AKTIV: noch': ['AKTIV: noch 4:05', 'AKTIV: noch 0:59'],
   'registrierte Anmeldungen beendet. Ältere Sitzungen sind ebenfalls ungültig.': ['3 registrierte Anmeldungen beendet. Ältere Sitzungen sind ebenfalls ungültig.',
     '1 registrierte Anmeldungen beendet. Ältere Sitzungen sind ebenfalls ungültig.'],

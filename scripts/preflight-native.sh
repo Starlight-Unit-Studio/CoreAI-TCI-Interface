@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.6: password-confirmed self-deletion and activity-based guest retention.
+# CoreAI: TCI Interface 0.9.8: leftovers of deleted accounts reported and removed by the owner.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -477,6 +477,8 @@ UI_FILES=(
   scripts/account-lifecycle-selftest.php
   scripts/account-delete-selftest.php
   scripts/account-data-map-selftest.php
+  api/account_orphans.php
+  scripts/account-orphans-selftest.php
   api/account_admin.php
   scripts/account-admin-selftest.php
   api/user_policy.php
@@ -1586,6 +1588,15 @@ if command -v php >/dev/null 2>&1; then
     ok 'Account data map: every table mapped; data copy complete without secrets; deletion complete (with rollback) verified.'
   else
     fail "Account data map self-test: ${data_map_test:-Unknown error}"
+  fi
+
+  # 0.9.8 (#453): leftovers of deleted accounts: found from the data map, counted without account numbers,
+  # removed only by the owner after a confirmation, files through the erasure queue (offline, SQLite).
+  account_orphans_test=''
+  if account_orphans_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/account-orphans-selftest.php" 2>&1)"; then
+    ok 'Account leftovers: report without account numbers, owner-confirmed batches, skipped running work and batch rollback verified.'
+  else
+    fail "Account leftovers self-test: ${account_orphans_test:-Unknown error}"
   fi
 
   # 0.8.98 (#457): project, chat and account deletions request the erasure of their environments in the same
@@ -3285,6 +3296,18 @@ if command -v php >/dev/null 2>&1; then
       fi
     else
       fail 'Migration 070 missing: account deletion is refused to preserve file cleanup intent.'
+    fi
+
+    # 0.9.8 (#453): leftovers of accounts deleted by older versions. Counts only; the owner removes them in Admin Core.
+    if orphan_counts="$(cd "$PROJECT_ROOT" && php -r "require '$PROJECT_ROOT/api/db.php'; require '$PROJECT_ROOT/api/account_orphans.php'; \$r=coreui_account_orphans_report(stu_pdo(), '$PROJECT_ROOT'); echo \$r['accounts'], ' ', \$r['rows'], ' ', \$r['audit_entries'], ' ', \$r['folders'];" 2>/dev/null)" \
+        && [[ "$orphan_counts" =~ ^([0-9]+)\ ([0-9]+)\ ([0-9]+)\ ([0-9]+)$ ]]; then
+      if (( BASH_REMATCH[1] > 0 )); then
+        warn "Account leftovers found (deleted accounts: ${BASH_REMATCH[1]}, database rows: ${BASH_REMATCH[2]}, audit records with names: ${BASH_REMATCH[3]}, folders: ${BASH_REMATCH[4]}). Review them in Admin Core > Audit."
+      else
+        ok 'Account leftovers: no data of deleted accounts found.'
+      fi
+    else
+      warn 'Account leftovers could not be counted. Check the database connection and the error log.'
     fi
 
     if php -r "require '$PROJECT_ROOT/api/db.php'; require '$PROJECT_ROOT/api/guest_retention.php'; exit(coreui_guest_retention_ready(stu_pdo()) ? 0 : 1);" >/dev/null 2>&1; then
