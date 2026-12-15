@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.9: restore ledger for deleted accounts and a backup age limit.
+# CoreAI: TCI Interface 0.9.10: device storage list, browser cleanup after self-deletion and website icons through the server.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -514,6 +514,9 @@ UI_FILES=(
   api/account_erasure_ledger.php
   scripts/account-erasure-ledger-selftest.php
   scripts/lib/erasure-ledger-test-dir.php
+  api/site_icon.php
+  api/site_icon_store.php
+  scripts/site-icon-selftest.php
   api/account_admin.php
   scripts/account-admin-selftest.php
   api/user_policy.php
@@ -1986,6 +1989,16 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     ok 'Restore ledger: entries without names, commit and rollback, refused deletions without the ledger, backup list, returned accounts and repeated deletion verified.'
   else
     fail "Restore ledger self-test: ${erasure_ledger_test:-Unknown error}"
+  fi
+
+  # 0.9.10 (#452): website icons in the work timeline come through the server: public HTTPS addresses only,
+  # pinned and re-checked after redirects, image types by their bytes, bounded cache, fetch slots, and a real
+  # HTTPS request to a local test server (offline, temporary folder).
+  site_icon_test=''
+  if site_icon_test="$(compose exec -T php php scripts/site-icon-selftest.php 2>&1)"; then
+    ok 'Website icons: fetched by the server from public HTTPS addresses only, cached within limits, never loaded by the browser from the websites.'
+  else
+    fail "Website icon self-test: ${site_icon_test:-Unknown error}"
   fi
 
   # 0.8.98 (#457): project, chat and account deletions request the erasure of their environments in the same

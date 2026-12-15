@@ -4,7 +4,8 @@
 // push subscription. This test finds them in the source (keys behind constants and helper functions
 // included) and fails on one without a row, on a row nothing writes any more, on a storage kind the
 // table does not cover (session storage, document.cookie, Cache Storage, a Set-Cookie header), and when
-// the self-deletion no longer removes the account's recordings and last chat from the browser.
+// the self-deletion no longer removes the account's recordings and last chat from the browser, and
+// when a page loads a website's icon from that website instead of through this server.
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
@@ -160,6 +161,14 @@ const scriptAt = name => settingsPage.indexOf('<script src="./js/' + name);
 check(scriptAt('coreui-recordings.js') > 0 && scriptAt('coreui-recordings.js') < scriptAt('coreui-data-controls.js'),
   'the recordings module loads before the data controls');
 check(/## Deleting an account/.test(doc) && /not anonymous/.test(doc), 'the table explains deletion and the recordings key');
+
+// --- Website icons (0.9.10): the browser asks this server, never the website ----------------------
+// scripts/site-icon-selftest.php checks the fetch itself; here the device-facing side and its description.
+for (const rel of scripts.concat(pages)) {
+  check(!/\.origin\s*\+\s*['"`]\/favicon\.ico/.test(read(rel)), rel + ' loads no icon from other websites');
+}
+check(/`api\/site_icon\.php`/.test(doc) && /websites see the server's address, never the visitor's/.test(doc)
+  && /also contacts websites that only appeared as search hits/.test(doc), 'the icon fetch through the server is described');
 
 // --- Documentation points here ---------------------------------------------------------------------
 for (const rel of ['README.md', 'docs/PRIVACY_OPERATOR_GUIDE.md']) check(read(rel).includes('DEVICE_STORAGE.md'), rel + ' links docs/DEVICE_STORAGE.md');

@@ -6,7 +6,7 @@ This is the complete list of cookies and browser storage that the CoreAI interfa
 
 CoreAI sets no third-party cookies, embeds no tracking or analytics and loads no scripts or fonts from other servers. It uses no session storage and no Cache Storage. Nothing below is shared with another website.
 
-One request does leave the visitor's browser for other websites: while Mara researches, the work timeline shows the icon (`/favicon.ico`) of each website she found or opened, and the visitor's browser loads it directly from that website. The website then sees the visitor's network address, browser and the time, and for the icon of the current website also the address of this installation. It stores nothing on the device through CoreAI, but the operator's notice has to cover this transfer.
+Website icons in the work timeline come through this server. While Mara researches, the timeline shows the icon of each website she found or opened. The visitor's browser asks this installation (`api/site_icon.php`), and the CoreAI server fetches `https://<host>/favicon.ico` itself, so those websites see the server's address, never the visitor's. The server only contacts public addresses over HTTPS, follows at most two redirects, takes at most 64 KiB, sends no cookies or referrer, and only passes on ICO, PNG, GIF, JPEG or WEBP images. It also contacts websites that only appeared as search hits, which Mara never opened. The server keeps the icons in a cache folder in its temp directory for the whole installation, not per account: an icon for seven days, a missing icon for one day, at most 500 entries. A cache file is named by the SHA-256 of the host name. That is not anonymous: anyone with access to the server can compute the name for a guessed host and so tell whether it was looked up recently, but not who looked it up. The browser keeps the icon in its normal cache for up to seven days (see "Not listed above").
 
 | Name | Kind | Set when | Content | Kept until | Leaves the device |
 |---|---|---|---|---|---|
@@ -28,7 +28,7 @@ One request does leave the visitor's browser for other websites: while Mara rese
 ## Not listed above
 
 - **Passkeys** are created by the browser or a security key when the person adds one in Settings > Security. They are kept by the browser or the key, not by CoreAI's storage, and CoreAI receives only their public part.
-- **The browser's own cache** of the interface's files, passwords the browser offers to save and the browser's history are managed by the browser and its settings.
+- **The browser's own cache** of the interface's files and website icons, passwords the browser offers to save and the browser's history are managed by the browser and its settings.
 - **Mara's browser** (the work browser on the server) keeps its saved sign-ins on the server, not on the visitor's device.
 
 ## Deleting an account

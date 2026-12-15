@@ -155,7 +155,8 @@ jobs:
             scripts/core-context-memory-selftest.php api/account_self_delete.php api/guest_retention.php api/helpers.php \
             scripts/account-lifecycle-selftest.php api/account_file_erasure.php scripts/account-file-erasure-selftest.php \
             api/account_orphans.php scripts/account-orphans-selftest.php \
-            api/account_erasure_ledger.php scripts/account-erasure-ledger-selftest.php scripts/lib/erasure-ledger-test-dir.php; do
+            api/account_erasure_ledger.php scripts/account-erasure-ledger-selftest.php scripts/lib/erasure-ledger-test-dir.php \
+            api/site_icon.php api/site_icon_store.php scripts/site-icon-selftest.php; do
             php -l "$file"
           done
       - name: Offline preflight regression suite (no production database)
@@ -278,6 +279,7 @@ jobs:
           COREUI_SELFTEST_DB=0 php scripts/account-orphans-selftest.php
           COREUI_SELFTEST_DB=0 php scripts/account-erasure-ledger-selftest.php
           node scripts/device-storage-selftest.cjs
+          php scripts/site-icon-selftest.php
   operations-browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
