@@ -4,7 +4,8 @@
 // order (two honestly In Vorbereitung, the crossed-out ones absent), Daten exportieren, Archivierte Chats
 // with its count and link, Alle Chats archivieren (confirmation, CSRF, result), Alle Chats löschen (the
 // typed word, Esc, CSRF, busy and locked chats in the result, an error from the server), nothing to do,
-// and a phone without sideways scrolling.
+// and a phone without sideways scrolling. 0.9.10: deleting the own account removes that account's microphone
+// recordings and last chat from this browser (others' and the device's settings stay) before the sign-in page.
 const {chromium} = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -47,7 +48,9 @@ async function open(browser, opts, viewport) {
         if (body.action === 'account_delete') {
           if (opts.accountError) return route.fulfill({status:403,json:{ok:false,error:opts.accountError}});
           st.selfDeleted = true;
-          return route.fulfill({json:{ok:true,deleted:true}});
+          // 0.9.10: what the browser keeps for the account; an older server sends nothing.
+          const device = opts.device === false ? {} : {device:{account:9,recordings_key:OWN_RECORDINGS}};
+          return route.fulfill({json:Object.assign({ok:true,deleted:true},device)});
         }
         if (body.action === 'archive_all') {
           const n = st.summary.active;
@@ -79,6 +82,31 @@ async function open(browser, opts, viewport) {
   return {context, page, errors, st};
 }
 const until = (page, fn, arg, timeout = 8000) => page.waitForFunction(fn, arg, {timeout});
+// 0.9.10: two accounts' recordings and last chats on one device; only the deleted one's go.
+const OWN_RECORDINGS = 'a1b2c3d4e5f6a7b8c9d0e1f2', OTHER_RECORDINGS = 'ffeeddccbbaa998877665544';
+async function seedDevice(page) {
+  await until(page,()=>!!window.CoreAIRecordings);
+  await page.evaluate(async keys => {
+    localStorage.setItem('emberCoreUI.activeSession.9','41'); localStorage.setItem('emberCoreUI.activeSession.12','77');
+    localStorage.setItem('coreai.shortcuts.v1','{"v":1,"items":[]}');
+    const blob = () => new Blob(['voice'], {type:'audio/webm'});
+    await window.CoreAIRecordings.add(keys[0], {blob:blob(), kind:'stimmsequenz', seconds:2, text:'own one'});
+    await window.CoreAIRecordings.add(keys[0], {blob:blob(), kind:'diktat', seconds:3, text:'own two'});
+    await window.CoreAIRecordings.add(keys[1], {blob:blob(), kind:'stimmsequenz', seconds:1, text:'other'});
+  }, [OWN_RECORDINGS, OTHER_RECORDINGS]);
+}
+// Read with plain IndexedDB on the page the deletion led to (the module is not loaded there).
+const deviceState = page => page.evaluate(() => new Promise((resolve, reject) => {
+  const local = {};
+  for (let i = 0; i < localStorage.length; i++) local[localStorage.key(i)] = localStorage.getItem(localStorage.key(i));
+  const req = indexedDB.open('coreai-recordings', 1);
+  req.onerror = () => reject(req.error);
+  req.onsuccess = () => {
+    const all = req.result.transaction('recordings', 'readonly').objectStore('recordings').getAll();
+    all.onsuccess = () => resolve({local, owners: all.result.map(r => r.owner).sort()});
+    all.onerror = () => reject(all.error);
+  };
+}));
 const texts = (page, sel) => page.$$eval(sel, l => l.map(x => x.textContent.trim()));
 
 (async () => {
@@ -158,11 +186,41 @@ const texts = (page, sel) => page.$$eval(sel, l => l.map(x => x.textContent.trim
     await page.fill('#dcAccountWord','löschen');
     assert.equal(await page.isDisabled('#dcAccountOk'),true,'word alone is insufficient');
     await page.fill('#dcAccountPassword','fixture-password');
+    await seedDevice(page);
     await page.click('#dcAccountOk');
     await page.waitForURL('https://coreui.test/login.html');
     assert.deepEqual(st.posts.pop(),{body:{action:'account_delete',password:'fixture-password',confirmation:'LÖSCHEN'},csrf:'tok'});
+    let device = await deviceState(page);
+    assert.deepEqual(device.owners,[OTHER_RECORDINGS],'only the deleted account\'s recordings leave this browser');
+    assert.equal(device.local['emberCoreUI.activeSession.9'],undefined,'the deleted account\'s last chat is forgotten');
+    assert.equal(device.local['emberCoreUI.activeSession.12'],'77','another account\'s last chat stays');
+    assert.equal(device.local['coreai.shortcuts.v1'],'{"v":1,"items":[]}','settings of the device stay');
     assert.deepEqual(errors,[]);
     await context.close();
+
+    // A server without the device hint (older version) still leads to the sign-in page and removes nothing;
+    // a recording store that never answers holds the page back at most three seconds.
+    ({context,page,errors,st}=await open(browser,{device:false}));
+    await until(page,()=>!document.getElementById('dcDeleteAccount').disabled);
+    await seedDevice(page);
+    await page.click('#dcDeleteAccount');
+    await page.fill('#dcAccountPassword','fixture-password');await page.fill('#dcAccountWord','LÖSCHEN');
+    await page.click('#dcAccountOk');await page.waitForURL('https://coreui.test/login.html');
+    device = await deviceState(page);
+    assert.deepEqual(device.owners,[OTHER_RECORDINGS,OWN_RECORDINGS,OWN_RECORDINGS].sort(),'nothing removed without the hint');
+    assert.equal(device.local['emberCoreUI.activeSession.9'],'41');
+    assert.deepEqual(errors,[]);await context.close();
+
+    ({context,page,errors,st}=await open(browser));
+    await until(page,()=>!document.getElementById('dcDeleteAccount').disabled && !!window.CoreAIRecordings);
+    await page.evaluate(()=>{ window.CoreAIRecordings.clear = () => new Promise(() => {}); });
+    await page.click('#dcDeleteAccount');
+    await page.fill('#dcAccountPassword','fixture-password');await page.fill('#dcAccountWord','LÖSCHEN');
+    const started = Date.now();
+    await page.click('#dcAccountOk');await page.waitForURL('https://coreui.test/login.html',{timeout:8000});
+    const waited = Date.now() - started;
+    assert(waited >= 2500 && waited < 7000, 'a hanging recording store delays the sign-in page about three seconds, got ' + waited);
+    assert.deepEqual(errors,[]);await context.close();
 
     ({context,page,errors,st}=await open(browser,{language:'en'}));
     await until(page,()=>document.getElementById('dcDeleteAccount').textContent==='Delete account' && !document.getElementById('dcDeleteAccount').disabled);
@@ -239,7 +297,7 @@ const texts = (page, sel) => page.$$eval(sel, l => l.map(x => x.textContent.trim
   } finally {
     await browser.close();
   }
-  console.log('CoreAI data controls UI: rows, export, Archivierte Chats, archiving all, deleting all (word, Esc, busy, locked, error), nothing to do, phone OK');
+  console.log('CoreAI data controls UI: rows, export, Archivierte Chats, archiving all, deleting all (word, Esc, busy, locked, error), own account deleted and forgotten on this device, nothing to do, phone OK');
 })().catch(error => {
   console.error(error);
   process.exit(1);

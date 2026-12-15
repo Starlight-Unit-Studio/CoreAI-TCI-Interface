@@ -486,6 +486,11 @@
       list._count.textContent = '';
     }
   }
+  // 0.9.10 (#452): the CoreAI server fetches site icons (api/site_icon.php), so the sites Mara
+  // visits or finds never see this browser's address. A missing icon keeps the letter.
+  function siteIconURL(url) {
+    return './api/site_icon.php?host=' + encodeURIComponent(url.hostname);
+  }
   function showResearchSite(list, site) {
     if (!list || !site) return;
     var url = researchURL(site.url);
@@ -498,7 +503,7 @@
     list._activeInitial.textContent = url.hostname.charAt(0).toUpperCase();
     list._activeUrl.textContent = (url.hostname + url.pathname).slice(0,180);
     list._activeIcon.hidden = false;
-    list._activeIcon.src = url.origin + '/favicon.ico';
+    list._activeIcon.src = siteIconURL(url);
     list._active.className = 'work-research-current';
     if (list._currentUrl !== url.href) {
       void list._active.offsetWidth;
@@ -521,7 +526,7 @@
       var icon = el('img','work-site-icon');
       icon.alt = ''; icon.referrerPolicy = 'no-referrer'; icon.loading = 'lazy';
       icon.addEventListener('error',function () { icon.hidden = true; });
-      icon.src = url.origin + '/favicon.ico';
+      icon.src = siteIconURL(url);
       mark.appendChild(icon);
       row.appendChild(mark);
       var link = el('a','work-site-link');
