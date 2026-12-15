@@ -53,6 +53,21 @@
     });
   }
 
+  /* 0.9.10 (#453): after the own account is deleted, remove what this browser keeps for it
+     (docs/DEVICE_STORAGE.md): its microphone recordings and the chat it had open. Settings
+     that belong to the device stay. Never fails and waits at most three seconds. */
+  function forgetDevice(device) {
+    var jobs = [];
+    if (device && /^[0-9]+$/.test(String(device.account || ''))) {
+      try { window.localStorage.removeItem('emberCoreUI.activeSession.' + device.account); } catch (e) {}
+    }
+    if (device && typeof device.recordings_key === 'string' && window.CoreAIRecordings) {
+      try { jobs.push(Promise.resolve(window.CoreAIRecordings.clear(device.recordings_key)).catch(function () {})); } catch (e) {}
+    }
+    if (!jobs.length) return Promise.resolve();
+    return Promise.race([Promise.all(jobs), new Promise(function (done) { window.setTimeout(done, 3000); })]);
+  }
+
   function render() {
     var s = state.summary;
     var locked = !s.locked ? '' : s.locked === 1 ? ' Ein gesperrter Chat bleibt unberührt.' : ' ' + num(s.locked) + ' gesperrte Chats bleiben unberührt.';
@@ -197,7 +212,9 @@
       confirmation: $('dcAccountWord').value.trim().toLocaleUpperCase('de-DE')};
     var pending = request('POST','account_delete',body);
     $('dcAccountPassword').value = '';
-    pending.then(function () { window.location.assign('login.html'); }).catch(function (err) {
+    pending.then(function (data) {
+      return forgetDevice(data && data.device).then(function () { window.location.assign('login.html'); });
+    }).catch(function (err) {
       $('dcAccountError').textContent = errText(err,'Dein Konto ließ sich nicht löschen. Bitte versuche es gleich noch einmal.');
     }).then(function () {
       state.busy = false; $('dcAccountCancel').disabled = false;

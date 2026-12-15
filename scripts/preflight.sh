@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.9: restore ledger for deleted accounts and a backup age limit.
+# CoreAI: TCI Interface 0.9.10: device storage list, browser cleanup after self-deletion and website icons through the server.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -289,6 +289,8 @@ UI_FILES=(
   scripts/project-ui-selftest.cjs
   database/migrations/055_project_descriptions.sql
   scripts/api-allowlist-selftest.cjs
+  scripts/device-storage-selftest.cjs
+  docs/DEVICE_STORAGE.md
   database/migrations/045_project_files_mara.sql
   api/project_file_tools.php
   scripts/project-file-tools-selftest.php
@@ -512,6 +514,9 @@ UI_FILES=(
   api/account_erasure_ledger.php
   scripts/account-erasure-ledger-selftest.php
   scripts/lib/erasure-ledger-test-dir.php
+  api/site_icon.php
+  api/site_icon_store.php
+  scripts/site-icon-selftest.php
   api/account_admin.php
   scripts/account-admin-selftest.php
   api/user_policy.php
@@ -1986,6 +1991,16 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     fail "Restore ledger self-test: ${erasure_ledger_test:-Unknown error}"
   fi
 
+  # 0.9.10 (#452): website icons in the work timeline come through the server: public HTTPS addresses only,
+  # pinned and re-checked after redirects, image types by their bytes, bounded cache, fetch slots, and a real
+  # HTTPS request to a local test server (offline, temporary folder).
+  site_icon_test=''
+  if site_icon_test="$(compose exec -T php php scripts/site-icon-selftest.php 2>&1)"; then
+    ok 'Website icons: fetched by the server from public HTTPS addresses only, cached within limits, never loaded by the browser from the websites.'
+  else
+    fail "Website icon self-test: ${site_icon_test:-Unknown error}"
+  fi
+
   # 0.8.98 (#457): project, chat and account deletions request the erasure of their environments in the same
   # transaction (on the database, rolled back); PHP itself never touches the disk or docker.
   env_erasure_test=''
@@ -2726,6 +2741,12 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
       ok 'API allowlist: all UI endpoints allowed in both Nginx templates.'
     else
       fail 'API allowlist: the UI calls an endpoint blocked by Nginx.'
+    fi
+    # 0.9.10 (#452): every cookie and browser storage entry of the interface matches docs/DEVICE_STORAGE.md.
+    if node "$PROJECT_ROOT/scripts/device-storage-selftest.cjs" >/dev/null 2>&1; then
+      ok 'Device storage: cookies and browser storage match docs/DEVICE_STORAGE.md; deleting the own account clears it from the browser.'
+    else
+      fail 'Device storage: the source and docs/DEVICE_STORAGE.md disagree (an unlisted cookie or storage key, or a stale row).'
     fi
     if node "$PROJECT_ROOT/scripts/tci-chat-message-selftest.cjs" >/dev/null 2>&1; then
       ok 'TCI CORE: chat heading, full-width replies and image completion ordering verified.'

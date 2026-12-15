@@ -631,6 +631,16 @@ assert(found.textContent.includes('Suchtreffer'));
 assert.equal(found.querySelector('.work-site-link').href,'https://example.org/news');
 assert(!found.textContent.includes('SECRET'));
 assert.equal(found.querySelector('.work-site-icon').referrerPolicy,'no-referrer');
+// 0.9.10 (#452): the CoreAI server fetches site icons; the browser never asks the website itself.
+const siteIcons = [];
+(function collect(node) {
+  if (node.className.split(' ').includes('work-site-icon')) siteIcons.push(node);
+  node.children.forEach(collect);
+})(found);
+assert.equal(siteIcons.length,2,'current site and search hit row each show an icon');
+for (const icon of siteIcons) {
+  assert.equal(icon.src,'./api/site_icon.php?host=example.org','site icons come through the server');
+}
 const research = work.researchList();
 assert(work.researchPage(research,'https://example.org/a','','Aktuelle Seite'));
 work.researchPage(research,'https://example.org/a','','Aktuelle Seite');
@@ -655,6 +665,7 @@ assert.equal(found.querySelector('.work-research-current').hidden,false,
   'a found URL must make its favicon and link visible');
 assert.equal(found.querySelector('.work-research-url').textContent,'example.org/news');
 assert.equal(research._currentUrl,'https://example.net/b');
+assert.equal(research._activeIcon.src,'./api/site_icon.php?host=example.net','current site icon comes through the server');
 assert.equal(research.querySelector('.work-research-url').textContent,'example.net/b');
 assert.equal(research.querySelector('.work-research-label').textContent,'2 Websites besucht');
 assert.equal(found.querySelector('.work-research-label').textContent,'1 Suchtreffer','WEB does not mistake a search hit for a page visit');
