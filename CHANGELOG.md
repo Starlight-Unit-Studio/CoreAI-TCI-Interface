@@ -1,5 +1,14 @@
 # CoreAI: TCI Interface
 
+## 0.9.11 - Read-aloud preflight contract and repeated failed checks
+
+- Takes over the correction from draft PR #482 (0.9.7) on top of 0.9.10. On a correctly installed server the read-aloud preflight failed on main, because `scripts/voice-read-selftest.php` still looked for the immediate PHP audio deletion that 0.9.3 replaced with the durable file-erasure queue.
+- The read-aloud self-test now checks the current contract: the deletion transaction queues the file intent, the intent names only this account's read-aloud folder, and the answer reports queued cleanup instead of deleted audio. All earlier read-aloud checks stay.
+- `scripts/account-file-erasure-selftest.php` asserts that the real deletion transaction queues exactly the account's read-aloud folder. `scripts/account-file-erasure-worker-selftest.py` erases synthetic cached plans and audio parts after a permission failure and a worker restart and keeps another account's files.
+- CI runs the whole read-aloud self-test in the PHP signing image built from `docker/php/Dockerfile`, as UID 33 with a read-only tree and root and no database; the sync gate requires that line.
+- Both preflights repeat every failed check with its details at the end; the Docker Compose preflight also when it stops early after the file and configuration checks (added here, not in #482). Warnings stay separate. `scripts/preflight-summary-selftest.py` runs the real `ok`, `warn` and `fail` functions and every stop block of both preflights; both preflights, CI and the sync gate require it.
+- No change to the deletion itself, migrations, installer, updater or Modelfile.
+
 ## 0.9.10 - Device storage list, browser cleanup after self-deletion and website icons through the server
 
 - Continue #452 and #453. The new `docs/DEVICE_STORAGE.md` lists every cookie and browser storage entry the interface writes on a visitor's device: the session cookie, the guest device cookie, nine local storage keys, the microphone recordings in IndexedDB (the last 20 per account), the service worker and the push subscription. For each it says when it is set, what it holds, how long it stays and whether anything leaves the device, for the operator's notice under section 25 TDDDG; whether an entry is strictly necessary or needs consent stays the operator's assessment. It also states that the IndexedDB key of an account's recordings is an unsalted hash of the account number and therefore not anonymous. README and the operator privacy guide link it.
