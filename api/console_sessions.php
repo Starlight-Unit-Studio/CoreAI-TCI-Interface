@@ -40,9 +40,14 @@ try {
     require_once __DIR__ . '/abuse_guard.php';
     $attempt = coreui_abuse_count($pdo,coreui_abuse_key($pdo,'account_self_delete',(string)$uid),900,1);
     if (empty($attempt['ok']) || (int)$attempt['n']>10) stu_json(['ok'=>false,'error'=>'rate_limited'],429);
+    // 0.9.10 (#453): what this browser keeps for the account (docs/DEVICE_STORAGE.md), worked out
+    // before the deletion, so the page can remove it from this device before it leaves.
+    require_once __DIR__ . '/voice_store.php';
+    $device = ['account'=>(int)$uid,'recordings_key'=>coreui_voice_recordings_key((int)$uid)];
     $result = coreui_account_self_delete($pdo,(int)$uid,(string)($body['password'] ?? ''),(string)($body['confirmation'] ?? ''));
     stu_logout(false);
-    stu_json(['ok'=>true,'deleted'=>true,'files_deleted'=>(int)($result['files_deleted'] ?? 0),'files_queued'=>!empty($result['files_queued'])]);
+    stu_json(['ok'=>true,'deleted'=>true,'files_deleted'=>(int)($result['files_deleted'] ?? 0),'files_queued'=>!empty($result['files_queued']),
+      'device'=>$device]);
   }
   if ($method === 'POST' && $action === 'archive_all') {
     $archived = coreui_data_controls_archive_all($pdo, (int)$uid, (string)($body['confirm'] ?? ''));
