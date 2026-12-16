@@ -170,7 +170,8 @@ intent_test($gOff['tools']['image']['on'] === false
 // --- 0.9.12 (#452): who gets the data of the web tools ----------------------------------------
 $local = coreui_composer_data_flow('http://127.0.0.1:18889/search', [], true, true);
 intent_test($local === ['searxng' => ['where' => 'installation', 'host' => ''], 'fallback' => ['Wikipedia'],
-  'deep_fallback' => ['Wikipedia', 'DuckDuckGo'], 'weather' => ['Open-Meteo']], 'the default installation: SearXNG here, Wikipedia, DuckDuckGo for Deep Research');
+  'deep_fallback' => ['Wikipedia', 'DuckDuckGo'], 'weather' => ['Open-Meteo'], 'mcp' => null],
+  'the default installation: SearXNG here, Wikipedia, DuckDuckGo for Deep Research, no MCP tool');
 foreach (['http://searxng:8080/search', 'http://localhost:8888/search', 'http://10.0.0.5/search', 'http://[::1]:8080/search',
     'http://search.lan/search', 'http://searx.internal/search', 'http://192.168.1.20:8888/search', ''] as $url) {
   intent_test(coreui_composer_data_flow($url, [], false, false)['searxng'] === ['where' => 'installation', 'host' => ''],
@@ -196,11 +197,48 @@ foreach ([[true, false, true], [false, true, false], ['1', false, true], ['0', t
     [null, true, false], [1, false, true], [0, true, false]] as [$value, $default, $want]) {
   intent_test(coreui_composer_config_switch($value, $default) === $want, 'switch ' . var_export($value, true) . ' reads like the worker');
 }
+// 0.9.13: the MCP tool Deep Research asks with every search, exactly when the worker asks it.
+$mcpOn = fn(array $over = []) => coreui_composer_mcp_endpoint(...array_values(array_merge(
+  ['enabled' => true, 'url' => 'https://mcp.example.org/rpc', 'tool' => 'search_articles', 'field' => 'query', 'private' => false], $over)));
+intent_test($mcpOn() === 'https://mcp.example.org/rpc' && $mcpOn(['enabled' => '1']) !== '' && $mcpOn(['tool' => ' Find_Docs '])
+  !== '' && $mcpOn(['field' => '']) !== '' && $mcpOn(['field' => 'search_query']) !== '', 'a switched-on, valid MCP tool is named');
+foreach ([['enabled' => false], ['enabled' => '0'], ['enabled' => null], ['url' => 'http://mcp.example.org/rpc'], ['url' => ''],
+    ['url' => 'HTTPS://mcp.example.org/rpc'], ['tool' => 'delete_user'], ['tool' => 'search'], ['tool' => 'search x'], ['tool' => "search_x\nread_y"],
+    ['tool' => 'search_' . str_repeat('a', 71)], ['field' => 'prompt'], ['url' => 'https://10.0.0.5/rpc'], ['url' => 'https://mcp.lan/rpc'],
+    ['url' => 'https://localhost/rpc']] as $over) {
+  intent_test($mcpOn($over) === '', 'no MCP line when the worker would not ask it: ' . json_encode($over));
+}
+intent_test($mcpOn(['url' => 'https://10.0.0.5/rpc', 'private' => true]) === 'https://10.0.0.5/rpc'
+  && $mcpOn(['url' => 'https://mcp.lan/rpc', 'private' => 'true']) === 'https://mcp.lan/rpc',
+  'an MCP server in this network counts only when the browser may reach private addresses');
+// The same lists are in scripts/worker-config-selftest.py, checked there against the worker's host_is_private().
+$surelyLocal = ['', 'localhost', 'LOCALHOST.', 'api.localhost', 'mcp.local', 'MCP.Local.', 'mcp.internal', 'mcp.lan', 'mcp.home.arpa',
+  '0.0.0.0', '10.1.2.3', '127.0.0.1', '172.16.0.1', '172.31.255.255', '192.168.1.10', '169.254.169.254',
+  '::1', '[::1]', '::', 'fd00::1', 'fc12:3456::1', 'fe80::1', 'febf::1'];
+$askedByDns = ['mcp.example.org', 'mcp.corp', 'mcp', 'mcp.home', 'local.example.org', 'mcp.localdomain', '8.8.8.8', '100.64.0.1',
+  '172.15.0.1', '172.32.0.1', '192.169.0.1', '169.255.0.1', '11.0.0.1', '2001:db8::1', 'fec0::1', '::ffff:10.0.0.1', '2606:4700::1111'];
+foreach ($surelyLocal as $host) intent_test(coreui_composer_host_surely_local($host), 'the worker refuses without DNS: ' . $host);
+foreach ($askedByDns as $host) intent_test(!coreui_composer_host_surely_local($host), 'the worker may ask it after DNS: ' . $host);
+intent_test($mcpOn(['url' => 'https://mcp.corp/rpc']) === 'https://mcp.corp/rpc' && $mcpOn(['url' => 'https://100.64.0.1/rpc']) !== ''
+  && $mcpOn(['url' => 'https://[fd00::1]/rpc']) === '' && $mcpOn(['url' => 'https://[fd00::1]/rpc', 'private' => '1']) !== ''
+  && $mcpOn(['url' => 'https:///rpc', 'private' => true]) === '' && $mcpOn(['url' => 'https://', 'private' => true]) === '',
+  'a name the worker resolves itself is named, a sure local address only with private access, an address without host never');
+$corp = coreui_composer_data_flow('http://127.0.0.1:18889/search', [], true, true, $mcpOn(['url' => 'https://mcp.corp/rpc']));
+intent_test(($corp['mcp']['where'] ?? '') === 'installation', 'a name without a public ending is named as a server of this installation');
+$withMcp = coreui_composer_data_flow('http://127.0.0.1:18889/search', [], true, true, 'https://MCP.Example.org/rpc');
+intent_test($withMcp['mcp'] === ['where' => 'host', 'host' => 'mcp.example.org']
+  && coreui_composer_data_flow('', [], true, true, 'https://9.9.9.9/rpc')['mcp'] === ['where' => 'external', 'host' => '']
+  && coreui_composer_data_flow('', [], true, true, 'https://10.0.0.5/rpc')['mcp'] === ['where' => 'installation', 'host' => '']
+  && $withMcp['deep_fallback'] === ['Wikipedia', 'DuckDuckGo'],
+  'the MCP tool is named like SearXNG, apart from the fallbacks');
 $toolsEndpoint = (string)file_get_contents($root . '/api/composer_tools.php');
 intent_test(str_contains($toolsEndpoint, '$flow = coreui_composer_data_flow(ember_web_url(), array_keys(coreui_websearch_active($pdo)), coreui_web_wikipedia_enabled(),')
-  && str_contains($toolsEndpoint, "coreui_composer_config_switch(ember_cfg('STU_DEEP_RESEARCH_BACKUP_SEARCH', true), true));")
+  && str_contains($toolsEndpoint, "coreui_composer_config_switch(ember_cfg('STU_DEEP_RESEARCH_BACKUP_SEARCH', true), true), \$mcp);")
+  && str_contains($toolsEndpoint, "\$mcp = coreui_composer_mcp_endpoint(ember_cfg('STU_DEEP_RESEARCH_MCP_ENABLED', false), ember_cfg('STU_DEEP_RESEARCH_MCP_URL', ''),")
+  && str_contains($toolsEndpoint, "ember_cfg('STU_DEEP_RESEARCH_MCP_READ_TOOL', ''), ember_cfg('STU_DEEP_RESEARCH_MCP_QUERY_FIELD', 'query'),")
+  && str_contains($toolsEndpoint, "ember_cfg('STU_EMBER_BROWSE_ALLOW_PRIVATE', false));")
   && str_contains($toolsEndpoint, 'ember_browse_task_allowed($uid), $flow));'),
-  'the endpoint builds the flow from the search address, the providers switched on (names only), Wikipedia and the backup search');
+  'the endpoint builds the flow from the search address, the providers switched on (names only), Wikipedia, the backup search and the MCP tool');
 // The external Cores: the provider the Inhaber named and its public host, never the address itself.
 intent_test(coreui_ai_external_via(['label' => 'Acme KI', 'base_url' => 'https://api.acme.example/v1']) === ['label' => 'Acme KI', 'host' => 'api.acme.example'],
   'an external provider with its public host');

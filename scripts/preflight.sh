@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.12: data flow lines for cloud and external Cores and the web tools; the browser worker reads the search switches.
+# CoreAI: TCI Interface 0.9.13: both workers read every documented setting; local role Cores, switchable MCP discovery and work environment limits take effect.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -722,6 +722,7 @@ UI_FILES=(
   scripts/progressive-web-search-selftest.php
   scripts/web-search-fallback-selftest.php
   scripts/web-search-layer-selftest.py
+  scripts/worker-config-selftest.py
   api/console_web_search.php
   tools/coreai_web_search.py
   api/web_search_providers.php
@@ -1084,6 +1085,14 @@ if web_layer_test="$(python3 "$PROJECT_ROOT/scripts/web-search-layer-selftest.py
   ok 'Browser search: blocked engines named, request distance, memory and Wikipedia as a direct source verified.'
 else
   fail "Browser search layer self-test: $(printf '%s\n' "$web_layer_test" | tail -n 3)"
+fi
+
+# 0.9.13: both workers read every setting their modules use from config.local.php (offline).
+worker_config_test=''
+if worker_config_test="$(python3 "$PROJECT_ROOT/scripts/worker-config-selftest.py" 2>&1)"; then
+  ok 'Worker settings: Deep Research limits, local role Cores, MCP discovery, takeover times and work environments read from the configuration.'
+else
+  fail "Worker configuration self-test: $(printf '%s\n' "$worker_config_test" | tail -n 3)"
 fi
 
 # 0.8.79: free fallbacks of the browser worker and Deep Research (Tavily free plan, Ollama web search):

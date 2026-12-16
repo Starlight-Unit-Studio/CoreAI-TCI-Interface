@@ -135,6 +135,36 @@ DEFAULTS = {
     "STU_DEEP_RESEARCH_BROWSER_ACTIONS": "2",
 }
 
+# 0.9.13: settings read from config.local.php only when the operator defines them. The code
+# that uses each one keeps its own default and bounds (budget_from(), cfg_int(), cfg_bool()),
+# so a missing line changes nothing. Until 0.9.13 none of these reached the worker although
+# docs/DEEP_RESEARCH_HYBRID_ARCHITECTURE.md listed them. scripts/worker-config-selftest.py
+# fails when a worker module reads a setting that is in neither list.
+READ_WHEN_SET = (
+    "STU_DEEP_RESEARCH_HYBRID",
+    "STU_DEEP_RESEARCH_IO_WORKERS",
+    "STU_DEEP_RESEARCH_DEPTH_ROUNDS",
+    "STU_DEEP_RESEARCH_EXTRA_WORKERS",
+    "STU_DEEP_RESEARCH_REPORT_CHARS",
+    "STU_DEEP_RESEARCH_MAX_MINUTES",
+    "STU_DEEP_RESEARCH_PAGES_PER_STEP",
+    "STU_DEEP_RESEARCH_QUERIES_PER_STEP",
+    "STU_DEEP_RESEARCH_CORE_TIMEOUT",
+    "STU_DEEP_RESEARCH_LEAD_MODEL",
+    "STU_DEEP_RESEARCH_WORKER_MODEL",
+    "STU_DEEP_RESEARCH_CITATION_MODEL",
+    "STU_DEEP_RESEARCH_PYTHON_ENABLED",
+    "STU_DEEP_RESEARCH_PYTHON_WAIT",
+    "STU_DEEP_RESEARCH_MCP_ENABLED",
+    "STU_DEEP_RESEARCH_MCP_URL",
+    "STU_DEEP_RESEARCH_MCP_READ_TOOL",
+    "STU_DEEP_RESEARCH_MCP_QUERY_FIELD",
+    "STU_EMBER_BROWSE_TAKEOVER_TIMEOUT",
+    "STU_EMBER_BROWSE_TAKEOVER_TOTAL",
+    "STU_EMBER_BROWSE_TAKEOVER_FRAME_MS",
+    "STU_EMBER_BROWSE_CHECK_WAIT_MS",
+)
+
 
 def parse_php_config(path):
     """Liest define('KEY', <expr>) aus config.local.php.
@@ -148,9 +178,7 @@ def parse_php_config(path):
         print(f"[config] WARN konnte {path} nicht lesen: {exc}", flush=True)
         return cfg
 
-    for key in list(cfg.keys()) + [
-        "STU_DB_PORT",
-    ]:
+    for key in list(cfg.keys()) + ["STU_DB_PORT"] + list(READ_WHEN_SET):
         m = re.search(r"define\(\s*['\"]" + re.escape(key) + r"['\"]\s*,\s*(.+?)\)\s*;",
                       src, re.DOTALL)
         if not m:
@@ -162,6 +190,9 @@ def parse_php_config(path):
             if env_m and os.environ.get(env_m.group(1)):
                 cfg[key] = os.environ[env_m.group(1)]
                 continue
+            # 0.9.13: without the variable the fallback after "?:" counts, never the variable's
+            # name (getenv('X') ?: 900 was read as "X").
+            expr = re.sub(r"getenv\(\s*['\"][^'\"]+['\"]\s*\)", "", expr)
         # 0.9.12 (#452): a bare true or false is a switch (define('STU_EMBER_WEB_WIKIPEDIA', false);
         # as the README says, also after "getenv(...) ?:"). Before, it was not read and the default stayed.
         switch = re.fullmatch(r"(?:.*\?:\s*)?(true|false)", expr, re.I | re.S)
@@ -592,6 +623,24 @@ import coreai_worker_provider as worker_provider  # noqa: E402
 
 FETCH_MAX_BYTES = 2_000_000
 
+# 0.9.13: optional local Cores for the three Deep Research roles (api/config.local.php).
+RESEARCH_ROLE_KEYS = {"lead": "STU_DEEP_RESEARCH_LEAD_MODEL",
+                      "worker": "STU_DEEP_RESEARCH_WORKER_MODEL",
+                      "citation": "STU_DEEP_RESEARCH_CITATION_MODEL"}
+LOCAL_CORE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}")
+
+
+def research_role_model(cfg, role):
+    """The operator's local Core for one Deep Research role, or "" for the run's own Core.
+
+    Cloud and external Cores are refused: a role setting must never send research to a
+    service the person did not choose. Only an Ollama name of the usual characters passes.
+    """
+    name = str(cfg.get(RESEARCH_ROLE_KEYS.get(str(role), ""), "") or "").strip()
+    if not name or not LOCAL_CORE_NAME.fullmatch(name) or coreai_context.remote(name):
+        return ""
+    return name
+
 
 def claim_next_research(conn):
     """Due plans start; then exactly one started run is set to running and returned (or None)."""
@@ -953,12 +1002,31 @@ class DbResearchIO:
         return title, text, url
 
     def research_core(self, role, system, user, want_json, timeout):
-        """Optional distinct Lead/Worker/Citation models, same global lock."""
-        keys = {"lead": "STU_DEEP_RESEARCH_LEAD_MODEL",
-                "worker": "STU_DEEP_RESEARCH_WORKER_MODEL",
-                "citation": "STU_DEEP_RESEARCH_CITATION_MODEL"}
-        override = str(self.cfg.get(keys.get(str(role), ""), "") or "").strip()
-        return self.core(system, user, want_json, timeout, model_override=override or None)
+        """Optional distinct local Lead/Worker/Citation Cores, same global lock.
+
+        0.9.13: a cloud or external Core in the setting is ignored, and a Core Ollama does not
+        have (404) is noted once and the run's own Core answers instead of failing the run.
+        A run on an external Core the person chose keeps that Core for every role, as before.
+        """
+        if worker_provider.is_external_choice(self.cfg.get("STU_EMBER_MODEL")):
+            return self.core(system, user, want_json, timeout)
+        override = research_role_model(self.cfg, role)
+        noted = getattr(self, "_role_notes", None)
+        if noted is None:
+            noted = self._role_notes = set()
+        if not override and str(self.cfg.get(RESEARCH_ROLE_KEYS.get(str(role), ""), "") or "").strip():
+            if ("ignored", role) not in noted:
+                noted.add(("ignored", role))
+                self.log(f"research: {role} Core setting ignored (only a local Core installed in Ollama is allowed)")
+        if override and ("missing", override) not in noted:
+            try:
+                return self.core(system, user, want_json, timeout, model_override=override)
+            except requests.exceptions.HTTPError as exc:
+                if getattr(getattr(exc, "response", None), "status_code", None) != 404:
+                    raise
+                noted.add(("missing", override))
+                self.log(f"research: {role} Core {override} is not installed; the run's own Core answers")
+        return self.core(system, user, want_json, timeout)
 
     def core(self, system, user, want_json, timeout, images=None, model_override=None):
         """One text or native-vision Core call under Mara's global serial lock."""

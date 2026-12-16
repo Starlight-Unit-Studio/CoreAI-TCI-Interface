@@ -111,6 +111,8 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     "scripts/account-file-erasure-worker-selftest.py",
     "scripts/voice-read-selftest.php",
     "scripts/preflight-summary-selftest.py",
+    # 0.9.13: both workers read every setting their modules use (config.local.php).
+    "scripts/worker-config-selftest.py",
 )
 # Run by the offline CI job as well (no database, no Docker image there).
 CI_ERASURE_TESTS = ("php scripts/env-erasure-selftest.php", "python3 scripts/env-erasure-worker-selftest.py")
@@ -203,6 +205,8 @@ def verify_ci(root: Path) -> list[str]:
         failures.append("CI: read-aloud regression must run in the actual signing image as the PHP service account")
     if not re.search(r"(?m)^\s+python3 scripts/preflight-summary-selftest\.py\s*$", ci):
         failures.append("CI: final preflight failure-summary regression is not executed")
+    if not re.search(r"(?m)^\s+python3 scripts/worker-config-selftest\.py\s*$", ci):
+        failures.append("CI: worker configuration regression is not executed")
     return failures
 
 

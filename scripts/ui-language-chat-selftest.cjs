@@ -338,6 +338,11 @@ const PARTS = {
   'ein externes SearXNG': ['Suchbegriffe gehen an ein externes SearXNG; Webseiten sehen die Adresse dieses Servers, nicht deine.'],
   '; Webseiten sehen die Adresse dieses Servers, nicht deine.': 'das SearXNG dieser Installation',
   'und': 'das SearXNG dieser Installation',
+  // 0.9.13: Deep Research names the MCP tool it also asks.
+  'das MCP-Werkzeug unter': ['Suchbegriffe gehen an das SearXNG dieser Installation, ersatzweise an Wikipedia und DuckDuckGo, außerdem an das MCP-Werkzeug unter mcp.example.org; Webseiten sehen die Adresse dieses Servers, nicht deine.'],
+  'einen externen MCP-Server': ['Suchbegriffe gehen an ein externes SearXNG, außerdem an einen externen MCP-Server; Webseiten sehen die Adresse dieses Servers, nicht deine.'],
+  'einen MCP-Server dieser Installation': ['Suchbegriffe gehen an SearXNG unter search.example.org, ersatzweise an Tavily, außerdem an einen MCP-Server dieser Installation; Webseiten sehen die Adresse dieses Servers, nicht deine.'],
+  ', außerdem an': 'das MCP-Werkzeug unter',
   // 0.9.12 (#452): js/coreui-core-mode.js, who gets the chat of an external Core.
   'Externe Cores laufen bei': [
     'Externe Cores laufen bei Acme KI (api.acme.example), nicht auf diesem Server: Deine Nachrichten und der Kontext dazu gehen für die Antwort dorthin.',
@@ -447,6 +452,13 @@ const EXPECT = [
     'Search terms go to SearXNG at search.example.org, failing that to Wikipedia and DuckDuckGo; websites see this server\'s address, not yours.'],
   ['Suchbegriffe gehen an ein externes SearXNG; Webseiten sehen die Adresse dieses Servers, nicht deine.', '',
     'Search terms go to an external SearXNG; websites see this server\'s address, not yours.'],
+  // 0.9.13: and the MCP tool Deep Research also asks.
+  ['Suchbegriffe gehen an das SearXNG dieser Installation, ersatzweise an Wikipedia und DuckDuckGo, außerdem an das MCP-Werkzeug unter mcp.example.org; Webseiten sehen die Adresse dieses Servers, nicht deine.', '',
+    'Search terms go to this installation\'s SearXNG, failing that to Wikipedia and DuckDuckGo, and also to the MCP tool at mcp.example.org; websites see this server\'s address, not yours.'],
+  ['Suchbegriffe gehen an ein externes SearXNG, außerdem an einen externen MCP-Server; Webseiten sehen die Adresse dieses Servers, nicht deine.', '',
+    'Search terms go to an external SearXNG, and also to an external MCP server; websites see this server\'s address, not yours.'],
+  ['Suchbegriffe gehen an SearXNG unter search.example.org, ersatzweise an Tavily, außerdem an einen MCP-Server dieser Installation; Webseiten sehen die Adresse dieses Servers, nicht deine.', '',
+    'Search terms go to SearXNG at search.example.org, failing that to Tavily, and also to an MCP server of this installation; websites see this server\'s address, not yours.'],
   ['Cloud-Cores laufen bei Ollama (ollama.com), nicht auf diesem Server: Deine Nachrichten und der Kontext dazu gehen für die Antwort dorthin.', '',
     'Cloud Cores run at Ollama (ollama.com), not on this server: your messages and their context go there for the answer.'],
   ['Externe Cores laufen bei Acme KI (api.acme.example), nicht auf diesem Server: Deine Nachrichten und der Kontext dazu gehen für die Antwort dorthin.', '',

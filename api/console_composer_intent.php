@@ -209,32 +209,80 @@ function coreui_composer_config_switch(mixed $value, bool $default): bool {
  * the Inhaber switched on (the keys of coreui_websearch_active(), never a key itself); they and
  * Wikipedia ($wikipedia, STU_EMBER_WEB_WIKIPEDIA) are asked only when SearXNG finds nothing or is
  * not reachable. $backup is Deep Research's public backup search (STU_DEEP_RESEARCH_BACKUP_SEARCH):
- * DuckDuckGo, after all of them, only when SearXNG is not reachable. Weather questions in the web
- * search go to Open-Meteo (place name only).
+ * DuckDuckGo, after all of them, when they found nothing. Weather questions in the web search go
+ * to Open-Meteo (place name only). 0.9.13: $mcpUrl is the MCP endpoint Deep Research asks in
+ * addition to every search (coreui_composer_mcp_endpoint()), '' when it asks none; 'mcp' is then
+ * null, otherwise named like SearXNG.
  *
  * 'searxng' => ['where' => 'installation'|'host'|'external', 'host' => ...]: this server, a name
  * without a public suffix or an address in a private network is "installation"; a public name is
  * "host" and named; a public address is "external" and not named.
  */
-function coreui_composer_data_flow(string $searchUrl, array $fallbacks, bool $wikipedia, bool $backup): array {
-  $host = strtolower(trim((string)parse_url($searchUrl, PHP_URL_HOST), '[]'));
-  $where = 'installation';
-  $named = '';
-  if ($host !== '' && filter_var($host, FILTER_VALIDATE_IP) !== false) {
-    if (coreui_site_icon_ip_public($host)) $where = 'external';
-  } elseif ($host !== '' && ($public = coreui_site_icon_host($host)) !== null) {
-    $where = 'host';
-    $named = $public;
-  }
+function coreui_composer_data_flow(string $searchUrl, array $fallbacks, bool $wikipedia, bool $backup, string $mcpUrl = ''): array {
   $then = [];
   foreach (['tavily' => 'Tavily', 'ollama' => 'Ollama-Websuche'] as $provider => $label) {
     if (in_array($provider, $fallbacks, true)) $then[] = $label;
   }
   if ($wikipedia) $then[] = 'Wikipedia';
   return [
-    'searxng' => ['where' => $where, 'host' => $named],
+    'searxng' => coreui_composer_where($searchUrl),
     'fallback' => $then,
     'deep_fallback' => $backup ? array_merge($then, ['DuckDuckGo']) : $then,
     'weather' => ['Open-Meteo'],
+    'mcp' => $mcpUrl === '' ? null : coreui_composer_where($mcpUrl),
   ];
+}
+
+/** 0.9.13: where the host of $url lies, as coreui_composer_data_flow() names it (pure). */
+function coreui_composer_where(string $url): array {
+  $host = strtolower(trim((string)parse_url($url, PHP_URL_HOST), '[]'));
+  if ($host !== '' && filter_var($host, FILTER_VALIDATE_IP) !== false) {
+    return ['where' => coreui_site_icon_ip_public($host) ? 'external' : 'installation', 'host' => ''];
+  }
+  $public = $host !== '' ? coreui_site_icon_host($host) : null;
+  return $public !== null ? ['where' => 'host', 'host' => $public] : ['where' => 'installation', 'host' => ''];
+}
+
+/**
+ * 0.9.13: true only for a host the browser worker refuses without asking DNS (host_is_private()
+ * in tools/ember_browse_worker.py): no host, localhost and the local name endings, and loopback,
+ * private, link-local and unspecified addresses. A subset of the worker's rule, so a server this
+ * says yes to is never asked (pure).
+ */
+function coreui_composer_host_surely_local(string $host): bool {
+  $h = rtrim(strtolower(trim($host, " \t[]")), '.');
+  if ($h === '') return true;
+  if (filter_var($h, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false) {
+    $o = array_map('intval', explode('.', $h));
+    return $o[0] === 0 || $o[0] === 10 || $o[0] === 127 || ($o[0] === 172 && $o[1] >= 16 && $o[1] <= 31)
+      || ($o[0] === 192 && $o[1] === 168) || ($o[0] === 169 && $o[1] === 254);
+  }
+  if (filter_var($h, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false) {
+    $bin = (string)inet_pton($h);
+    if (strlen($bin) !== 16) return false;
+    if (ltrim(substr($bin, 0, 15), "\0") === '' && ord($bin[15]) <= 1) return true;
+    return (ord($bin[0]) & 0xfe) === 0xfc || (ord($bin[0]) === 0xfe && (ord($bin[1]) & 0xc0) === 0x80);
+  }
+  return $h === 'localhost' || preg_match('~\.(?:localhost|local|internal|lan|home\.arpa)$~D', $h) === 1;
+}
+
+/**
+ * 0.9.13: the MCP endpoint Deep Research asks with every search, or '' (pure). Mirrors the worker
+ * (tools/coreai_research_mcp.py and its navigation guard): STU_DEEP_RESEARCH_MCP_ENABLED on, an
+ * https:// address with a host, a read-only tool name and an allowed argument name. Without
+ * STU_EMBER_BROWSE_ALLOW_PRIVATE only a host the worker surely refuses is left out. The worker also
+ * asks DNS, so a name that resolves to a private address is still named here although the worker
+ * refuses it: the line then says more leaves the server than does, never less.
+ */
+function coreui_composer_mcp_endpoint(mixed $enabled, mixed $url, mixed $tool, mixed $field, mixed $allowPrivate): string {
+  if (!coreui_composer_config_switch($enabled, false)) return '';
+  $url = trim((string)$url);
+  $tool = trim((string)$tool);
+  $field = (string)$field === '' ? 'query' : (string)$field;
+  if (!str_starts_with($url, 'https://') || preg_match('~^(?:search|find|list|get|read)_[a-z0-9_]{1,70}\z~i', $tool) !== 1
+    || !in_array($field, ['query', 'q', 'text', 'search_query'], true)) return '';
+  $host = (string)parse_url($url, PHP_URL_HOST);
+  if (trim($host, '[]') === '') return '';
+  if (coreui_composer_host_surely_local($host) && !coreui_composer_config_switch($allowPrivate, false)) return '';
+  return $url;
 }

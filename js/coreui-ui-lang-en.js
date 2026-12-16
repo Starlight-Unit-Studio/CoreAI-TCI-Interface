@@ -4411,14 +4411,17 @@
       return 'External Cores run at ' + adminLabel(m[1]) + (m[2] || '') + ', not on this server: your messages and their context go there for the answer.';
     }],
     // 0.9.12 (#452): who gets the data of a web tool in the + menu (js/coreui-composer-menu.js, flowLine).
-    [/^Suchbegriffe gehen an (das SearXNG dieser Installation|ein externes SearXNG|SearXNG unter (\S+?))(?:, ersatzweise an (.+?))?(?:, Wetterfragen an (.+?))?(\.|; Webseiten sehen die Adresse dieses Servers, nicht deine\.)$/, function (m, t) {
+    // 0.9.13: Deep Research names the MCP tool it also asks.
+    [/^Suchbegriffe gehen an (das SearXNG dieser Installation|ein externes SearXNG|SearXNG unter (\S+?))(?:, ersatzweise an (.+?))?(?:, außerdem an (das MCP-Werkzeug unter (\S+?)|einen externen MCP-Server|einen MCP-Server dieser Installation))?(?:, Wetterfragen an (.+?))?(\.|; Webseiten sehen die Adresse dieses Servers, nicht deine\.)$/, function (m, t) {
       function list(text) {
         var items = String(text).split(/, | und /).map(function (item) { return item === 'Ollama-Websuche' ? 'Ollama web search' : t(item); });
         return items.length < 2 ? items[0] : items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1];
       }
       var search = m[2] ? 'SearXNG at ' + m[2] : m[1] === 'ein externes SearXNG' ? 'an external SearXNG' : 'this installation\'s SearXNG';
-      return 'Search terms go to ' + search + (m[3] ? ', failing that to ' + list(m[3]) : '') + (m[4] ? ', weather questions to ' + list(m[4]) : '')
-        + (m[5] === '.' ? '.' : '; websites see this server\'s address, not yours.');
+      var mcp = !m[4] ? '' : m[5] ? 'the MCP tool at ' + m[5]
+        : m[4] === 'einen externen MCP-Server' ? 'an external MCP server' : 'an MCP server of this installation';
+      return 'Search terms go to ' + search + (m[3] ? ', failing that to ' + list(m[3]) : '') + (mcp ? ', and also to ' + mcp : '')
+        + (m[6] ? ', weather questions to ' + list(m[6]) : '') + (m[7] === '.' ? '.' : '; websites see this server\'s address, not yours.');
     }],
     [/^Gastbilder heute: noch (\d+) von (\d+)$/, 'Guest images today: $1 of $2 left'],
     [/^Denken: (.+)\. Stufe auswählen$/, function (m, t) { return 'Thinking: ' + t(m[1]) + '. Choose level'; }],

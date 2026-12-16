@@ -24,9 +24,13 @@ if (function_exists('coreui_ai_runtime_apply')) coreui_ai_runtime_apply($pdo, $u
 $guest = function_exists('coreui_ai_account_is_guest') && coreui_ai_account_is_guest($pdo, $uid);
 
 // 0.9.12 (#452): who gets the data of the web tools, from this installation's configuration.
-// Only the provider names leave coreui_websearch_active(), never a key.
+// Only the provider names leave coreui_websearch_active(), never a key. 0.9.13: and the MCP
+// endpoint Deep Research asks with every search, when the owner switched it on.
+$mcp = coreui_composer_mcp_endpoint(ember_cfg('STU_DEEP_RESEARCH_MCP_ENABLED', false), ember_cfg('STU_DEEP_RESEARCH_MCP_URL', ''),
+  ember_cfg('STU_DEEP_RESEARCH_MCP_READ_TOOL', ''), ember_cfg('STU_DEEP_RESEARCH_MCP_QUERY_FIELD', 'query'),
+  ember_cfg('STU_EMBER_BROWSE_ALLOW_PRIVATE', false));
 $flow = coreui_composer_data_flow(ember_web_url(), array_keys(coreui_websearch_active($pdo)), coreui_web_wikipedia_enabled(),
-  coreui_composer_config_switch(ember_cfg('STU_DEEP_RESEARCH_BACKUP_SEARCH', true), true));
+  coreui_composer_config_switch(ember_cfg('STU_DEEP_RESEARCH_BACKUP_SEARCH', true), true), $mcp);
 
 stu_json(coreui_composer_tools_answer($guest, ember_image_allowed($uid), ember_web_enabled(), ember_browse_enabled(),
   $guest ? coreui_guest_image_quota($pdo, $uid) : null, ember_browse_task_allowed($uid), $flow));
