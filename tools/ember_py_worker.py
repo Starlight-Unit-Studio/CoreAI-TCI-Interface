@@ -117,6 +117,11 @@ def parse_php_config(path):
             if env_m and os.environ.get(env_m.group(1)):
                 cfg[key] = os.environ[env_m.group(1)]
                 continue
+        # 0.9.12: a bare true or false is a switch, as in the browse worker.
+        switch = re.fullmatch(r"(?:.*\?:\s*)?(true|false)", expr, re.I | re.S)
+        if switch:
+            cfg[key] = "1" if switch.group(1).lower() == "true" else "0"
+            continue
         lit = re.findall(r"'((?:[^'\\]|\\.)*)'|\"((?:[^\"\\]|\\.)*)\"", expr)
         if lit:
             val = lit[-1][0] or lit[-1][1]

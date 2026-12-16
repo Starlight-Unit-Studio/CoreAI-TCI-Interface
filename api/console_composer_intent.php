@@ -17,7 +17,11 @@ declare(strict_types=1);
  * account may not use is not forced: Mara is told it is not available and says so.
  */
 
-const COREUI_COMPOSER_INTENT_RE = '~^\s*\[\[(bild(?::gross)?(?::[124])?(?::(?:edit|edit-kreativ|real|kreativ|disclose|edit-disclose))?|websuche|recherche|browser-aufgabe|deep-research(?:-edit:\d{1,18})?)\]\]\s*~u';
+// 0.9.12 (#452): the public-name and public-address checks of the site icons decide whether a
+// data flow hint may name a host (coreui_composer_data_flow below).
+require_once __DIR__ . '/site_icon_store.php';
+
+const COREUI_COMPOSER_INTENT_RE ='~^\s*\[\[(bild(?::gross)?(?::[124])?(?::(?:edit|edit-kreativ|real|kreativ|disclose|edit-disclose))?|websuche|recherche|browser-aufgabe|deep-research(?:-edit:\d{1,18})?)\]\]\s*~u';
 
 /** The tool chosen for a message (pure): ['tool' => image|web|browse|deep, 'size' => normal|large] or null;
  *  [[browser-aufgabe]] adds 'write' => true to the browse intent. */
@@ -156,7 +160,8 @@ function coreui_composer_intent_ensure(array $intent, string $reply, string $use
  * The answer of api/composer_tools.php (pure). 0.8.96: $task is "Im Browser erledigen" (the browser
  * with the person's confirmation for changes): never for guests, needs the browser and migration 066.
  */
-function coreui_composer_tools_answer(bool $guest, bool $image, bool $web, bool $browse, ?array $imageQuota = null, bool $task = false): array {
+function coreui_composer_tools_answer(bool $guest, bool $image, bool $web, bool $browse, ?array $imageQuota = null, bool $task = false,
+    ?array $flow = null): array {
   $off = $guest ? 'Im Admin Core für Gäste deaktiviert' : 'Für dein Konto gerade nicht freigegeben';
   $imageOff = $off;
   if ($guest && is_array($imageQuota) && (int)($imageQuota['limit'] ?? 0) > 0
@@ -171,11 +176,65 @@ function coreui_composer_tools_answer(bool $guest, bool $image, bool $web, bool 
   // 0.7.38: Deep Research needs the web search and is not for guests.
   $deep = $web && !$guest;
   $task = $task && $browse && !$guest;
-  return ['ok' => true, 'guest' => $guest, 'tools' => [
+  $answer = ['ok' => true, 'guest' => $guest, 'tools' => [
     'image' => $imageTool,
     'web' => ['on' => $web, 'why' => $web ? '' : $off],
     'browse' => ['on' => $browse, 'why' => $browse ? '' : $off],
     'task' => ['on' => $task, 'why' => $task ? '' : ($guest ? 'Nicht für Gäste' : ($browse ? 'Auf diesem Server noch nicht eingerichtet' : $off))],
     'deep' => ['on' => $deep, 'why' => $deep ? '' : ($guest ? 'Nicht für Gäste' : 'Braucht die Websuche, die für dein Konto gerade nicht freigegeben ist')],
   ], 'planned' => ['connectors']];
+  // 0.9.12 (#452): who gets the data of the web tools (coreui_composer_data_flow).
+  if ($flow !== null) $answer['flow'] = $flow;
+  return $answer;
+}
+
+/**
+ * 0.9.12 (#452): a switch of config.local.php read the way the workers read it (cfg_bool in
+ * tools/ember_browse_worker.py), so the hint and the worker agree: true, 1, "yes", "on" or "ja"
+ * is on, false, 0, "", "no", "off" or "nein" is off, anything else is the default.
+ */
+function coreui_composer_config_switch(mixed $value, bool $default): bool {
+  if (is_bool($value)) return $value;
+  $text = strtolower(trim((string)(is_scalar($value) ? $value : '')));
+  if (in_array($text, ['1', 'true', 'yes', 'on', 'ja'], true)) return true;
+  if (in_array($text, ['0', 'false', 'no', 'off', 'nein', ''], true)) return false;
+  return $default;
+}
+
+/**
+ * 0.9.12 (#452): who gets the data of the web tools on this installation, for one short line under
+ * Websuche, Recherche, Im Browser erledigen and Deep Research in the + menu (pure).
+ *
+ * $searchUrl is the SearXNG address (STU_EMBER_WEB_URL). $fallbacks are the names of the providers
+ * the Inhaber switched on (the keys of coreui_websearch_active(), never a key itself); they and
+ * Wikipedia ($wikipedia, STU_EMBER_WEB_WIKIPEDIA) are asked only when SearXNG finds nothing or is
+ * not reachable. $backup is Deep Research's public backup search (STU_DEEP_RESEARCH_BACKUP_SEARCH):
+ * DuckDuckGo, after all of them, only when SearXNG is not reachable. Weather questions in the web
+ * search go to Open-Meteo (place name only).
+ *
+ * 'searxng' => ['where' => 'installation'|'host'|'external', 'host' => ...]: this server, a name
+ * without a public suffix or an address in a private network is "installation"; a public name is
+ * "host" and named; a public address is "external" and not named.
+ */
+function coreui_composer_data_flow(string $searchUrl, array $fallbacks, bool $wikipedia, bool $backup): array {
+  $host = strtolower(trim((string)parse_url($searchUrl, PHP_URL_HOST), '[]'));
+  $where = 'installation';
+  $named = '';
+  if ($host !== '' && filter_var($host, FILTER_VALIDATE_IP) !== false) {
+    if (coreui_site_icon_ip_public($host)) $where = 'external';
+  } elseif ($host !== '' && ($public = coreui_site_icon_host($host)) !== null) {
+    $where = 'host';
+    $named = $public;
+  }
+  $then = [];
+  foreach (['tavily' => 'Tavily', 'ollama' => 'Ollama-Websuche'] as $provider => $label) {
+    if (in_array($provider, $fallbacks, true)) $then[] = $label;
+  }
+  if ($wikipedia) $then[] = 'Wikipedia';
+  return [
+    'searxng' => ['where' => $where, 'host' => $named],
+    'fallback' => $then,
+    'deep_fallback' => $backup ? array_merge($then, ['DuckDuckGo']) : $then,
+    'weather' => ['Open-Meteo'],
+  ];
 }

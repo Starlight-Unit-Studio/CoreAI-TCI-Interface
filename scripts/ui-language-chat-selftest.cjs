@@ -63,8 +63,12 @@ const CODE = /^(?:[a-z0-9]+(?:[-_:.\/][a-z0-9]+)+|[.#:\[][\w\s.#:\[\]="'>*()-]*|
 // String literals of a file (comments left out), with HTML split into its texts and labels.
 function strings(file) {
   const php = file.endsWith('.php');
-  let src = read(file).replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ' '));
-  src = src.replace(php ? /(^|[^:\\'"])(?:\/\/|#)[^\n]*/gm : /(^|[^:\\'"])\/\/[^\n]*/gm, (m, a) => a + ' '.repeat(m.length - a.length));
+  // 0.9.12: strings first, then comments, in one pass from the left. "image/*" in a string started a
+  // comment before and hid the texts up to the next real comment end from this check.
+  const blank = m => m.replace(/[^\n]/g, ' ');
+  const src = read(file).replace(php
+    ? /'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|\/\*[\s\S]*?\*\/|(?:\/\/|#)[^\n]*/g
+    : /'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, m => /^(?:\/[\/*]|#)/.test(m) ? blank(m) : m);
   const out = [];
   const literal = /'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"/g;
   let m;
@@ -322,7 +326,25 @@ const PARTS = {
   'Nicht ausgeführt.': ['Nicht ausgeführt. Mara macht ohne diese Änderung weiter …'],
   'macht ohne diese Änderung weiter …': 'Nicht ausgeführt.',
   'Nicht erlaubt.': ['Nicht erlaubt. Mara ändert hier nichts …'],
-  'ändert hier nichts …': 'Nicht erlaubt.'
+  'ändert hier nichts …': 'Nicht erlaubt.',
+  // 0.9.12: js/coreui-composer-menu.js, the guest image count (its check had missed it).
+  'Gastbilder heute: noch': ['Gastbilder heute: noch 2 von 3'],
+  // 0.9.12 (#452): js/coreui-composer-menu.js, who gets the data of a web tool (flowLine).
+  'das SearXNG dieser Installation': [
+    'Suchbegriffe gehen an das SearXNG dieser Installation, ersatzweise an Tavily, Ollama-Websuche und Wikipedia, Wetterfragen an Open-Meteo.',
+    'Suchbegriffe gehen an das SearXNG dieser Installation, Wetterfragen an Open-Meteo.',
+    'Suchbegriffe gehen an das SearXNG dieser Installation, ersatzweise an Wikipedia und DuckDuckGo; Webseiten sehen die Adresse dieses Servers, nicht deine.'],
+  'SearXNG unter': ['Suchbegriffe gehen an SearXNG unter search.example.org, ersatzweise an Tavily; Webseiten sehen die Adresse dieses Servers, nicht deine.'],
+  'ein externes SearXNG': ['Suchbegriffe gehen an ein externes SearXNG; Webseiten sehen die Adresse dieses Servers, nicht deine.'],
+  '; Webseiten sehen die Adresse dieses Servers, nicht deine.': 'das SearXNG dieser Installation',
+  'und': 'das SearXNG dieser Installation',
+  // 0.9.12 (#452): js/coreui-core-mode.js, who gets the chat of an external Core.
+  'Externe Cores laufen bei': [
+    'Externe Cores laufen bei Acme KI (api.acme.example), nicht auf diesem Server: Deine Nachrichten und der Kontext dazu gehen für die Antwort dorthin.',
+    'Externe Cores laufen bei api.acme.example, nicht auf diesem Server: Deine Nachrichten und der Kontext dazu gehen für die Antwort dorthin.'],
+  'Externe Cores laufen beim Anbieter, den der Inhaber eingerichtet hat': [
+    'Externe Cores laufen beim Anbieter, den der Inhaber eingerichtet hat, nicht auf diesem Server: Deine Nachrichten und der Kontext dazu gehen für die Antwort dorthin.'],
+  ', nicht auf diesem Server: Deine Nachrichten und der Kontext dazu gehen für die Antwort dorthin.': 'Externe Cores laufen bei'
 };
 // German texts the page never shows, with the reason.
 const NOT_SHOWN = {
@@ -418,6 +440,22 @@ const EXPECT = [
   ['Fertiges Bild 2', '', 'Finished image 2'],
   ['Chataktionen: Reise', '', 'Chat actions: Reise'],
   ['Mara arbeitet. Zum aktuellen Fortschritt springen', '', 'Mara is working. Jump to the current progress'],
+  // 0.9.12 (#452): who gets the data, word for word.
+  ['Suchbegriffe gehen an das SearXNG dieser Installation, ersatzweise an Tavily, Ollama-Websuche und Wikipedia, Wetterfragen an Open-Meteo.', '',
+    'Search terms go to this installation\'s SearXNG, failing that to Tavily, Ollama web search and Wikipedia, weather questions to Open-Meteo.'],
+  ['Suchbegriffe gehen an SearXNG unter search.example.org, ersatzweise an Wikipedia und DuckDuckGo; Webseiten sehen die Adresse dieses Servers, nicht deine.', '',
+    'Search terms go to SearXNG at search.example.org, failing that to Wikipedia and DuckDuckGo; websites see this server\'s address, not yours.'],
+  ['Suchbegriffe gehen an ein externes SearXNG; Webseiten sehen die Adresse dieses Servers, nicht deine.', '',
+    'Search terms go to an external SearXNG; websites see this server\'s address, not yours.'],
+  ['Cloud-Cores laufen bei Ollama (ollama.com), nicht auf diesem Server: Deine Nachrichten und der Kontext dazu gehen für die Antwort dorthin.', '',
+    'Cloud Cores run at Ollama (ollama.com), not on this server: your messages and their context go there for the answer.'],
+  ['Externe Cores laufen bei Acme KI (api.acme.example), nicht auf diesem Server: Deine Nachrichten und der Kontext dazu gehen für die Antwort dorthin.', '',
+    'External Cores run at Acme KI (api.acme.example), not on this server: your messages and their context go there for the answer.'],
+  ['Externe Cores laufen beim Anbieter, den der Inhaber eingerichtet hat, nicht auf diesem Server: Deine Nachrichten und der Kontext dazu gehen für die Antwort dorthin.', '',
+    'External Cores run at the provider the owner set up, not on this server: your messages and their context go there for the answer.'],
+  ['Gastbilder heute: noch 2 von 3', '', 'Guest images today: 2 of 3 left'],
+  ['Aktuelles aus dem Netz', '', 'The latest from the web'],
+  ['Für dein Konto gerade nicht freigegeben', '', 'Not enabled for your account right now'],
   // A prompt with a list keeps its lines.
   ['Chat zu einem Projekt hinzufügen. Nummer wählen oder 0 zum Entfernen:\n0. Kein Projekt\n1. Website (Standard)\n2. Reise (isoliert)', '',
     'Add the chat to a project. Choose a number, or 0 to remove it:\n0. No project\n1. Website (default)\n2. Reise (isolated)']

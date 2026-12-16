@@ -59,8 +59,12 @@ const german = text => /[äöüÄÖÜß]/.test(text)
 // String literals of a file (comments left out), with HTML split into its texts and labels.
 function strings(file) {
   const php = file.endsWith('.php');
-  let src = read(file).replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ' '));
-  src = src.replace(php ? /(^|[^:\\'"])(?:\/\/|#)[^\n]*/gm : /(^|[^:\\'"])\/\/[^\n]*/gm, (m, a) => a + ' '.repeat(m.length - a.length));
+  // 0.9.12: strings first, then comments, in one pass from the left. "image/*" in a string started a
+  // comment before and hid the texts up to the next real comment end from this check.
+  const blank = m => m.replace(/[^\n]/g, ' ');
+  const src = read(file).replace(php
+    ? /'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|\/\*[\s\S]*?\*\/|(?:\/\/|#)[^\n]*/g
+    : /'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, m => /^(?:\/[\/*]|#)/.test(m) ? blank(m) : m);
   const out = [];
   const literal = /'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"/g;
   let m;

@@ -3,6 +3,7 @@ declare(strict_types=1);
 // CoreAI 0.6.43: which entries of the + menu in the input field this account may use.
 //   GET -> {ok, guest, tools: {image, web, browse, task, deep}: {on, why}, planned: [...]}
 // 0.8.96: task is "Im Browser erledigen" (the browser with the person's say on every change).
+// 0.9.12 (#452): flow names who gets the data of the web tools (coreui_composer_data_flow).
 // Same rules as Mara's work loop: guests, the switches under Betrieb and the account's own
 // rules (Benutzer). Deep Research and connectors are planned (roadmap) and only announced.
 
@@ -22,5 +23,10 @@ if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
 if (function_exists('coreui_ai_runtime_apply')) coreui_ai_runtime_apply($pdo, $uid);
 $guest = function_exists('coreui_ai_account_is_guest') && coreui_ai_account_is_guest($pdo, $uid);
 
+// 0.9.12 (#452): who gets the data of the web tools, from this installation's configuration.
+// Only the provider names leave coreui_websearch_active(), never a key.
+$flow = coreui_composer_data_flow(ember_web_url(), array_keys(coreui_websearch_active($pdo)), coreui_web_wikipedia_enabled(),
+  coreui_composer_config_switch(ember_cfg('STU_DEEP_RESEARCH_BACKUP_SEARCH', true), true));
+
 stu_json(coreui_composer_tools_answer($guest, ember_image_allowed($uid), ember_web_enabled(), ember_browse_enabled(),
-  $guest ? coreui_guest_image_quota($pdo, $uid) : null, ember_browse_task_allowed($uid)));
+  $guest ? coreui_guest_image_quota($pdo, $uid) : null, ember_browse_task_allowed($uid), $flow));

@@ -75,8 +75,12 @@ const CODE = /^(?:[a-z0-9]+(?:[-_:.\/][a-z0-9]+)+|[.#:\[](?! )[\w\s.#:\[\]="'>*(
 // String literals of a file (comments left out), with HTML split into its texts and labels.
 function strings(file) {
   const php = file.endsWith('.php');
-  let src = read(file).replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ' '));
-  src = src.replace(php ? /(^|[^:\\'"])(?:\/\/|#)[^\n]*/gm : /(^|[^:\\'"])\/\/[^\n]*/gm, (m, a) => a + ' '.repeat(m.length - a.length));
+  // 0.9.12: strings first, then comments, in one pass from the left. "image/*" in a string started a
+  // comment before and hid the texts up to the next real comment end from this check.
+  const blank = m => m.replace(/[^\n]/g, ' ');
+  const src = read(file).replace(php
+    ? /'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|\/\*[\s\S]*?\*\/|(?:\/\/|#)[^\n]*/g
+    : /'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, m => /^(?:\/[\/*]|#)/.test(m) ? blank(m) : m);
   const out = [];
   const literal = /'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"/g;
   let m;
@@ -153,6 +157,8 @@ const PARTS = {
   'Core-Steuerung nicht erreichbar:': ['Core-Steuerung nicht erreichbar: HTTP_500'],
   'SPEICHERN FEHLGESCHLAGEN:': ['SPEICHERN FEHLGESCHLAGEN: HTTP_500'],
   'ZULETZT AKTIV:': ['ZULETZT AKTIV: 07.12.2026, 08:00:00 // LÄUFT AB: 06.01.2027, 08:00:00'],
+  // 0.9.12: the second half of the same line (its check had read it as a comment before).
+  '// LÄUFT AB:': 'ZULETZT AKTIV:',
   'LÖSCHEN FEHLGESCHLAGEN:': ['LÖSCHEN FEHLGESCHLAGEN: memory_not_found', 'RAG-LÖSCHEN FEHLGESCHLAGEN: HTTP_500'],
   'RAG-QUELLE MIT': ['RAG-QUELLE MIT 12 CHUNKS BEREIT'],
   'CHUNKS BEREIT': 'RAG-QUELLE MIT',
@@ -309,6 +315,8 @@ const NOT_SHOWN = {
 // Words that are the same in English.
 const SAME = new Set(['Chat', 'Chats', 'Mara', 'Operator', 'Browser', 'Referenzbild', 'Referenzfoto', 'Max', 'Emoji', 'Commit', 'COREAI UPDATE',
   'ADMIN', 'GLOBAL', 'CHUNKS', 'VRAM',
+  // 0.9.12: a knowledge source's line in js/settings.js (its check had read it as a comment before).
+  'CHUNKS //',
   // Month names of the profile overview that are written the same way.
   'Jan', 'Feb', 'Apr', 'Jun', 'Jul', 'Aug', 'Sep', 'Nov']);
 const SAME_ALIAS = {'Referenzbild': 'hochladen', 'Referenzfoto': 'entfernt.'};

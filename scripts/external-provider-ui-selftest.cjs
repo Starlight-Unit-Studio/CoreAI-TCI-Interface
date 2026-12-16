@@ -163,19 +163,23 @@ class Element {
 }
 async function coreMenu() {
   const ids = ['coreModeChip', 'coreModeMenu', 'coreModeName', 'coreModeList', 'coreModeStatus', 'coreLegendBtn', 'coreLegend',
-    'coreLegendRows', 'coreModeManage', 'coreModeExternal', 'coreModeExternalList'];
+    'coreLegendRows', 'coreModeManage', 'coreModeExternal', 'coreModeExternalList', 'coreModeCloudFlow', 'coreModeExternalFlow'];
   const els = Object.fromEntries(ids.map(id => [id, new Element('div', id)]));
   els.coreModeMenu.hidden = true;
   els.coreModeExternal.hidden = true;
   els.coreModeExternal.appendChild(els.coreModeExternalList);
+  els.coreModeCloudFlow.hidden = true;
+  els.coreModeExternalFlow.hidden = true;
   const doc = {getElementById: id => els[id] || null, createElement: tag => new Element(tag), addEventListener() {}};
   const st = {override: '', external: [{name: 'extern:cloud-core-1', model: 'cloud-core-1', label: 'cloud-core-1', provider: 'Testanbieter'},
-    {name: 'extern:google/gemma-4-e4b-it', model: 'google/gemma-4-e4b-it', label: 'google/gemma-4-e4b-it', provider: 'Testanbieter'}]};
+    {name: 'extern:google/gemma-4-e4b-it', model: 'google/gemma-4-e4b-it', label: 'google/gemma-4-e4b-it', provider: 'Testanbieter'}],
+    via: {label: 'Testanbieter', host: 'api.test.example'}, models: [{name: 'ember-coreui:latest', parameter_size: '7.5B', label: 'TCI Core Normal', mara: true}]};
   const posts = [];
   const reply = (status, body) => Promise.resolve({ok: status < 400, status, json: () => Promise.resolve(body)});
   const fetch = (url, init) => {
-    if (url === './api/models.php') return reply(200, {ok: true, models: [{name: 'ember-coreui:latest', parameter_size: '7.5B', label: 'TCI Core Normal', mara: true}],
-      default_model: 'ember-coreui:latest', default_label: 'TCI Core Normal', selected_tiers: {}, missing_tiers: [], install: null, external: st.external});
+    if (url === './api/models.php') return reply(200, Object.assign({ok: true, models: st.models,
+      default_model: st.defaultModel || 'ember-coreui:latest', default_label: 'TCI Core Normal', selected_tiers: {}, missing_tiers: [], install: null, external: st.external},
+      st.via === undefined ? {} : {external_via: st.via}));
     if (url === './api/user_settings.php?core_status=1') return reply(200, {ok: true, loaded: ['ember-coreui:latest']});
     if (init && init.method === 'POST') {
       const body = JSON.parse(init.body);
@@ -203,6 +207,43 @@ async function coreMenu() {
     ['extern:cloud-core-1', 'cloud-core-1', 'Testanbieter · extern', 'standby', false],
     ['extern:google/gemma-4-e4b-it', 'google/gemma-4-e4b-it', 'Testanbieter · extern', 'standby', false]], 'a tier-like name keeps its own name');
   assert.ok(!options(els.coreModeList).some(b => /^extern:/.test(b.getAttribute('data-value'))), 'external Cores are not in the local list');
+  // 0.9.12 (#452): one line says who gets the chat of an external Core; no cloud Core, no cloud line.
+  const goes = ', nicht auf diesem Server: Deine Nachrichten und der Kontext dazu gehen für die Antwort dorthin.';
+  assert.deepEqual([els.coreModeExternalFlow.hidden, els.coreModeExternalFlow.textContent],
+    [false, 'Externe Cores laufen bei Testanbieter (api.test.example)' + goes], 'the provider and its public host');
+  assert.equal(els.coreModeCloudFlow.hidden, true, 'only local Cores: no cloud line');
+  const page = fs.readFileSync(path.join(root, 'app.html'), 'utf8');
+  const coreSection = page.slice(page.indexOf('id="coreModeList"'), page.indexOf('id="coreModeManage"'));
+  const externalSection = page.slice(page.indexOf('id="coreModeExternal"'), page.indexOf('id="coreModeStatus"'));
+  assert.ok(coreSection.includes('<p class="core-mode-flow" id="coreModeCloudFlow" hidden>Cloud-Cores laufen bei Ollama (ollama.com), nicht auf diesem Server: '
+    + 'Deine Nachrichten und der Kontext dazu gehen für die Antwort dorthin.</p>'), 'app.html: the cloud line under the Core list, hidden until a cloud Core is listed');
+  assert.ok(externalSection.includes('<p class="core-mode-flow" id="coreModeExternalFlow" hidden></p>'), 'app.html: the external line under EXTERNE CORES');
+  for (const [via, want] of [[{label: '', host: ''}, 'Externe Cores laufen beim Anbieter, den der Inhaber eingerichtet hat' + goes],
+      [{label: '', host: 'api.test.example'}, 'Externe Cores laufen bei api.test.example' + goes],
+      [{label: 'Testanbieter (api.test.example)', host: 'api.test.example'}, 'Externe Cores laufen bei Testanbieter (api.test.example)' + goes],
+      [undefined, 'Externe Cores laufen bei Testanbieter' + goes]]) {
+    st.via = via;
+    await mode.refresh();
+    assert.equal(els.coreModeExternalFlow.textContent, want, 'external line for ' + JSON.stringify(via));
+  }
+  st.external = st.external.map(row => Object.assign({}, row, {provider: 'OpenAI-kompatibel'}));
+  await mode.refresh();
+  assert.equal(els.coreModeExternalFlow.textContent, 'Externe Cores laufen beim Anbieter, den der Inhaber eingerichtet hat' + goes,
+    'an older server with the default name: the general line');
+  st.external = st.external.map(row => Object.assign({}, row, {provider: 'Testanbieter'}));
+  st.via = {label: 'Testanbieter', host: 'api.test.example'};
+  st.models = st.models.concat([{name: 'gpt-oss:120b-cloud', parameter_size: '', label: '', mara: false}]);
+  await mode.refresh();
+  assert.equal(els.coreModeCloudFlow.hidden, false, 'a cloud Core in the list: the line that it runs at Ollama');
+  st.models = st.models.slice(0, 1);
+  await mode.refresh();
+  assert.equal(els.coreModeCloudFlow.hidden, true);
+  st.defaultModel = 'gpt-oss:120b-cloud';
+  await mode.refresh();
+  assert.equal(els.coreModeCloudFlow.hidden, false, 'the default Core runs in the cloud: the line, even when the list does not show it');
+  st.defaultModel = '';
+  await mode.refresh();
+  assert.equal(els.coreModeCloudFlow.hidden, true, 'a local default again: no cloud line');
   await mode.choose('extern:cloud-core-1');
   assert.deepEqual(posts.pop(), {action: 'core', model_override: 'extern:cloud-core-1'});
   assert.equal(els.coreModeName.textContent, 'cloud-core-1 · extern', 'the chip names the external Core');
@@ -217,6 +258,7 @@ async function coreMenu() {
   await mode.refresh();
   assert.equal(els.coreModeExternal.hidden, false);
   assert.deepEqual(describe(els.coreModeExternalList), [['extern:cloud-core-1', 'cloud-core-1', 'gerade nicht verfügbar', 'gone', true]]);
+  assert.equal(els.coreModeExternalFlow.hidden, true, 'no external Core offered: no line about where it runs');
   await mode.choose('');
   assert.equal(els.coreModeExternal.hidden, true, 'no external Core, no section');
   assert.equal(els.coreModeName.textContent, 'Core Normal');
@@ -401,7 +443,7 @@ async function coreMenu() {
     assert.deepEqual(errors, []);
     await page.close();
 
-    console.log('CoreAI external Core UI: provider declarations, exact save, model grants, key isolation, owner-only settings and phone layout OK');
+    console.log('CoreAI external Core UI: provider declarations, exact save, model grants, key isolation, owner-only settings, phone layout and who gets the chat of an external or cloud Core (0.9.12) OK');
   } finally {
     await browser.close();
   }

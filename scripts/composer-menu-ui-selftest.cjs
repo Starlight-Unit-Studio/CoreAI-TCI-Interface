@@ -72,6 +72,9 @@ const HARNESS = theme => `<!doctype html><html lang="de" data-coreui-theme="${th
 <script src="/js/coreui-composer-menu.js"></script></body></html>`;
 const ALL_ON = {ok: true, guest: false, tools: {image: {on: true, why: ''}, web: {on: true, why: ''}, browse: {on: true, why: ''}, task: {on: true, why: ''},
   deep: {on: true, why: ''}}, planned: ['connectors']};
+// 0.9.12 (#452): who gets the data of the web tools, as api/composer_tools.php names it.
+const FLOW = Object.assign({}, ALL_ON, {flow: {searxng: {where: 'installation', host: ''}, fallback: ['Tavily', 'Wikipedia'],
+  deep_fallback: ['Tavily', 'Wikipedia', 'DuckDuckGo'], weather: ['Open-Meteo']}});
 // IMAGE_OFF is the answer of a server before 0.8.96: it names no browser task.
 const IMAGE_OFF = {ok: true, guest: false, tools: {image: {on: false, why: 'Für dein Konto gerade nicht freigegeben'}, web: {on: true, why: ''},
   browse: {on: false, why: 'Für dein Konto gerade nicht freigegeben'}, deep: {on: false, why: 'Nicht für Gäste'}}, planned: ['connectors']};
@@ -106,6 +109,7 @@ const menuState = page => page.evaluate(() => {
     titles: Array.from(menu.querySelectorAll('.cm-title')).map(t => t.textContent),
     items: Array.from(menu.querySelectorAll('.cm-item')).map(i => ({id: i.getAttribute('data-id'), label: i.querySelector('.cm-label').textContent,
       detail: (i.querySelector('.cm-detail') || {}).textContent || '', badge: (i.querySelector('.cm-badge') || {}).textContent || '',
+      flow: (i.querySelector('.cm-flow') || {}).textContent || '',
       off: i.classList.contains('is-off'), aria: i.getAttribute('aria-disabled'), role: i.getAttribute('role')})),
     focus: document.activeElement && document.activeElement.getAttribute('data-id'),
   };
@@ -219,6 +223,7 @@ const item = (page, id, force = false) => page.click('#composerMenu .cm-item[dat
     assert.deepEqual([by('connectors').off, by('connectors').aria, by('connectors').badge], [true, 'true', 'In Vorbereitung'], 'connectors are planned');
     assert.equal(m.focus, 'photos', 'the first entry has the focus');
     assert.deepEqual(calls, ['GET'], 'the menu asks which tools this account may use');
+    assert(m.items.every(i => i.flow === ''), '0.9.12: a server that names no data flow gets no flow line');
     // Arrow keys walk the usable entries only, around the end.
     await page.keyboard.press('ArrowUp');
     assert.equal((await menuState(page)).focus, 'deep', 'ArrowUp from the first goes to the last usable entry');
@@ -400,8 +405,53 @@ const item = (page, id, force = false) => page.click('#composerMenu .cm-item[dat
     assert.deepEqual(off.errors, []);
     await off.context.close();
 
-    // --- a phone with a camera: Kamera, a sheet from the bottom edge ---
-    const phone = await open(browser, {viewport: {width: 390, height: 844}, touch: true, theme: 'dark'});
+    // --- 0.9.12 (#452): one line under each web tool says who gets the data ---
+    const flow = await open(browser, {tools: FLOW});
+    await flow.page.click('#btnAttach');
+    await flow.page.waitForSelector('#composerMenu .cm-item[data-id="web"] .cm-flow');
+    m = await menuState(flow.page);
+    const line = id => m.items.find(i => i.id === id).flow;
+    const pages = '; Webseiten sehen die Adresse dieses Servers, nicht deine.';
+    assert.equal(line('web'), 'Suchbegriffe gehen an das SearXNG dieser Installation, ersatzweise an Tavily und Wikipedia, Wetterfragen an Open-Meteo.');
+    assert.equal(line('browse'), 'Suchbegriffe gehen an das SearXNG dieser Installation, ersatzweise an Tavily und Wikipedia' + pages);
+    assert.equal(line('task'), line('browse'), 'the browser task searches and reads like Recherche');
+    assert.equal(line('deep'), 'Suchbegriffe gehen an das SearXNG dieser Installation, ersatzweise an Tavily, Wikipedia und DuckDuckGo' + pages);
+    assert.deepEqual(['photos', 'files', 'image', 'connectors'].map(line), ['', '', '', ''], 'only the web tools get the line');
+    assert.equal(m.items.find(i => i.id === 'web').detail, 'Aktuelles aus dem Netz', 'the description stays');
+    const flowLook = await flow.page.evaluate(() => {
+      const f = document.querySelector('#composerMenu .cm-item[data-id="web"] .cm-flow');
+      const d = f.previousElementSibling;
+      const cf = getComputedStyle(f), cd = getComputedStyle(d);
+      return {after: d.className, size: parseFloat(cf.fontSize), detail: parseFloat(cd.fontSize), color: cf.color === cd.color,
+        below: f.getBoundingClientRect().top >= d.getBoundingClientRect().bottom - 1, inside: f.getBoundingClientRect().right <= f.closest('.cm-item').getBoundingClientRect().right + 1};
+    });
+    assert.deepEqual(flowLook, {after: 'cm-detail', size: 11.5, detail: 12.5, color: true, below: true, inside: true}, 'a quiet line below the description');
+    if (process.env.COREAI_SHOT) await flow.page.screenshot({path: process.env.COREAI_SHOT.replace('.png', '-flow.png')});
+    assert.deepEqual(flow.errors, []);
+    await flow.context.close();
+    // A public SearXNG name, no fallback switched on; a tool that is off shows its reason only.
+    const named = await open(browser, {theme: 'dark', tools: Object.assign({}, ALL_ON, {
+      tools: Object.assign({}, ALL_ON.tools, {browse: {on: false, why: 'Für dein Konto gerade nicht freigegeben'}}),
+      flow: {searxng: {where: 'host', host: 'search.example.org'}, fallback: [], deep_fallback: [], weather: ['Open-Meteo']}})});
+    await named.page.click('#btnAttach');
+    await named.page.waitForSelector('#composerMenu .cm-item[data-id="web"] .cm-flow');
+    m = await menuState(named.page);
+    assert.equal(line('web'), 'Suchbegriffe gehen an SearXNG unter search.example.org, Wetterfragen an Open-Meteo.');
+    assert.deepEqual([line('browse'), m.items.find(i => i.id === 'browse').detail], ['', 'Für dein Konto gerade nicht freigegeben'], 'no line under a tool that is off');
+    assert.equal(line('deep'), 'Suchbegriffe gehen an SearXNG unter search.example.org' + pages);
+    assert.deepEqual(named.errors, []);
+    await named.context.close();
+    const external = await open(browser, {tools: Object.assign({}, ALL_ON, {flow: {searxng: {where: 'external', host: ''}, fallback: ['Ollama-Websuche'],
+      deep_fallback: ['Ollama-Websuche'], weather: []}})});
+    await external.page.click('#btnAttach');
+    await external.page.waitForSelector('#composerMenu .cm-item[data-id="web"] .cm-flow');
+    m = await menuState(external.page);
+    assert.equal(line('web'), 'Suchbegriffe gehen an ein externes SearXNG, ersatzweise an Ollama-Websuche.', 'a public address is not named');
+    assert.deepEqual(external.errors, []);
+    await external.context.close();
+
+    // --- a phone with a camera: Kamera, a sheet from the bottom edge (0.9.12: with the flow lines) ---
+    const phone = await open(browser, {viewport: {width: 390, height: 844}, touch: true, theme: 'dark', tools: FLOW});
     // The two real footer controls must retain CoreAI's angular style, with
     // the Core selector the rightmost action on the phone.
     const chips = await phone.page.evaluate(() => {
@@ -455,5 +505,5 @@ const item = (page, id, force = false) => page.click('#composerMenu .cm-item[dat
   }
   console.log('CoreAI composer menu UI: marks, + button, menu by click/Enter/Escape/outside/arrows, Fotos/Kamera/Dateien pickers, '
     + 'tools off with reason, Deep Research offered, Konnektoren in Vorbereitung, chip with Normal/Groß, mark once in front, edit, '
-    + 'full slots, registered connector, light/dark, phone sheet OK');
+    + 'full slots, registered connector, light/dark, phone sheet, who gets the data of the web tools (0.9.12) OK');
 })().catch(error => { console.error('CoreAI composer menu UI FAIL: ' + (error && error.stack || error)); process.exit(1); });

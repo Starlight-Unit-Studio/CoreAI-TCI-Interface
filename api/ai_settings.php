@@ -10,6 +10,9 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . '/model_access.php';
+// 0.9.12 (#452): the public-name check of the site icons decides whether the line under EXTERNE CORES
+// may name the provider's host (coreui_ai_external_via).
+require_once __DIR__ . '/site_icon_store.php';
 require_once __DIR__ . '/user_policy.php';
 require_once __DIR__ . '/guest_access.php';
 require_once __DIR__ . '/core_tier_variants.php';
@@ -155,6 +158,19 @@ function coreui_ai_external_cores(PDO $pdo, int $uid, ?array $capability = null)
     $out[] = ['name'=>$name, 'model'=>$model, 'label'=>$model, 'provider'=>(string)$capability['label']];
   }
   return $out;
+}
+
+/**
+ * 0.9.12 (#452): where a chat with an external Core goes, for one line under EXTERNE CORES (pure): the
+ * provider name the Inhaber gave (empty while it is the default name, which names no provider) and
+ * the host of the adapter's address when it is a public name. Never an address, a port, a path or a
+ * key; a private or unknown host stays unnamed.
+ */
+function coreui_ai_external_via(array $capability): array {
+  $label = trim((string)($capability['label'] ?? ''));
+  $host = strtolower(trim((string)parse_url((string)($capability['base_url'] ?? ''), PHP_URL_HOST), '[]'));
+  $named = $host !== '' && filter_var($host, FILTER_VALIDATE_IP) === false ? coreui_site_icon_host($host) : null;
+  return ['label' => $label === COREUI_PROVIDER_LABEL_DEFAULT ? '' : $label, 'host' => $named ?? ''];
 }
 
 /** 0.8.15: whether this account may chat with the external Core $model right now. */

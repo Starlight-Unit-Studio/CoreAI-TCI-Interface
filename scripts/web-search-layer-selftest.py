@@ -274,4 +274,44 @@ check('cmp -s "$searxng_tmp" "$PROJECT_ROOT/var/searxng/config/settings.yml"' in
 check("docker restart ember-coreui-searxng" in (ROOT / "scripts" / "install-native.sh").read_text(encoding="utf-8"),
       "the native installer restarts SearXNG with its settings")
 
-print("CoreAI web search layer 0.8.59: blocked engines, memory and distance, Wikipedia, browser card, preflight and SearXNG engines OK")
+# 0.9.12 (#452): the worker reads the operator's search switches from config.local.php the way the
+# chat does, a bare true or false included. Before, it never read STU_EMBER_WEB_WIKIPEDIA (Wikipedia
+# stayed on for Recherche and Deep Research) and a bare false never reached any switch.
+import os  # noqa: E402
+import tempfile  # noqa: E402
+with tempfile.TemporaryDirectory() as tmp:
+    conf = os.path.join(tmp, "config.local.php")
+
+    def parsed(body):
+        with open(conf, "w", encoding="utf-8") as fh:
+            fh.write("<?php\n" + body)
+        return w.parse_php_config(conf)
+
+    check(w.DEFAULTS.get("STU_EMBER_WEB_WIKIPEDIA") == "1" and ws.wikipedia_enabled(parsed("")),
+          "Wikipedia is on without a line, as in the chat")
+    off = parsed("define('STU_EMBER_WEB_WIKIPEDIA', false);\ndefine('STU_DEEP_RESEARCH_BACKUP_SEARCH', FALSE);\n"
+                 "define('STU_EMBER_WEB_CACHE_TTL', 30);\ndefine('STU_EMBER_WEB_MIN_INTERVAL_MS', 4000);\n"
+                 "define('STU_DEEP_RESEARCH_FREE_FALLBACKS', 0);\n")
+    check(off["STU_EMBER_WEB_WIKIPEDIA"] == "0" and not ws.wikipedia_enabled(off),
+          "define('STU_EMBER_WEB_WIKIPEDIA', false) switches Wikipedia off in the worker")
+    check(not w.cfg_bool(off, "STU_DEEP_RESEARCH_BACKUP_SEARCH", True), "a bare FALSE switches the backup search off")
+    check(w.DEFAULTS.get("STU_DEEP_RESEARCH_FREE_FALLBACKS") == "6"
+          and w.cfg_int(off, "STU_DEEP_RESEARCH_FREE_FALLBACKS", 6, 0, 50) == 0,
+          "an allowance of 0 keeps Tavily and Ollama's web search out of Deep Research, as the README says")
+    check(off["STU_EMBER_WEB_CACHE_TTL"] == "30" and off["STU_EMBER_WEB_MIN_INTERVAL_MS"] == "4000",
+          "the cache time and the distance between SearXNG requests reach the worker")
+    on = parsed("define('STU_EMBER_WEB_WIKIPEDIA', true);\n"
+                "define('STU_DEEP_RESEARCH_BACKUP_SEARCH', getenv('COREAI_TEST_UNSET_SWITCH') ?: false);\n"
+                "define('STU_EMBER_BROWSE_ALLOW_PRIVATE', TRUE);\n")
+    check(on["STU_EMBER_WEB_WIKIPEDIA"] == "1" and on["STU_DEEP_RESEARCH_BACKUP_SEARCH"] == "0",
+          "a bare true, and false after an unset getenv(), are read as switches")
+    check(on["STU_EMBER_BROWSE_ALLOW_PRIVATE"] == "1",
+          "a bare TRUE counts too (0.9.12 behaviour change: the worker ignored it before)")
+    text = parsed("define('STU_EMBER_WEB_URL', 'http://searxng:8080/search');\ndefine('STU_EMBER_WEB_WIKIPEDIA', '0');\n")
+    check(text["STU_EMBER_WEB_URL"] == "http://searxng:8080/search" and text["STU_EMBER_WEB_WIKIPEDIA"] == "0",
+          "quoted values are read as before")
+    check("STU_EMBER_WEB_WIKIPEDIA" in (ROOT / "api" / "config.local.php.example").read_text(encoding="utf-8"),
+          "the switch is in the configuration example")
+
+print("CoreAI web search layer 0.8.59: blocked engines, memory and distance, Wikipedia, browser card, preflight and SearXNG engines; "
+      "0.9.12: the worker reads the search switches (bare true and false included) OK")

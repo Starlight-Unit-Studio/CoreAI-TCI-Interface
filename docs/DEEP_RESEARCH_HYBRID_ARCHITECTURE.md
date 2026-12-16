@@ -62,6 +62,15 @@ path runs migrations; the optional hybrid path checks the schema before use.
 | `STU_DEEP_RESEARCH_MCP_READ_TOOL` | unset | Operator-approved read-only tool name |
 | `STU_DEEP_RESEARCH_MCP_QUERY_FIELD` | `query` | Supported argument name |
 
+**Current state (0.9.12):** the browser worker reads only the settings listed in
+`DEFAULTS` in `tools/ember_browse_worker.py` from `api/config.local.php`. None of
+the settings in the table above are among them, so every installation runs with
+the defaults shown: hybrid mode on, MCP discovery off, no role-model overrides.
+A line for one of them in `api/config.local.php` has no effect on the worker yet.
+Making them configurable is open work. The search switches the worker does read
+include `STU_EMBER_WEB_WIKIPEDIA`, `STU_DEEP_RESEARCH_BACKUP_SEARCH` and
+`STU_DEEP_RESEARCH_FREE_FALLBACKS`, written as numbers or as bare `true`/`false`.
+
 Existing settings for maximum run minutes, pages, queries, screenshot Vision,
 safe network access, stopping the run and Core timeouts remain effective.
 
