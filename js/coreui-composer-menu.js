@@ -11,7 +11,9 @@
    account may not use (api/composer_tools.php) stay visible, greyed, with the reason.
    0.8.96: "Im Browser erledigen" ([[browser-aufgabe]], tool "task" here, a browse intent with
    write on the server): Mara may fill in forms on websites the person allows, and the person
-   confirms every submit in the browser card. */
+   confirms every submit in the browser card.
+   0.9.12 (#452): under Websuche, Recherche, Im Browser erledigen and Deep Research one more line
+   says who gets the data on this installation (SearXNG, the fallbacks, Open-Meteo, websites). */
 (function () {
   'use strict';
 
@@ -202,6 +204,26 @@
       ? { on: !!entry.on, why: String(entry.why || ''), limit: Number(entry.limit), left: Number(entry.left) }
       : { on: true, why: '' };
   }
+  // 0.9.12 (#452): one line under the web tools that says who gets the data, from this
+  // installation's configuration (api/composer_tools.php, "flow"). An older server sends no
+  // flow: no line. The names come from the server; the sentence is built here in German and the
+  // language file translates it whole.
+  function names(list) {
+    list = (Array.isArray(list) ? list : []).map(String).filter(Boolean);
+    return list.length < 2 ? (list[0] || '') : list.slice(0, -1).join(', ') + ' und ' + list[list.length - 1];
+  }
+  function flowLine(id) {
+    var flow = tools && tools.flow;
+    if (!flow || !flow.searxng) return '';
+    var where = String(flow.searxng.where || ''), host = String(flow.searxng.host || '');
+    var search = where === 'host' && host ? 'SearXNG unter ' + host
+      : where === 'external' ? 'ein externes SearXNG' : 'das SearXNG dieser Installation';
+    var then = names(id === 'deep' ? flow.deep_fallback : flow.fallback);
+    var line = 'Suchbegriffe gehen an ' + search + (then ? ', ersatzweise an ' + then : '');
+    if (id !== 'web') return line + '; Webseiten sehen die Adresse dieses Servers, nicht deine.';
+    var weather = names(flow.weather);
+    return line + (weather ? ', Wetterfragen an ' + weather : '') + '.';
+  }
   function hasCamera() {
     try {
       return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || 'ontouchstart' in window;
@@ -229,6 +251,7 @@
     var text = el('span', 'cm-text');
     text.appendChild(el('span', 'cm-label', def.label));
     if (def.detail) text.appendChild(el('span', 'cm-detail', def.detail));
+    if (def.flow && !def.disabled) text.appendChild(el('span', 'cm-flow', def.flow));
     b.appendChild(text);
     if (def.badge) b.appendChild(el('span', 'cm-badge', def.badge));
     if (current && def.tool && current.tool === def.tool) b.classList.add('is-active');
@@ -268,14 +291,14 @@
           : image.on ? 'Deine CoreAI malt ein Bild zu deiner Nachricht' : image.why,
         disabled: !image.on, run: function () { choose('image'); } },
       { id: 'web', tool: 'web', icon: 'web', label: 'Websuche', detail: web.on ? 'Aktuelles aus dem Netz' : web.why,
-        disabled: !web.on, run: function () { choose('web'); } },
+        flow: flowLine('web'), disabled: !web.on, run: function () { choose('web'); } },
       { id: 'browse', tool: 'browse', icon: 'browse', label: 'Recherche', detail: browse.on ? 'Deine CoreAI liest selbst Webseiten' : browse.why,
-        disabled: !browse.on, run: function () { choose('browse'); } },
+        flow: flowLine('browse'), disabled: !browse.on, run: function () { choose('browse'); } },
       { id: 'task', tool: 'task', icon: 'task', label: 'Im Browser erledigen',
         detail: task.on ? 'Füllt Formulare aus, du bestätigst jedes Absenden' : task.why,
-        disabled: !task.on, run: function () { choose('task'); } },
+        flow: flowLine('task'), disabled: !task.on, run: function () { choose('task'); } },
       { id: 'deep', tool: 'deep', icon: 'deep', label: 'Deep Research', detail: deep.on ? 'Ein Bericht aus vielen Quellen, mit Plan vorab' : deep.why,
-        disabled: !deep.on, run: function () { choose('deep'); } }
+        flow: flowLine('deep'), disabled: !deep.on, run: function () { choose('deep'); } }
     ];
     var links = connectors.length ? connectors.map(function (c) {
       return { id: 'connector-' + c.id, icon: 'plug', label: c.label, detail: c.detail || '', disabled: !!c.disabled,

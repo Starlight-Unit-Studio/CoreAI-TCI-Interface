@@ -732,6 +732,28 @@
     'Recherche': 'Research',
     'Im Browser erledigen': 'Do it in the browser',
     'Füllt Formulare aus, du bestätigst jedes Absenden': 'Fills in forms, you confirm every submission',
+    // 0.9.12: the rest of the + menu (its check had missed these lines) and the reasons from api/composer_tools.php.
+    'Anhängen': 'Attach',
+    'Fotos': 'Photos',
+    'Kamera': 'Camera',
+    'Foto aufnehmen und deiner CoreAI zeigen': 'Take a photo and show it to your CoreAI',
+    'PDF, Audio, Video, Dokumente': 'PDF, audio, video, documents',
+    'Zehn Anhänge sind schon gewählt': 'Ten attachments are already chosen',
+    'Deine CoreAI malt ein Bild zu deiner Nachricht': 'Your CoreAI paints a picture for your message',
+    'Aktuelles aus dem Netz': 'The latest from the web',
+    'Deine CoreAI liest selbst Webseiten': 'Your CoreAI reads web pages itself',
+    'Ein Bericht aus vielen Quellen, mit Plan vorab': 'A report from many sources, with a plan first',
+    'Konnektoren': 'Connectors',
+    'Externe Dienste anbinden': 'Connect external services',
+    'Für dein Konto gerade nicht freigegeben': 'Not enabled for your account right now',
+    'Im Admin Core für Gäste deaktiviert': 'Turned off for guests in Admin Core',
+    'Bildlimit für heute erreicht': 'Today\'s image limit reached',
+    'Braucht die Websuche, die für dein Konto gerade nicht freigegeben ist': 'Needs the web search, which is not enabled for your account right now',
+    // 0.9.12 (#452): who gets the chat of a cloud Core (app.html, Core menu).
+    'Cloud-Cores laufen bei Ollama (ollama.com), nicht auf diesem Server: Deine Nachrichten und der Kontext dazu gehen für die Antwort dorthin.':
+      'Cloud Cores run at Ollama (ollama.com), not on this server: your messages and their context go there for the answer.',
+    'Externe Cores laufen beim Anbieter, den der Inhaber eingerichtet hat, nicht auf diesem Server: Deine Nachrichten und der Kontext dazu gehen für die Antwort dorthin.':
+      'External Cores run at the provider the owner set up, not on this server: your messages and their context go there for the answer.',
     'Auf diesem Server noch nicht eingerichtet': 'Not set up on this server yet',
     'Deep Research · Plan ändern': 'Deep Research · Change plan',
     'Groß': 'Large',
@@ -4383,6 +4405,22 @@
     [/^(.+) lokal$/, '$1 local'],
     [/^(.+) in der Cloud$/, '$1 in the cloud'],
     [/^(.+) · extern$/, '$1 · external'],
+    // 0.9.12 (#452): who gets the chat of an external Core (js/coreui-core-mode.js): the provider as the
+    // owner named it (the German default name in English), with its public host.
+    [/^Externe Cores laufen bei (.+?)( \([^()]+\))?, nicht auf diesem Server: Deine Nachrichten und der Kontext dazu gehen für die Antwort dorthin\.$/, function (m) {
+      return 'External Cores run at ' + adminLabel(m[1]) + (m[2] || '') + ', not on this server: your messages and their context go there for the answer.';
+    }],
+    // 0.9.12 (#452): who gets the data of a web tool in the + menu (js/coreui-composer-menu.js, flowLine).
+    [/^Suchbegriffe gehen an (das SearXNG dieser Installation|ein externes SearXNG|SearXNG unter (\S+?))(?:, ersatzweise an (.+?))?(?:, Wetterfragen an (.+?))?(\.|; Webseiten sehen die Adresse dieses Servers, nicht deine\.)$/, function (m, t) {
+      function list(text) {
+        var items = String(text).split(/, | und /).map(function (item) { return item === 'Ollama-Websuche' ? 'Ollama web search' : t(item); });
+        return items.length < 2 ? items[0] : items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1];
+      }
+      var search = m[2] ? 'SearXNG at ' + m[2] : m[1] === 'ein externes SearXNG' ? 'an external SearXNG' : 'this installation\'s SearXNG';
+      return 'Search terms go to ' + search + (m[3] ? ', failing that to ' + list(m[3]) : '') + (m[4] ? ', weather questions to ' + list(m[4]) : '')
+        + (m[5] === '.' ? '.' : '; websites see this server\'s address, not yours.');
+    }],
+    [/^Gastbilder heute: noch (\d+) von (\d+)$/, 'Guest images today: $1 of $2 left'],
     [/^Denken: (.+)\. Stufe auswählen$/, function (m, t) { return 'Thinking: ' + t(m[1]) + '. Choose level'; }],
     [/^([\d.,]+) Tokens( · wechselt mit der nächsten Anfrage)?$/, function (m) {
       return enDigits(m[1]) + (m[1] === '1' ? ' token' : ' tokens') + (m[2] ? ' · changes with the next request' : '');

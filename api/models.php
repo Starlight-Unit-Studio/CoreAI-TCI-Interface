@@ -37,7 +37,8 @@ try {
   $generatorEngine = coreui_generator_engine_public(coreui_generator_engine_status());
   $selectedTiers = coreui_tier_variant_map(stu_pdo(), $models);
   // 0.8.15: the external Cores this account may choose (Core menu > EXTERNE CORES).
-  $externalCores = coreui_ai_external_cores(stu_pdo(), (int)$uid);
+  $externalCapability = coreui_ai_external_capability(stu_pdo());
+  $externalCores = coreui_ai_external_cores(stu_pdo(), (int)$uid, $externalCapability);
   $default = defined('STU_EMBER_MODEL') ? (string)STU_EMBER_MODEL : '';
   if ($default !== '') $default = coreui_tier_variant_effective(stu_pdo(), $default);
   if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
@@ -52,6 +53,8 @@ try {
     'missing_tiers'=>coreui_core_missing_tiers($models),
     'install'=>coreui_core_install_status(),
     'external'=>$externalCores,
+    // 0.9.12 (#452): the provider and its public host, for the line under EXTERNE CORES.
+    'external_via'=>$externalCores !== [] ? coreui_ai_external_via($externalCapability) : null,
   ]);
 } catch (RuntimeException $e) {
   stu_json(['ok'=>false, 'error'=>$e->getMessage()], 503);

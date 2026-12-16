@@ -8,10 +8,13 @@ declare(strict_types=1);
 // the tool's marker gets one with the person's own words; the endpoint's answer for accounts
 // and guests; the archive and summary read "(Bild erstellen) ..." (SQLite); and the wiring
 // (chat, stream, endpoint, nginx, page).
+// 0.9.12 (#452): who gets the data of the web tools (SearXNG here, by public name or external, the
+// fallbacks, DuckDuckGo for Deep Research, Open-Meteo) and of an external Core (provider, public host).
 if (PHP_SAPI !== 'cli') exit(1);
 $root = dirname(__DIR__);
 require_once $root . '/api/image_gen.php';
 require_once $root . '/api/console_compaction.php';
+require_once $root . '/api/ai_settings.php';
 
 function intent_test(bool $ok, string $why): void {
   if (!$ok) { fwrite(STDERR, "Composer intent FAIL: {$why}\n"); exit(1); }
@@ -164,6 +167,52 @@ intent_test($gOff['tools']['image']['on'] === false
   && $gOff['tools']['web']['why'] === 'Im Admin Core für Gäste deaktiviert',
   'guest image switch and web tools can be disabled independently');
 
+// --- 0.9.12 (#452): who gets the data of the web tools ----------------------------------------
+$local = coreui_composer_data_flow('http://127.0.0.1:18889/search', [], true, true);
+intent_test($local === ['searxng' => ['where' => 'installation', 'host' => ''], 'fallback' => ['Wikipedia'],
+  'deep_fallback' => ['Wikipedia', 'DuckDuckGo'], 'weather' => ['Open-Meteo']], 'the default installation: SearXNG here, Wikipedia, DuckDuckGo for Deep Research');
+foreach (['http://searxng:8080/search', 'http://localhost:8888/search', 'http://10.0.0.5/search', 'http://[::1]:8080/search',
+    'http://search.lan/search', 'http://searx.internal/search', 'http://192.168.1.20:8888/search', ''] as $url) {
+  intent_test(coreui_composer_data_flow($url, [], false, false)['searxng'] === ['where' => 'installation', 'host' => ''],
+    'a private or local SearXNG stays "this installation": ' . $url);
+}
+intent_test(coreui_composer_data_flow('https://Search.Example.org/search?q=', [], false, false)['searxng'] === ['where' => 'host', 'host' => 'search.example.org'],
+  'a public SearXNG name is named');
+intent_test(coreui_composer_data_flow('https://9.9.9.9/search', [], false, false)['searxng'] === ['where' => 'external', 'host' => '']
+  && coreui_composer_data_flow('https://[2606:4700:4700::1111]/search', [], false, false)['searxng'] === ['where' => 'external', 'host' => '']
+  && coreui_composer_data_flow('https://203.0.113.9/search', [], false, false)['searxng']['where'] === 'installation',
+  'a public address is external and not named; a documentation or private range is no public address');
+$all = coreui_composer_data_flow('http://127.0.0.1:18889/search', ['ollama', 'tavily', 'unknown'], true, false);
+intent_test($all['fallback'] === ['Tavily', 'Ollama-Websuche', 'Wikipedia'] && $all['deep_fallback'] === $all['fallback'],
+  'the fallbacks in the order they are asked, unknown names left out, no DuckDuckGo when the backup search is off');
+intent_test(coreui_composer_data_flow('http://127.0.0.1:18889/search', ['tavily'], false, false)['fallback'] === ['Tavily'], 'Wikipedia switched off');
+intent_test(!str_contains(json_encode($all), 'key') && !str_contains(json_encode(coreui_composer_data_flow('https://user:pw@search.example.org:8443/x', [], false, false)), 'pw'),
+  'no key, no user, no password, no port in the flow');
+$withFlow = coreui_composer_tools_answer(false, true, true, true, null, true, $local);
+intent_test($withFlow['flow'] === $local && !array_key_exists('flow', coreui_composer_tools_answer(false, true, true, true, null, true)),
+  'the answer carries the flow only when the endpoint gives it');
+foreach ([[true, false, true], [false, true, false], ['1', false, true], ['0', true, false], ['', true, false], ['ja', false, true], ['nein', true, false],
+    ['on', false, true], ['off', true, false], ['TRUE', false, true], ['False', true, false], ['vielleicht', true, true], ['vielleicht', false, false],
+    [null, true, false], [1, false, true], [0, true, false]] as [$value, $default, $want]) {
+  intent_test(coreui_composer_config_switch($value, $default) === $want, 'switch ' . var_export($value, true) . ' reads like the worker');
+}
+$toolsEndpoint = (string)file_get_contents($root . '/api/composer_tools.php');
+intent_test(str_contains($toolsEndpoint, '$flow = coreui_composer_data_flow(ember_web_url(), array_keys(coreui_websearch_active($pdo)), coreui_web_wikipedia_enabled(),')
+  && str_contains($toolsEndpoint, "coreui_composer_config_switch(ember_cfg('STU_DEEP_RESEARCH_BACKUP_SEARCH', true), true));")
+  && str_contains($toolsEndpoint, 'ember_browse_task_allowed($uid), $flow));'),
+  'the endpoint builds the flow from the search address, the providers switched on (names only), Wikipedia and the backup search');
+// The external Cores: the provider the Inhaber named and its public host, never the address itself.
+intent_test(coreui_ai_external_via(['label' => 'Acme KI', 'base_url' => 'https://api.acme.example/v1']) === ['label' => 'Acme KI', 'host' => 'api.acme.example'],
+  'an external provider with its public host');
+intent_test(coreui_ai_external_via(['label' => COREUI_PROVIDER_LABEL_DEFAULT, 'base_url' => 'http://192.168.0.4:8000/v1']) === ['label' => '', 'host' => '']
+  && coreui_ai_external_via(['label' => 'Labor', 'base_url' => 'http://gpu-box:8000/v1']) === ['label' => 'Labor', 'host' => '']
+  && coreui_ai_external_via(['label' => 'Labor', 'base_url' => 'https://203.0.113.9/v1']) === ['label' => 'Labor', 'host' => ''],
+  'the default name names no provider; a private name or any address stays unnamed');
+$modelsEndpoint = (string)file_get_contents($root . '/api/models.php');
+intent_test(str_contains($modelsEndpoint, "'external_via'=>\$externalCores !== [] ? coreui_ai_external_via(\$externalCapability) : null,")
+  && str_contains($modelsEndpoint, '$externalCores = coreui_ai_external_cores(stu_pdo(), (int)$uid, $externalCapability);'),
+  'api/models.php names the provider only when the account has external Cores');
+
 // --- Archive and summary (SQLite) -----------------------------------------------------------
 // 0.8.53: the archive reads UNIX_TIMESTAMP(created_at); SQLite reads the stored time as UTC.
 final class IntentTestPdo extends PDO {
@@ -227,7 +276,8 @@ foreach (['scripts/preflight.sh', 'scripts/preflight-native.sh'] as $f) {
 }
 
 echo "CoreAI composer intent: marks only at the start, strip/take, labels, readable archive form, Mara's instruction (and 'not available'), "
-  . "marker with the person's words, endpoint answer for accounts and guests, archive and summary (SQLite), wiring OK\n";
+  . "marker with the person's words, endpoint answer for accounts and guests, data flow of the web tools and external Cores, "
+  . "archive and summary (SQLite), wiring OK\n";
 
 foreach ([1, 2, 4] as $count) {
   foreach (['', ':gross'] as $size) {

@@ -87,7 +87,10 @@
     var manageBtn = doc.getElementById('coreModeManage');
     var externalWrap = doc.getElementById('coreModeExternal');
     var externalList = doc.getElementById('coreModeExternalList');
-    var state = {external: [], thinking: true, override: '', defaultModel: '', defaultLabel: '', labels: {}, csrf: '',
+    // 0.9.12 (#452): who gets the chat of a cloud or an external Core, one line each.
+    var cloudFlow = doc.getElementById('coreModeCloudFlow');
+    var externalFlow = doc.getElementById('coreModeExternalFlow');
+    var state = {external: [], externalVia: null, thinking: true, override: '', defaultModel: '', defaultLabel: '', labels: {}, csrf: '',
       loaded: false, saving: false, models: null, inMemory: [], loading: '', polls: 0, listError: false,
       missing: [], install: null, mara: {}, selectedTiers: {}, admin: false, caps: {}, generatorEngine: null,
       generatorLicensed: false};
@@ -386,6 +389,8 @@
       if (!found && state.models !== null) list.appendChild(item(option(state.override, labelOf(state.override), 'nicht mehr installiert', true)));
       else if (!found) list.appendChild(item(option(state.override, labelOf(state.override), metaFor(state.override, ''), false)));
       if (manageBtn) manageBtn.hidden = !state.admin;
+      // 0.9.12 (#452): a cloud Core in the list, or chosen, gets the line that its chat runs at Ollama.
+      if (cloudFlow) cloudFlow.hidden = !(names.some(isCloud) || isCloud(state.override) || isCloud(state.defaultModel));
       renderExternal();
       renderLegend();
     }
@@ -404,6 +409,18 @@
       });
       if (chosen && !listed && state.models !== null) {
         externalList.appendChild(item(option(state.override, labelOf(state.override), 'gerade nicht verfügbar', true)));
+      }
+      // 0.9.12 (#452): the provider the Inhaber named, with its host when that is a public name. The
+      // default name "OpenAI-kompatibel" names no provider; without a name or host the line stays general.
+      if (externalFlow) {
+        var via = state.externalVia;
+        var named = via ? via.label : rows.length ? rows[0].provider : '';
+        if (named === 'OpenAI-kompatibel') named = '';
+        var host = via ? via.host : '';
+        var where = named && host && named.toLowerCase().indexOf(host.toLowerCase()) < 0 ? named + ' (' + host + ')' : named || host;
+        externalFlow.textContent = (where ? 'Externe Cores laufen bei ' + where : 'Externe Cores laufen beim Anbieter, den der Inhaber eingerichtet hat')
+          + ', nicht auf diesem Server: Deine Nachrichten und der Kontext dazu gehen für die Antwort dorthin.';
+        externalFlow.hidden = !rows.length;
       }
     }
 
@@ -494,6 +511,9 @@
             state.labels[modelKey(row.name)] = label;
             return {name: String(row.name), label: label, provider: String(row.provider || '')};
           });
+          var via = both[0].external_via;
+          state.externalVia = via && typeof via === 'object'
+            ? {label: String(via.label || '').trim(), host: String(via.host || '').trim()} : null;
           if (both[0].default_model) state.defaultModel = String(both[0].default_model);
           if (both[0].default_label) state.defaultLabel = String(both[0].default_label);
           state.mara = {};

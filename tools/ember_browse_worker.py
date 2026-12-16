@@ -117,6 +117,15 @@ DEFAULTS = {
     "STU_EMBER_WEB_URL": "http://127.0.0.1:18889/search",
     "STU_EMBER_WEB_LIMIT": "5",
     "STU_EMBER_WEB_TIMEOUT": "12",
+    # 0.9.12 (#452): read from config.local.php like the chat does. Until 0.9.12 the worker never
+    # read these four: Wikipedia stayed on for Recherche and Deep Research when the operator had
+    # switched it off, Deep Research kept asking Tavily and Ollama's web search when the operator
+    # had set their allowance to 0, and the cache and distance between SearXNG requests kept
+    # their defaults.
+    "STU_EMBER_WEB_WIKIPEDIA": "1",
+    "STU_DEEP_RESEARCH_FREE_FALLBACKS": "6",
+    "STU_EMBER_WEB_CACHE_TTL": "600",
+    "STU_EMBER_WEB_MIN_INTERVAL_MS": "1500",
     # Deep Research may inspect more candidates than a single chat search.
     "STU_DEEP_RESEARCH_RESULTS_PER_QUERY": "10",
     "STU_DEEP_RESEARCH_BACKUP_SEARCH": "1",
@@ -153,6 +162,12 @@ def parse_php_config(path):
             if env_m and os.environ.get(env_m.group(1)):
                 cfg[key] = os.environ[env_m.group(1)]
                 continue
+        # 0.9.12 (#452): a bare true or false is a switch (define('STU_EMBER_WEB_WIKIPEDIA', false);
+        # as the README says, also after "getenv(...) ?:"). Before, it was not read and the default stayed.
+        switch = re.fullmatch(r"(?:.*\?:\s*)?(true|false)", expr, re.I | re.S)
+        if switch:
+            cfg[key] = "1" if switch.group(1).lower() == "true" else "0"
+            continue
         # sonst: letztes string-literal als Wert; sonst nackte Zahl
         lit = re.findall(r"'((?:[^'\\]|\\.)*)'|\"((?:[^\"\\]|\\.)*)\"", expr)
         if lit:

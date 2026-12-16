@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.11: read-aloud preflight checks the durable voice cleanup and failed checks are repeated at the end.
+# CoreAI: TCI Interface 0.9.12: data flow lines for cloud and external Cores and the web tools; the browser worker reads the search switches.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
