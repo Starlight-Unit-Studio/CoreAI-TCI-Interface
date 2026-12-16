@@ -220,6 +220,13 @@
       : where === 'external' ? 'ein externes SearXNG' : 'das SearXNG dieser Installation';
     var then = names(id === 'deep' ? flow.deep_fallback : flow.fallback);
     var line = 'Suchbegriffe gehen an ' + search + (then ? ', ersatzweise an ' + then : '');
+    // 0.9.13: Deep Research also asks the MCP tool the owner switched on, with every search.
+    var mcp = id === 'deep' && flow.mcp ? flow.mcp : null;
+    if (mcp) {
+      var mcpHost = String(mcp.host || '');
+      line += ', außerdem an ' + (mcp.where === 'host' && mcpHost ? 'das MCP-Werkzeug unter ' + mcpHost
+        : mcp.where === 'external' ? 'einen externen MCP-Server' : 'einen MCP-Server dieser Installation');
+    }
     if (id !== 'web') return line + '; Webseiten sehen die Adresse dieses Servers, nicht deine.';
     var weather = names(flow.weather);
     return line + (weather ? ', Wetterfragen an ' + weather : '') + '.';

@@ -92,6 +92,21 @@ DEFAULTS = {
     "STU_EMBER_PROJECT_PROC_IDLE": "300",
 }
 
+# 0.9.13: lasting work environment settings, read from config.local.php only when the operator
+# defines them; ember_project_env.settings() keeps its defaults and bounds otherwise (memory and
+# CPUs then follow STU_EMBER_PY_MEMORY and STU_EMBER_PY_CPUS as before). Until 0.9.13 the worker
+# never read them, while Settings showed the configured pause and deletion times.
+READ_WHEN_SET = (
+    "STU_EMBER_ENV_ENABLED",
+    "STU_EMBER_ENV_PAUSE_MINUTES",
+    "STU_EMBER_ENV_DELETE_DAYS",
+    "STU_EMBER_ENV_MAX_MB",
+    "STU_EMBER_ENV_MEMORY",
+    "STU_EMBER_ENV_CPUS",
+    "STU_EMBER_ENV_PIDS",
+    "STU_EMBER_ENV_TMPFS_SIZE",
+)
+
 DEFAULT_CONFIG = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "api", "config.local.php"))
 
 
@@ -106,7 +121,7 @@ def parse_php_config(path):
         print("[config] WARN konnte %s nicht lesen: %s" % (path, exc), flush=True)
         return cfg
 
-    for key in list(cfg.keys()) + ["STU_DB_PORT"]:
+    for key in list(cfg.keys()) + ["STU_DB_PORT"] + list(READ_WHEN_SET):
         m = re.search(r"define\(\s*['\"]" + re.escape(key) + r"['\"]\s*,\s*(.+?)\)\s*;",
                       src, re.DOTALL)
         if not m:
@@ -117,6 +132,8 @@ def parse_php_config(path):
             if env_m and os.environ.get(env_m.group(1)):
                 cfg[key] = os.environ[env_m.group(1)]
                 continue
+            # 0.9.13: without the variable the fallback after "?:" counts, never its name.
+            expr = re.sub(r"getenv\(\s*['\"][^'\"]+['\"]\s*\)", "", expr)
         # 0.9.12: a bare true or false is a switch, as in the browse worker.
         switch = re.fullmatch(r"(?:.*\?:\s*)?(true|false)", expr, re.I | re.S)
         if switch:

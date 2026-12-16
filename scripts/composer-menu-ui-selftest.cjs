@@ -432,26 +432,33 @@ const item = (page, id, force = false) => page.click('#composerMenu .cm-item[dat
     // A public SearXNG name, no fallback switched on; a tool that is off shows its reason only.
     const named = await open(browser, {theme: 'dark', tools: Object.assign({}, ALL_ON, {
       tools: Object.assign({}, ALL_ON.tools, {browse: {on: false, why: 'Für dein Konto gerade nicht freigegeben'}}),
-      flow: {searxng: {where: 'host', host: 'search.example.org'}, fallback: [], deep_fallback: [], weather: ['Open-Meteo']}})});
+      flow: {searxng: {where: 'host', host: 'search.example.org'}, fallback: [], deep_fallback: [], weather: ['Open-Meteo'],
+        mcp: {where: 'host', host: 'mcp.example.org'}}})});
     await named.page.click('#btnAttach');
     await named.page.waitForSelector('#composerMenu .cm-item[data-id="web"] .cm-flow');
     m = await menuState(named.page);
     assert.equal(line('web'), 'Suchbegriffe gehen an SearXNG unter search.example.org, Wetterfragen an Open-Meteo.');
     assert.deepEqual([line('browse'), m.items.find(i => i.id === 'browse').detail], ['', 'Für dein Konto gerade nicht freigegeben'], 'no line under a tool that is off');
-    assert.equal(line('deep'), 'Suchbegriffe gehen an SearXNG unter search.example.org' + pages);
+    // 0.9.13: Deep Research names the MCP tool it also asks; the other tools never ask it.
+    assert.equal(line('deep'), 'Suchbegriffe gehen an SearXNG unter search.example.org, außerdem an das MCP-Werkzeug unter mcp.example.org' + pages);
+    assert.ok(!line('web').includes('MCP') && !line('task').includes('MCP'), 'only Deep Research asks the MCP tool');
     assert.deepEqual(named.errors, []);
     await named.context.close();
     const external = await open(browser, {tools: Object.assign({}, ALL_ON, {flow: {searxng: {where: 'external', host: ''}, fallback: ['Ollama-Websuche'],
-      deep_fallback: ['Ollama-Websuche'], weather: []}})});
+      deep_fallback: ['Ollama-Websuche', 'DuckDuckGo'], weather: [], mcp: {where: 'external', host: ''}}})});
     await external.page.click('#btnAttach');
     await external.page.waitForSelector('#composerMenu .cm-item[data-id="web"] .cm-flow');
     m = await menuState(external.page);
     assert.equal(line('web'), 'Suchbegriffe gehen an ein externes SearXNG, ersatzweise an Ollama-Websuche.', 'a public address is not named');
+    assert.equal(line('deep'), 'Suchbegriffe gehen an ein externes SearXNG, ersatzweise an Ollama-Websuche und DuckDuckGo, '
+      + 'außerdem an einen externen MCP-Server' + pages, 'an MCP server at a public address is not named either');
     assert.deepEqual(external.errors, []);
     await external.context.close();
 
     // --- a phone with a camera: Kamera, a sheet from the bottom edge (0.9.12: with the flow lines) ---
-    const phone = await open(browser, {viewport: {width: 390, height: 844}, touch: true, theme: 'dark', tools: FLOW});
+    // 0.9.13: with the longest Deep Research line, an MCP server of this installation.
+    const phone = await open(browser, {viewport: {width: 390, height: 844}, touch: true, theme: 'dark',
+      tools: Object.assign({}, FLOW, {flow: Object.assign({}, FLOW.flow, {mcp: {where: 'installation', host: ''}})})});
     // The two real footer controls must retain CoreAI's angular style, with
     // the Core selector the rightmost action on the phone.
     const chips = await phone.page.evaluate(() => {
@@ -482,6 +489,8 @@ const item = (page, id, force = false) => page.click('#composerMenu .cm-item[dat
     m = await menuState(phone.page);
     assert.deepEqual(m.items.map(i => i.id).slice(0, 3), ['photos', 'camera', 'files'], 'Kamera on a device with a camera');
     assert.equal(m.items.find(i => i.id === 'camera').detail, 'Foto aufnehmen und deiner CoreAI zeigen');
+    assert.equal(m.items.find(i => i.id === 'deep').flow, 'Suchbegriffe gehen an das SearXNG dieser Installation, ersatzweise an Tavily, '
+      + 'Wikipedia und DuckDuckGo, außerdem an einen MCP-Server dieser Installation' + pages);
     const sheet = await phone.page.evaluate(() => {
       const r = document.getElementById('composerMenu').getBoundingClientRect();
       return {left: r.left, right: r.right, bottom: Math.round(r.bottom), top: r.top, view: window.innerWidth, h: window.innerHeight,

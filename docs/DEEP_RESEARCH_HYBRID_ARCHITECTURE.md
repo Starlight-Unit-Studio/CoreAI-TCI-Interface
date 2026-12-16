@@ -52,9 +52,9 @@ path runs migrations; the optional hybrid path checks the schema before use.
 | `STU_DEEP_RESEARCH_DEPTH_ROUNDS` | `2` | Lead Map/Reflect/Pivot passes |
 | `STU_DEEP_RESEARCH_EXTRA_WORKERS` | `2` | Additional independent subtasks per run |
 | `STU_DEEP_RESEARCH_REPORT_CHARS` | `14000` | Bounded synthesis context |
-| `STU_DEEP_RESEARCH_LEAD_MODEL` | unset | Optional installed model for the Lead |
-| `STU_DEEP_RESEARCH_WORKER_MODEL` | unset | Optional installed model for source summarization |
-| `STU_DEEP_RESEARCH_CITATION_MODEL` | unset | Optional installed model for citation audit |
+| `STU_DEEP_RESEARCH_LEAD_MODEL` | unset | Optional local Core for the Lead |
+| `STU_DEEP_RESEARCH_WORKER_MODEL` | unset | Optional local Core for source summarization |
+| `STU_DEEP_RESEARCH_CITATION_MODEL` | unset | Optional local Core for citation audit |
 | `STU_DEEP_RESEARCH_PYTHON_ENABLED` | `1` | Validated numeric jobs in existing container |
 | `STU_DEEP_RESEARCH_PYTHON_WAIT` | `35` | Maximum seconds for optional analysis job |
 | `STU_DEEP_RESEARCH_MCP_ENABLED` | `0` | Public read-only MCP discovery |
@@ -62,17 +62,62 @@ path runs migrations; the optional hybrid path checks the schema before use.
 | `STU_DEEP_RESEARCH_MCP_READ_TOOL` | unset | Operator-approved read-only tool name |
 | `STU_DEEP_RESEARCH_MCP_QUERY_FIELD` | `query` | Supported argument name |
 
-**Current state (0.9.12):** the browser worker reads only the settings listed in
-`DEFAULTS` in `tools/ember_browse_worker.py` from `api/config.local.php`. None of
-the settings in the table above are among them, so every installation runs with
-the defaults shown: hybrid mode on, MCP discovery off, no role-model overrides.
-A line for one of them in `api/config.local.php` has no effect on the worker yet.
-Making them configurable is open work. The search switches the worker does read
-include `STU_EMBER_WEB_WIKIPEDIA`, `STU_DEEP_RESEARCH_BACKUP_SEARCH` and
-`STU_DEEP_RESEARCH_FREE_FALLBACKS`, written as numbers or as bare `true`/`false`.
+**Since 0.9.13** the browser worker reads every setting in the table above
+from `api/config.local.php`, together with the run limits below. A setting
+that is not defined keeps its default, and a number outside its range is set to
+the nearest limit:
 
-Existing settings for maximum run minutes, pages, queries, screenshot Vision,
-safe network access, stopping the run and Core timeouts remain effective.
+| Name | Default | Range |
+| --- | --- | --- |
+| `STU_DEEP_RESEARCH_MAX_MINUTES` | `30` | 3 to 120 |
+| `STU_DEEP_RESEARCH_QUERIES_PER_STEP` | `4` | 1 to 8 |
+| `STU_DEEP_RESEARCH_PAGES_PER_STEP` | `4` | 1 to 10 |
+| `STU_DEEP_RESEARCH_CORE_TIMEOUT` | `420` | 60 to 1800 seconds |
+| `STU_DEEP_RESEARCH_HYBRID` | `1` | 0 or 1 |
+| `STU_DEEP_RESEARCH_IO_WORKERS` | `3` | 1 to 8 |
+| `STU_DEEP_RESEARCH_DEPTH_ROUNDS` | `2` | 1 to 5 |
+| `STU_DEEP_RESEARCH_EXTRA_WORKERS` | `2` | 0 to 8 |
+| `STU_DEEP_RESEARCH_REPORT_CHARS` | `14000` | 5000 to 30000 |
+| `STU_DEEP_RESEARCH_PYTHON_WAIT` | `35` | 5 to 90 seconds |
+
+The worker reads `api/config.local.php` once when it starts; restart the browser
+worker after changing a value. `getenv('NAME') ?: value` counts as the variable
+when it is set and as the value after `?:` otherwise. Switches may be written as
+numbers or as bare `true`/`false`. The search switches the worker reads include
+`STU_EMBER_WEB_WIKIPEDIA`, `STU_DEEP_RESEARCH_BACKUP_SEARCH` and
+`STU_DEEP_RESEARCH_FREE_FALLBACKS`.
+
+**Role Cores are local only.** A role setting counts only for a Core installed in
+this server's Ollama. A name with `cloud` as one of its parts (for example
+`model:cloud` or `model-cloud`) or an `extern:` provider is ignored, once per run
+and role a line goes to the worker log, and the run's own Core keeps that role.
+This keeps research content away from services that the + menu's data flow
+line does not name. A local Core that Ollama does not have (HTTP 404) is noted
+once, the run's own Core answers for that role and the missing Core is not asked
+again in the same run; any other error is handled as before. A run on an
+external Core the person chose keeps that Core for every role.
+
+**MCP discovery** stays off unless `STU_DEEP_RESEARCH_MCP_ENABLED` is on and the
+URL starts with `https://`, the tool name matches
+`(search|find|list|get|read)_[a-z0-9_]{1,70}` and the query field is `query`, `q`,
+`text` or `search_query`. A server address inside the installation's network is
+refused unless `STU_EMBER_BROWSE_ALLOW_PRIVATE` is on. When it is on, every
+search also goes to the MCP tool; at most 10 checked public `https://` addresses
+per answer become candidates and are read like any other hit. The + menu's Deep
+Research line names the MCP server with the same checks
+(`coreui_composer_mcp_endpoint` in `api/console_composer_intent.php`). Without
+`STU_EMBER_BROWSE_ALLOW_PRIVATE` it leaves out only an address the worker refuses
+without asking DNS (`coreui_composer_host_surely_local`); a name the worker
+resolves itself is always named, so the line never names less than is sent.
+
+The browser takeover times are read the same way:
+`STU_EMBER_BROWSE_TAKEOVER_TIMEOUT` (600, 10 to 900 seconds per pause),
+`STU_EMBER_BROWSE_TAKEOVER_TOTAL` (900, 10 to 1500 seconds per job),
+`STU_EMBER_BROWSE_TAKEOVER_FRAME_MS` (450, 250 to 2000) and
+`STU_EMBER_BROWSE_CHECK_WAIT_MS` (5000, 0 to 15000).
+`scripts/worker-config-selftest.py` checks that every `STU_*` setting a worker
+module uses can be read from the configuration and that the documented settings
+reach the code.
 
 ## Security and limitations
 
