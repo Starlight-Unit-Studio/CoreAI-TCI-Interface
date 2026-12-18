@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.13: both workers read every documented setting; local role Cores, switchable MCP discovery and work environment limits take effect.
+# CoreAI: TCI Interface 0.9.14: both preflights check the Deep Research role Cores with the browser worker's own rules.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -1360,6 +1360,16 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
       ok 'Wikipedia as a direct search source is switched off in api/config.local.php.'
     else
       warn "${wiki_search:-The public Wikipedia search did not answer the browser worker.}"
+    fi
+    # 0.9.14: Deep Research role Cores, read and checked like the browser worker uses them.
+    roles_code=0
+    roles_check="$(compose exec -T browse python3 /var/www/coreui/tools/ember_browse_worker.py --check-research-cores 2>&1)" || roles_code=$?
+    if [[ "$roles_code" == 0 ]]; then
+      ok 'Deep Research role Cores: every Core set in api/config.local.php is installed in Ollama.'
+    elif [[ "$roles_code" == 3 ]]; then
+      ok "Deep Research role Cores: none is set, so every role uses the run's own Core."
+    else
+      warn "$(printf '%s' "${roles_check:-The browser worker could not check the Deep Research role Cores.}" | tail -n 1)"
     fi
   fi
 

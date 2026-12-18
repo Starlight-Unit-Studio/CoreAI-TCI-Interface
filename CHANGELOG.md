@@ -1,5 +1,13 @@
 # CoreAI: TCI Interface
 
+## 0.9.14 - Preflight check for the Deep Research role Cores
+
+- Follows the open point of 0.9.13: a role Core set in `api/config.local.php` that the worker ignores or that Ollama does not have was only noted in the worker log during a run. Both preflights now say so before a run.
+- The new `tools/ember_browse_worker.py --check-research-cores` reads `api/config.local.php` with the worker's own parser and applies the same rule as a Deep Research run (`research_role_model()`). For `STU_DEEP_RESEARCH_LEAD_MODEL`, `STU_DEEP_RESEARCH_WORKER_MODEL` and `STU_DEEP_RESEARCH_CITATION_MODEL` it reports a cloud Core, an `extern:` provider or an invalid name as ignored without sending it anywhere, and asks Ollama's `/api/show` next to `STU_EMBER_OLLAMA_URL` once for each other named Core. A Core Ollama does not have is named with its setting and the `ollama pull` command.
+- The Compose preflight runs it in the browser worker container, the native preflight as the web server user with the worker's virtual environment, both next to the existing search checks. Every Core installed or no role Core set gives a fixed success line; anything else is one English warning line, never a failure, because the run's own Core answers for such a role. Ollama that does not answer, another HTTP status or an invalid `STU_EMBER_OLLAMA_URL` is a warning that the check could not run; the shown address never contains credentials, path or query.
+- `scripts/preflight-sync-selftest.py` requires the probe in both preflights. `scripts/worker-config-selftest.py` checks the endpoint derivation, the success, ignored, missing, unreachable and HTTP-error cases, a real command-line run against a local Ollama stand-in (when `requests` is installed), and runs the preflight blocks of both scripts with real exit codes.
+- No migration, installer, updater or Modelfile change.
+
 ## 0.9.13 - Both workers read every documented setting
 
 - The operator asked to make the worker settings work that the README and `docs/DEEP_RESEARCH_HYBRID_ARCHITECTURE.md` describe but the workers never read. `tools/ember_browse_worker.py` and `tools/ember_py_worker.py` take from `api/config.local.php` only the keys in their `DEFAULTS`. A new list `READ_WHEN_SET` in each worker names the settings they now also read, but only when the operator defines them, so a missing setting keeps the default and the bounds in the code. Both workers read the file when they start; a changed value applies after a restart of that worker.

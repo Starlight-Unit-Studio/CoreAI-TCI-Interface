@@ -232,6 +232,9 @@ def verify(root: Path, *, check_ci: bool = False) -> list[str]:
             failures.append(f"{rel}: English-language terminal diagnostic guard not called")
         if not re.search(r"ember_browse_worker\.py[^\n]*--check-search", body):
             failures.append(f"{rel}: configured browser search probe is not executed")
+        # 0.9.14: the Deep Research role Cores are checked by the worker's own rules.
+        if not re.search(r"ember_browse_worker\.py[^\n]*--check-research-cores\b", body):
+            failures.append(f"{rel}: Deep Research role Core probe is not executed")
         for test in REQUIRED_TESTS:
             if not (root / test).is_file():
                 failures.append(f"{test}: missing")

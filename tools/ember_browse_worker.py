@@ -2623,6 +2623,74 @@ def wikipedia_preflight(cfg):
     return 0, ""
 
 
+def ollama_show_url(cfg):
+    """0.9.14: Ollama's /api/show next to the configured chat endpoint (same host, port and prefix)."""
+    url = urlsplit(str(cfg.get("STU_EMBER_OLLAMA_URL") or ""))
+    if url.scheme not in ("http", "https") or not url.hostname:
+        raise ValueError("invalid Ollama endpoint")
+    path = url.path
+    prefix = path[:path.rfind("/api/")] if "/api/" in path else path.rstrip("/")
+    return f"{url.scheme}://{url.netloc}{prefix}/api/show"
+
+
+def ollama_endpoint_shown(cfg):
+    """The Ollama endpoint without credentials, path or query, for a preflight line (pure)."""
+    try:
+        url = urlsplit(str(cfg.get("STU_EMBER_OLLAMA_URL") or ""))
+        host = f"[{url.hostname}]" if ":" in (url.hostname or "") else (url.hostname or "")
+        port = f":{url.port}" if url.port is not None else ""
+    except ValueError:
+        return "the configured address"
+    return f"{url.scheme}://{host}{port}" if url.scheme in ("http", "https") and host else "the configured address"
+
+
+def research_cores_preflight(cfg, post=None):
+    """0.9.14: the Deep Research role Cores as the worker would use them (research_role_model()).
+
+    0 every role Core set in config.local.php is a local Core Ollama has; 3 none is set, so every
+    role uses the run's own Core; 1 a setting the worker ignores, a Core Ollama does not have, or
+    Ollama could not be asked. A role Core is never required: the run's own Core answers instead.
+    """
+    post = post or requests.post
+    notes, asked, checked = [], {}, 0
+    for role, key in RESEARCH_ROLE_KEYS.items():
+        raw = str(cfg.get(key, "") or "").strip()
+        if not raw:
+            continue
+        name = research_role_model(cfg, role)
+        if not name:
+            shown = re.sub(r"[^\x21-\x7e]", "?", raw)[:60]
+            why = ("a cloud Core or an extern: provider" if LOCAL_CORE_NAME.fullmatch(raw)
+                   else "not a valid Ollama Core name")
+            notes.append(f"{key} '{shown}' is ignored ({why}; only a Core installed in this server's Ollama counts), "
+                         "so the run's own Core answers for that role.")
+            continue
+        if name not in asked:
+            try:
+                show = ollama_show_url(cfg)
+            except ValueError:
+                return 1, ("The Deep Research role Cores could not be checked: STU_EMBER_OLLAMA_URL is not "
+                           "a valid http or https address.")
+            try:
+                answer = post(show, json={"model": name}, timeout=(5, 15))
+                asked[name] = int(getattr(answer, "status_code", 0) or 0)
+            except Exception as exc:
+                return 1, (f"The Deep Research role Cores could not be checked: Ollama at {ollama_endpoint_shown(cfg)} "
+                           f"did not answer the browser worker ({type(exc).__name__}).")
+        status = asked[name]
+        if status == 404:
+            notes.append(f"{key} names {name}, which Ollama does not have, so the run's own Core answers for that "
+                         f"role until it is installed (ollama pull {name}).")
+        elif status != 200:
+            return 1, (f"The Deep Research role Cores could not be checked: Ollama at {ollama_endpoint_shown(cfg)} "
+                       f"answered HTTP {status or 'without a status'}.")
+        else:
+            checked += 1
+    if notes:
+        return 1, "Deep Research role Cores: " + " ".join(notes)
+    return (0, "") if checked else (3, "")
+
+
 def search_tell(name, results, meta):
     """0.8.59: the line on the browser card after a search: blocked engines and Wikipedia by name (pure)."""
     blocked = web_search.blocked_text((meta or {}).get("blocked"))
@@ -4777,6 +4845,8 @@ def main():
         "STU_CONFIG", os.path.join(here, "..", "api", "config.local.php")))
     ap.add_argument("--check-search", action="store_true", help="check the configured SearXNG endpoint")
     ap.add_argument("--check-wikipedia", action="store_true", help="check Wikipedia's public search")
+    ap.add_argument("--check-research-cores", action="store_true",
+                    help="check the Deep Research role Cores set in config.local.php")
     ap.add_argument("--once", action="store_true", help="genau einen Job abarbeiten, dann beenden")
     ap.add_argument("--poll", type=float, default=4.0, help="Poll-Intervall in Sekunden")
     args = ap.parse_args()
@@ -4785,6 +4855,15 @@ def main():
     signal.signal(signal.SIGINT, _stop)
 
     cfg = parse_php_config(os.path.abspath(args.config))
+    if args.check_research_cores:
+        # 0.9.14: one English line for the preflights; an unexpected error is a line, not a traceback.
+        try:
+            code, diagnostic = research_cores_preflight(cfg)
+        except Exception as exc:
+            code, diagnostic = 1, f"The Deep Research role Cores could not be checked ({type(exc).__name__})."
+        if diagnostic:
+            print(diagnostic, file=sys.stderr)
+        return code
     if args.check_search or args.check_wikipedia:
         code, diagnostic = (searxng_preflight if args.check_search else wikipedia_preflight)(cfg)
         if diagnostic:
