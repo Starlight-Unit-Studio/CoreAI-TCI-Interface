@@ -7,7 +7,10 @@ declare(strict_types=1);
  * Until 0.9.15 the limits, the role Cores and the MCP search of Deep Research could only be set in
  * api/config.local.php (0.9.13 made the browser worker read them). Now the Inhaber sets them in the
  * card, and the browser worker reads the saved values at the start of every run, so a change needs
- * no restart. A running run keeps the values it started with.
+ * no restart. A running run keeps the values it started with. 0.9.16: also the search and the
+ * browser of a run (results per search, the free fallbacks, the DuckDuckGo backup search, browser
+ * pages per step, the image analysis in the browser and its screenshots per page); until 0.9.16
+ * they too could only be set in api/config.local.php.
  *
  * A setting defined in api/config.local.php wins: the card shows its value locked, a save never
  * stores it, and the browser worker (research_settings_overlay() in tools/ember_browse_worker.py)
@@ -15,7 +18,8 @@ declare(strict_types=1);
  * wiederherstellen" deletes the row.
  *
  * Bounds and defaults are the worker's own (budget_from() in tools/coreai_deep_research.py,
- * cfg_int()/cfg_bool() in the worker); scripts/deep-research-settings-selftest.php compares them.
+ * cfg_int()/cfg_bool() in the worker and in tools/coreai_research_browser.py);
+ * scripts/deep-research-settings-selftest.php compares them.
  * A role Core must be installed in this server's Ollama: never a cloud Core or an extern:
  * provider, so a role setting never sends research content to a service the + menu does not name.
  *
@@ -48,6 +52,14 @@ const COREUI_DEEP_RESEARCH_SETTINGS = [
   'STU_DEEP_RESEARCH_MCP_URL' => ['type' => 'url', 'default' => ''],
   'STU_DEEP_RESEARCH_MCP_READ_TOOL' => ['type' => 'tool', 'default' => ''],
   'STU_DEEP_RESEARCH_MCP_QUERY_FIELD' => ['type' => 'field', 'default' => 'query'],
+  // 0.9.16: the search and the browser of a run.
+  'STU_DEEP_RESEARCH_RESULTS_PER_QUERY' => ['type' => 'int', 'default' => 10, 'min' => 1, 'max' => 10],
+  'STU_DEEP_RESEARCH_FREE_FALLBACKS' => ['type' => 'int', 'default' => 6, 'min' => 0, 'max' => 50],
+  'STU_DEEP_RESEARCH_BACKUP_SEARCH' => ['type' => 'bool', 'default' => true],
+  'STU_DEEP_RESEARCH_BACKUP_SEARCHES' => ['type' => 'int', 'default' => 4, 'min' => 0, 'max' => 12],
+  'STU_DEEP_RESEARCH_BROWSER_PAGES_PER_STEP' => ['type' => 'int', 'default' => 2, 'min' => 0, 'max' => 6],
+  'STU_DEEP_RESEARCH_VISUAL_ENABLED' => ['type' => 'bool', 'default' => true],
+  'STU_DEEP_RESEARCH_BROWSER_ACTIONS' => ['type' => 'int', 'default' => 2, 'min' => 1, 'max' => 4],
 ];
 
 /** The worker's LOCAL_CORE_NAME and research_role_model() (pure): a name it sends to this server's Ollama. */

@@ -295,7 +295,9 @@ with tempfile.TemporaryDirectory() as tmp:
     check(off["STU_EMBER_WEB_WIKIPEDIA"] == "0" and not ws.wikipedia_enabled(off),
           "define('STU_EMBER_WEB_WIKIPEDIA', false) switches Wikipedia off in the worker")
     check(not w.cfg_bool(off, "STU_DEEP_RESEARCH_BACKUP_SEARCH", True), "a bare FALSE switches the backup search off")
-    check(w.DEFAULTS.get("STU_DEEP_RESEARCH_FREE_FALLBACKS") == "6"
+    # 0.9.16: read only when set (Admin Core can set it otherwise); without a line the allowance stays 6.
+    check("STU_DEEP_RESEARCH_FREE_FALLBACKS" in w.READ_WHEN_SET and "STU_DEEP_RESEARCH_FREE_FALLBACKS" not in parsed("")
+          and w.cfg_int(parsed(""), "STU_DEEP_RESEARCH_FREE_FALLBACKS", 6, 0, 50) == 6
           and w.cfg_int(off, "STU_DEEP_RESEARCH_FREE_FALLBACKS", 6, 0, 50) == 0,
           "an allowance of 0 keeps Tavily and Ollama's web search out of Deep Research, as the README says")
     check(off["STU_EMBER_WEB_CACHE_TTL"] == "30" and off["STU_EMBER_WEB_MIN_INTERVAL_MS"] == "4000",

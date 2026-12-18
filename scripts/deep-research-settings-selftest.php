@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 /*
  * CoreAI 0.9.15: the Deep Research settings in Admin Core > Betrieb > Deep Research.
+ * 0.9.16: with the search and the browser of a run (results per search, free fallbacks, the
+ * DuckDuckGo backup search, browser pages, the image analysis and its screenshots per page).
  *
  * Checks api/deep_research_settings.php offline: the bounds, defaults and rules are the browser
  * worker's own (read from its Python source), what the Inhaber enters is checked before anything
@@ -28,7 +30,7 @@ $spec = COREUI_DEEP_RESEARCH_SETTINGS;
 $read = static fn(string $rel): string => (string)file_get_contents($root . '/' . $rel);
 
 // --- 1. The worker's own bounds, defaults and rules ------------------------------------------
-dr_test(count($spec) === 18, 'the card has 18 settings');
+dr_test(count($spec) === 25, 'the card has 25 settings');
 $budget = $read('tools/coreai_deep_research.py');
 $from = substr($budget, (int)strpos($budget, 'def budget_from(cfg):'));
 $from = substr($from, 0, (int)strpos($from, "\n\n\n"));
@@ -40,6 +42,16 @@ $worker = $read('tools/ember_browse_worker.py');
 dr_test(preg_match('~cfg_int\(self\.cfg, "STU_DEEP_RESEARCH_PYTHON_WAIT", (\d+), (\d+), (\d+)\)~', $worker, $wait) === 1,
   'the worker reads STU_DEEP_RESEARCH_PYTHON_WAIT with cfg_int()');
 $bounds['STU_DEEP_RESEARCH_PYTHON_WAIT'] = [(int)$wait[1], (int)$wait[2], (int)$wait[3]];
+// 0.9.16: the search and browser settings read with cfg_int() in the worker and the research browser.
+$browser = $read('tools/coreai_research_browser.py');
+foreach (['STU_DEEP_RESEARCH_FREE_FALLBACKS' => [$worker, 2], 'STU_DEEP_RESEARCH_BACKUP_SEARCHES' => [$worker, 1],
+          'STU_DEEP_RESEARCH_BROWSER_ACTIONS' => [$browser, 1]] as $key => [$source, $times]) {
+  preg_match_all('~cfg_int\(\s*(?:self\.)?cfg, "' . $key . '", (\d+), (\d+), (\d+)\)~', $source, $reads, PREG_SET_ORDER);
+  $found = array_unique(array_map(static fn(array $m): string => "{$m[1]},{$m[2]},{$m[3]}", $reads));
+  dr_test(count($reads) === $times && count($found) === 1, "{$key}: read {$times} time(s) with one default and bounds (" . json_encode($found) . ')');
+  [$d, $lo, $hi] = array_map('intval', explode(',', $found[0]));
+  $bounds[$key] = [$d, $lo, $hi];
+}
 foreach ($spec as $key => $row) {
   if ($row['type'] !== 'int') continue;
   dr_test(isset($bounds[$key]) && $bounds[$key] === [$row['default'], $row['min'], $row['max']],
@@ -47,7 +59,8 @@ foreach ($spec as $key => $row) {
 }
 dr_test(($bounds['STU_DEEP_RESEARCH_HYBRID'] ?? null) === [1, 0, 1] && $spec['STU_DEEP_RESEARCH_HYBRID']['default'] === true
   && ($spec['STU_DEEP_RESEARCH_HYBRID']['file'] ?? '') === 'int', 'the Lead/Worker mode is the worker\'s number from 0 to 1, on by default');
-foreach (['STU_DEEP_RESEARCH_PYTHON_ENABLED' => 'True', 'STU_DEEP_RESEARCH_MCP_ENABLED' => 'False'] as $key => $default) {
+foreach (['STU_DEEP_RESEARCH_PYTHON_ENABLED' => 'True', 'STU_DEEP_RESEARCH_MCP_ENABLED' => 'False',
+          'STU_DEEP_RESEARCH_BACKUP_SEARCH' => 'True', 'STU_DEEP_RESEARCH_VISUAL_ENABLED' => 'True'] as $key => $default) {
   dr_test(str_contains($worker, "cfg_bool(self.cfg, \"{$key}\", {$default})")
     && $spec[$key]['default'] === ($default === 'True'), "{$key}: the worker's switch and default");
 }
@@ -90,7 +103,11 @@ foreach ([['STU_DEEP_RESEARCH_MAX_MINUTES', '500', 120], ['STU_DEEP_RESEARCH_MAX
           ['STU_DEEP_RESEARCH_PYTHON_ENABLED', 'off', false], ['STU_DEEP_RESEARCH_PYTHON_ENABLED', 'nein', false],
           ['STU_DEEP_RESEARCH_PYTHON_ENABLED', 'maybe', true], ['STU_DEEP_RESEARCH_MCP_ENABLED', 'yes', true],
           ['STU_DEEP_RESEARCH_MCP_ENABLED', 'maybe', false], ['STU_DEEP_RESEARCH_LEAD_MODEL', ' qwen3:32b ', 'qwen3:32b'],
-          ['STU_DEEP_RESEARCH_MCP_URL', ['x'], '']] as [$key, $raw, $want]) {
+          ['STU_DEEP_RESEARCH_MCP_URL', ['x'], ''], ['STU_DEEP_RESEARCH_FREE_FALLBACKS', '99', 50],
+          ['STU_DEEP_RESEARCH_FREE_FALLBACKS', 0, 0], ['STU_DEEP_RESEARCH_BROWSER_PAGES_PER_STEP', '0', 0],
+          ['STU_DEEP_RESEARCH_BROWSER_ACTIONS', '0', 1], ['STU_DEEP_RESEARCH_RESULTS_PER_QUERY', '25', 10],
+          ['STU_DEEP_RESEARCH_BACKUP_SEARCH', false, false], ['STU_DEEP_RESEARCH_BACKUP_SEARCH', 'off', false],
+          ['STU_DEEP_RESEARCH_VISUAL_ENABLED', '0', false], ['STU_DEEP_RESEARCH_VISUAL_ENABLED', 'maybe', true]] as [$key, $raw, $want]) {
   dr_test(coreui_deep_research_file_value($key, $raw) === $want, "{$key} = " . json_encode($raw) . ' reads as ' . json_encode($want));
 }
 
@@ -110,7 +127,7 @@ foreach ([null, '', '{not json', '[]', '{"values":"x"}', '{"values":[],"updated_
 // --- 5. What a run uses ----------------------------------------------------------------------------
 $effective = coreui_deep_research_effective_from(['STU_DEEP_RESEARCH_MAX_MINUTES' => '60', 'STU_DEEP_RESEARCH_MCP_ENABLED' => 'on'],
   ['STU_DEEP_RESEARCH_MAX_MINUTES' => 45, 'STU_DEEP_RESEARCH_PAGES_PER_STEP' => 7]);
-dr_test(count($effective) === 18 && $effective['STU_DEEP_RESEARCH_MAX_MINUTES'] === '60' && $effective['STU_DEEP_RESEARCH_MCP_ENABLED'] === 'on'
+dr_test(count($effective) === 25 && $effective['STU_DEEP_RESEARCH_MAX_MINUTES'] === '60' && $effective['STU_DEEP_RESEARCH_MCP_ENABLED'] === 'on'
   && $effective['STU_DEEP_RESEARCH_PAGES_PER_STEP'] === 7 && $effective['STU_DEEP_RESEARCH_QUERIES_PER_STEP'] === 4
   && $effective['STU_DEEP_RESEARCH_MCP_QUERY_FIELD'] === 'query', 'api/config.local.php first, as written there, then Admin Core, then the default');
 $disclosed = coreui_deep_research_effective_from([], ['STU_DEEP_RESEARCH_MCP_ENABLED' => true,
@@ -122,6 +139,16 @@ $composer = $read('api/composer_tools.php');
 dr_test(str_contains($composer, "require_once __DIR__ . '/deep_research_settings.php';")
   && str_contains($composer, '$research = coreui_deep_research_effective($pdo);')
   && !preg_match("~ember_cfg\('STU_DEEP_RESEARCH_MCP_~", $composer), 'the + menu takes the MCP values a run uses');
+// 0.9.16: and the DuckDuckGo backup search a run uses.
+dr_test(str_contains($composer, "coreui_composer_config_switch(\$research['STU_DEEP_RESEARCH_BACKUP_SEARCH'], true), \$mcp);")
+  && !str_contains($composer, "ember_cfg('STU_DEEP_RESEARCH_BACKUP_SEARCH'"), 'the + menu takes the backup search a run uses');
+foreach ([[[], [], true], [[], ['STU_DEEP_RESEARCH_BACKUP_SEARCH' => false], false], [['STU_DEEP_RESEARCH_BACKUP_SEARCH' => 'on'],
+          ['STU_DEEP_RESEARCH_BACKUP_SEARCH' => false], true], [['STU_DEEP_RESEARCH_BACKUP_SEARCH' => false], [], false]] as [$file, $saved, $want]) {
+  $flow = coreui_composer_data_flow('http://127.0.0.1:18889/search', [], false,
+    coreui_composer_config_switch(coreui_deep_research_effective_from($file, $saved)['STU_DEEP_RESEARCH_BACKUP_SEARCH'], true));
+  dr_test(in_array('DuckDuckGo', $flow['deep_fallback'], true) === $want,
+    'the + menu names DuckDuckGo for Deep Research by the file, then Admin Core (' . json_encode([$file, $saved]) . ')');
+}
 dr_test(coreui_deep_research_local_cores([['name' => 'qwen3:8b'], ['name' => 'gpt-oss:120b-cloud'], 'gemma3:12b', ['name' => 'qwen3:8b'],
   ['name' => 'bad name'], ['name' => 'Qwen3:32b'], ['size' => 1], 'extern:x']) === ['gemma3:12b', 'qwen3:8b', 'Qwen3:32b'],
   'a role Core is chosen from the local Cores Ollama lists, without cloud Cores, each once and in natural order');
@@ -139,6 +166,19 @@ foreach ([[121, 'range'], [2, 'range'], ['-1', 'invalid'], [4.5, 'invalid'], [tr
     'Laufzeit ' . json_encode($value) . " is refused as {$code}");
 }
 dr_test($v(['STU_DEEP_RESEARCH_EXTRA_WORKERS' => 0])['values'] === ['STU_DEEP_RESEARCH_EXTRA_WORKERS' => 0], 'the lowest bound is allowed');
+// 0.9.16: the search and browser settings, by the same rules.
+dr_test($v(['STU_DEEP_RESEARCH_FREE_FALLBACKS' => 0, 'STU_DEEP_RESEARCH_BROWSER_PAGES_PER_STEP' => '0', 'STU_DEEP_RESEARCH_BACKUP_SEARCHES' => 12,
+  'STU_DEEP_RESEARCH_RESULTS_PER_QUERY' => 10, 'STU_DEEP_RESEARCH_BROWSER_ACTIONS' => 4, 'STU_DEEP_RESEARCH_BACKUP_SEARCH' => false,
+  'STU_DEEP_RESEARCH_VISUAL_ENABLED' => true]) === ['values' => ['STU_DEEP_RESEARCH_FREE_FALLBACKS' => 0,
+  'STU_DEEP_RESEARCH_BACKUP_SEARCH' => false, 'STU_DEEP_RESEARCH_BACKUP_SEARCHES' => 12, 'STU_DEEP_RESEARCH_BROWSER_PAGES_PER_STEP' => 0,
+  'STU_DEEP_RESEARCH_BROWSER_ACTIONS' => 4], 'errors' => []],
+  'no free fallbacks, no browser, the most backup searches and screenshots, the backup search off: stored; the defaults not');
+dr_test($v(['STU_DEEP_RESEARCH_FREE_FALLBACKS' => 51, 'STU_DEEP_RESEARCH_RESULTS_PER_QUERY' => 0, 'STU_DEEP_RESEARCH_BROWSER_PAGES_PER_STEP' => 7,
+  'STU_DEEP_RESEARCH_BACKUP_SEARCHES' => 13, 'STU_DEEP_RESEARCH_BROWSER_ACTIONS' => 0, 'STU_DEEP_RESEARCH_VISUAL_ENABLED' => 'off',
+  'STU_DEEP_RESEARCH_BACKUP_SEARCH' => 0])['errors'] === ['STU_DEEP_RESEARCH_RESULTS_PER_QUERY' => 'range', 'STU_DEEP_RESEARCH_FREE_FALLBACKS' => 'range',
+  'STU_DEEP_RESEARCH_BACKUP_SEARCH' => 'invalid', 'STU_DEEP_RESEARCH_BACKUP_SEARCHES' => 'range', 'STU_DEEP_RESEARCH_BROWSER_PAGES_PER_STEP' => 'range',
+  'STU_DEEP_RESEARCH_VISUAL_ENABLED' => 'invalid', 'STU_DEEP_RESEARCH_BROWSER_ACTIONS' => 'range'],
+  'a search or browser value out of bounds and a switch that is not true or false are refused');
 dr_test($v(['STU_DEEP_RESEARCH_HYBRID' => 'no', 'STU_DEEP_RESEARCH_PYTHON_ENABLED' => 1])['errors']
   === ['STU_DEEP_RESEARCH_HYBRID' => 'invalid', 'STU_DEEP_RESEARCH_PYTHON_ENABLED' => 'invalid'], 'a switch is true or false only');
 dr_test($v(['STU_NOT_A_CARD_SETTING' => 1, 0 => 'x'])['errors'] === ['STU_NOT_A_CARD_SETTING' => 'unknown', '0' => 'unknown'], 'an unknown setting is refused');
@@ -196,7 +236,7 @@ $state = coreui_deep_research_state_from(['STU_DEEP_RESEARCH_MAX_MINUTES' => '50
   ['values' => ['STU_DEEP_RESEARCH_PAGES_PER_STEP' => 7, 'STU_DEEP_RESEARCH_WORKER_MODEL' => 'gemma3:12b'], 'updated_at' => '2026-12-18T09:15:00Z'],
   ['qwen3:32b']);
 $f = $state['fields'];
-dr_test(count($f) === 18 && $state['cores'] === ['qwen3:32b'] && $state['updated_at'] === '2026-12-18T09:15:00Z', 'the card gets every setting, the local Cores and the date');
+dr_test(count($f) === 25 && $state['cores'] === ['qwen3:32b'] && $state['updated_at'] === '2026-12-18T09:15:00Z', 'the card gets every setting, the local Cores and the date');
 dr_test($f['STU_DEEP_RESEARCH_MAX_MINUTES'] === ['type' => 'int', 'value' => 120, 'default' => 30, 'source' => 'file', 'locked' => true, 'min' => 3, 'max' => 120],
   'a file value is shown locked, as the worker reads it');
 dr_test($f['STU_DEEP_RESEARCH_PAGES_PER_STEP']['source'] === 'saved' && $f['STU_DEEP_RESEARCH_PAGES_PER_STEP']['value'] === 7
@@ -276,6 +316,6 @@ $js = $read('js/coreui-admin-deep-research.js');
 dr_test(str_contains($js, "'X-CoreUI-CSRF'") && str_contains($js, "'deep_research_settings'") && str_contains($js, "'deep_research_save'")
   && str_contains($js, "'deep_research_reset'"), 'the card uses these actions with the CSRF header');
 
-echo "CoreAI Deep Research settings 0.9.15: the worker's bounds and rules, local role Cores only, MCP checks, "
+echo "CoreAI Deep Research settings 0.9.16: the worker's bounds and rules, local role Cores only, MCP checks, search and browser settings, "
   . "only values other than the default stored, api/config.local.php first and never stored, Inhaber only behind CSRF, "
   . "audit without values OK\n";

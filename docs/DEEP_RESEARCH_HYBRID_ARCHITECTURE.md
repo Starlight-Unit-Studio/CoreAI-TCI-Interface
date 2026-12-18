@@ -97,10 +97,23 @@ reads the saved values at the start of every run
 (`research_settings_overlay()`), so a change applies to the next run without a
 restart; a running run keeps the values it started with. The admin audit names
 the settings that changed, never their values. The + menu's Deep Research line
-and the preflights' role Core check use the same values as a run. The other
-settings (for example `STU_DEEP_RESEARCH_FREE_FALLBACKS`,
-`STU_DEEP_RESEARCH_RESULTS_PER_QUERY` and `STU_DEEP_RESEARCH_BROWSER_PAGES_PER_STEP`)
-stay in `api/config.local.php`.
+and the preflights' role Core check use the same values as a run.
+
+**Since 0.9.16** the card also holds the search and browser settings of a run.
+The worker read them from `api/config.local.php` before with the same defaults;
+they now count as set in the file only when they are defined there, so a saved
+value applies otherwise. The + menu names DuckDuckGo for Deep Research only while
+the backup search is on, by the same value a run uses.
+
+| Name | Default | Range |
+| --- | --- | --- |
+| `STU_DEEP_RESEARCH_RESULTS_PER_QUERY` | `10` | 1 to 10 results per search |
+| `STU_DEEP_RESEARCH_FREE_FALLBACKS` | `6` | 0 to 50 per run; 0 keeps Tavily and Ollama web search out of Deep Research |
+| `STU_DEEP_RESEARCH_BACKUP_SEARCH` | `1` | 0 or 1: DuckDuckGo when no other search found anything |
+| `STU_DEEP_RESEARCH_BACKUP_SEARCHES` | `4` | 0 to 12 per run |
+| `STU_DEEP_RESEARCH_BROWSER_PAGES_PER_STEP` | `2` | 0 to 6 per step; 0 turns the browser off for Deep Research |
+| `STU_DEEP_RESEARCH_VISUAL_ENABLED` | `1` | 0 or 1: the Core looks at screenshots of browser pages |
+| `STU_DEEP_RESEARCH_BROWSER_ACTIONS` | `2` | 1 to 4 screenshots per browser page, one safe action after each |
 
 The worker reads `api/config.local.php` once when it starts; restart the browser
 worker after changing a value there. `getenv('NAME') ?: value` counts as the variable
@@ -143,7 +156,8 @@ Research line names the MCP server with the same checks
 without asking DNS (`coreui_composer_host_surely_local`); a name the worker
 resolves itself is always named, so the line never names less than is sent.
 
-The browser takeover times are read the same way:
+The browser takeover times belong to the browser tasks (Research and Do it in
+the browser), not to Deep Research runs, and are read from the file only:
 `STU_EMBER_BROWSE_TAKEOVER_TIMEOUT` (600, 10 to 900 seconds per pause),
 `STU_EMBER_BROWSE_TAKEOVER_TOTAL` (900, 10 to 1500 seconds per job),
 `STU_EMBER_BROWSE_TAKEOVER_FRAME_MS` (450, 250 to 2000) and

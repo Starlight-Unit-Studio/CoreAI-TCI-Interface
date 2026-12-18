@@ -122,17 +122,10 @@ DEFAULTS = {
     # switched it off, Deep Research kept asking Tavily and Ollama's web search when the operator
     # had set their allowance to 0, and the cache and distance between SearXNG requests kept
     # their defaults.
+    # 0.9.16: STU_DEEP_RESEARCH_FREE_FALLBACKS moved to READ_WHEN_SET (Admin Core can set it).
     "STU_EMBER_WEB_WIKIPEDIA": "1",
-    "STU_DEEP_RESEARCH_FREE_FALLBACKS": "6",
     "STU_EMBER_WEB_CACHE_TTL": "600",
     "STU_EMBER_WEB_MIN_INTERVAL_MS": "1500",
-    # Deep Research may inspect more candidates than a single chat search.
-    "STU_DEEP_RESEARCH_RESULTS_PER_QUERY": "10",
-    "STU_DEEP_RESEARCH_BACKUP_SEARCH": "1",
-    "STU_DEEP_RESEARCH_BACKUP_SEARCHES": "4",
-    "STU_DEEP_RESEARCH_BROWSER_PAGES_PER_STEP": "2",
-    "STU_DEEP_RESEARCH_VISUAL_ENABLED": "1",
-    "STU_DEEP_RESEARCH_BROWSER_ACTIONS": "2",
 }
 
 # 0.9.13: settings read from config.local.php only when the operator defines them. The code
@@ -159,6 +152,16 @@ READ_WHEN_SET = (
     "STU_DEEP_RESEARCH_MCP_URL",
     "STU_DEEP_RESEARCH_MCP_READ_TOOL",
     "STU_DEEP_RESEARCH_MCP_QUERY_FIELD",
+    # 0.9.16: these were in DEFAULTS with the same values their readers keep as defaults
+    # (budget_from(), cfg_int(), cfg_bool()); here a key in the parsed file means the file set it,
+    # so a value saved in Admin Core can apply where the file sets nothing.
+    "STU_DEEP_RESEARCH_RESULTS_PER_QUERY",
+    "STU_DEEP_RESEARCH_FREE_FALLBACKS",
+    "STU_DEEP_RESEARCH_BACKUP_SEARCH",
+    "STU_DEEP_RESEARCH_BACKUP_SEARCHES",
+    "STU_DEEP_RESEARCH_BROWSER_PAGES_PER_STEP",
+    "STU_DEEP_RESEARCH_VISUAL_ENABLED",
+    "STU_DEEP_RESEARCH_BROWSER_ACTIONS",
     "STU_EMBER_BROWSE_TAKEOVER_TIMEOUT",
     "STU_EMBER_BROWSE_TAKEOVER_TOTAL",
     "STU_EMBER_BROWSE_TAKEOVER_FRAME_MS",
@@ -645,7 +648,8 @@ def research_role_model(cfg, role):
 # 0.9.15: the Deep Research settings the Inhaber can save in Admin Core > Betrieb > Deep Research
 # (api/deep_research_settings.php), with the type the card stores. Every one of them is in
 # READ_WHEN_SET and none in DEFAULTS, so a key in the parsed configuration was set in
-# api/config.local.php, and that value wins over a saved one.
+# api/config.local.php, and that value wins over a saved one. 0.9.16: and the search and
+# browser settings of a run.
 ADMIN_CORE_RESEARCH_SETTINGS = {
     "STU_DEEP_RESEARCH_MAX_MINUTES": "int",
     "STU_DEEP_RESEARCH_QUERIES_PER_STEP": "int",
@@ -665,6 +669,13 @@ ADMIN_CORE_RESEARCH_SETTINGS = {
     "STU_DEEP_RESEARCH_MCP_URL": "str",
     "STU_DEEP_RESEARCH_MCP_READ_TOOL": "str",
     "STU_DEEP_RESEARCH_MCP_QUERY_FIELD": "str",
+    "STU_DEEP_RESEARCH_RESULTS_PER_QUERY": "int",
+    "STU_DEEP_RESEARCH_FREE_FALLBACKS": "int",
+    "STU_DEEP_RESEARCH_BACKUP_SEARCH": "bool",
+    "STU_DEEP_RESEARCH_BACKUP_SEARCHES": "int",
+    "STU_DEEP_RESEARCH_BROWSER_PAGES_PER_STEP": "int",
+    "STU_DEEP_RESEARCH_VISUAL_ENABLED": "bool",
+    "STU_DEEP_RESEARCH_BROWSER_ACTIONS": "int",
 }
 ADMIN_CORE_RESEARCH_ROW = "deep_research_settings"
 

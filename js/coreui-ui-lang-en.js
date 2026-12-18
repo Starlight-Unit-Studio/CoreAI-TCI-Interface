@@ -4096,8 +4096,8 @@
     'Nur der Inhaber kann die Ausweichsuche einrichten.': 'Only the owner can set up the fallback search.',
     // 0.9.15: Admin Core > Betrieb > Deep Research (admin/index.html, js/coreui-admin-deep-research.js).
     'Deep Research wird geprüft …': 'Checking Deep Research …',
-    'Grenzen, Rollen-Cores und MCP-Suche für Deep Research. Jeder Lauf, der danach startet, nutzt die gespeicherten Werte; ein laufender behält seine. Steht ein Wert in api/config.local.php, gilt dieser und ist hier gesperrt. Einstellen kann das nur der Inhaber.':
-      'Limits, role Cores and MCP search for Deep Research. Every run that starts afterwards uses the saved values; a run in progress keeps its own. A value set in api/config.local.php applies and is locked here. Only the owner can change these settings.',
+    'Grenzen, Suche, Browser, Rollen-Cores und MCP-Suche für Deep Research. Jeder Lauf, der danach startet, nutzt die gespeicherten Werte; ein laufender behält seine. Steht ein Wert in api/config.local.php, gilt dieser und ist hier gesperrt. Einstellen kann das nur der Inhaber.':
+      'Limits, search, browser, role Cores and MCP search for Deep Research. Every run that starts afterwards uses the saved values; a run in progress keeps its own. A value set in api/config.local.php applies and is locked here. Only the owner can change these settings.',
     'Grenzen eines Laufs': 'Limits of a run',
     'LAUFZEIT (MINUTEN)': 'RUN TIME (MINUTES)',
     'Danach beginnt keine neue Suche mehr; der Bericht entsteht aus dem bis dahin Gelesenen. 3 bis 120, Standard 30.':
@@ -4112,6 +4112,27 @@
     'NOTIZEN FÜR DEN BERICHT (ZEICHEN)': 'NOTES FOR THE REPORT (CHARACTERS)',
     'So viel der gesammelten Notizen bekommt der Core zum Schreiben des Berichts. 5000 bis 30000, Standard 14000.':
       'How much of the collected notes the Core receives to write the report. 5000 to 30000, default 14000.',
+    // 0.9.16: the search and the browser of a run ('Suche' and 'Browser' are translated elsewhere or the same).
+    'TREFFER PRO SUCHANFRAGE': 'RESULTS PER SEARCH',
+    'Treffer, die ein Lauf je Suchanfrage als mögliche Quellen holt. 1 bis 10, Standard 10.':
+      'Results a run fetches per search as possible sources. 1 to 10, default 10.',
+    'KOSTENLOSE AUSWEICHSUCHE PRO LAUF': 'FREE FALLBACK SEARCHES PER RUN',
+    'So oft darf ein Lauf Tavily oder die Ollama-Websuche fragen, wenn SearXNG nichts findet oder nicht erreichbar ist; nur Dienste, die unter Kostenlose Ausweichsuche eingeschaltet sind. 0 schaltet sie für Deep Research ab. 0 bis 50, Standard 6.':
+      'How often a run may ask Tavily or Ollama web search when SearXNG finds nothing or cannot be reached; only services switched on under Free fallback search. 0 turns them off for Deep Research. 0 to 50, default 6.',
+    'ERSATZSUCHE ÜBER DUCKDUCKGO': 'BACKUP SEARCH VIA DUCKDUCKGO',
+    'Findet keine andere Suche etwas, fragt der Lauf die öffentliche Suche von DuckDuckGo nach dem Thema der Recherche. Das + Menü nennt DuckDuckGo dann bei Deep Research.':
+      'If no other search finds anything, the run asks DuckDuckGo\'s public search for the subject of the research. The + menu then names DuckDuckGo under Deep Research.',
+    'ERSATZSUCHEN PRO LAUF': 'BACKUP SEARCHES PER RUN',
+    'So oft darf ein Lauf DuckDuckGo fragen. 0 bis 12, Standard 4.': 'How often a run may ask DuckDuckGo. 0 to 12, default 4.',
+    'BROWSERSEITEN PRO SCHRITT': 'BROWSER PAGES PER STEP',
+    'Seiten, die ein Schritt im Browser öffnet, wenn der einfache Abruf sie nicht brauchbar lesen kann, etwa weil sie ihren Inhalt erst mit JavaScript zeigen. 0 schaltet den Browser für Deep Research ab. 0 bis 6, Standard 2.':
+      'Pages one step opens in the browser when the plain fetch cannot read them properly, for example because they only show their content with JavaScript. 0 turns the browser off for Deep Research. 0 to 6, default 2.',
+    'BILDAUSWERTUNG IM BROWSER': 'IMAGE ANALYSIS IN THE BROWSER',
+    'Der Core sieht einen Screenshot der Seite, notiert, was darauf steht, und darf eine sichere Aktion ausführen, etwa die Suche der Seite nutzen. Aus: der Browser liest nur den Text.':
+      'The Core looks at a screenshot of the page, notes what it shows and may take one safe action, such as using the page\'s own search. Off: the browser only reads the text.',
+    'SCREENSHOTS PRO BROWSERSEITE': 'SCREENSHOTS PER BROWSER PAGE',
+    'Höchstens so oft sieht der Core eine Browserseite an; nach jedem Screenshot darf er eine sichere Aktion ausführen. Nur mit Bildauswertung. 1 bis 4, Standard 2.':
+      'The most times the Core looks at a browser page; after each screenshot it may take one safe action. Only with image analysis. 1 to 4, default 2.',
     'Lead/Worker-Modus': 'Lead/Worker mode',
     'LEAD/WORKER-MODUS': 'LEAD/WORKER MODE',
     'Ein Lead plant, prüft und schreibt den Bericht, Worker fassen die Quellen zusammen. Alle Core-Aufrufe bleiben in derselben Warteschlange; nur das Laden der Seiten läuft parallel.':

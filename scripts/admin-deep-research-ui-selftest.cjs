@@ -7,7 +7,8 @@
 // header, a number out of bounds never leaves the page, the server's field errors under their
 // fields, the MCP search needs an address and a tool, restoring the defaults asks first, Ollama
 // not reachable, a load error, the card in English, an Admin never sees it, a phone without
-// sideways scrolling.
+// sideways scrolling. 0.9.16: the search and browser settings of a run (0 free fallbacks and 0
+// browser pages are allowed, switches off are sent as false, a value out of bounds stays here).
 const {chromium} = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -26,7 +27,7 @@ for (const m of block.matchAll(/'(STU_DEEP_RESEARCH_[A-Z_]+)' => \['type' => '(\
   SPEC[m[1]] = {type: m[2], default: raw === 'true' ? true : raw === 'false' ? false : /^\d+$/.test(raw) ? Number(raw) : raw.replace(/^'|'$/g, '')};
   if (m[4]) Object.assign(SPEC[m[1]], {min: Number(m[4]), max: Number(m[5])});
 }
-assert.equal(Object.keys(SPEC).length, 18, 'the 18 settings are read from api/deep_research_settings.php');
+assert.equal(Object.keys(SPEC).length, 25, 'the 25 settings are read from api/deep_research_settings.php');
 const FIELDS = ['query', 'q', 'text', 'search_query'];
 const local = name => /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}$/.test(name) && !name.startsWith('extern:') && !/(?:^|[:._-])cloud(?:$|[:._-])/i.test(name);
 
@@ -157,6 +158,19 @@ async function setSwitch(page, key, on) {
     assert.equal(await page.isChecked(sel('PYTHON_ENABLED')), true);
     assert.equal(await page.isChecked(sel('MCP_ENABLED')), false);
     assert.equal(await page.inputValue(sel('MCP_QUERY_FIELD')), 'query');
+    // 0.9.16: the search and the browser of a run.
+    assert.equal(await page.inputValue(sel('RESULTS_PER_QUERY')), '10');
+    assert.equal(await page.inputValue(sel('FREE_FALLBACKS')), '6');
+    assert.equal(await page.getAttribute(sel('FREE_FALLBACKS'), 'min'), '0');
+    assert.equal(await page.getAttribute(sel('FREE_FALLBACKS'), 'max'), '50');
+    assert.equal(await page.isChecked(sel('BACKUP_SEARCH')), true);
+    assert.equal(await page.inputValue(sel('BACKUP_SEARCHES')), '4');
+    assert.equal(await page.inputValue(sel('BROWSER_PAGES_PER_STEP')), '2');
+    assert.equal(await page.isChecked(sel('VISUAL_ENABLED')), true);
+    assert.equal(await page.inputValue(sel('BROWSER_ACTIONS')), '2');
+    assert.equal(await page.getAttribute(sel('BROWSER_ACTIONS'), 'max'), '4');
+    assert.deepEqual(await page.$$eval('#deepResearchForm .deep-research-group', l => l.map(h => h.textContent)),
+      ['Grenzen eines Laufs', 'Suche', 'Browser', 'Lead/Worker-Modus', 'Rollen-Cores', 'Python-Auswertung', 'MCP-Suche']);
     assert.deepEqual(await options(page, 'LEAD_MODEL'), [['', 'Core des Laufs'], ['gemma3:12b', 'gemma3:12b'], ['qwen3:32b', 'qwen3:32b']]);
     assert.equal(await page.inputValue(sel('LEAD_MODEL')), '');
     assert.equal(await page.isDisabled('#deepResearchReset'), true, 'nothing saved: nothing to restore');
@@ -167,6 +181,7 @@ async function setSwitch(page, key, on) {
     // A number out of bounds or empty never leaves the page.
     await page.fill(sel('PAGES_PER_STEP'), '11');
     await page.fill(sel('IO_WORKERS'), '');
+    await page.fill(sel('BROWSER_ACTIONS'), '5');
     let before = srv.calls.length;
     await page.click('#deepResearchSave');
     assert.equal(await text(page, '#deepResearchHint'), 'Bitte die markierten Felder prüfen.');
@@ -174,13 +189,18 @@ async function setSwitch(page, key, on) {
     assert.equal(await page.getAttribute(sel('PAGES_PER_STEP'), 'aria-invalid'), 'true');
     assert.equal(await noteOf(page, 'PAGES_PER_STEP', 'error'), 'Liegt außerhalb des erlaubten Bereichs.');
     assert.equal(await noteOf(page, 'IO_WORKERS', 'error'), 'Ungültiger Wert.');
+    assert.equal(await noteOf(page, 'BROWSER_ACTIONS', 'error'), 'Liegt außerhalb des erlaubten Bereichs.');
     assert.equal(await page.evaluate(() => document.activeElement.getAttribute('data-setting')), K('PAGES_PER_STEP'), 'the first marked field has the focus');
 
     // Saving sends every unlocked field, with the CSRF token of admin.php.
     await page.fill(sel('PAGES_PER_STEP'), '7');
     await page.fill(sel('IO_WORKERS'), '3');
+    await page.fill(sel('BROWSER_ACTIONS'), '3');
+    await page.fill(sel('FREE_FALLBACKS'), '0');
     await page.selectOption(sel('LEAD_MODEL'), 'qwen3:32b');
     await setSwitch(page, 'HYBRID', false);
+    await setSwitch(page, 'BACKUP_SEARCH', false);
+    await setSwitch(page, 'VISUAL_ENABLED', false);
     await page.click('#deepResearchSave');
     assert.equal(await waitText(page, '#deepResearchHint', /^Gespeichert/), 'Gespeichert. Jeder Lauf, der jetzt startet, nutzt diese Werte.');
     let post = srv.calls.filter(c => c.action === 'deep_research_save').pop();
@@ -190,8 +210,13 @@ async function setSwitch(page, key, on) {
       [K('MAX_MINUTES')]: 30, [K('QUERIES_PER_STEP')]: 4, [K('PAGES_PER_STEP')]: 7, [K('CORE_TIMEOUT')]: 420, [K('REPORT_CHARS')]: 14000,
       [K('HYBRID')]: false, [K('IO_WORKERS')]: 3, [K('DEPTH_ROUNDS')]: 2, [K('EXTRA_WORKERS')]: 2, [K('LEAD_MODEL')]: 'qwen3:32b',
       [K('WORKER_MODEL')]: '', [K('CITATION_MODEL')]: '', [K('PYTHON_ENABLED')]: true, [K('PYTHON_WAIT')]: 35,
-      [K('MCP_ENABLED')]: false, [K('MCP_URL')]: '', [K('MCP_READ_TOOL')]: '', [K('MCP_QUERY_FIELD')]: 'query'});
-    assert.deepEqual(srv.box.saved, {[K('PAGES_PER_STEP')]: 7, [K('HYBRID')]: false, [K('LEAD_MODEL')]: 'qwen3:32b'});
+      [K('MCP_ENABLED')]: false, [K('MCP_URL')]: '', [K('MCP_READ_TOOL')]: '', [K('MCP_QUERY_FIELD')]: 'query',
+      [K('RESULTS_PER_QUERY')]: 10, [K('FREE_FALLBACKS')]: 0, [K('BACKUP_SEARCH')]: false, [K('BACKUP_SEARCHES')]: 4,
+      [K('BROWSER_PAGES_PER_STEP')]: 2, [K('VISUAL_ENABLED')]: false, [K('BROWSER_ACTIONS')]: 3});
+    assert.deepEqual(srv.box.saved, {[K('PAGES_PER_STEP')]: 7, [K('HYBRID')]: false, [K('LEAD_MODEL')]: 'qwen3:32b',
+      [K('FREE_FALLBACKS')]: 0, [K('BACKUP_SEARCH')]: false, [K('VISUAL_ENABLED')]: false, [K('BROWSER_ACTIONS')]: 3});
+    assert.equal(await page.inputValue(sel('FREE_FALLBACKS')), '0', 'a saved 0 is shown as 0');
+    assert.equal(await page.isChecked(sel('VISUAL_ENABLED')), false);
     assert.equal(await text(page, '#deepResearchStatus'), 'Eigene Werte gespeichert am 18.12.2026, 09:15 Uhr.');
     assert.equal(await page.isDisabled('#deepResearchReset'), false);
     assert.equal(await page.getAttribute(sel('PAGES_PER_STEP'), 'aria-invalid'), null, 'the marks are gone');
@@ -239,6 +264,9 @@ async function setSwitch(page, key, on) {
     assert.equal(await page.isDisabled('#deepResearchReset'), true);
     assert.equal(await page.inputValue(sel('PAGES_PER_STEP')), '4');
     assert.equal(await page.inputValue(sel('LEAD_MODEL')), '');
+    assert.equal(await page.inputValue(sel('FREE_FALLBACKS')), '6');
+    assert.equal(await page.isChecked(sel('BACKUP_SEARCH')), true);
+    assert.equal(await page.isChecked(sel('VISUAL_ENABLED')), true);
     const sizes = await page.$$eval('#deepResearchCard *', l => l.filter(n => n.offsetParent && n.textContent.trim())
       .map(n => parseFloat(getComputedStyle(n).fontSize)));
     assert.ok(Math.min(...sizes) >= 11, 'no text below 11px');
@@ -270,7 +298,7 @@ async function setSwitch(page, key, on) {
     await waitText(page, '#deepResearchHint', /^Gespeichert/);
     post = srv.calls.filter(c => c.action === 'deep_research_save').pop();
     for (const key of ['MAX_MINUTES', 'LEAD_MODEL', 'MCP_ENABLED', 'MCP_URL']) assert.equal(K(key) in post.body.values, false, key + ' is never sent');
-    assert.equal(Object.keys(post.body.values).length, 14);
+    assert.equal(Object.keys(post.body.values).length, 21);
     assert.equal(post.body.values[K('WORKER_MODEL')], 'old:1b', 'a saved Core Ollama lacks keeps its place');
     assert.equal(post.body.values[K('DEPTH_ROUNDS')], 4);
     assert.deepEqual(srv.box.saved, {[K('DEPTH_ROUNDS')]: 4, [K('WORKER_MODEL')]: 'old:1b', [K('MCP_READ_TOOL')]: 'search_web'});
@@ -305,8 +333,15 @@ async function setSwitch(page, key, on) {
     assert.deepEqual((await options(page, 'WORKER_MODEL')).pop(), ['old:1b', 'old:1b (not installed)']);
     assert.equal(await noteOf(page, 'PYTHON_WAIT', 'lock'), 'Set in api/config.local.php; change it only there.');
     assert.equal(await noteOf(page, 'WORKER_MODEL', 'state'), "Not installed in Ollama; until it is, the run's own Core answers.");
+    assert.deepEqual(await page.$$eval('#deepResearchForm .deep-research-group', l => l.map(h => h.textContent)),
+      ['Limits of a run', 'Search', 'Browser', 'Lead/Worker mode', 'Role Cores', 'Python analysis', 'MCP search']);
+    assert.equal(await page.$eval(sel('BACKUP_SEARCH'), el => el.closest('label').querySelector('strong').textContent), 'BACKUP SEARCH VIA DUCKDUCKGO');
+    assert.equal(await page.$eval(sel('FREE_FALLBACKS'), el => el.closest('label').querySelector('small').textContent),
+      'How often a run may ask Tavily or Ollama web search when SearXNG finds nothing or cannot be reached; only services switched on '
+      + 'under Free fallback search. 0 turns them off for Deep Research. 0 to 50, default 6.');
     const english = await text(page, '#deepResearchCard');
-    assert.doesNotMatch(english, /\b(Laufzeit|Lauf|Seiten|Schritt|Suchen|gesperrt|gespeichert|Standard|Uhr|Werkzeug|Feld)\b/, 'no German left: ' + english);
+    assert.doesNotMatch(english, /\b(Laufzeit|Lauf|Seiten|Schritt|Suchen|Suche|Treffer|Ersatzsuchen?|Ausweichsuche|Bildauswertung|Browserseiten?|gesperrt|gespeichert|Standard|Uhr|Werkzeug|Feld)\b/,
+      'no German left: ' + english);
     await page.fill(sel('REPORT_CHARS'), '40000');
     await page.click('#deepResearchSave');
     assert.equal(await text(page, '#deepResearchHint'), 'Please check the marked fields.');
@@ -331,7 +366,7 @@ async function setSwitch(page, key, on) {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scrolling');
     const card = await page.locator('#deepResearchCard').boundingBox();
     assert.ok(card.x >= 0 && card.x + card.width <= 390, 'card inside the screen');
-    for (const key of ['MCP_URL', 'LEAD_MODEL', 'MAX_MINUTES']) {
+    for (const key of ['MCP_URL', 'LEAD_MODEL', 'MAX_MINUTES', 'FREE_FALLBACKS', 'BROWSER_ACTIONS']) {
       const field = await page.locator(sel(key)).boundingBox();
       assert.ok(field.width >= 200 && field.x >= 0 && field.x + field.width <= 390, key + ' fits and is wide enough: ' + JSON.stringify(field));
     }
@@ -339,7 +374,7 @@ async function setSwitch(page, key, on) {
     assert.deepEqual(errors, []);
     await context.close();
 
-    console.log('CoreAI Admin Core Deep Research UI: defaults, file values locked and never sent, ignored and missing role Cores marked, '
+    console.log('CoreAI Admin Core Deep Research UI 0.9.16: defaults, search and browser settings, file values locked and never sent, ignored and missing role Cores marked, '
       + 'exact save with CSRF, bounds checked before sending, field errors, MCP needs address and tool, restore asks first, Ollama not '
       + 'reachable, load error, English, hidden for Admins, phone OK');
   } finally {
