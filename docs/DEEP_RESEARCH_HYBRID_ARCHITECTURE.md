@@ -95,7 +95,13 @@ This keeps research content away from services that the + menu's data flow
 line does not name. A local Core that Ollama does not have (HTTP 404) is noted
 once, the run's own Core answers for that role and the missing Core is not asked
 again in the same run; any other error is handled as before. A run on an
-external Core the person chose keeps that Core for every role.
+external Core the person chose keeps that Core for every role. Since 0.9.14 both
+preflights run `tools/ember_browse_worker.py --check-research-cores`, which reads
+`api/config.local.php` with the worker's parser, applies the same rule and asks
+Ollama's `/api/show` next to `STU_EMBER_OLLAMA_URL` once per named Core. Exit 0
+(every Core set is installed) and 3 (none set) are success lines; any other result
+is a one-line warning that names the setting, never a failure, because the run's
+own Core answers for a role whose Core is missing or ignored.
 
 **MCP discovery** stays off unless `STU_DEEP_RESEARCH_MCP_ENABLED` is on and the
 URL starts with `https://`, the tool name matches

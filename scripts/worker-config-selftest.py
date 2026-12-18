@@ -11,6 +11,7 @@ import importlib.util
 import os
 import re
 import sys
+import subprocess
 import tempfile
 import types
 from pathlib import Path
@@ -337,5 +338,181 @@ check((env["enabled"], env["pause_s"], env["delete_s"], env["max_bytes"], env["m
 keep = ember_project_env.settings(parsed(pyw.parse_php_config, "define('STU_EMBER_ENV_DELETE_DAYS', 0);\n"))
 check(keep["delete_s"] == 0, "0 days keeps the environments, as the README says")
 
-print("CoreAI worker configuration 0.9.13: both workers read every setting their modules use; Deep Research "
-      "limits, local role Cores, MCP discovery, takeover times and work environment settings reach the code OK")
+# --- 4. The preflights check the role Cores by the worker's own rules (0.9.14) -----------------
+
+
+class Reply:
+    def __init__(self, status):
+        self.status_code = status
+
+
+def fake_ollama(installed, calls, status=None, error=None):
+    def post(url, json=None, timeout=None):
+        calls.append((url, dict(json or {})))
+        if error:
+            raise error
+        return Reply(status if status is not None else (200 if (json or {}).get("model") in installed else 404))
+    return post
+
+
+LOCAL_OLLAMA = {"STU_EMBER_OLLAMA_URL": "http://127.0.0.1:11434/api/chat"}
+check(browse.ollama_show_url(LOCAL_OLLAMA) == "http://127.0.0.1:11434/api/show"
+      and browse.ollama_show_url({"STU_EMBER_OLLAMA_URL": "https://u:p@ai.example:8443/ollama/api/chat"})
+      == "https://u:p@ai.example:8443/ollama/api/show"
+      and browse.ollama_show_url({"STU_EMBER_OLLAMA_URL": "http://ollama:11434"}) == "http://ollama:11434/api/show"
+      and browse.ollama_show_url({"STU_EMBER_OLLAMA_URL": "http://[::1]:11434/"}) == "http://[::1]:11434/api/show",
+      "the role check asks /api/show next to the configured chat endpoint")
+for bad in ("", "ftp://host/api/chat", "/api/chat"):
+    try:
+        browse.ollama_show_url({"STU_EMBER_OLLAMA_URL": bad})
+        check(False, f"an invalid Ollama endpoint is refused: {bad!r}")
+    except ValueError:
+        pass
+check(browse.ollama_endpoint_shown({"STU_EMBER_OLLAMA_URL": "https://u:secret@ai.example:8443/ollama/api/chat?k=v"})
+      == "https://ai.example:8443", "a shown Ollama endpoint has no credentials, path or query")
+
+calls = []
+check(browse.research_cores_preflight(dict(LOCAL_OLLAMA), fake_ollama(set(), calls)) == (3, "") and not calls,
+      "no role Core set: nothing is asked and the preflight says every role uses the run's own Core")
+roles = dict(LOCAL_OLLAMA, STU_DEEP_RESEARCH_LEAD_MODEL="qwen3:32b", STU_DEEP_RESEARCH_WORKER_MODEL="qwen3:32b",
+             STU_DEEP_RESEARCH_CITATION_MODEL=" gemma3:12b ")
+calls = []
+check(browse.research_cores_preflight(roles, fake_ollama({"qwen3:32b", "gemma3:12b"}, calls)) == (0, ""),
+      "every role Core set is installed: the preflight passes")
+check(calls == [("http://127.0.0.1:11434/api/show", {"model": "qwen3:32b"}),
+                ("http://127.0.0.1:11434/api/show", {"model": "gemma3:12b"})],
+      f"each named Core is asked once by its trimmed name ({calls})")
+calls = []
+code, text = browse.research_cores_preflight(roles, fake_ollama({"qwen3:32b"}, calls))
+check(code == 1 and text.startswith("Deep Research role Cores: ")
+      and "STU_DEEP_RESEARCH_CITATION_MODEL names gemma3:12b, which Ollama does not have" in text
+      and "ollama pull gemma3:12b" in text and "LEAD" not in text and "\n" not in text,
+      f"a role Core Ollama does not have is named with its setting, in one line ({text})")
+remote = dict(LOCAL_OLLAMA, STU_DEEP_RESEARCH_LEAD_MODEL="qwen3-coder:480b-cloud",
+              STU_DEEP_RESEARCH_WORKER_MODEL="extern:provider-core", STU_DEEP_RESEARCH_CITATION_MODEL="bad name;\n rm")
+calls = []
+code, text = browse.research_cores_preflight(remote, fake_ollama({"qwen3-coder:480b-cloud"}, calls))
+check(code == 1 and not calls
+      and "STU_DEEP_RESEARCH_LEAD_MODEL 'qwen3-coder:480b-cloud' is ignored (a cloud Core or an extern: provider" in text
+      and "STU_DEEP_RESEARCH_WORKER_MODEL 'extern:provider-core' is ignored (a cloud Core" in text
+      and "STU_DEEP_RESEARCH_CITATION_MODEL 'bad?name;??rm' is ignored (not a valid Ollama Core name" in text
+      and text.count("the run's own Core answers for that role") == 3 and "\n" not in text,
+      f"settings the worker ignores are named, never sent to Ollama, and shown without control characters ({text})")
+for case, post, expect in (
+        ("unreachable", fake_ollama(set(), [], error=OSError("down")),
+         "could not be checked: Ollama at http://127.0.0.1:11434 did not answer the browser worker (OSError)"),
+        ("HTTP 500", fake_ollama(set(), [], status=500), "Ollama at http://127.0.0.1:11434 answered HTTP 500")):
+    code, text = browse.research_cores_preflight(dict(LOCAL_OLLAMA, STU_DEEP_RESEARCH_LEAD_MODEL="qwen3:32b"), post)
+    check(code == 1 and expect in text, f"Ollama {case}: the preflight warns that it could not check ({text})")
+calls = []
+code, text = browse.research_cores_preflight({"STU_EMBER_OLLAMA_URL": "ftp://ai.example/api/chat",
+                                              "STU_DEEP_RESEARCH_LEAD_MODEL": "qwen3:32b"}, fake_ollama(set(), calls))
+check(code == 1 and not calls and "STU_EMBER_OLLAMA_URL is not a valid http or https address" in text,
+      f"an invalid Ollama endpoint is named as such and nothing is sent ({text})")
+code, text = browse.research_cores_preflight(
+    {"STU_EMBER_OLLAMA_URL": "https://admin:secret@ai.example/api/chat", "STU_DEEP_RESEARCH_LEAD_MODEL": "qwen3:32b"},
+    fake_ollama(set(), [], error=OSError("down")))
+check(code == 1 and "secret" not in text and "admin" not in text, "a warning never shows the endpoint's credentials")
+
+# The real command line, end to end: config file, the worker's parser and a local Ollama stand-in.
+if callable(getattr(requests, "post", None)) and hasattr(requests, "Session"):
+    import contextlib
+    import http.server
+    import io
+    import json as jsonlib
+    import threading
+
+    class Show(http.server.BaseHTTPRequestHandler):
+        seen = []
+
+        def do_POST(self):
+            body = jsonlib.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+            Show.seen.append((self.path, body.get("model")))
+            ok = self.path == "/api/show" and body.get("model") == "qwen3:32b"
+            self.send_response(200 if ok else 404)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b"{}" if ok else b'{"error":"model not found"}')
+
+        def log_message(self, *_):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Show)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        def run_cli(lines):
+            with tempfile.TemporaryDirectory() as tmp:
+                path = os.path.join(tmp, "config.local.php")
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write("<?php\ndefine('STU_EMBER_OLLAMA_URL', 'http://127.0.0.1:%d/api/chat');\n%s"
+                             % (server.server_address[1], lines))
+                err, argv = io.StringIO(), sys.argv
+                sys.argv = ["ember_browse_worker.py", "--config", path, "--check-research-cores"]
+                try:
+                    with contextlib.redirect_stderr(err):
+                        code = browse.main()
+                finally:
+                    sys.argv = argv
+                return code, err.getvalue().strip()
+
+        check(run_cli("") == (3, "") and not Show.seen, "command line: no role Core set")
+        check(run_cli("define('STU_DEEP_RESEARCH_LEAD_MODEL', getenv('COREAI_NO_SUCH_VAR') ?: 'qwen3:32b');\n") == (0, "")
+              and Show.seen == [("/api/show", "qwen3:32b")], f"command line: an installed role Core passes ({Show.seen})")
+        code, text = run_cli("define('STU_DEEP_RESEARCH_WORKER_MODEL', 'gemma3:12b');\n"
+                             "define('STU_DEEP_RESEARCH_CITATION_MODEL', 'gpt-oss:120b-cloud');\n")
+        check(code == 1 and "STU_DEEP_RESEARCH_WORKER_MODEL names gemma3:12b, which Ollama does not have" in text
+              and "STU_DEEP_RESEARCH_CITATION_MODEL 'gpt-oss:120b-cloud' is ignored" in text
+              and ("/api/show", "gpt-oss:120b-cloud") not in Show.seen and text.count("\n") == 0,
+              f"command line: a missing and a cloud role Core give one warning line ({text})")
+        real_check = browse.research_cores_preflight
+        browse.research_cores_preflight = lambda cfg: (_ for _ in ()).throw(RuntimeError("boom"))
+        try:
+            check(run_cli("") == (1, "The Deep Research role Cores could not be checked (RuntimeError)."),
+                  "command line: an unexpected error is one English line, not a traceback")
+        finally:
+            browse.research_cores_preflight = real_check
+    finally:
+        server.shutdown()
+        server.server_close()
+
+# Both preflights: the exit code picks the line, a success line never repeats worker output, and a
+# warning is the worker's last line (an older worker's usage text or a config warning stays out).
+for rel, runner in (("scripts/preflight.sh", "compose"), ("scripts/preflight-native.sh", "runuser")):
+    lines = (ROOT / rel).read_text(encoding="utf-8").splitlines()
+    start = next((i for i, line in enumerate(lines) if "# 0.9.14: Deep Research role Cores" in line), None)
+    check(start is not None, f"{rel} checks the Deep Research role Cores")
+    indent = lines[start][:len(lines[start]) - len(lines[start].lstrip())]
+    end = next(i for i in range(start + 1, len(lines)) if lines[i] == indent + "fi")
+    block = "\n".join(lines[start:end + 1])
+    check("--check-research-cores" in block and 'ok "$' not in block and "ok \"${" not in block,
+          f"{rel}: the role check runs the worker and prints fixed success lines")
+    with tempfile.TemporaryDirectory() as tmp:
+        script = os.path.join(tmp, "block.sh")
+        with open(script, "w", encoding="utf-8") as fh:
+            fh.write("set -Eeuo pipefail\nPROJECT_ROOT=/srv/coreai\nCONFIG_FILE=/srv/coreai/api/config.local.php\n"
+                     "ok() { printf 'OK|%s\\n' \"$*\"; }\nwarn() { printf 'WARN|%s\\n' \"$*\"; }\n"
+                     f"{runner}() {{ printf '%s\\n' \"$*\" >> \"$ARGS\"; printf '%b' \"$FAKE_OUT\"; return \"$FAKE_CODE\"; }}\n"
+                     + block + "\n")
+        for fake_code, fake_out, expect in (
+                (0, "anything the worker printed", "OK|Deep Research role Cores: every Core set in api/config.local.php is installed in Ollama."),
+                (3, "", "OK|Deep Research role Cores: none is set, so every role uses the run's own Core."),
+                (1, "[config] WARN something\\nDeep Research role Cores: X names y.", "WARN|Deep Research role Cores: X names y."),
+                (1, "", "WARN|The browser worker could not check the Deep Research role Cores."),
+                (2, "usage: ember_browse_worker.py\\nerror: unrecognized arguments: --check-research-cores",
+                 "WARN|error: unrecognized arguments: --check-research-cores")):
+            args = os.path.join(tmp, "args")
+            out = subprocess.run(["bash", script], capture_output=True, text=True, timeout=30,
+                                 env=dict(os.environ, FAKE_CODE=str(fake_code), FAKE_OUT=fake_out, ARGS=args))
+            check(out.returncode == 0 and out.stdout.strip() == expect,
+                  f"{rel}: exit {fake_code} gives {expect!r}, got {out.stdout.strip()!r} {out.stderr.strip()!r}")
+            with open(args, encoding="utf-8") as fh:
+                called = fh.read()
+            os.unlink(args)
+            check("--check-research-cores" in called and "ember_browse_worker.py" in called
+                  and ("www-data" in called and "--config /srv/coreai/api/config.local.php" in called
+                       if runner == "runuser" else "exec -T browse" in called),
+                  f"{rel}: the worker is run the way the search check runs it ({called.strip()})")
+
+print("CoreAI worker configuration 0.9.14: both workers read every setting their modules use; Deep Research "
+      "limits, local role Cores, MCP discovery, takeover times and work environment settings reach the code; "
+      "both preflights check the role Cores by the worker's rules OK")
