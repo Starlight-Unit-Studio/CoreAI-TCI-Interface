@@ -169,9 +169,9 @@ Source: README.md; tools/coreai_browse_sessions.py; tools/ember_browse_worker.py
 
 Search terms: Deep Research, Tiefenrecherche, Bericht, Rechercheplan.
 
-Deep Research is an optional separate workflow with editable plan, discovery, confirmed reads, evidence review, source register and Markdown report. Parallel network I/O is possible; model inference remains serial. Use confirmed reads as evidence, not discovery snippets alone. Report incomplete results and failures. Public PDF/CSV/JSON readers and restricted public MCP search discovery may be available; no arbitrary authenticated connector is implied.
+Deep Research is an optional separate workflow with editable plan, discovery, confirmed reads, evidence review, source register and Markdown report. Parallel network I/O is possible; model inference remains serial. Use confirmed reads as evidence, not discovery snippets alone. Report incomplete results and failures. Public PDF/CSV/JSON readers and restricted public MCP search discovery may be available; no arbitrary authenticated connector is implied. Only the owner sets the limits (run time, searches and pages per step, depth), the role Cores and the MCP search, in Admin Core > Betrieb > Deep Research or in api/config.local.php, which wins and locks the field; a change applies to the next run, a running run keeps its values. A role Core can only be a Core installed in this server's Ollama, never a cloud Core or an external provider. Never request settings changes or keys in chat.
 
-Source: README.md; docs/DEEP_RESEARCH_HYBRID_ARCHITECTURE.md; api/deep_research.php.
+Source: README.md; docs/DEEP_RESEARCH_HYBRID_ARCHITECTURE.md; api/deep_research.php; api/deep_research_settings.php; js/coreui-admin-deep-research.js.
 
 ## coreai.weather
 

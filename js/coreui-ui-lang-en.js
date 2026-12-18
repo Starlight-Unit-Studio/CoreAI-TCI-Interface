@@ -4094,6 +4094,93 @@
     'Unbekannter Dienst.': 'Unknown service.',
     'Das hat nicht geklappt. Details stehen im Fehlerprotokoll.': 'That did not work. The details are in the error log.',
     'Nur der Inhaber kann die Ausweichsuche einrichten.': 'Only the owner can set up the fallback search.',
+    // 0.9.15: Admin Core > Betrieb > Deep Research (admin/index.html, js/coreui-admin-deep-research.js).
+    'Deep Research wird geprüft …': 'Checking Deep Research …',
+    'Grenzen, Rollen-Cores und MCP-Suche für Deep Research. Jeder Lauf, der danach startet, nutzt die gespeicherten Werte; ein laufender behält seine. Steht ein Wert in api/config.local.php, gilt dieser und ist hier gesperrt. Einstellen kann das nur der Inhaber.':
+      'Limits, role Cores and MCP search for Deep Research. Every run that starts afterwards uses the saved values; a run in progress keeps its own. A value set in api/config.local.php applies and is locked here. Only the owner can change these settings.',
+    'Grenzen eines Laufs': 'Limits of a run',
+    'LAUFZEIT (MINUTEN)': 'RUN TIME (MINUTES)',
+    'Danach beginnt keine neue Suche mehr; der Bericht entsteht aus dem bis dahin Gelesenen. 3 bis 120, Standard 30.':
+      'After this no new search starts; the report is written from what has been read by then. 3 to 120, default 30.',
+    'SUCHEN PRO SCHRITT': 'SEARCHES PER STEP',
+    'Suchanfragen, die ein Schritt des Plans stellt. 1 bis 8, Standard 4.': 'Search queries that one step of the plan sends. 1 to 8, default 4.',
+    'SEITEN PRO SCHRITT': 'PAGES PER STEP',
+    'Seiten, die ein Schritt höchstens liest. 1 bis 10, Standard 4.': 'The most pages one step reads. 1 to 10, default 4.',
+    'WARTEZEIT AUF DEN CORE (SEKUNDEN)': 'WAITING TIME FOR THE CORE (SECONDS)',
+    'So lange wartet ein Schritt auf die Antwort des Cores. 60 bis 1800, Standard 420.':
+      'How long a step waits for the Core\'s answer. 60 to 1800, default 420.',
+    'NOTIZEN FÜR DEN BERICHT (ZEICHEN)': 'NOTES FOR THE REPORT (CHARACTERS)',
+    'So viel der gesammelten Notizen bekommt der Core zum Schreiben des Berichts. 5000 bis 30000, Standard 14000.':
+      'How much of the collected notes the Core receives to write the report. 5000 to 30000, default 14000.',
+    'Lead/Worker-Modus': 'Lead/Worker mode',
+    'LEAD/WORKER-MODUS': 'LEAD/WORKER MODE',
+    'Ein Lead plant, prüft und schreibt den Bericht, Worker fassen die Quellen zusammen. Alle Core-Aufrufe bleiben in derselben Warteschlange; nur das Laden der Seiten läuft parallel.':
+      'A Lead plans, checks and writes the report; Workers summarise the sources. All Core calls stay in the same queue; only loading the pages runs in parallel.',
+    'PARALLELE SEITENABRUFE': 'PARALLEL PAGE LOADS',
+    'Seiten, die gleichzeitig geladen werden; der Core rechnet nie parallel. 1 bis 8, Standard 3.':
+      'Pages loaded at the same time; the Core never computes in parallel. 1 to 8, default 3.',
+    'VERTIEFUNGSRUNDEN': 'DEPTH ROUNDS',
+    'Wie oft der Lead die Ergebnisse prüft und nachsteuert. 1 bis 5, Standard 2.':
+      'How often the Lead checks the results and changes course. 1 to 5, default 2.',
+    'ZUSÄTZLICHE TEILAUFGABEN': 'ADDITIONAL SUBTASKS',
+    'Weitere unabhängige Teilaufgaben pro Lauf. 0 bis 8, Standard 2.': 'Further independent subtasks per run. 0 to 8, default 2.',
+    'Rollen-Cores': 'Role Cores',
+    'Nur Cores, die in Ollama auf diesem Server installiert sind; Cloud-Cores und externe Cores stehen nicht zur Wahl. Die Rollen gelten im Lead/Worker-Modus. Läuft eine Recherche auf einem externen Core, behält sie ihn für jede Rolle.':
+      'Only Cores installed in Ollama on this server; cloud Cores and external Cores cannot be chosen. The roles apply in Lead/Worker mode. A research run on an external Core keeps it for every role.',
+    'LEAD-CORE': 'LEAD CORE',
+    'Plant die Recherche, prüft und schreibt den Bericht.': 'Plans the research, checks it and writes the report.',
+    'Core des Laufs': 'The run\'s own Core',
+    'WORKER-CORE': 'WORKER CORE',
+    'Fasst die gelesenen Quellen zusammen.': 'Summarises the sources that were read.',
+    'ZITAT-CORE': 'CITATION CORE',
+    'Prüft die Belege im Bericht.': 'Checks the citations in the report.',
+    'Python-Auswertung': 'Python analysis',
+    'PYTHON-AUSWERTUNG': 'PYTHON ANALYSIS',
+    'Geprüfte Rechenaufgaben aus den gelesenen Quellen im abgeschotteten Python-Container.':
+      'Checked calculations from the sources that were read, in the isolated Python container.',
+    'WARTEZEIT PYTHON (SEKUNDEN)': 'PYTHON WAITING TIME (SECONDS)',
+    '5 bis 90, Standard 35.': '5 to 90, default 35.',
+    'MCP-Suche': 'MCP search',
+    'MCP-SUCHE': 'MCP SEARCH',
+    'Schickt die Wörter jeder Suche zusätzlich an das lesende Werkzeug dieses öffentlichen MCP-Servers. Das + Menü nennt den Server dann bei Deep Research. Keine Anmeldedaten, Cookies oder Dateien.':
+      'Also sends the words of every search to the read-only tool of this public MCP server. The + menu then names the server under Deep Research. No credentials, cookies or files.',
+    'MCP-SERVER': 'MCP SERVER',
+    'Eine https://-Adresse (Streamable HTTP), ohne Benutzername und Passwort.': 'An https:// address (Streamable HTTP), without a user name or password.',
+    'Nur lesend: beginnt mit search_, find_, list_, get_ oder read_.': 'Read-only: starts with search_, find_, list_, get_ or read_.',
+    'FELD FÜR DIE SUCHWÖRTER': 'FIELD FOR THE SEARCH WORDS',
+    'Der Name des Arguments, das die Suchwörter bekommt.': 'The name of the argument that receives the search words.',
+    'STANDARD WIEDERHERSTELLEN': 'RESTORE DEFAULTS',
+    'Bitte die markierten Felder prüfen.': 'Please check the marked fields.',
+    'Nur der Inhaber kann Deep Research einstellen.': 'Only the owner can change the Deep Research settings.',
+    'Liegt außerhalb des erlaubten Bereichs.': 'Outside the permitted range.',
+    'Ungültiger Wert.': 'Invalid value.',
+    'Nur ein Core, der in Ollama auf diesem Server installiert ist; kein Cloud-Core und kein externer Core.':
+      'Only a Core installed in Ollama on this server; no cloud Core and no external Core.',
+    'Dieser Core ist in Ollama nicht installiert.': 'This Core is not installed in Ollama.',
+    'Ollama ist gerade nicht erreichbar; eine neue Wahl geht erst wieder, wenn die installierten Cores geladen werden können.':
+      'Ollama cannot be reached right now; a new choice is only possible again once the installed Cores can be loaded.',
+    'Bitte eine https://-Adresse mit Servernamen eingeben.': 'Please enter an https:// address with a server name.',
+    'Diese Adresse liegt im Netz dieser Installation; der Worker lehnt sie ab, solange STU_EMBER_BROWSE_ALLOW_PRIVATE aus ist.':
+      'This address is inside this installation\'s network; the worker refuses it while STU_EMBER_BROWSE_ALLOW_PRIVATE is off.',
+    'Nur ein lesendes Werkzeug: der Name beginnt mit search_, find_, list_, get_ oder read_.':
+      'Only a read-only tool: the name starts with search_, find_, list_, get_ or read_.',
+    'Bitte einen der angebotenen Feldnamen wählen.': 'Please choose one of the field names offered.',
+    'Für die MCP-Suche nötig.': 'Needed for the MCP search.',
+    'Festgelegt in api/config.local.php; ändern nur dort.': 'Set in api/config.local.php; change it only there.',
+    'Diesen Core übergeht der Worker (Cloud-Core, extern: oder ungültiger Name); es antwortet der Core des Laufs.':
+      'The worker ignores this Core (a cloud Core, extern: or an invalid name); the run\'s own Core answers.',
+    'In Ollama nicht installiert; bis dahin antwortet der Core des Laufs.': 'Not installed in Ollama; until it is, the run\'s own Core answers.',
+    'Alle Werte sind Standardwerte.': 'All values are defaults.',
+    'Eigene Werte gespeichert.': 'Own values saved.',
+    'Werte aus api/config.local.php sind gesperrt.': 'Values from api/config.local.php are locked.',
+    // Two sentences: the status line joins them with others, and every sentence is translated on its own.
+    'Die installierten Cores ließen sich nicht laden (Ollama nicht erreichbar).': 'The installed Cores could not be loaded (Ollama cannot be reached).',
+    'Gespeicherte Rollen-Cores bleiben; eine neue Wahl geht erst wieder mit Ollama.': 'Saved role Cores stay; a new choice is only possible again with Ollama.',
+    'Gespeichert. Jeder Lauf, der jetzt startet, nutzt diese Werte.': 'Saved. Every run that starts now uses these values.',
+    'Alle hier gespeicherten Werte auf den Standard zurücksetzen? Werte aus api/config.local.php bleiben.':
+      'Reset all values saved here to the defaults? Values from api/config.local.php stay.',
+    'Wird zurückgesetzt …': 'Resetting …',
+    'Auf den Standard zurückgesetzt.': 'Reset to the defaults.',
     'Pay-as-you-go ist in diesem Tavily-Konto eingeschaltet.': 'Pay-as-you-go is switched on in this Tavily account.',
     'CoreAI nutzt den Schlüssel nicht, bis es dort ausgeschaltet ist (dann VERBINDUNG PRÜFEN) oder ein anderer Schlüssel gespeichert ist.':
       'CoreAI does not use the key until it is switched off there (then CHECK CONNECTION) or another key is saved.',
@@ -4288,7 +4375,7 @@
     'Admin-Initialisierung': 'Admin start', 'Name und E-Mail': 'Name and email', Passwort: 'Password', Abmelden: 'Signing out', Werkzeuge: 'Tools',
     Limits: 'Limits', Plan: 'Plan', 'Liste nicht geladen': 'List not loaded', 'Prüfung fehlgeschlagen': 'Check failed', Ausweichsuche: 'Fallback search',
     'E-Mail-Versand': 'Sending email', 'A/B-Diagnose': 'A/B diagnosis', Bildproben: 'Image samples', Stimmproben: 'Voice samples',
-    'Anfrage abgelehnt': 'Request refused'};
+    'Anfrage abgelehnt': 'Request refused', 'Deep Research': 'Deep Research'};
   var ADMIN_TOOLS = '(?:Websuche|Browser|Python|Bilder)';
   var patterns = [
     // Chat logic (js/console-app.js).
@@ -5243,6 +5330,11 @@
       return 'Set up: ' + m[1] + ', ' + t(m[2]) + (m[3] ? ', signing in as ' + m[3] : ', without signing in') + '.';
     }],
     [/^Gespeichert am (\d\d\.\d\d\.\d{4}, \d\d:\d\d) Uhr\.$/, 'Saved on $1.'],
+    // 0.9.15: the Deep Research card: when the owner saved, and a role Core Ollama does not list or the worker ignores.
+    [/^Eigene Werte gespeichert am (\d\d\.\d\d\.\d{4}, \d\d:\d\d) Uhr\.$/, 'Own values saved on $1.'],
+    [/^([A-Za-z0-9][A-Za-z0-9._:\/-]*) \((nicht installiert|übergangen)\)$/, function (m) {
+      return m[1] + (m[2] === 'übergangen' ? ' (ignored)' : ' (not installed)');
+    }],
     [/^Geht an (.+)$/, 'Goes to $1'],
     [/^Testmail an (.+) gesendet\.$/, 'Test mail sent to $1.'],
     // The image A/B test (js/coreui-image-ab.js): the parts of a test's line are joined with " · ".
@@ -5283,7 +5375,7 @@
     [/^([\s\S]+) \((\S+) s, Echtzeitfaktor (\S+)\)$/, function (m) { return m[1] + ' (' + enDigits(m[2]) + ' s, real-time factor ' + enDigits(m[3]) + ')'; }],
     [/^Gesprochen als: ([\s\S]+)$/, 'Spoken as: $1'],
     // An error in Admin Core after what it is about ("Benutzer: csrf_failed"): a code from the server stays.
-    [/^(Übersicht|Cores|Benutzer|Benutzeranlage|Löschen|Freigaben|Memory|Lore|Runtime|Protokoll|Audit|Externer Adapter|Admin-Initialisierung|Name und E-Mail|Passwort|Abmelden|Werkzeuge|Limits|Plan|Liste nicht geladen|Prüfung fehlgeschlagen|Ausweichsuche|E-Mail-Versand|A\/B-Diagnose|Bildproben|Stimmproben|Anfrage abgelehnt): ([\s\S]+)$/, function (m, t) {
+    [/^(Übersicht|Cores|Benutzer|Benutzeranlage|Löschen|Freigaben|Memory|Lore|Runtime|Protokoll|Audit|Externer Adapter|Admin-Initialisierung|Name und E-Mail|Passwort|Abmelden|Werkzeuge|Limits|Plan|Liste nicht geladen|Prüfung fehlgeschlagen|Ausweichsuche|E-Mail-Versand|A\/B-Diagnose|Bildproben|Stimmproben|Anfrage abgelehnt|Deep Research): ([\s\S]+)$/, function (m, t) {
       var rest = t(m[2]);
       if (rest === m[2] && !/^[A-Za-z0-9_.:\/-]+$/.test(m[2])) return undefined;
       return ADMIN_PREFIX[m[1]] + ': ' + rest;

@@ -170,6 +170,8 @@ Some pages need a person. Mara then stops, frees her Core for your other chats a
 
 Deep Research can use multiple network workers but shares the serial model queue. It checks sources and may follow additional leads. A source register distinguishes read material from discovery candidates. Review citations for relevance, accuracy and date, particularly for legal, medical, financial and current information.
 
+**Owner:** set the limits of a run, the role Cores and the MCP search under **Admin Core > Operations > Deep Research** and choose **Save**. The next run uses the new values; a running run keeps its own. A value set in `api/config.local.php` is shown locked and can only be changed there. As role Cores the card offers only Cores installed in this server's Ollama; they apply in the Lead/Worker mode. A field with a value out of range, a private or password-carrying MCP address or a tool that is not read-only is marked and nothing is saved. **Restore defaults** removes every value saved in the card.
+
 Weather requests can use an enabled weather provider and are separate from generic web search. Lockdown mode disables web and browser access. Searches may reach third-party upstream engines even when SearXNG is self-hosted.
 
 ## 5. Projects, knowledge and memory

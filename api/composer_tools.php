@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 define('STU_CHAT_LIB', 1);
 require __DIR__ . '/chat.php';
+require_once __DIR__ . '/deep_research_settings.php';
 
 header('Cache-Control: private, no-store');
 header('X-Content-Type-Options: nosniff');
@@ -25,9 +26,12 @@ $guest = function_exists('coreui_ai_account_is_guest') && coreui_ai_account_is_g
 
 // 0.9.12 (#452): who gets the data of the web tools, from this installation's configuration.
 // Only the provider names leave coreui_websearch_active(), never a key. 0.9.13: and the MCP
-// endpoint Deep Research asks with every search, when the owner switched it on.
-$mcp = coreui_composer_mcp_endpoint(ember_cfg('STU_DEEP_RESEARCH_MCP_ENABLED', false), ember_cfg('STU_DEEP_RESEARCH_MCP_URL', ''),
-  ember_cfg('STU_DEEP_RESEARCH_MCP_READ_TOOL', ''), ember_cfg('STU_DEEP_RESEARCH_MCP_QUERY_FIELD', 'query'),
+// endpoint Deep Research asks with every search, when the owner switched it on. 0.9.15: from
+// api/config.local.php or, where it sets nothing, from Admin Core > Betrieb > Deep Research, the
+// same values the browser worker reads at the start of a run.
+$research = coreui_deep_research_effective($pdo);
+$mcp = coreui_composer_mcp_endpoint($research['STU_DEEP_RESEARCH_MCP_ENABLED'], $research['STU_DEEP_RESEARCH_MCP_URL'],
+  $research['STU_DEEP_RESEARCH_MCP_READ_TOOL'], $research['STU_DEEP_RESEARCH_MCP_QUERY_FIELD'],
   ember_cfg('STU_EMBER_BROWSE_ALLOW_PRIVATE', false));
 $flow = coreui_composer_data_flow(ember_web_url(), array_keys(coreui_websearch_active($pdo)), coreui_web_wikipedia_enabled(),
   coreui_composer_config_switch(ember_cfg('STU_DEEP_RESEARCH_BACKUP_SEARCH', true), true), $mcp);

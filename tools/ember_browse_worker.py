@@ -642,6 +642,104 @@ def research_role_model(cfg, role):
     return name
 
 
+# 0.9.15: the Deep Research settings the Inhaber can save in Admin Core > Betrieb > Deep Research
+# (api/deep_research_settings.php), with the type the card stores. Every one of them is in
+# READ_WHEN_SET and none in DEFAULTS, so a key in the parsed configuration was set in
+# api/config.local.php, and that value wins over a saved one.
+ADMIN_CORE_RESEARCH_SETTINGS = {
+    "STU_DEEP_RESEARCH_MAX_MINUTES": "int",
+    "STU_DEEP_RESEARCH_QUERIES_PER_STEP": "int",
+    "STU_DEEP_RESEARCH_PAGES_PER_STEP": "int",
+    "STU_DEEP_RESEARCH_CORE_TIMEOUT": "int",
+    "STU_DEEP_RESEARCH_REPORT_CHARS": "int",
+    "STU_DEEP_RESEARCH_HYBRID": "bool",
+    "STU_DEEP_RESEARCH_IO_WORKERS": "int",
+    "STU_DEEP_RESEARCH_DEPTH_ROUNDS": "int",
+    "STU_DEEP_RESEARCH_EXTRA_WORKERS": "int",
+    "STU_DEEP_RESEARCH_PYTHON_ENABLED": "bool",
+    "STU_DEEP_RESEARCH_PYTHON_WAIT": "int",
+    "STU_DEEP_RESEARCH_LEAD_MODEL": "str",
+    "STU_DEEP_RESEARCH_WORKER_MODEL": "str",
+    "STU_DEEP_RESEARCH_CITATION_MODEL": "str",
+    "STU_DEEP_RESEARCH_MCP_ENABLED": "bool",
+    "STU_DEEP_RESEARCH_MCP_URL": "str",
+    "STU_DEEP_RESEARCH_MCP_READ_TOOL": "str",
+    "STU_DEEP_RESEARCH_MCP_QUERY_FIELD": "str",
+}
+ADMIN_CORE_RESEARCH_ROW = "deep_research_settings"
+
+
+def research_settings_saved(conn):
+    """0.9.15: the values saved in Admin Core, as stored (a dict; {} when there is no row).
+
+    A missing table (an installation without stu_app_settings) counts as nothing saved; any other
+    database error is raised for the caller to report.
+    """
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT `value` FROM stu_app_settings WHERE `k`=%s LIMIT 1", (ADMIN_CORE_RESEARCH_ROW,))
+            row = cur.fetchone()
+    except pymysql.err.ProgrammingError:
+        return {}
+    raw = (row or {}).get("value") if isinstance(row, dict) else (row[0] if row else None)
+    try:
+        data = json.loads(raw) if raw else {}
+    except (TypeError, ValueError):
+        return {}
+    values = data.get("values") if isinstance(data, dict) else None
+    return values if isinstance(values, dict) else {}
+
+
+def research_settings_overlay(cfg, saved):
+    """0.9.15: the configuration of one run (pure): api/config.local.php first, then Admin Core.
+
+    Only a value of the card's own type is taken (a whole number, a switch, a name or address of at
+    most 500 characters without control characters); budget_from(), cfg_int(), cfg_bool(),
+    research_role_model() and the MCP adapter then check it like a value from the file.
+    "_ADMIN_CORE_KEYS" lists the settings taken from Admin Core, comma-separated.
+    """
+    out = dict(cfg)
+    applied = []
+    for key, kind in ADMIN_CORE_RESEARCH_SETTINGS.items():
+        if key in cfg or key not in (saved or {}):
+            continue
+        value = saved[key]
+        if kind == "int" and isinstance(value, int) and not isinstance(value, bool):
+            out[key] = str(value)
+        elif kind == "bool" and isinstance(value, bool):
+            out[key] = "1" if value else "0"
+        elif (kind == "str" and isinstance(value, str) and len(value) <= 500
+              and not re.search(r"[\x00-\x1f\x7f]", value)):
+            out[key] = value.strip()
+        else:
+            continue
+        applied.append(key)
+    out["_ADMIN_CORE_KEYS"] = ",".join(applied)
+    return out
+
+
+def research_settings_from_db(cfg):
+    """The Admin Core values for a check outside a run (the preflights): own connection, closed again."""
+    conn = db_connect(cfg)
+    try:
+        return research_settings_saved(conn)
+    finally:
+        conn.close()
+
+
+def research_settings_for_run(conn, cfg, log=print):
+    """The configuration a run starts with: the Admin Core values read now, so no restart is needed."""
+    try:
+        saved = research_settings_saved(conn)
+    except Exception as exc:
+        log(f"  research: Admin-Core-Einstellungen nicht lesbar ({type(exc).__name__}); es gilt nur config.local.php")
+        saved = {}
+    out = research_settings_overlay(cfg, saved)
+    if out["_ADMIN_CORE_KEYS"]:
+        log(f"  research: aus Admin Core: {out['_ADMIN_CORE_KEYS']}")
+    return out
+
+
 def claim_next_research(conn):
     """Due plans start; then exactly one started run is set to running and returned (or None)."""
     with conn.cursor() as cur:
@@ -1086,6 +1184,8 @@ class DbResearchIO:
 
 
 def process_research(conn, cfg, run, log):
+    # 0.9.15: the Deep Research settings saved in Admin Core, read at the start of every run.
+    cfg = research_settings_for_run(conn, cfg, log)
     job_cfg = config_for_job(cfg, run)
     plan = json.loads(run.get("plan_json") or "[]")
     payload = {"query": run.get("query") or "", "title": run.get("title") or "", "steps": plan,
@@ -2647,22 +2747,26 @@ def ollama_endpoint_shown(cfg):
 def research_cores_preflight(cfg, post=None):
     """0.9.14: the Deep Research role Cores as the worker would use them (research_role_model()).
 
-    0 every role Core set in config.local.php is a local Core Ollama has; 3 none is set, so every
-    role uses the run's own Core; 1 a setting the worker ignores, a Core Ollama does not have, or
-    Ollama could not be asked. A role Core is never required: the run's own Core answers instead.
+    0 every role Core set in config.local.php or (0.9.15) Admin Core is a local Core Ollama has;
+    3 none is set, so every role uses the run's own Core; 1 a setting the worker ignores, a Core
+    Ollama does not have, or Ollama could not be asked. A role Core is never required: the run's
+    own Core answers instead.
     """
     post = post or requests.post
     notes, asked, checked = [], {}, 0
+    # 0.9.15: a role Core saved in Admin Core is named as such.
+    admin = set(filter(None, str(cfg.get("_ADMIN_CORE_KEYS", "") or "").split(",")))
     for role, key in RESEARCH_ROLE_KEYS.items():
         raw = str(cfg.get(key, "") or "").strip()
         if not raw:
             continue
+        label = f"{key} (set in Admin Core)" if key in admin else key
         name = research_role_model(cfg, role)
         if not name:
             shown = re.sub(r"[^\x21-\x7e]", "?", raw)[:60]
             why = ("a cloud Core or an extern: provider" if LOCAL_CORE_NAME.fullmatch(raw)
                    else "not a valid Ollama Core name")
-            notes.append(f"{key} '{shown}' is ignored ({why}; only a Core installed in this server's Ollama counts), "
+            notes.append(f"{label} '{shown}' is ignored ({why}; only a Core installed in this server's Ollama counts), "
                          "so the run's own Core answers for that role.")
             continue
         if name not in asked:
@@ -2679,7 +2783,7 @@ def research_cores_preflight(cfg, post=None):
                            f"did not answer the browser worker ({type(exc).__name__}).")
         status = asked[name]
         if status == 404:
-            notes.append(f"{key} names {name}, which Ollama does not have, so the run's own Core answers for that "
+            notes.append(f"{label} names {name}, which Ollama does not have, so the run's own Core answers for that "
                          f"role until it is installed (ollama pull {name}).")
         elif status != 200:
             return 1, (f"The Deep Research role Cores could not be checked: Ollama at {ollama_endpoint_shown(cfg)} "
@@ -4846,7 +4950,7 @@ def main():
     ap.add_argument("--check-search", action="store_true", help="check the configured SearXNG endpoint")
     ap.add_argument("--check-wikipedia", action="store_true", help="check Wikipedia's public search")
     ap.add_argument("--check-research-cores", action="store_true",
-                    help="check the Deep Research role Cores set in config.local.php")
+                    help="check the Deep Research role Cores set in config.local.php or Admin Core")
     ap.add_argument("--once", action="store_true", help="genau einen Job abarbeiten, dann beenden")
     ap.add_argument("--poll", type=float, default=4.0, help="Poll-Intervall in Sekunden")
     args = ap.parse_args()
@@ -4856,11 +4960,22 @@ def main():
 
     cfg = parse_php_config(os.path.abspath(args.config))
     if args.check_research_cores:
+        # 0.9.15: with the role Cores saved in Admin Core; when the database cannot be read, only the
+        # file is checked and the line says so.
+        unread = ""
+        try:
+            cfg = research_settings_overlay(cfg, research_settings_from_db(cfg))
+        except Exception as exc:
+            unread = (f"The role Cores saved in Admin Core could not be read ({type(exc).__name__}), "
+                      "so only api/config.local.php was checked.")
         # 0.9.14: one English line for the preflights; an unexpected error is a line, not a traceback.
         try:
             code, diagnostic = research_cores_preflight(cfg)
         except Exception as exc:
             code, diagnostic = 1, f"The Deep Research role Cores could not be checked ({type(exc).__name__})."
+        if unread:
+            diagnostic = f"{diagnostic} {unread}" if code == 1 else f"Deep Research role Cores: {unread}"
+            code = 1
         if diagnostic:
             print(diagnostic, file=sys.stderr)
         return code

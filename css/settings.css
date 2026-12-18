@@ -3432,3 +3432,21 @@ html[data-coreui-theme="dark"] .settings-body .bl-check.warn { color: var(--amb)
 .external-context-field { display: flex; flex-direction: column; min-width: 0; gap: 4px; font-size: 11px; }
 .external-context-field input { width: 100%; min-width: 0; box-sizing: border-box; }
 @media (max-width: 600px) { .external-model-row { grid-template-columns: minmax(0, 1fr); } }
+
+/* 0.9.15: Admin Core > Betrieb > Deep Research. */
+.settings-body .deep-research-form .deep-research-group { grid-column: 1 / -1; margin: 8px 0 0; font-size: 16px; letter-spacing: .04em; color: var(--txt); }
+.settings-body .deep-research-form .deep-research-group:first-child { margin-top: 0; }
+.settings-body .deep-research-form .setting-row,
+.settings-body .deep-research-form .deep-research-note { grid-column: 1 / -1; margin: 0; }
+.settings-body .deep-research-form .deep-research-note { color: var(--muted, var(--txt)); font-size: 14px; line-height: 1.45; }
+.settings-body .deep-research-form .deep-research-wide { grid-column: span 2; }
+.settings-body .deep-research-form .deep-research-lock,
+.settings-body .deep-research-form .deep-research-state,
+.settings-body .deep-research-form .deep-research-error { display: block; margin-top: 4px; font-size: 12.5px; line-height: 1.4; }
+.settings-body .deep-research-form .deep-research-lock { color: var(--cx, var(--txt)); }
+.settings-body .deep-research-form .deep-research-state { color: var(--red); }
+.settings-body .deep-research-form .deep-research-error { color: var(--red); }
+.settings-body .deep-research-form [aria-invalid="true"] { outline: 2px solid var(--red); outline-offset: 1px; }
+@media (max-width: 640px) {
+  .settings-body .deep-research-form .deep-research-wide { grid-column: 1 / -1; }
+}
