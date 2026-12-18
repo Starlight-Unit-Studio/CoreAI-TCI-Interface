@@ -132,7 +132,9 @@ const SAME_HTML = new Set(['Admin Core', 'ADMIN CORE', 'Start', 'Audit', 'Memory
   // The commands that start the voice and the image test (marked translate="no").
   'sudo bash /opt/ember-coreui/scripts/tts-spike.sh', 'sudo bash /opt/ember-coreui/scripts/image-spike.sh',
   // The phrase that confirms removing CoreAI: the server compares it, so it is typed in German in every language.
-  'COREAI ENTFERNEN', 'Privacy', 'Legal notice']);
+  'COREAI ENTFERNEN', 'Privacy', 'Legal notice',
+  // 0.9.15: the Deep Research card: its title, the MCP argument names and the placeholders.
+  'Deep Research', 'query', 'text', 'search_query', 'https://mcp.example.com/mcp', 'search_web']);
 const usedSameHtml = new Set();
 let htmlChecked = 0;
 for (const [text, where] of html) {
@@ -324,7 +326,10 @@ const PARTS = {
   'Gespeichert am': ['Eingerichtet: smtp.example.com:587, STARTTLS, Anmeldung als coreai@example.com. Gespeichert am ' + WHEN + '.'],
   'Geht an': ['Geht an lea@example.com'],
   'E-Mail-Versand:': ['E-Mail-Versand: csrf_failed', 'E-Mail-Versand: HTTP_500'],
-  'Testmail an': ['Testmail an lea@example.com gesendet. Bitte Posteingang und Spam-Ordner prüfen.']
+  'Testmail an': ['Testmail an lea@example.com gesendet. Bitte Posteingang und Spam-Ordner prüfen.'],
+  // js/coreui-admin-deep-research.js
+  'Eigene Werte gespeichert am': ['Eigene Werte gespeichert am ' + WHEN + '.', 'Eigene Werte gespeichert am ' + WHEN + '. Werte aus api/config.local.php sind gesperrt.'],
+  '(übergangen)': ['qwen3-coder:480b-cloud (übergangen)']
 };
 // German texts the page never shows, with the reason.
 const ID_PART = 'js/coreui-admin-websearch.js: the end of an element id (websearchTavilyForm, websearchOllamaStatus)';
@@ -340,7 +345,7 @@ const SAME = new Set(['ADMIN', 'Browser', 'Python', 'Limits', 'Plan', 'PLAN', 'E
   // 0.9.12: the lore sources and chunks in js/admin.js (its check had read them as a comment before).
   'CHUNKS', '// CHUNK']);
 const FILES = ['js/admin.js', 'js/coreui-admin-legal.js', 'js/coreui-uninstall-admin.js', 'js/coreui-image-ab.js', 'js/coreui-image-samples.js', 'js/coreui-voice-samples.js',
-  'js/coreui-admin-websearch.js', 'js/coreui-admin-mail.js'];
+  'js/coreui-admin-websearch.js', 'js/coreui-admin-mail.js', 'js/coreui-admin-deep-research.js'];
 const usedParts = new Set();
 const usedNotShown = new Set();
 let checked = 0;

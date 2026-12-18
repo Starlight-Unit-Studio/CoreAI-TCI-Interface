@@ -234,8 +234,12 @@ intent_test($withMcp['mcp'] === ['where' => 'host', 'host' => 'mcp.example.org']
 $toolsEndpoint = (string)file_get_contents($root . '/api/composer_tools.php');
 intent_test(str_contains($toolsEndpoint, '$flow = coreui_composer_data_flow(ember_web_url(), array_keys(coreui_websearch_active($pdo)), coreui_web_wikipedia_enabled(),')
   && str_contains($toolsEndpoint, "coreui_composer_config_switch(ember_cfg('STU_DEEP_RESEARCH_BACKUP_SEARCH', true), true), \$mcp);")
-  && str_contains($toolsEndpoint, "\$mcp = coreui_composer_mcp_endpoint(ember_cfg('STU_DEEP_RESEARCH_MCP_ENABLED', false), ember_cfg('STU_DEEP_RESEARCH_MCP_URL', ''),")
-  && str_contains($toolsEndpoint, "ember_cfg('STU_DEEP_RESEARCH_MCP_READ_TOOL', ''), ember_cfg('STU_DEEP_RESEARCH_MCP_QUERY_FIELD', 'query'),")
+  // 0.9.15: the MCP values a run uses: api/config.local.php first, then Admin Core > Betrieb > Deep Research.
+  && str_contains($toolsEndpoint, "require_once __DIR__ . '/deep_research_settings.php';")
+  && str_contains($toolsEndpoint, '$research = coreui_deep_research_effective($pdo);')
+  && str_contains($toolsEndpoint, "\$mcp = coreui_composer_mcp_endpoint(\$research['STU_DEEP_RESEARCH_MCP_ENABLED'], \$research['STU_DEEP_RESEARCH_MCP_URL'],")
+  && str_contains($toolsEndpoint, "\$research['STU_DEEP_RESEARCH_MCP_READ_TOOL'], \$research['STU_DEEP_RESEARCH_MCP_QUERY_FIELD'],")
+  && !str_contains($toolsEndpoint, "ember_cfg('STU_DEEP_RESEARCH_MCP_")
   && str_contains($toolsEndpoint, "ember_cfg('STU_EMBER_BROWSE_ALLOW_PRIVATE', false));")
   && str_contains($toolsEndpoint, 'ember_browse_task_allowed($uid), $flow));'),
   'the endpoint builds the flow from the search address, the providers switched on (names only), Wikipedia, the backup search and the MCP tool');

@@ -123,6 +123,12 @@ jobs:
           python3 -m py_compile tools/coreai_web_providers.py scripts/web-search-providers-selftest.py
           php scripts/web-search-providers-selftest.php
           COREAI_BROWSE_LIVE=1 python3 scripts/web-search-providers-selftest.py
+      - name: Deep Research settings in Admin Core (owner card, worker bounds, file first)
+        run: |
+          set -eu
+          php -l api/deep_research_settings.php
+          php -l scripts/deep-research-settings-selftest.php
+          php scripts/deep-research-settings-selftest.php
       - name: Browser write permission (endpoint, worker gate and both together)
         run: |
           set -eu
@@ -303,6 +309,7 @@ jobs:
       - run: node scripts/reasoning-slider-browser-selftest.cjs
       - run: node scripts/image-editor-ui-selftest.cjs
       - run: node scripts/admin-websearch-ui-selftest.cjs
+      - run: node scripts/admin-deep-research-ui-selftest.cjs
       - run: node scripts/failed-turn-history-ui-selftest.cjs
       - run: node scripts/ui-language-selftest.cjs
       - run: node scripts/ui-language-en-ui-selftest.cjs

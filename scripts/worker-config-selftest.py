@@ -440,7 +440,19 @@ if callable(getattr(requests, "post", None)) and hasattr(requests, "Session"):
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Show)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        def run_cli(lines):
+        def run_cli(lines, saved=None):
+            """0.9.15: saved is what Admin Core holds ({} for nothing, an exception for an unreadable database)."""
+            def from_db(cfg):
+                if isinstance(saved, Exception):
+                    raise saved
+                return dict(saved or {})
+            real_from_db, browse.research_settings_from_db = browse.research_settings_from_db, from_db
+            try:
+                return run_cli_file(lines)
+            finally:
+                browse.research_settings_from_db = real_from_db
+
+        def run_cli_file(lines):
             with tempfile.TemporaryDirectory() as tmp:
                 path = os.path.join(tmp, "config.local.php")
                 with open(path, "w", encoding="utf-8") as fh:
@@ -464,6 +476,27 @@ if callable(getattr(requests, "post", None)) and hasattr(requests, "Session"):
               and "STU_DEEP_RESEARCH_CITATION_MODEL 'gpt-oss:120b-cloud' is ignored" in text
               and ("/api/show", "gpt-oss:120b-cloud") not in Show.seen and text.count("\n") == 0,
               f"command line: a missing and a cloud role Core give one warning line ({text})")
+        # 0.9.15: the role Cores saved in Admin Core are checked too, and named as such.
+        Show.seen.clear()
+        check(run_cli("", {"STU_DEEP_RESEARCH_LEAD_MODEL": "qwen3:32b"}) == (0, "")
+              and Show.seen == [("/api/show", "qwen3:32b")], f"command line: a role Core saved in Admin Core is checked ({Show.seen})")
+        code, text = run_cli("", {"STU_DEEP_RESEARCH_WORKER_MODEL": "gemma3:12b"})
+        check(code == 1 and "STU_DEEP_RESEARCH_WORKER_MODEL (set in Admin Core) names gemma3:12b, which Ollama does not have" in text
+              and text.count("\n") == 0, f"command line: a missing Core saved in Admin Core is named as set there ({text})")
+        Show.seen.clear()
+        check(run_cli("define('STU_DEEP_RESEARCH_LEAD_MODEL', 'qwen3:32b');\n", {"STU_DEEP_RESEARCH_LEAD_MODEL": "gemma3:12b"})
+              == (0, "") and Show.seen == [("/api/show", "qwen3:32b")],
+              f"command line: api/config.local.php wins over Admin Core ({Show.seen})")
+        unread = ("The role Cores saved in Admin Core could not be read (OSError), so only api/config.local.php "
+                  "was checked.")
+        check(run_cli("", OSError("database down")) == (1, "Deep Research role Cores: " + unread),
+              "command line: an unreadable database is a warning, even with no role Core in the file")
+        check(run_cli("define('STU_DEEP_RESEARCH_LEAD_MODEL', 'qwen3:32b');\n", OSError("down"))
+              == (1, "Deep Research role Cores: " + unread), "command line: an unreadable database warns after a passing file")
+        code, text = run_cli("define('STU_DEEP_RESEARCH_LEAD_MODEL', 'gemma3:12b');\n", OSError("down"))
+        check(code == 1 and text.startswith("Deep Research role Cores: STU_DEEP_RESEARCH_LEAD_MODEL names gemma3:12b")
+              and text.endswith(" " + unread) and "database down" not in text and text.count("\n") == 0,
+              f"command line: a missing Core and an unreadable database give one line ({text})")
         real_check = browse.research_cores_preflight
         browse.research_cores_preflight = lambda cfg: (_ for _ in ()).throw(RuntimeError("boom"))
         try:
@@ -494,7 +527,8 @@ for rel, runner in (("scripts/preflight.sh", "compose"), ("scripts/preflight-nat
                      f"{runner}() {{ printf '%s\\n' \"$*\" >> \"$ARGS\"; printf '%b' \"$FAKE_OUT\"; return \"$FAKE_CODE\"; }}\n"
                      + block + "\n")
         for fake_code, fake_out, expect in (
-                (0, "anything the worker printed", "OK|Deep Research role Cores: every Core set in api/config.local.php is installed in Ollama."),
+                (0, "anything the worker printed",
+                 "OK|Deep Research role Cores: every Core set in api/config.local.php or Admin Core is installed in Ollama."),
                 (3, "", "OK|Deep Research role Cores: none is set, so every role uses the run's own Core."),
                 (1, "[config] WARN something\\nDeep Research role Cores: X names y.", "WARN|Deep Research role Cores: X names y."),
                 (1, "", "WARN|The browser worker could not check the Deep Research role Cores."),
@@ -513,6 +547,142 @@ for rel, runner in (("scripts/preflight.sh", "compose"), ("scripts/preflight-nat
                        if runner == "runuser" else "exec -T browse" in called),
                   f"{rel}: the worker is run the way the search check runs it ({called.strip()})")
 
-print("CoreAI worker configuration 0.9.14: both workers read every setting their modules use; Deep Research "
+# --- 5. The Deep Research settings saved in Admin Core reach every run (0.9.15) ----------------
+
+# The card's settings are the worker's: the same keys and types as api/deep_research_settings.php,
+# every one read when set in api/config.local.php and none with a built-in default, so a key in
+# the parsed file was set there and wins.
+php_spec = (ROOT / "api" / "deep_research_settings.php").read_text(encoding="utf-8")
+php_block = php_spec[php_spec.index("const COREUI_DEEP_RESEARCH_SETTINGS = ["):]
+php_block = php_block[:php_block.index("\n];")]
+php_types = dict(re.findall(r"'(STU_DEEP_RESEARCH_[A-Z_]+)' => \['type' => '(\w+)'", php_block))
+check(len(php_types) == 18, f"the card's 18 settings are found in api/deep_research_settings.php ({len(php_types)})")
+kinds = {"int": "int", "bool": "bool", "core": "str", "url": "str", "tool": "str", "field": "str"}
+check({k: kinds.get(v, v) for k, v in php_types.items()} == browse.ADMIN_CORE_RESEARCH_SETTINGS,
+      "the worker takes the same Admin Core settings with the same types as the card stores")
+check(set(browse.ADMIN_CORE_RESEARCH_SETTINGS) <= set(browse.READ_WHEN_SET)
+      and not set(browse.ADMIN_CORE_RESEARCH_SETTINGS) & set(browse.DEFAULTS),
+      "every Admin Core setting is read from the file only when it is set there")
+check(f"'{browse.ADMIN_CORE_RESEARCH_ROW}'" in php_spec, "the worker reads the row the card writes")
+
+overlay = browse.research_settings_overlay
+saved = {"STU_DEEP_RESEARCH_MAX_MINUTES": 45, "STU_DEEP_RESEARCH_PAGES_PER_STEP": 7,
+         "STU_DEEP_RESEARCH_HYBRID": False, "STU_DEEP_RESEARCH_PYTHON_ENABLED": True,
+         "STU_DEEP_RESEARCH_LEAD_MODEL": " qwen3:32b ", "STU_DEEP_RESEARCH_MCP_URL": "https://mcp.example.com/mcp",
+         "STU_DEEP_RESEARCH_QUERIES_PER_STEP": 6, "STU_NOT_A_CARD_SETTING": "1"}
+file_cfg = {"STU_DEEP_RESEARCH_QUERIES_PER_STEP": "2", "STU_EMBER_MODEL": "qwen3:8b"}
+run_cfg = overlay(file_cfg, saved)
+check(run_cfg["STU_DEEP_RESEARCH_QUERIES_PER_STEP"] == "2" and file_cfg == {
+          "STU_DEEP_RESEARCH_QUERIES_PER_STEP": "2", "STU_EMBER_MODEL": "qwen3:8b"},
+      "a value from api/config.local.php wins over Admin Core, and the file's configuration is not changed")
+check((run_cfg["STU_DEEP_RESEARCH_MAX_MINUTES"], run_cfg["STU_DEEP_RESEARCH_PAGES_PER_STEP"],
+       run_cfg["STU_DEEP_RESEARCH_HYBRID"], run_cfg["STU_DEEP_RESEARCH_PYTHON_ENABLED"],
+       run_cfg["STU_DEEP_RESEARCH_LEAD_MODEL"]) == ("45", "7", "0", "1", "qwen3:32b")
+      and "STU_NOT_A_CARD_SETTING" not in run_cfg,
+      "saved values are written like file values; a key the card does not have is not taken")
+check(run_cfg["_ADMIN_CORE_KEYS"].split(",") == [k for k in browse.ADMIN_CORE_RESEARCH_SETTINGS
+                                                   if k in saved and k != "STU_DEEP_RESEARCH_QUERIES_PER_STEP"],
+      f"the run names the settings it took from Admin Core ({run_cfg['_ADMIN_CORE_KEYS']})")
+budget = deep_research.budget_from(run_cfg)
+check((budget["max_minutes"], budget["pages_per_step"], budget["queries_per_step"], budget["hybrid_enabled"])
+      == (45, 7, 2, 0), f"the run's limits are the saved ones where the file sets nothing ({budget})")
+check(browse.research_role_model(run_cfg, "lead") == "qwen3:32b", "a saved role Core is the run's lead Core")
+wrong = overlay({}, {"STU_DEEP_RESEARCH_MAX_MINUTES": "45", "STU_DEEP_RESEARCH_IO_WORKERS": True,
+                     "STU_DEEP_RESEARCH_HYBRID": 1, "STU_DEEP_RESEARCH_LEAD_MODEL": "qwen3:32b\nrm -rf",
+                     "STU_DEEP_RESEARCH_MCP_URL": "https://" + "a" * 500, "STU_DEEP_RESEARCH_WORKER_MODEL": 7})
+check(set(wrong) == {"_ADMIN_CORE_KEYS"} and wrong["_ADMIN_CORE_KEYS"] == "",
+      f"a saved value of the wrong type, with a control character or too long is never taken ({wrong})")
+check(overlay({}, {})["_ADMIN_CORE_KEYS"] == "" and overlay({}, None)["_ADMIN_CORE_KEYS"] == "", "nothing saved: nothing taken")
+huge = overlay({}, {"STU_DEEP_RESEARCH_MAX_MINUTES": 9999, "STU_DEEP_RESEARCH_EXTRA_WORKERS": -4})
+check(deep_research.budget_from(huge)["max_minutes"] == 120 and deep_research.budget_from(huge)["extra_workers"] == 0,
+      "a saved value out of bounds is held to the worker's bounds, like a file value")
+
+# What the database gives: the row as the card writes it, nothing, a missing table, a broken row.
+if not hasattr(sys.modules["pymysql"], "err"):
+    sys.modules["pymysql"].err = types.SimpleNamespace(ProgrammingError=type("ProgrammingError", (Exception,), {}))
+
+
+class Cursor:
+    def __init__(self, conn):
+        self.conn = conn
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def execute(self, sql, args=None):
+        self.conn.queries.append((sql, args))
+        if self.conn.error:
+            raise self.conn.error
+
+    def fetchone(self):
+        return self.conn.row
+
+
+class Conn:
+    def __init__(self, row=None, error=None):
+        self.row, self.error, self.queries = row, error, []
+
+    def cursor(self):
+        return Cursor(self)
+
+
+row = {"value": '{"values":{"STU_DEEP_RESEARCH_DEPTH_ROUNDS":4},"updated_at":"2026-12-18T09:15:00Z"}'}
+conn = Conn(row)
+check(browse.research_settings_saved(conn) == {"STU_DEEP_RESEARCH_DEPTH_ROUNDS": 4}
+      and conn.queries == [("SELECT `value` FROM stu_app_settings WHERE `k`=%s LIMIT 1", ("deep_research_settings",))],
+      "the saved values are read from the card's row")
+for label, conn in (("no row", Conn(None)), ("a missing table", Conn(error=sys.modules["pymysql"].err.ProgrammingError("1146"))),
+                    ("a broken row", Conn({"value": "{not json"})), ("no values", Conn({"value": '{"values":[1]}'}))):
+    check(browse.research_settings_saved(conn) == {}, f"{label} counts as nothing saved")
+try:
+    browse.research_settings_saved(Conn(error=OSError("gone")))
+    check(False, "any other database error is raised for the caller")
+except OSError:
+    pass
+logged = []
+check(browse.research_settings_for_run(Conn(error=OSError("gone")), {"STU_DEEP_RESEARCH_MAX_MINUTES": "9"}, logged.append)
+      == {"STU_DEEP_RESEARCH_MAX_MINUTES": "9", "_ADMIN_CORE_KEYS": ""}
+      and len(logged) == 1 and "OSError" in logged[0] and "gone" not in logged[0],
+      f"a run whose database read fails starts with the file's values and logs it once ({logged})")
+logged = []
+browse.research_settings_for_run(Conn(row), {}, logged.append)
+check(logged == ["  research: aus Admin Core: STU_DEEP_RESEARCH_DEPTH_ROUNDS"], f"a run logs the keys it took, never values ({logged})")
+
+# Every run reads them anew: process_research() overlays before the job configuration and the budget.
+seen = {}
+
+
+class FakeIO:
+    def __init__(self, conn, job_cfg, run, log):
+        seen["job_cfg"] = job_cfg
+
+    def close_research_browser(self):
+        seen["closed"] = True
+
+
+real = (browse.DbResearchIO, browse.worker_provider.bind_job, browse.deep_research.run_deep_research,
+        browse.research_settings_saved)
+browse.DbResearchIO = FakeIO
+browse.worker_provider.bind_job = lambda *a, **k: None
+browse.deep_research.run_deep_research = lambda payload, io, budget, log=None: seen.setdefault("budget", budget) and "done"
+try:
+    for minutes in (12, 50):
+        seen.clear()
+        browse.research_settings_saved = lambda conn, m=minutes: {"STU_DEEP_RESEARCH_MAX_MINUTES": m,
+                                                                 "STU_DEEP_RESEARCH_LEAD_MODEL": "gemma3:12b"}
+        browse.process_research(object(), {"STU_EMBER_MODEL": "qwen3:8b"},
+                                {"id": 1, "query": "q", "title": "t", "plan_json": "[]"}, lambda *_: None)
+        check(seen["budget"]["max_minutes"] == minutes and seen.get("closed")
+              and browse.research_role_model(seen["job_cfg"], "lead") == "gemma3:12b",
+              f"run {minutes}: the values saved when it starts are its limits and role Cores, without a restart ({seen})")
+finally:
+    (browse.DbResearchIO, browse.worker_provider.bind_job, browse.deep_research.run_deep_research,
+     browse.research_settings_saved) = real
+
+print("CoreAI worker configuration 0.9.15: both workers read every setting their modules use; Deep Research "
       "limits, local role Cores, MCP discovery, takeover times and work environment settings reach the code; "
+      "the values saved in Admin Core reach every run, the file's values first; "
       "both preflights check the role Cores by the worker's rules OK")

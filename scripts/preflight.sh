@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.14: both preflights check the Deep Research role Cores with the browser worker's own rules.
+# CoreAI: TCI Interface 0.9.15: the owner sets the Deep Research limits, role Cores and MCP search in Admin Core; both preflights test the card and its server rules.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -731,6 +731,10 @@ UI_FILES=(
   scripts/web-search-providers-selftest.php
   scripts/web-search-providers-selftest.py
   scripts/admin-websearch-ui-selftest.cjs
+  api/deep_research_settings.php
+  js/coreui-admin-deep-research.js
+  scripts/deep-research-settings-selftest.php
+  scripts/admin-deep-research-ui-selftest.cjs
   scripts/failed-turn-history-ui-selftest.cjs
   tools/ember_browse_worker.py
   tools/coreai_worker_provider.py
@@ -1090,7 +1094,7 @@ fi
 # 0.9.13: both workers read every setting their modules use from config.local.php (offline).
 worker_config_test=''
 if worker_config_test="$(python3 "$PROJECT_ROOT/scripts/worker-config-selftest.py" 2>&1)"; then
-  ok 'Worker settings: Deep Research limits, local role Cores, MCP discovery, takeover times and work environments read from the configuration.'
+  ok 'Worker settings: Deep Research limits, local role Cores, MCP discovery, takeover times and work environments read from the configuration; Deep Research values saved in Admin Core apply per run.'
 else
   fail "Worker configuration self-test: $(printf '%s\n' "$worker_config_test" | tail -n 3)"
 fi
@@ -1362,10 +1366,11 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
       warn "${wiki_search:-The public Wikipedia search did not answer the browser worker.}"
     fi
     # 0.9.14: Deep Research role Cores, read and checked like the browser worker uses them.
+    # 0.9.15: the role Cores saved in Admin Core count too; the worker reads them from the database.
     roles_code=0
     roles_check="$(compose exec -T browse python3 /var/www/coreui/tools/ember_browse_worker.py --check-research-cores 2>&1)" || roles_code=$?
     if [[ "$roles_code" == 0 ]]; then
-      ok 'Deep Research role Cores: every Core set in api/config.local.php is installed in Ollama.'
+      ok 'Deep Research role Cores: every Core set in api/config.local.php or Admin Core is installed in Ollama.'
     elif [[ "$roles_code" == 3 ]]; then
       ok "Deep Research role Cores: none is set, so every role uses the run's own Core."
     else
@@ -2679,6 +2684,15 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     fail "Free search fallbacks self-test: $(printf '%s\n' "$web_providers_php" | tail -n 3)"
   fi
 
+  # 0.9.15: Admin Core > Betrieb > Deep Research: the worker's bounds, local role Cores only, MCP checks,
+  # api/config.local.php first and never stored, Inhaber only behind CSRF, audit without values.
+  deep_research_settings_test=''
+  if deep_research_settings_test="$(compose exec -T php php scripts/deep-research-settings-selftest.php 2>&1)"; then
+    ok "Deep Research settings: the worker's bounds, local role Cores only, MCP checks, api/config.local.php first and the owner-only card verified."
+  else
+    fail "Deep Research settings self-test: $(printf '%s\n' "$deep_research_settings_test" | tail -n 3)"
+  fi
+
   weather_test=''
   if weather_test="$(compose exec -T php php scripts/weather-live-selftest.php 2>&1)"; then
     ok '0.6.22: live weather within web search (WDR for NRW, live data for any location, no stale results) verified.'
@@ -3068,6 +3082,16 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
       fi
     else
       warn 'Free search fallbacks: UI test skipped (Playwright for Node.js is not installed).'
+    fi
+    # 0.9.15: Admin Core > Betrieb > Deep Research; needs Playwright for Node.
+    if node -e "require('playwright')" >/dev/null 2>&1; then
+      if node "$PROJECT_ROOT/scripts/admin-deep-research-ui-selftest.cjs" >/dev/null 2>&1; then
+        ok 'Deep Research settings: owner card (locked file values, local role Cores, field errors, restore, English, phone) verified in browser.'
+      else
+        fail 'Deep Research settings: UI test failed.'
+      fi
+    else
+      warn 'Deep Research settings: UI test skipped (Playwright for Node.js is not installed).'
     fi
     # 0.8.80: a failed run without a saved answer stays visible after a reload; needs Playwright for Node.
     if node -e "require('playwright')" >/dev/null 2>&1; then

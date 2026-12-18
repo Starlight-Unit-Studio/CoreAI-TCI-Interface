@@ -5,17 +5,17 @@
   <meta http-equiv="Content-Language" content="de-DE" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#f0f4fa" />
-  <meta name="application-version" content="0.9.14" />
+  <meta name="application-version" content="0.9.15" />
   <meta name="application-name" content="CoreAI: TCI Interface" />
   <meta name="robots" content="noindex,nofollow" />
   <title>CoreAI: TCI Interface - Admin Core</title>
   <link rel="stylesheet" href="../css/console.css?v=0953331125870878232224765" />
-  <link rel="stylesheet" href="../css/settings.css?v=0264341167089316401678840" />
+  <link rel="stylesheet" href="../css/settings.css?v=1037850162789951864498427" />
   <link rel="stylesheet" href="../css/coreui-theme.css?v=0811414017836201231739959" />
   <link rel="stylesheet" href="../css/coreui-settings-theme.css?v=1142906450847234350551167" />
-  <script src="../js/console-gate.js?v=1148845096063171068180084"></script>
+  <script src="../js/console-gate.js?v=1015841828452628049644831"></script>
   <script src="../js/coreui-preferences.js?v=0640482205043228853645977"></script>
-  <script src="../js/coreui-ui-lang-en.js?v=0297736828104751836430747"></script>
+  <script src="../js/coreui-ui-lang-en.js?v=0049918286229136372489385"></script>
   <script src="../js/coreui-ui-language.js?v=0809143000417607672201611"></script>
   <link rel="stylesheet" href="../css/coreui-softglass.css?v=0153004357286450490722998" />
   <link rel="stylesheet" href="../css/coreui-shell.css?v=0509962867709226412469373" />
@@ -66,7 +66,7 @@
       <div class="settings-title-block"><span class="settings-rune" aria-hidden="true">⌬</span>
         <div><div class="settings-kicker">TERRANISCHE SYSTEMKONFIGURATION</div><h1>ADMIN CORE</h1></div>
       </div>
-      <div class="settings-version">COREAI: TCI INTERFACE // v0.9.14</div>
+      <div class="settings-version">COREAI: TCI INTERFACE // v0.9.15</div>
     </header>
     <section class="cfg-admin-auth-gate settings-panel" id="adminAccessGate" role="status" aria-live="polite">
       <h2 id="adminAccessMessage">Berechtigung wird geprüft ...</h2>
@@ -406,6 +406,54 @@
                 </div>
               </form>
             </section>
+            <section class="settings-panel cfg-card wide deep-research-card" id="deepResearchCard" aria-labelledby="adminDeepResearchTitle" hidden>
+              <header class="settings-panel-head">
+                <span class="settings-panel-glyph" aria-hidden="true">◎</span>
+                <div><span>RECHERCHE</span><h3 id="adminDeepResearchTitle">Deep Research</h3></div>
+              </header>
+              <p class="cfg-card-note">Grenzen, Rollen-Cores und MCP-Suche für Deep Research. Jeder Lauf, der danach startet, nutzt die gespeicherten Werte; ein laufender behält seine. Steht ein Wert in api/config.local.php, gilt dieser und ist hier gesperrt. Einstellen kann das nur der Inhaber.</p>
+              <p class="mail-status" id="deepResearchStatus" role="status" aria-live="polite">Deep Research wird geprüft …</p>
+              <form class="admin-form mail-form deep-research-form" id="deepResearchForm" novalidate>
+                <h4 class="deep-research-group">Grenzen eines Laufs</h4>
+                <label class="settings-field"><span><strong>LAUFZEIT (MINUTEN)</strong><small>Danach beginnt keine neue Suche mehr; der Bericht entsteht aus dem bis dahin Gelesenen. 3 bis 120, Standard 30.</small></span><input data-setting="STU_DEEP_RESEARCH_MAX_MINUTES" type="number" min="3" max="120" step="1" inputmode="numeric" placeholder="30" /></label>
+                <label class="settings-field"><span><strong>SUCHEN PRO SCHRITT</strong><small>Suchanfragen, die ein Schritt des Plans stellt. 1 bis 8, Standard 4.</small></span><input data-setting="STU_DEEP_RESEARCH_QUERIES_PER_STEP" type="number" min="1" max="8" step="1" inputmode="numeric" placeholder="4" /></label>
+                <label class="settings-field"><span><strong>SEITEN PRO SCHRITT</strong><small>Seiten, die ein Schritt höchstens liest. 1 bis 10, Standard 4.</small></span><input data-setting="STU_DEEP_RESEARCH_PAGES_PER_STEP" type="number" min="1" max="10" step="1" inputmode="numeric" placeholder="4" /></label>
+                <label class="settings-field"><span><strong>WARTEZEIT AUF DEN CORE (SEKUNDEN)</strong><small>So lange wartet ein Schritt auf die Antwort des Cores. 60 bis 1800, Standard 420.</small></span><input data-setting="STU_DEEP_RESEARCH_CORE_TIMEOUT" type="number" min="60" max="1800" step="1" inputmode="numeric" placeholder="420" /></label>
+                <label class="settings-field"><span><strong>NOTIZEN FÜR DEN BERICHT (ZEICHEN)</strong><small>So viel der gesammelten Notizen bekommt der Core zum Schreiben des Berichts. 5000 bis 30000, Standard 14000.</small></span><input data-setting="STU_DEEP_RESEARCH_REPORT_CHARS" type="number" min="5000" max="30000" step="1" inputmode="numeric" placeholder="14000" /></label>
+                <h4 class="deep-research-group">Lead/Worker-Modus</h4>
+                <label class="setting-row">
+                  <span class="setting-copy"><strong>LEAD/WORKER-MODUS</strong><small>Ein Lead plant, prüft und schreibt den Bericht, Worker fassen die Quellen zusammen. Alle Core-Aufrufe bleiben in derselben Warteschlange; nur das Laden der Seiten läuft parallel.</small></span>
+                  <span class="settings-switch"><input data-setting="STU_DEEP_RESEARCH_HYBRID" type="checkbox" /><i aria-hidden="true"></i></span>
+                </label>
+                <label class="settings-field"><span><strong>PARALLELE SEITENABRUFE</strong><small>Seiten, die gleichzeitig geladen werden; der Core rechnet nie parallel. 1 bis 8, Standard 3.</small></span><input data-setting="STU_DEEP_RESEARCH_IO_WORKERS" type="number" min="1" max="8" step="1" inputmode="numeric" placeholder="3" /></label>
+                <label class="settings-field"><span><strong>VERTIEFUNGSRUNDEN</strong><small>Wie oft der Lead die Ergebnisse prüft und nachsteuert. 1 bis 5, Standard 2.</small></span><input data-setting="STU_DEEP_RESEARCH_DEPTH_ROUNDS" type="number" min="1" max="5" step="1" inputmode="numeric" placeholder="2" /></label>
+                <label class="settings-field"><span><strong>ZUSÄTZLICHE TEILAUFGABEN</strong><small>Weitere unabhängige Teilaufgaben pro Lauf. 0 bis 8, Standard 2.</small></span><input data-setting="STU_DEEP_RESEARCH_EXTRA_WORKERS" type="number" min="0" max="8" step="1" inputmode="numeric" placeholder="2" /></label>
+                <h4 class="deep-research-group">Rollen-Cores</h4>
+                <p class="deep-research-note" id="deepResearchCoresNote">Nur Cores, die in Ollama auf diesem Server installiert sind; Cloud-Cores und externe Cores stehen nicht zur Wahl. Die Rollen gelten im Lead/Worker-Modus. Läuft eine Recherche auf einem externen Core, behält sie ihn für jede Rolle.</p>
+                <label class="settings-field"><span><strong>LEAD-CORE</strong><small>Plant die Recherche, prüft und schreibt den Bericht.</small></span><select data-setting="STU_DEEP_RESEARCH_LEAD_MODEL"><option value="">Core des Laufs</option></select></label>
+                <label class="settings-field"><span><strong>WORKER-CORE</strong><small>Fasst die gelesenen Quellen zusammen.</small></span><select data-setting="STU_DEEP_RESEARCH_WORKER_MODEL"><option value="">Core des Laufs</option></select></label>
+                <label class="settings-field"><span><strong>ZITAT-CORE</strong><small>Prüft die Belege im Bericht.</small></span><select data-setting="STU_DEEP_RESEARCH_CITATION_MODEL"><option value="">Core des Laufs</option></select></label>
+                <h4 class="deep-research-group">Python-Auswertung</h4>
+                <label class="setting-row">
+                  <span class="setting-copy"><strong>PYTHON-AUSWERTUNG</strong><small>Geprüfte Rechenaufgaben aus den gelesenen Quellen im abgeschotteten Python-Container.</small></span>
+                  <span class="settings-switch"><input data-setting="STU_DEEP_RESEARCH_PYTHON_ENABLED" type="checkbox" /><i aria-hidden="true"></i></span>
+                </label>
+                <label class="settings-field"><span><strong>WARTEZEIT PYTHON (SEKUNDEN)</strong><small>5 bis 90, Standard 35.</small></span><input data-setting="STU_DEEP_RESEARCH_PYTHON_WAIT" type="number" min="5" max="90" step="1" inputmode="numeric" placeholder="35" /></label>
+                <h4 class="deep-research-group">MCP-Suche</h4>
+                <label class="setting-row">
+                  <span class="setting-copy"><strong>MCP-SUCHE</strong><small>Schickt die Wörter jeder Suche zusätzlich an das lesende Werkzeug dieses öffentlichen MCP-Servers. Das + Menü nennt den Server dann bei Deep Research. Keine Anmeldedaten, Cookies oder Dateien.</small></span>
+                  <span class="settings-switch"><input data-setting="STU_DEEP_RESEARCH_MCP_ENABLED" type="checkbox" /><i aria-hidden="true"></i></span>
+                </label>
+                <label class="settings-field deep-research-wide"><span><strong>MCP-SERVER</strong><small>Eine https://-Adresse (Streamable HTTP), ohne Benutzername und Passwort.</small></span><input data-setting="STU_DEEP_RESEARCH_MCP_URL" type="url" maxlength="500" spellcheck="false" autocapitalize="off" placeholder="https://mcp.example.com/mcp" /></label>
+                <label class="settings-field"><span><strong>WERKZEUG</strong><small>Nur lesend: beginnt mit search_, find_, list_, get_ oder read_.</small></span><input data-setting="STU_DEEP_RESEARCH_MCP_READ_TOOL" type="text" maxlength="76" spellcheck="false" autocapitalize="off" placeholder="search_web" /></label>
+                <label class="settings-field"><span><strong>FELD FÜR DIE SUCHWÖRTER</strong><small>Der Name des Arguments, das die Suchwörter bekommt.</small></span><select data-setting="STU_DEEP_RESEARCH_MCP_QUERY_FIELD"><option value="query">query</option><option value="q">q</option><option value="text">text</option><option value="search_query">search_query</option></select></label>
+                <div class="form-actions wide">
+                  <button class="settings-action" id="deepResearchSave" type="submit">SPEICHERN</button>
+                  <button class="settings-action compact" id="deepResearchReset" type="button">STANDARD WIEDERHERSTELLEN</button>
+                  <span class="form-hint" id="deepResearchHint"></span>
+                </div>
+              </form>
+            </section>
             <section class="settings-panel cfg-card wide mail-card" id="mailSmtpCard" aria-labelledby="adminMailTitle" hidden>
               <header class="settings-panel-head">
                 <span class="settings-panel-glyph" aria-hidden="true">✉</span>
@@ -662,6 +710,7 @@
   <script src="../js/coreui-image-ab.js?v=0824271967402670437164877"></script>
   <script src="../js/coreui-admin-mail.js?v=0629149284541751668734734"></script>
   <script src="../js/coreui-admin-websearch.js?v=0736083165482633375874533"></script>
+  <script src="../js/coreui-admin-deep-research.js?v=0182200897061162264772256"></script>
   <script src="../js/coreui-voice-samples.js?v=0278037950254427350622906"></script>
 </body>
 </html>

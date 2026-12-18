@@ -113,6 +113,9 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     "scripts/preflight-summary-selftest.py",
     # 0.9.13: both workers read every setting their modules use (config.local.php).
     "scripts/worker-config-selftest.py",
+    # 0.9.15: the Deep Research settings in Admin Core (server rules and the owner card).
+    "scripts/deep-research-settings-selftest.php",
+    "scripts/admin-deep-research-ui-selftest.cjs",
 )
 # Run by the offline CI job as well (no database, no Docker image there).
 CI_ERASURE_TESTS = ("php scripts/env-erasure-selftest.php", "python3 scripts/env-erasure-worker-selftest.py")
@@ -127,6 +130,8 @@ CI_PRIVACY_TESTS = ("php scripts/legal-notice-selftest.php", "python3 scripts/le
     "COREUI_SELFTEST_DB=0 php scripts/account-file-erasure-selftest.php",
     "python3 scripts/account-file-erasure-worker-selftest.py")
 CI_RELEASE_TESTS = ("python3 scripts/release-verification-selftest.py",)
+# 0.9.15: the Deep Research settings in Admin Core, offline and in a browser.
+CI_SETTINGS_TESTS = ("php scripts/deep-research-settings-selftest.php", "node scripts/admin-deep-research-ui-selftest.cjs")
 RULE_FILES = ("AGENTS.md", "CLAUDE.md", "docs/VERSIONING_POLICY.md")
 
 
@@ -207,6 +212,9 @@ def verify_ci(root: Path) -> list[str]:
         failures.append("CI: final preflight failure-summary regression is not executed")
     if not re.search(r"(?m)^\s+python3 scripts/worker-config-selftest\.py\s*$", ci):
         failures.append("CI: worker configuration regression is not executed")
+    for line in CI_SETTINGS_TESTS:
+        if not re.search(r"(?m)^\s+(?:- run: )?" + re.escape(line) + r"\s*$", ci):
+            failures.append(f"CI: Deep Research settings regression is not executed: {line}")
     return failures
 
 

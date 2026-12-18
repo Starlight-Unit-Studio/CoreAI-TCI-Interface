@@ -80,8 +80,30 @@ the nearest limit:
 | `STU_DEEP_RESEARCH_REPORT_CHARS` | `14000` | 5000 to 30000 |
 | `STU_DEEP_RESEARCH_PYTHON_WAIT` | `35` | 5 to 90 seconds |
 
+**Since 0.9.15** the owner can also set every setting in both tables in
+**Admin Core > Operations > Deep Research** (`api/deep_research_settings.php`,
+owner only). The card offers the same ranges, checks a value before it is
+stored, and offers as role Cores only the Cores installed in this server's
+Ollama (no cloud Core, no `extern:` provider); a role Core saved earlier stays
+selected while Ollama does not list it. The MCP address must be an `https://`
+address with a host name, without user name or password, outside this
+installation's network unless `STU_EMBER_BROWSE_ALLOW_PRIVATE` is on, and the
+MCP search switched on needs an address and a read-only tool. Only values that
+differ from the default are stored, in the `deep_research_settings` row of
+`stu_app_settings` (no migration); **Restore defaults** deletes the row. A
+setting defined in `api/config.local.php` wins: the card shows it locked and
+never stores it, and the worker skips a saved value for it. The browser worker
+reads the saved values at the start of every run
+(`research_settings_overlay()`), so a change applies to the next run without a
+restart; a running run keeps the values it started with. The admin audit names
+the settings that changed, never their values. The + menu's Deep Research line
+and the preflights' role Core check use the same values as a run. The other
+settings (for example `STU_DEEP_RESEARCH_FREE_FALLBACKS`,
+`STU_DEEP_RESEARCH_RESULTS_PER_QUERY` and `STU_DEEP_RESEARCH_BROWSER_PAGES_PER_STEP`)
+stay in `api/config.local.php`.
+
 The worker reads `api/config.local.php` once when it starts; restart the browser
-worker after changing a value. `getenv('NAME') ?: value` counts as the variable
+worker after changing a value there. `getenv('NAME') ?: value` counts as the variable
 when it is set and as the value after `?:` otherwise. Switches may be written as
 numbers or as bare `true`/`false`. The search switches the worker reads include
 `STU_EMBER_WEB_WIKIPEDIA`, `STU_DEEP_RESEARCH_BACKUP_SEARCH` and
@@ -101,7 +123,12 @@ preflights run `tools/ember_browse_worker.py --check-research-cores`, which read
 Ollama's `/api/show` next to `STU_EMBER_OLLAMA_URL` once per named Core. Exit 0
 (every Core set is installed) and 3 (none set) are success lines; any other result
 is a one-line warning that names the setting, never a failure, because the run's
-own Core answers for a role whose Core is missing or ignored.
+own Core answers for a role whose Core is missing or ignored. Since 0.9.15 the
+check also reads the role Cores saved in Admin Core from the database, names such
+a setting as "(set in Admin Core)", and warns when the saved values cannot be
+read, so that only `api/config.local.php` was checked. Role Cores apply in the
+Lead/Worker mode (`STU_DEEP_RESEARCH_HYBRID`); with it off, the run's own Core
+does every step.
 
 **MCP discovery** stays off unless `STU_DEEP_RESEARCH_MCP_ENABLED` is on and the
 URL starts with `https://`, the tool name matches
