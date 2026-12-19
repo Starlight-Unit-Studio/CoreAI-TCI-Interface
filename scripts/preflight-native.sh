@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.17: the owner sets how long Mara waits for the person in a browser task in Admin Core; both preflights test the card and its server rules.
+# CoreAI: TCI Interface 0.9.18: a write in the browser acts only on exactly the listed element and reads it again before the confirmed click; both preflights run the cases.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -970,7 +970,7 @@ fi
 # timeout after the submit, injection, origin change, two jobs). The live part runs in the browser worker below.
 browse_acceptance_rules=''
 if browse_acceptance_rules="$(COREAI_BROWSE_LIVE=0 python3 "$PROJECT_ROOT/scripts/browse-acceptance-selftest.py" 2>&1)"; then
-  ok 'Browser acceptance rules: page dialogs, forms sending to another site, appending, show changes and the card preview verified.'
+  ok 'Browser acceptance rules: page dialogs, forms sending to another site, appending, show changes, the card preview and the element under the card verified.'
 else
   fail "Browser acceptance self-test failed: $(printf '%s\n' "$browse_acceptance_rules" | tail -n 3)"
 fi
@@ -3736,7 +3736,7 @@ if command -v php >/dev/null 2>&1; then
         if browse_acceptance_live="$(runuser -u www-data -- env COREAI_BROWSE_LIVE=1 TMPDIR=/tmp \
             PLAYWRIGHT_BROWSERS_PATH="$PROJECT_ROOT/var/playwright" HOME="$PROJECT_ROOT/var/worker-home" \
             "$PROJECT_ROOT/var/venv/bin/python" "$PROJECT_ROOT/scripts/browse-acceptance-selftest.py" 2>&1)"; then
-          ok 'Browser acceptance (real Chromium run): wiki editor, account form, page dialogs, sign-in then write, timeout after the submit, injection, origin change and two jobs at once.'
+          ok 'Browser acceptance (real Chromium run): wiki editor, account form, page dialogs, sign-in then write, timeout after the submit, injection, origin change, two jobs at once, an attached file and the element under the card.'
         else
           fail "Browser acceptance live test: $(printf '%s\n' "$browse_acceptance_live" | tail -n 3)"
         fi

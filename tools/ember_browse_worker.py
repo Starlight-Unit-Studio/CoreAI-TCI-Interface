@@ -1847,25 +1847,9 @@ def parse_action(raw):
 # ----------------------------------------------------------------------------- seite lesen
 
 
-# Nummeriert sichtbare Links, Knoepfe und Felder (data-coreai-ref) und beschreibt sie.
-# Ersetzt den Accessibility-Snapshot, den Playwright nicht mehr anbietet. Werte geschuetzter
-# Felder (Passwort, Zahlungsdaten, Einmalcodes, Datei) verlassen den Browser nie.
-COLLECT_JS = r"""
-(limit) => {
-  const SENSITIVE = /pass|pwd|kennwort|passwort|cvc|cvv|csc|iban|\bbic\b|kreditkart|creditcard|card.?num|cc.?num|kartennummer|\bpin\b|\btan\b|\botp\b|one.?time|einmal.?code|2fa|totp|ssn|steuer.?id|sozialvers/i;
-  const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
-  document.querySelectorAll('[data-coreai-ref]').forEach((e) => e.removeAttribute('data-coreai-ref'));
-  const sel = 'a[href],button,input,textarea,select,summary,[role="button"],[role="link"],[role="checkbox"],'
-    + '[role="radio"],[role="switch"],[role="tab"],[role="menuitem"],[role="option"],[role="combobox"],'
-    + '[role="searchbox"],[role="textbox"],[contenteditable="true"],[contenteditable=""]';
-  const vw = window.innerWidth, vh = window.innerHeight;
-  const box = (el) => {
-    const r = el.getBoundingClientRect();
-    if (r.width < 2 || r.height < 2) return null;
-    const st = getComputedStyle(el);
-    if (st.visibility === 'hidden' || st.display === 'none' || Number(st.opacity) === 0) return null;
-    return r;
-  };
+# 0.9.18: der Name eines Elements, wie die Elementliste ihn zeigt (COLLECT_JS) und wie Mara ihn vor
+# einer bestaetigten Aenderung noch einmal liest (ELEMENT_NAME_JS): dieselbe Funktion fuer beides.
+LABEL_TEXT_JS = r"""
   const labelText = (el) => {
     let t = clean(el.getAttribute('aria-label'));
     if (t) return t;
@@ -1891,7 +1875,28 @@ COLLECT_JS = r"""
     }
     return t || clean(el.getAttribute('title'));
   };
-  const roleOf = (el) => {
+""".lstrip("\n")
+
+# Nummeriert sichtbare Links, Knoepfe und Felder (data-coreai-ref) und beschreibt sie.
+# Ersetzt den Accessibility-Snapshot, den Playwright nicht mehr anbietet. Werte geschuetzter
+# Felder (Passwort, Zahlungsdaten, Einmalcodes, Datei) verlassen den Browser nie.
+COLLECT_JS = r"""
+(limit) => {
+  const SENSITIVE = /pass|pwd|kennwort|passwort|cvc|cvv|csc|iban|\bbic\b|kreditkart|creditcard|card.?num|cc.?num|kartennummer|\bpin\b|\btan\b|\botp\b|one.?time|einmal.?code|2fa|totp|ssn|steuer.?id|sozialvers/i;
+  const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  document.querySelectorAll('[data-coreai-ref]').forEach((e) => e.removeAttribute('data-coreai-ref'));
+  const sel = 'a[href],button,input,textarea,select,summary,[role="button"],[role="link"],[role="checkbox"],'
+    + '[role="radio"],[role="switch"],[role="tab"],[role="menuitem"],[role="option"],[role="combobox"],'
+    + '[role="searchbox"],[role="textbox"],[contenteditable="true"],[contenteditable=""]';
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const box = (el) => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return null;
+    const st = getComputedStyle(el);
+    if (st.visibility === 'hidden' || st.display === 'none' || Number(st.opacity) === 0) return null;
+    return r;
+  };
+__LABEL_TEXT__  const roleOf = (el) => {
     const r = String(el.getAttribute('role') || '').toLowerCase();
     if (r) return r;
     const tag = el.tagName.toLowerCase();
@@ -1958,6 +1963,9 @@ COLLECT_JS = r"""
   return out;
 }
 """
+COLLECT_JS = COLLECT_JS.replace("__LABEL_TEXT__", LABEL_TEXT_JS)
+ELEMENT_NAME_JS = ("(el) => {\n  const clean = (s) => String(s || '').replace(/\\s+/g, ' ').trim();\n"
+                   + LABEL_TEXT_JS + "  return labelText(el).slice(0, 100);\n}")
 
 # Sicherheitsprofil eines Elements fuer die Regeln unten: geschuetztes Feld, Art des Formulars,
 # Absende-Knopf. Laeuft auf genau dem Element, das Mara anfassen will.
@@ -3025,6 +3033,41 @@ def inspect_element(loc):
     return {"protected": True, "form": "unknown"}
 
 
+# 0.9.18: was ein Element gerade ist. Vor einer bestaetigten Aenderung liest Mara es noch einmal; hat
+# sich sein Name, seine Art, sein Formular oder das Ziel seiner Daten geaendert, schickt sie nichts.
+MEANING_KEYS = ("tag", "type", "form", "submit", "target", "protected", "link", "fileControl")
+
+
+def element_meaning(loc):
+    """{"name", *MEANING_KEYS} des Elements, oder None, wenn es sich nicht sicher lesen laesst."""
+    try:
+        name = loc.evaluate(ELEMENT_NAME_JS)
+        info = loc.evaluate(INSPECT_JS)
+    except Exception:
+        return None
+    if not isinstance(name, str) or not isinstance(info, dict):
+        return None
+    return dict({"name": name}, **{key: info.get(key) for key in MEANING_KEYS})
+
+
+def write_element_reason(page, act):
+    """0.9.18: in einer Aufgabe im Browser aendert Mara nur an genau dem Element, das sie in der
+    Elementliste gesehen hat: seine Nummer steht genau einmal auf der Seite. Wiedergefunden ueber
+    den Namen oder doppelt: kein Eintrag, kein Klick. Grund oder None."""
+    ref = act.get("ref")
+    if not isinstance(ref, int) or isinstance(ref, bool):
+        return "Ohne Nummer aus der Elementliste ändert Mara hier nichts; nimm die Nummer des Elements"
+    try:
+        count = page.locator(f'[data-coreai-ref="{ref}"]').count()
+    except Exception:
+        count = -1
+    if count == 1:
+        return None
+    if count == 0:
+        return f"Element [{ref}] ist nicht mehr dasselbe; Mara liest die Seite neu, nimm danach die neue Nummer"
+    return f"Element [{ref}] ist auf der Seite nicht eindeutig; Mara ändert hier nichts"
+
+
 def point_at(loc, env, label, click=True):
     """Fuehrt den Live-Cursor zum Element und zeigt das Bild, bevor gehandelt wird."""
     try:
@@ -3166,12 +3209,17 @@ def write_submit_action(info):
     return "send" if (info or {}).get("form") == "message" else "submit"
 
 
-def write_draft_ok(env, info):
+def write_draft_ok(env, info, page=None, act=None):
     """0.8.96: Auswaehlen und Anhaken ausserhalb einer Suche braucht in einer Aufgabe im Browser die
-    Erlaubnis fuer die Webseite (BrowseBlocked sonst). In einer Recherche bleibt alles wie bisher."""
+    Erlaubnis fuer die Webseite (BrowseBlocked sonst). In einer Recherche bleibt alles wie bisher.
+    0.9.18: und genau das Element aus der Elementliste (write_element_reason)."""
     write = env.get("write")
-    if write and (info or {}).get("form") != "search" and not write["site"]():
-        raise BrowseBlocked("Auf dieser Webseite hast du keine Änderungen erlaubt")
+    if write and (info or {}).get("form") != "search":
+        reason = write_element_reason(page, act or {}) if page is not None else None
+        if reason:
+            raise BrowseBlocked(reason)
+        if not write["site"]():
+            raise BrowseBlocked("Auf dieser Webseite hast du keine Änderungen erlaubt")
 
 
 # 0.8.99: Dateien gibt Mara einer Webseite nur in einer Aufgabe im Browser, nur die, die die Person
@@ -3212,6 +3260,10 @@ def file_field_for(page, act, env):
     known_loc = None
     if act.get("ref") is not None or act.get("name"):
         known_loc, known = element_for(page, act, env)
+        # 0.9.18: das gemeinte Element nur ueber seine Nummer, und die steht genau einmal auf der Seite.
+        unsure = write_element_reason(page, act)
+        if unsure:
+            raise BrowseBlocked(unsure)
         state = known_loc.evaluate(FILE_INPUT_JS)
         name = str(known.get("name") or "").strip()
     else:
@@ -3224,6 +3276,12 @@ def file_field_for(page, act, env):
         raise BrowseBlocked("Hier gibt es kein Dateifeld, das Mara füllen kann")
     # Die Beschriftung des Feldes, sonst die des Knopfes, der es oeffnet, sonst sein Name.
     label = str(state.get("label") or name or state.get("ident") or "Dateifeld").strip()[:80]
+    try:
+        marked = page.locator('[data-coreai-file="1"]').count()
+    except Exception:
+        marked = -1
+    if marked != 1:
+        raise BrowseBlocked("Das Dateifeld ist auf der Seite nicht eindeutig; Mara lädt hier nichts hoch")
     return page.locator('[data-coreai-file="1"]').first, label, known_loc
 
 
@@ -3534,11 +3592,15 @@ def do_action(page, act, env):
                     far = write_target_reason(info, page.url)
                     if far:
                         raise BrowseBlocked(far)
+                # 0.9.18: nur genau das Element aus der Elementliste, nie ein ueber den Namen wiedergefundenes.
+                unsure = write_element_reason(page, act)
+                if unsure:
+                    raise BrowseBlocked(unsure)
                 if not write["site"]():
                     raise BrowseBlocked("Auf dieser Webseite hast du keine Änderungen erlaubt")
             if verdict == "commit":
                 result = write["commit"](loc, info, name or "Knopf", action,
-                                         lambda: click_once(page, loc, env, name or "Knopf"))
+                                         lambda: click_once(page, loc, env, name or "Knopf"), named=name)
                 return (f'click [{act.get("ref", "-")}] "{name[:60]}" -> {action}: '
                         f'{WRITE_RESULT_STEP.get(result, result)}', False, None)
             reason = None if verdict == "draft" else blocked_click_reason(name, info)
@@ -3575,8 +3637,13 @@ def do_action(page, act, env):
             verdict, _ = browse_write.classify(name, "type", info)
             if verdict == "forbidden":
                 raise BrowseBlocked(write_forbidden_reason(name, info))
-            if info.get("form") != "search" and not write["site"]():
-                raise BrowseBlocked("Auf dieser Webseite hast du keine Änderungen erlaubt")
+            if info.get("form") != "search":
+                # 0.9.18: nur in genau das Feld aus der Elementliste.
+                unsure = write_element_reason(page, act)
+                if unsure:
+                    raise BrowseBlocked(unsure)
+                if not write["site"]():
+                    raise BrowseBlocked("Auf dieser Webseite hast du keine Änderungen erlaubt")
         append = type_mode(act) == "append"
         if submit and write and info.get("form") != "search":
             far = write_target_reason(info, page.url)
@@ -3615,7 +3682,7 @@ def do_action(page, act, env):
                 or (info.get("form") == "upload" and not uploads_on(env)):
             raise BrowseBlocked("Dieses Formular wird nicht ausgefüllt")
         name = str(known.get("name") or "").strip()
-        write_draft_ok(env, info)
+        write_draft_ok(env, info, page, act)
         point_at(loc, env, f"Auswahl: {name[:60]}")
         if info.get("tag") != "select":
             # Eigene Aufklapplisten: oeffnen, die Option klickt Mara im naechsten Schritt.
@@ -3638,7 +3705,7 @@ def do_action(page, act, env):
                 or (info.get("form") == "upload" and not uploads_on(env)):
             raise BrowseBlocked("Dieses Formular wird nicht ausgefüllt")
         name = str(known.get("name") or "").strip()
-        write_draft_ok(env, info)
+        write_draft_ok(env, info, page, act)
         say(f"{'Setze' if checked else 'Entferne'} den Haken bei „{name[:40]}“")
         point_at(loc, env, f"Haken: {name[:60]}")
         loc.set_checked(checked, timeout=8000)
@@ -4535,10 +4602,12 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handof
             return [(str(row[0]), vault.redact(str(row[1]))) for row in rows
                     if isinstance(row, list) and len(row) == 2]
 
-        def write_commit(step, loc, info, label, action, perform, fields=None, still=None, note=None):
+        def write_commit(step, loc, info, label, action, perform, fields=None, still=None, note=None, named=None):
             """Eine Aktion, die andere sehen: erst die Bestaetigung der Person, dann genau einmal.
             0.8.99: fields gibt die Karte vor (eine Datei statt der Formularfelder); still() prueft vor der
-            Ausfuehrung, ob das noch gilt (die Datei noch angehaengt); note steht im Bericht."""
+            Ausfuehrung, ob das noch gilt (die Datei noch angehaengt); note steht im Bericht.
+            0.9.18: named ist der Name des Knopfes aus der Elementliste. Was das Element ist (Name, Art,
+            Formular, Ziel seiner Daten), muss jetzt dazu passen und vor dem Klick noch dasselbe sein."""
             if not wstate["on"]:
                 return "not_allowed"
             url = page.url
@@ -4546,6 +4615,12 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handof
             fields = write_fields(loc) if fixed is None else fixed
             if fields is None:
                 raise BrowseBlocked("Die Felder dieses Formulars lassen sich nicht sicher lesen")
+            meaning = element_meaning(loc)
+            if meaning is None:
+                raise BrowseBlocked("Dieses Element lässt sich nicht sicher lesen; Mara schickt nichts ab")
+            if any(meaning[key] != (info or {}).get(key) for key in MEANING_KEYS) \
+                    or (named is not None and meaning["name"] != named):
+                raise BrowseBlocked("Das Element hat sich gerade geändert; Mara liest die Seite neu")
             fp = browse_write.fingerprint(url, action, label, fields)
             if fp in wstate["denied"]:
                 raise BrowseBlocked("Genau das hast du schon abgelehnt; Mara fragt nicht noch einmal")
@@ -4559,6 +4634,9 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handof
 
             def reread():
                 if still is not None and not still():
+                    return None
+                # 0.9.18: ein anderer Name, ein anderes Formular oder ein anderes Ziel: die Seite hat sich geaendert.
+                if element_meaning(loc) != meaning:
                     return None
                 now = write_fields(loc) if fixed is None else fixed
                 return None if now is None else {"url": page.url, "action": action, "label": label, "fields": now}
@@ -4612,7 +4690,11 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handof
                 try:
                     write_io.left_origin(page.url)
                 except Exception as exc:
+                    # 0.9.18: laesst sich das nicht pruefen, gilt keine Erlaubnis mehr: Mara liest nur noch.
                     log(f"  erlaubnis pruefen: {type(exc).__name__}")
+                    wstate["on"] = False
+                    system = action_system(forms, login_enabled=can_handoff, write_enabled=False)
+                    tell(f"Die Erlaubnis für Webseiten ließ sich nicht prüfen, {name} liest nur noch", "warn")
             try:
                 title = page.title()
             except Exception:

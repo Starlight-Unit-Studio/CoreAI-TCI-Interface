@@ -1,3 +1,33 @@
+COREAI: TCI INTERFACE // WRITE PATH: ONLY THE LISTED ELEMENT // 19.12.2026
+Source version: 0.9.18; base main 0.9.17 / PR #492. The operator chose "check the write paths" (issue #25: every write-path requirement matched to code and tests, the SRP boundary) and, for the Research gap, "leave it as it is": only the gaps of Do it in the browser are closed, the Research finding goes into the issue.
+
+Audit method: code reading, then an experiment with the real run_browse() loop, the real WriteGate (tools/coreai_browse_write.py) and real Chromium against local pages built to break each rule. Four gaps reproduced on main: a button renamed during the card ("Jetzt kaufen") was still clicked; a form target moved to another origin during the card and the data went there; a decoy carrying the same data-coreai-ref was clicked (locator .first); with the number gone, element_for() fell back to get_by_role(name, exact=False) and clicked "Speichern und veröffentlichen". Reading the code found a fifth: a left_origin() exception was logged and the old permission stayed. All five are refused with the fix.
+
+Worker (tools/ember_browse_worker.py):
+- LABEL_TEXT_JS: the labelText() function moved out of COLLECT_JS, which now holds __LABEL_TEXT__ and is filled with it (byte-identical to before). ELEMENT_NAME_JS wraps the same function and returns labelText(el).slice(0, 100), the name the element list shows.
+- MEANING_KEYS (tag, type, form, submit, target, protected, link, fileControl) and element_meaning(loc): name plus those keys from INSPECT_JS, None when the element cannot be read.
+- write_element_reason(page, act): None only when act["ref"] is an int (not bool) and [data-coreai-ref="N"] matches exactly once; otherwise a German step reason (no number, gone, not unique; a failing count counts as not unique).
+- Wired into every change of a write job outside a search field: write_draft_ok(env, info, page, act) for select and check, the type path, the click path for draft and commit verdicts, and file_field_for() (the pointer element; the marked file field must be there exactly once). Reading keeps the name fallback.
+- write_commit(..., named=None): before the card, element_meaning(loc) must exist and equal the rules' info on MEANING_KEYS and the element list's name; reread() compares element_meaning(loc) again right before the click and returns None on any difference (the existing "changed" path: nothing sent, the request ends as changed).
+- Step loop: an exception from left_origin() sets wstate["on"] = False, rebuilds the system prompt with write_enabled=False and tells the person that the permission could not be checked.
+
+Research (unchanged, operator decision): a job without write scope can still submit generic forms (plain POST, an account settings form with its modal). BLOCKED_FORMS, BLOCKED_CLICK_RE and blocked_type_reason() apply as before. README and docs/CAPABILITIES.md now describe this instead of saying Research only reads.
+
+Known limit: the page's own scripts can send typed content elsewhere at click time (for example by rewriting the form action in onsubmit); neither the card nor the second reading can see that.
+
+SRP finding for the operator: authorization (api/browse_write.php, api/console_browse_write.php, tools/coreai_browse_write.py), handoff (tools/coreai_browse_handoff.py, api/browse_handoff.php) and audit (stu_ember_browse_write_log) are separate; the Browser Action Executor is not a module of its own but functions inside tools/ember_browse_worker.py (do_action, write_commit, element_for). A later split is an operator decision and not part of 0.9.18.
+
+Tests: scripts/browse-acceptance-selftest.py Part 1 (FakePage/FakeLocator checks of write_element_reason, element_meaning, the shared name function, write_draft_ok, source needles for every wiring point) and live case 10 (jobs 140 /wandel, 141 /ziel: flip during the card, nothing sent, rows granted then changed; 142 /doppelt, 143 /weg: click refused, only the site card; 144 with a WriteGate whose left_origin raises: no cards, no rows, nothing sent, Mara says she only reads). Mutation check: 18 of 18 caught (4 against the live run with the source needles removed, 14 against the rules part).
+
+Preflights: line 2 of both names 0.9.18; the acceptance rules line names the element under the card, the live line also the attached file (0.8.99) and the element under the card. CI step name in .github/workflows/browser-handoff.yml updated. No new test file, so no registration change.
+
+Docs: README (Do it in the browser), docs/CAPABILITIES.md.
+
+Tests actually run here are recorded in the PR. Not run here: both preflights on the real target system and the editor, form and handoff acceptance on the target deployment.
+
+No migration, installer, updater or Modelfile change.
+
+
 COREAI: TCI INTERFACE // BROWSER TASK WAITING TIMES IN ADMIN CORE // 18.12.2026
 Source version: 0.9.17; base main 0.9.16 / PR #491. The operator chose "build the card" after 0.9.16: the two waiting times of a browser task get their own small owner card under Admin Core > Betrieb > Browser-Aufgaben, with the same rules as the Deep Research card.
 
