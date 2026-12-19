@@ -134,7 +134,9 @@ const SAME_HTML = new Set(['Admin Core', 'ADMIN CORE', 'Start', 'Audit', 'Memory
   // The phrase that confirms removing CoreAI: the server compares it, so it is typed in German in every language.
   'COREAI ENTFERNEN', 'Privacy', 'Legal notice',
   // 0.9.15: the Deep Research card: its title, the MCP argument names and the placeholders.
-  'Deep Research', 'query', 'text', 'search_query', 'https://mcp.example.com/mcp', 'search_web']);
+  'Deep Research', 'query', 'text', 'search_query', 'https://mcp.example.com/mcp', 'search_web',
+  // 0.9.16: the heading of its browser settings.
+  'Browser']);
 const usedSameHtml = new Set();
 let htmlChecked = 0;
 for (const [text, where] of html) {

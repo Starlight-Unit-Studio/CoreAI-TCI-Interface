@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.15: the owner sets the Deep Research limits, role Cores and MCP search in Admin Core; both preflights test the card and its server rules.
+# CoreAI: TCI Interface 0.9.16: the owner also sets the search and browser settings of Deep Research in Admin Core; both preflights test them with the card and its server rules.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -1068,7 +1068,7 @@ fi
 # 0.9.13: both workers read every setting their modules use from config.local.php (offline).
 worker_config_test=''
 if worker_config_test="$(python3 "$PROJECT_ROOT/scripts/worker-config-selftest.py" 2>&1)"; then
-  ok 'Worker settings: Deep Research limits, local role Cores, MCP discovery, takeover times and work environments read from the configuration; Deep Research values saved in Admin Core apply per run.'
+  ok 'Worker settings: Deep Research limits, search and browser settings, local role Cores, MCP discovery, takeover times and work environments read from the configuration; Deep Research values saved in Admin Core apply per run.'
 else
   fail "Worker configuration self-test: $(printf '%s\n' "$worker_config_test" | tail -n 3)"
 fi
@@ -2297,10 +2297,11 @@ if command -v php >/dev/null 2>&1; then
   fi
 
   # 0.9.15: Admin Core > Betrieb > Deep Research: the worker's bounds, local role Cores only, MCP checks,
+  # 0.9.16: the search and browser settings of a run with their bounds and the + menu's backup search,
   # api/config.local.php first and never stored, Inhaber only behind CSRF, audit without values.
   deep_research_settings_test=''
   if deep_research_settings_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/deep-research-settings-selftest.php" 2>&1)"; then
-    ok "Deep Research settings: the worker's bounds, local role Cores only, MCP checks, api/config.local.php first and the owner-only card verified."
+    ok "Deep Research settings: the worker's bounds, local role Cores only, MCP checks, search and browser settings, api/config.local.php first and the owner-only card verified."
   else
     fail "Deep Research settings self-test: $(printf '%s\n' "$deep_research_settings_test" | tail -n 3)"
   fi
@@ -2654,7 +2655,7 @@ if command -v php >/dev/null 2>&1; then
     # 0.9.15: Admin Core > Betrieb > Deep Research; needs Playwright for Node.
     if node -e "require('playwright')" >/dev/null 2>&1; then
       if node "$PROJECT_ROOT/scripts/admin-deep-research-ui-selftest.cjs" >/dev/null 2>&1; then
-        ok 'Deep Research settings: owner card (locked file values, local role Cores, field errors, restore, English, phone) verified in browser.'
+        ok 'Deep Research settings: owner card (locked file values, local role Cores, search and browser settings, field errors, restore, English, phone) verified in browser.'
       else
         fail 'Deep Research settings: UI test failed.'
       fi

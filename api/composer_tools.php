@@ -28,13 +28,14 @@ $guest = function_exists('coreui_ai_account_is_guest') && coreui_ai_account_is_g
 // Only the provider names leave coreui_websearch_active(), never a key. 0.9.13: and the MCP
 // endpoint Deep Research asks with every search, when the owner switched it on. 0.9.15: from
 // api/config.local.php or, where it sets nothing, from Admin Core > Betrieb > Deep Research, the
-// same values the browser worker reads at the start of a run.
+// same values the browser worker reads at the start of a run. 0.9.16: the DuckDuckGo backup search
+// of Deep Research too.
 $research = coreui_deep_research_effective($pdo);
 $mcp = coreui_composer_mcp_endpoint($research['STU_DEEP_RESEARCH_MCP_ENABLED'], $research['STU_DEEP_RESEARCH_MCP_URL'],
   $research['STU_DEEP_RESEARCH_MCP_READ_TOOL'], $research['STU_DEEP_RESEARCH_MCP_QUERY_FIELD'],
   ember_cfg('STU_EMBER_BROWSE_ALLOW_PRIVATE', false));
 $flow = coreui_composer_data_flow(ember_web_url(), array_keys(coreui_websearch_active($pdo)), coreui_web_wikipedia_enabled(),
-  coreui_composer_config_switch(ember_cfg('STU_DEEP_RESEARCH_BACKUP_SEARCH', true), true), $mcp);
+  coreui_composer_config_switch($research['STU_DEEP_RESEARCH_BACKUP_SEARCH'], true), $mcp);
 
 stu_json(coreui_composer_tools_answer($guest, ember_image_allowed($uid), ember_web_enabled(), ember_browse_enabled(),
   $guest ? coreui_guest_image_quota($pdo, $uid) : null, ember_browse_task_allowed($uid), $flow));

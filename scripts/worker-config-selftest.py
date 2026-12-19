@@ -149,6 +149,16 @@ plain = parsed(browse.parse_php_config, "define('STU_DB_NAME', 'coreai');\n")
 check(not set(browse.READ_WHEN_SET) & set(plain), "a setting the operator did not write stays out of the configuration")
 check(deep_research.budget_from(plain) == deep_research.budget_from({}),
       "without lines Deep Research keeps its built-in limits")
+# 0.9.16: the search and browser settings left DEFAULTS; without a line their readers keep the old
+# values (10 results, 6 free fallbacks, the backup search on with 4 searches, 2 browser pages,
+# the image analysis on with 2 screenshots per page).
+check((deep_research.budget_from(plain)["results_per_query"], deep_research.budget_from(plain)["browser_pages_per_step"],
+       browse.cfg_int(plain, "STU_DEEP_RESEARCH_FREE_FALLBACKS", 6, 0, 50),
+       browse.cfg_bool(plain, "STU_DEEP_RESEARCH_BACKUP_SEARCH", True),
+       browse.cfg_int(plain, "STU_DEEP_RESEARCH_BACKUP_SEARCHES", 4, 0, 12),
+       browse.cfg_bool(plain, "STU_DEEP_RESEARCH_VISUAL_ENABLED", True),
+       browse.cfg_int(plain, "STU_DEEP_RESEARCH_BROWSER_ACTIONS", 2, 1, 4)) == (10, 2, 6, True, 4, True, 2),
+      "without lines the search and browser settings keep the values they had in DEFAULTS")
 
 tuned = parsed(browse.parse_php_config, """
 define('STU_DEEP_RESEARCH_HYBRID', false);
@@ -173,6 +183,13 @@ define('STU_EMBER_BROWSE_TAKEOVER_TIMEOUT', 300);
 define('STU_EMBER_BROWSE_TAKEOVER_TOTAL', 1200);
 define('STU_EMBER_BROWSE_TAKEOVER_FRAME_MS', 800);
 define('STU_EMBER_BROWSE_CHECK_WAIT_MS', 0);
+define('STU_DEEP_RESEARCH_RESULTS_PER_QUERY', 4);
+define('STU_DEEP_RESEARCH_FREE_FALLBACKS', 0);
+define('STU_DEEP_RESEARCH_BACKUP_SEARCH', false);
+define('STU_DEEP_RESEARCH_BACKUP_SEARCHES', 20);
+define('STU_DEEP_RESEARCH_BROWSER_PAGES_PER_STEP', '0');
+define('STU_DEEP_RESEARCH_VISUAL_ENABLED', 'off');
+define('STU_DEEP_RESEARCH_BROWSER_ACTIONS', 3);
 """)
 budget = deep_research.budget_from(tuned)
 check((budget["hybrid_enabled"], budget["io_workers"], budget["depth_rounds"], budget["extra_workers"],
@@ -198,6 +215,13 @@ check([browse.cfg_int(tuned, k, d, lo, hi) for k, d, lo, hi in (
     ("STU_EMBER_BROWSE_TAKEOVER_TIMEOUT", 600, 10, 900), ("STU_EMBER_BROWSE_TAKEOVER_TOTAL", 900, 10, 1500),
     ("STU_EMBER_BROWSE_TAKEOVER_FRAME_MS", 450, 250, 2000), ("STU_EMBER_BROWSE_CHECK_WAIT_MS", 5000, 0, 15000))]
       == [300, 1200, 800, 0], "the takeover times reach the browser")
+check((budget["results_per_query"], budget["browser_pages_per_step"],
+       browse.cfg_int(tuned, "STU_DEEP_RESEARCH_FREE_FALLBACKS", 6, 0, 50),
+       browse.cfg_bool(tuned, "STU_DEEP_RESEARCH_BACKUP_SEARCH", True),
+       browse.cfg_int(tuned, "STU_DEEP_RESEARCH_BACKUP_SEARCHES", 4, 0, 12),
+       browse.cfg_bool(tuned, "STU_DEEP_RESEARCH_VISUAL_ENABLED", True),
+       browse.cfg_int(tuned, "STU_DEEP_RESEARCH_BROWSER_ACTIONS", 2, 1, 4)) == (4, 0, 0, False, 12, False, 3),
+      "the search and browser settings reach the run from the file, a value out of range at its bound")
 
 # Role Cores: only local Cores, never cloud or external ones.
 check(browse.research_role_model(tuned, "lead") == "qwen3:32b", "a local Lead Core is used")
@@ -556,7 +580,7 @@ php_spec = (ROOT / "api" / "deep_research_settings.php").read_text(encoding="utf
 php_block = php_spec[php_spec.index("const COREUI_DEEP_RESEARCH_SETTINGS = ["):]
 php_block = php_block[:php_block.index("\n];")]
 php_types = dict(re.findall(r"'(STU_DEEP_RESEARCH_[A-Z_]+)' => \['type' => '(\w+)'", php_block))
-check(len(php_types) == 18, f"the card's 18 settings are found in api/deep_research_settings.php ({len(php_types)})")
+check(len(php_types) == 25, f"the card's 25 settings are found in api/deep_research_settings.php ({len(php_types)})")
 kinds = {"int": "int", "bool": "bool", "core": "str", "url": "str", "tool": "str", "field": "str"}
 check({k: kinds.get(v, v) for k, v in php_types.items()} == browse.ADMIN_CORE_RESEARCH_SETTINGS,
       "the worker takes the same Admin Core settings with the same types as the card stores")
@@ -596,6 +620,23 @@ check(overlay({}, {})["_ADMIN_CORE_KEYS"] == "" and overlay({}, None)["_ADMIN_CO
 huge = overlay({}, {"STU_DEEP_RESEARCH_MAX_MINUTES": 9999, "STU_DEEP_RESEARCH_EXTRA_WORKERS": -4})
 check(deep_research.budget_from(huge)["max_minutes"] == 120 and deep_research.budget_from(huge)["extra_workers"] == 0,
       "a saved value out of bounds is held to the worker's bounds, like a file value")
+
+# 0.9.16: the search and browser settings, saved in Admin Core; a switch set in the file wins.
+searching = overlay({"STU_DEEP_RESEARCH_BACKUP_SEARCH": "1"},
+                    {"STU_DEEP_RESEARCH_RESULTS_PER_QUERY": 5, "STU_DEEP_RESEARCH_FREE_FALLBACKS": 0,
+                     "STU_DEEP_RESEARCH_BACKUP_SEARCH": False, "STU_DEEP_RESEARCH_BACKUP_SEARCHES": 2,
+                     "STU_DEEP_RESEARCH_BROWSER_PAGES_PER_STEP": 0, "STU_DEEP_RESEARCH_VISUAL_ENABLED": False,
+                     "STU_DEEP_RESEARCH_BROWSER_ACTIONS": 3})
+check((deep_research.budget_from(searching)["results_per_query"], deep_research.budget_from(searching)["browser_pages_per_step"],
+       browse.cfg_int(searching, "STU_DEEP_RESEARCH_FREE_FALLBACKS", 6, 0, 50),
+       browse.cfg_bool(searching, "STU_DEEP_RESEARCH_BACKUP_SEARCH", True),
+       browse.cfg_int(searching, "STU_DEEP_RESEARCH_BACKUP_SEARCHES", 4, 0, 12),
+       browse.cfg_bool(searching, "STU_DEEP_RESEARCH_VISUAL_ENABLED", True),
+       browse.cfg_int(searching, "STU_DEEP_RESEARCH_BROWSER_ACTIONS", 2, 1, 4)) == (5, 0, 0, True, 2, False, 3)
+      and "STU_DEEP_RESEARCH_BACKUP_SEARCH" not in searching["_ADMIN_CORE_KEYS"].split(","),
+      f"the search and browser settings saved in Admin Core reach the run, the file's switch first ({searching})")
+check(overlay({}, {"STU_DEEP_RESEARCH_FREE_FALLBACKS": False, "STU_DEEP_RESEARCH_VISUAL_ENABLED": 0})["_ADMIN_CORE_KEYS"] == "",
+      "a switch saved as a number or a number saved as a switch is never taken")
 
 # What the database gives: the row as the card writes it, nothing, a missing table, a broken row.
 if not hasattr(sys.modules["pymysql"], "err"):
@@ -672,17 +713,24 @@ try:
     for minutes in (12, 50):
         seen.clear()
         browse.research_settings_saved = lambda conn, m=minutes: {"STU_DEEP_RESEARCH_MAX_MINUTES": m,
-                                                                 "STU_DEEP_RESEARCH_LEAD_MODEL": "gemma3:12b"}
+                                                                 "STU_DEEP_RESEARCH_LEAD_MODEL": "gemma3:12b",
+                                                                 "STU_DEEP_RESEARCH_RESULTS_PER_QUERY": m // 10,
+                                                                 "STU_DEEP_RESEARCH_FREE_FALLBACKS": m,
+                                                                 "STU_DEEP_RESEARCH_VISUAL_ENABLED": m > 20}
         browse.process_research(object(), {"STU_EMBER_MODEL": "qwen3:8b"},
                                 {"id": 1, "query": "q", "title": "t", "plan_json": "[]"}, lambda *_: None)
         check(seen["budget"]["max_minutes"] == minutes and seen.get("closed")
               and browse.research_role_model(seen["job_cfg"], "lead") == "gemma3:12b",
               f"run {minutes}: the values saved when it starts are its limits and role Cores, without a restart ({seen})")
+        check(seen["budget"]["results_per_query"] == minutes // 10
+              and browse.cfg_int(seen["job_cfg"], "STU_DEEP_RESEARCH_FREE_FALLBACKS", 6, 0, 50) == minutes
+              and browse.cfg_bool(seen["job_cfg"], "STU_DEEP_RESEARCH_VISUAL_ENABLED", True) == (minutes > 20),
+              f"run {minutes}: its search and browser settings are the ones saved when it starts")
 finally:
     (browse.DbResearchIO, browse.worker_provider.bind_job, browse.deep_research.run_deep_research,
      browse.research_settings_saved) = real
 
-print("CoreAI worker configuration 0.9.15: both workers read every setting their modules use; Deep Research "
-      "limits, local role Cores, MCP discovery, takeover times and work environment settings reach the code; "
-      "the values saved in Admin Core reach every run, the file's values first; "
+print("CoreAI worker configuration 0.9.16: both workers read every setting their modules use; Deep Research "
+      "limits, search and browser settings, local role Cores, MCP discovery, takeover times and work environment "
+      "settings reach the code; the values saved in Admin Core reach every run, the file's values first; "
       "both preflights check the role Cores by the worker's rules OK")

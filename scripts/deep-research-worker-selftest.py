@@ -461,8 +461,39 @@ check(payload["messages"][-1]["images"] == ["jpeg_b64"] and payload["model"] == 
 plain = w.ollama_payload({"STU_EMBER_MODEL": "mara-vision", "STU_EMBER_KEEP_ALIVE": ""},
                           "Prompt", "Ordinary call", False)
 check("images" not in plain["messages"][-1], "normal text calls remain unchanged")
-check(w.DEFAULTS.get("STU_DEEP_RESEARCH_VISUAL_ENABLED") == "1",
-      "visual browser fallback defaults on but remains configurable")
+# 0.9.16: read from api/config.local.php only when set there (Admin Core can set it otherwise);
+# without a line the research browser still gets the image analysis, with 0 it reads text only.
+check("STU_DEEP_RESEARCH_VISUAL_ENABLED" in w.READ_WHEN_SET and "STU_DEEP_RESEARCH_VISUAL_ENABLED" not in w.DEFAULTS,
+      "the visual browser fallback is read when set in the file or saved in Admin Core")
+import tempfile  # noqa: E402
+_sessions = []
+
+
+class _CaptureSession:
+    def __init__(self, cfg, api=None, vision=None, log=None):
+        _sessions.append(vision)
+
+    def read(self, url, query, step, cancelled=None):
+        return ("t", "body", url)
+
+
+_real_session = w.research_browser.ResearchBrowserSession
+w.research_browser.ResearchBrowserSession = _CaptureSession
+try:
+    with tempfile.TemporaryDirectory() as _tmp:
+        for _line, _want in (("", True), ("define('STU_DEEP_RESEARCH_VISUAL_ENABLED', '1');\n", True),
+                             ("define('STU_DEEP_RESEARCH_VISUAL_ENABLED', false);\n", False)):
+            _conf = Path(_tmp) / "config.local.php"
+            _conf.write_text("<?php\n" + _line, encoding="utf-8")
+            _io = object.__new__(w.DbResearchIO)
+            _io.cfg, _io.log, _io._research_browser = w.parse_php_config(str(_conf)), (lambda *_: None), None
+            _io.cancelled = lambda: False
+            _io.observed_reads = lambda: types.SimpleNamespace(observe=lambda *a: None)
+            _io.fetch_visual("https://example.org/", "q", "s")
+            check((_sessions[-1] is not None) == _want,
+                  f"visual browser fallback {'on' if _want else 'off'} with {_line.strip() or 'no line'}")
+finally:
+    w.research_browser.ResearchBrowserSession = _real_session
 
 
 # Deterministic visual browser session, without Chromium or network.

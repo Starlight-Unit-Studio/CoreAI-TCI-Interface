@@ -233,7 +233,9 @@ intent_test($withMcp['mcp'] === ['where' => 'host', 'host' => 'mcp.example.org']
   'the MCP tool is named like SearXNG, apart from the fallbacks');
 $toolsEndpoint = (string)file_get_contents($root . '/api/composer_tools.php');
 intent_test(str_contains($toolsEndpoint, '$flow = coreui_composer_data_flow(ember_web_url(), array_keys(coreui_websearch_active($pdo)), coreui_web_wikipedia_enabled(),')
-  && str_contains($toolsEndpoint, "coreui_composer_config_switch(ember_cfg('STU_DEEP_RESEARCH_BACKUP_SEARCH', true), true), \$mcp);")
+  // 0.9.16: the backup search a run uses, from api/config.local.php or Admin Core.
+  && str_contains($toolsEndpoint, "coreui_composer_config_switch(\$research['STU_DEEP_RESEARCH_BACKUP_SEARCH'], true), \$mcp);")
+  && !str_contains($toolsEndpoint, "ember_cfg('STU_DEEP_RESEARCH_BACKUP_SEARCH'")
   // 0.9.15: the MCP values a run uses: api/config.local.php first, then Admin Core > Betrieb > Deep Research.
   && str_contains($toolsEndpoint, "require_once __DIR__ . '/deep_research_settings.php';")
   && str_contains($toolsEndpoint, '$research = coreui_deep_research_effective($pdo);')
