@@ -121,7 +121,7 @@ jobs:
         run: COREAI_BROWSE_LIVE=1 python3 scripts/browse-worker-selftest.py
       - name: Browser task in Chromium (site permission, confirmed submit, nothing twice)
         run: COREAI_BROWSE_LIVE=1 python3 scripts/browse-task-selftest.py
-      - name: Browser acceptance in Chromium (wiki editor, account form, page dialogs, sign-in then write, timeout, injection, origin change, two jobs)
+      - name: Browser acceptance in Chromium (wiki editor, account form, page dialogs, sign-in then write, timeout, injection, origin change, two jobs, attached file, element under the card)
         run: COREAI_BROWSE_LIVE=1 python3 scripts/browse-acceptance-selftest.py
       - name: Browser upload in Chromium (only the attached files, confirmed, sent once)
         run: COREAI_BROWSE_LIVE=1 python3 scripts/browse-upload-selftest.py
