@@ -157,7 +157,11 @@ without asking DNS (`coreui_composer_host_surely_local`); a name the worker
 resolves itself is always named, so the line never names less than is sent.
 
 The browser takeover times belong to the browser tasks (Research and Do it in
-the browser), not to Deep Research runs, and are read from the file only:
+the browser), not to Deep Research runs, which never wait for the person.
+Since 0.9.17 the owner sets the two waiting times in Admin Core > Operations >
+Browser tasks (`api/browser_task_settings.php`, row `browser_task_settings`);
+the worker reads them at the start of every browser task
+(`browser_task_settings_for_job()`), a value in the file first. The settings:
 `STU_EMBER_BROWSE_TAKEOVER_TIMEOUT` (600, 10 to 900 seconds per pause),
 `STU_EMBER_BROWSE_TAKEOVER_TOTAL` (900, 10 to 1500 seconds per job),
 `STU_EMBER_BROWSE_TAKEOVER_FRAME_MS` (450, 250 to 2000) and

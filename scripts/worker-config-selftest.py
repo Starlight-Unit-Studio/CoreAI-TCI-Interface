@@ -730,7 +730,85 @@ finally:
     (browse.DbResearchIO, browse.worker_provider.bind_job, browse.deep_research.run_deep_research,
      browse.research_settings_saved) = real
 
-print("CoreAI worker configuration 0.9.16: both workers read every setting their modules use; Deep Research "
+# --- 6. The browser task settings saved in Admin Core reach every browser task (0.9.17) ------------
+
+# The card's settings are the worker's: the same keys as api/browser_task_settings.php, whole
+# numbers, read when set in api/config.local.php and without a built-in default, so a file value wins.
+bt_spec = (ROOT / "api" / "browser_task_settings.php").read_text(encoding="utf-8")
+bt_block = bt_spec[bt_spec.index("const COREUI_BROWSER_TASK_SETTINGS = ["):]
+bt_block = bt_block[:bt_block.index("\n];")]
+bt_types = dict(re.findall(r"'(STU_EMBER_BROWSE_[A-Z_]+)' => \['type' => '(\w+)'", bt_block))
+check(bt_types == browse.ADMIN_CORE_BROWSER_TASK_SETTINGS == {"STU_EMBER_BROWSE_TAKEOVER_TIMEOUT": "int",
+                                                              "STU_EMBER_BROWSE_TAKEOVER_TOTAL": "int"},
+      f"the worker takes the same browser task settings as the card stores ({bt_types})")
+check(set(browse.ADMIN_CORE_BROWSER_TASK_SETTINGS) <= set(browse.READ_WHEN_SET)
+      and not set(browse.ADMIN_CORE_BROWSER_TASK_SETTINGS) & set(browse.DEFAULTS),
+      "both waiting times are read from the file only when they are set there")
+check(f"'{browse.ADMIN_CORE_BROWSER_TASK_ROW}'" in bt_spec and browse.ADMIN_CORE_BROWSER_TASK_ROW != browse.ADMIN_CORE_RESEARCH_ROW,
+      "the worker reads the row the browser task card writes, not the Deep Research row")
+check(not set(browse.ADMIN_CORE_BROWSER_TASK_SETTINGS) & set(browse.ADMIN_CORE_RESEARCH_SETTINGS),
+      "a Deep Research run never takes the waiting times")
+
+TIMEOUT, TOTAL = "STU_EMBER_BROWSE_TAKEOVER_TIMEOUT", "STU_EMBER_BROWSE_TAKEOVER_TOTAL"
+bt_row = {"value": '{"values":{"STU_EMBER_BROWSE_TAKEOVER_TIMEOUT":120,"STU_EMBER_BROWSE_TAKEOVER_TOTAL":1200,'
+                   '"STU_DEEP_RESEARCH_MAX_MINUTES":9},"updated_at":"2026-12-18T10:00:00Z"}'}
+conn = Conn(bt_row)
+logged = []
+task_cfg = browse.browser_task_settings_for_job(conn, {TOTAL: "300", "STU_EMBER_MODEL": "qwen3:8b"}, logged.append)
+check(conn.queries == [("SELECT `value` FROM stu_app_settings WHERE `k`=%s LIMIT 1", ("browser_task_settings",))],
+      f"a browser task reads the card's row ({conn.queries})")
+check((browse.cfg_int(task_cfg, TIMEOUT, 600, 10, 900), browse.cfg_int(task_cfg, TOTAL, 900, 10, 1500)) == (120, 300)
+      and "STU_DEEP_RESEARCH_MAX_MINUTES" not in task_cfg and task_cfg["_ADMIN_CORE_KEYS"] == TIMEOUT,
+      f"a saved waiting time reaches the task, a file value wins, nothing else is taken ({task_cfg})")
+check(logged == ["  browser-aufgabe: aus Admin Core: " + TIMEOUT], f"a task logs the keys it took, never values ({logged})")
+logged = []
+check(browse.browser_task_settings_for_job(Conn(error=OSError("gone")), {TIMEOUT: "60"}, logged.append)
+      == {TIMEOUT: "60", "_ADMIN_CORE_KEYS": ""} and len(logged) == 1 and "OSError" in logged[0] and "gone" not in logged[0],
+      f"a task whose database read fails starts with the file's values and logs it once ({logged})")
+logged = []
+check(browse.browser_task_settings_for_job(Conn(error=sys.modules["pymysql"].err.ProgrammingError("1146")), {}, logged.append)
+      == {"_ADMIN_CORE_KEYS": ""} and logged == [], "a missing table counts as nothing saved")
+wrong = browse.admin_core_overlay({}, {TIMEOUT: "120", TOTAL: True}, browse.ADMIN_CORE_BROWSER_TASK_SETTINGS)
+check(wrong == {"_ADMIN_CORE_KEYS": ""}, f"a saved waiting time of the wrong type is never taken ({wrong})")
+huge = browse.admin_core_overlay({}, {TIMEOUT: 5000, TOTAL: 1}, browse.ADMIN_CORE_BROWSER_TASK_SETTINGS)
+check((browse.cfg_int(huge, TIMEOUT, 600, 10, 900), browse.cfg_int(huge, TOTAL, 900, 10, 1500)) == (900, 10),
+      "a saved waiting time out of bounds is held to the worker's bounds, like a file value")
+
+# Every browser task reads them anew: process_job() overlays before the task's configuration.
+seen = []
+
+
+def fake_run_browse(cfg, job, log, **kwargs):
+    seen.append((browse.cfg_int(cfg, TIMEOUT, 600, 10, 900), browse.cfg_int(cfg, TOTAL, 900, 10, 1500), cfg["STU_EMBER_MODEL"]))
+    raise RuntimeError("stop after run_browse")
+
+
+real = (browse.run_browse, browse.finish_job, browse.worker_provider.bind_job, browse.task_jobs.active,
+        browse.browse_original_user_message, browse.admin_core_saved, browse.browse_write.finish_job)
+finished = []
+browse.run_browse = fake_run_browse
+browse.finish_job = lambda conn, job_id, status, **kw: finished.append((job_id, status))
+browse.worker_provider.bind_job = lambda *a, **k: None
+browse.task_jobs.active = lambda *a, **k: True
+browse.browse_original_user_message = lambda conn, job: "bitte anmelden"
+browse.browse_write.finish_job = lambda conn, job_id: None
+try:
+    for n, (pause, total) in enumerate(((30, 400), (700, 1500)), 1):
+        browse.admin_core_saved = lambda conn, key, p=pause, t=total: (
+            {TIMEOUT: p, TOTAL: t} if key == "browser_task_settings" else {})
+        browse.process_job(Conn(None), {"STU_EMBER_MODEL": "qwen3:8b"},
+                           {"id": n, "goal": "anmelden", "channel": "global"}, lambda *_: None)
+        check(seen[-1] == (pause, total, "qwen3:8b") and finished[-1] == (n, "error"),
+              f"task {n}: the waiting times saved when it starts are its own, without a restart ({seen}, {finished})")
+    browse.admin_core_saved = lambda conn, key: {TIMEOUT: 30}
+    browse.process_job(Conn(None), {"STU_EMBER_MODEL": "qwen3:8b", TIMEOUT: "200"},
+                       {"id": 3, "goal": "anmelden", "channel": "global"}, lambda *_: None)
+    check(seen[-1][0] == 200, f"a waiting time set in api/config.local.php wins over Admin Core in a task ({seen[-1]})")
+finally:
+    (browse.run_browse, browse.finish_job, browse.worker_provider.bind_job, browse.task_jobs.active,
+     browse.browse_original_user_message, browse.admin_core_saved, browse.browse_write.finish_job) = real
+
+print("CoreAI worker configuration 0.9.17: both workers read every setting their modules use; Deep Research "
       "limits, search and browser settings, local role Cores, MCP discovery, takeover times and work environment "
-      "settings reach the code; the values saved in Admin Core reach every run, the file's values first; "
-      "both preflights check the role Cores by the worker's rules OK")
+      "settings reach the code; the values saved in Admin Core reach every run and every browser task, the file's "
+      "values first; both preflights check the role Cores by the worker's rules OK")

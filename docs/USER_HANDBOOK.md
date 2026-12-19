@@ -121,7 +121,9 @@ If live browser display is on, the browser shows as a card in the chat:
 
 #### When Mara needs you: sign-in, CAPTCHA, code
 
-Some pages need a person. Mara then stops, frees her Core for your other chats and shows you what is needed, in every chat. If the live view is off, the card appears for this anyway. A countdown on the card shows how long she waits: up to 10 minutes per pause and 15 minutes per research task, at most four pauses. If nobody answers, she continues without you.
+Some pages need a person. Mara then stops, frees her Core for your other chats and shows you what is needed, in every chat. If the live view is off, the card appears for this anyway. A countdown on the card shows how long she waits: by default up to 10 minutes per pause and 15 minutes per research task, at most four pauses. If nobody answers, she continues without you.
+
+**Owner:** set both waiting times under **Admin Core > Operations > Browser tasks** and choose **Save**: the waiting time per pause (10 to 900 seconds, default 600) and the waiting time per task over all its pauses (10 to 1500 seconds, default 900; no pause lasts longer than what is left of it). Every browser task that starts afterwards uses them; a running one keeps its own. A value set in `api/config.local.php` is shown locked and stays. **Restore defaults** removes the saved values. Deep Research never waits for a person, so these times do not apply to it.
 
 **Sign-in card.** When a page asks for a sign-in, or Mara opens the sign-in herself because the task needs an account, a card appears under the preview with the site's name and its own fields (for example e-mail and password).
 

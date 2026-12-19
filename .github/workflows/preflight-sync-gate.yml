@@ -129,6 +129,12 @@ jobs:
           php -l api/deep_research_settings.php
           php -l scripts/deep-research-settings-selftest.php
           php scripts/deep-research-settings-selftest.php
+      - name: Browser task settings in Admin Core (owner card, worker bounds, file first)
+        run: |
+          set -eu
+          php -l api/browser_task_settings.php
+          php -l scripts/browser-task-settings-selftest.php
+          php scripts/browser-task-settings-selftest.php
       - name: Browser write permission (endpoint, worker gate and both together)
         run: |
           set -eu
@@ -310,6 +316,7 @@ jobs:
       - run: node scripts/image-editor-ui-selftest.cjs
       - run: node scripts/admin-websearch-ui-selftest.cjs
       - run: node scripts/admin-deep-research-ui-selftest.cjs
+      - run: node scripts/admin-browser-task-ui-selftest.cjs
       - run: node scripts/failed-turn-history-ui-selftest.cjs
       - run: node scripts/ui-language-selftest.cjs
       - run: node scripts/ui-language-en-ui-selftest.cjs

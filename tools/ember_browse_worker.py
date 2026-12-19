@@ -680,15 +680,26 @@ ADMIN_CORE_RESEARCH_SETTINGS = {
 ADMIN_CORE_RESEARCH_ROW = "deep_research_settings"
 
 
-def research_settings_saved(conn):
-    """0.9.15: the values saved in Admin Core, as stored (a dict; {} when there is no row).
+# 0.9.17: the browser task settings the Inhaber can save in Admin Core > Betrieb > Browser-Aufgaben
+# (api/browser_task_settings.php): how long Mara waits for the person in one pause and in one task.
+# Both are in READ_WHEN_SET and not in DEFAULTS, so a value set in api/config.local.php wins. A
+# Deep Research run never pauses for the person, so they only reach browser tasks (process_job()).
+ADMIN_CORE_BROWSER_TASK_SETTINGS = {
+    "STU_EMBER_BROWSE_TAKEOVER_TIMEOUT": "int",
+    "STU_EMBER_BROWSE_TAKEOVER_TOTAL": "int",
+}
+ADMIN_CORE_BROWSER_TASK_ROW = "browser_task_settings"
+
+
+def admin_core_saved(conn, row_key):
+    """0.9.15: the values one Admin Core card saved, as stored (a dict; {} when there is no row).
 
     A missing table (an installation without stu_app_settings) counts as nothing saved; any other
-    database error is raised for the caller to report.
+    database error is raised for the caller to report. 0.9.17: for any card's row.
     """
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT `value` FROM stu_app_settings WHERE `k`=%s LIMIT 1", (ADMIN_CORE_RESEARCH_ROW,))
+            cur.execute("SELECT `value` FROM stu_app_settings WHERE `k`=%s LIMIT 1", (row_key,))
             row = cur.fetchone()
     except pymysql.err.ProgrammingError:
         return {}
@@ -701,17 +712,23 @@ def research_settings_saved(conn):
     return values if isinstance(values, dict) else {}
 
 
-def research_settings_overlay(cfg, saved):
-    """0.9.15: the configuration of one run (pure): api/config.local.php first, then Admin Core.
+def research_settings_saved(conn):
+    """0.9.15: the Deep Research values saved in Admin Core, as stored."""
+    return admin_core_saved(conn, ADMIN_CORE_RESEARCH_ROW)
+
+
+def admin_core_overlay(cfg, saved, settings):
+    """0.9.15: the configuration of one run or task (pure): api/config.local.php first, then Admin Core.
 
     Only a value of the card's own type is taken (a whole number, a switch, a name or address of at
     most 500 characters without control characters); budget_from(), cfg_int(), cfg_bool(),
     research_role_model() and the MCP adapter then check it like a value from the file.
-    "_ADMIN_CORE_KEYS" lists the settings taken from Admin Core, comma-separated.
+    "_ADMIN_CORE_KEYS" lists the settings taken from Admin Core, comma-separated. 0.9.17: for the
+    settings of any card (key => type).
     """
     out = dict(cfg)
     applied = []
-    for key, kind in ADMIN_CORE_RESEARCH_SETTINGS.items():
+    for key, kind in settings.items():
         if key in cfg or key not in (saved or {}):
             continue
         value = saved[key]
@@ -727,6 +744,11 @@ def research_settings_overlay(cfg, saved):
         applied.append(key)
     out["_ADMIN_CORE_KEYS"] = ",".join(applied)
     return out
+
+
+def research_settings_overlay(cfg, saved):
+    """0.9.15: the configuration of one Deep Research run (pure)."""
+    return admin_core_overlay(cfg, saved, ADMIN_CORE_RESEARCH_SETTINGS)
 
 
 def research_settings_from_db(cfg):
@@ -748,6 +770,20 @@ def research_settings_for_run(conn, cfg, log=print):
     out = research_settings_overlay(cfg, saved)
     if out["_ADMIN_CORE_KEYS"]:
         log(f"  research: aus Admin Core: {out['_ADMIN_CORE_KEYS']}")
+    return out
+
+
+def browser_task_settings_for_job(conn, cfg, log=print):
+    """0.9.17: the configuration a browser task starts with: the waiting times saved in Admin Core
+    read now, so no restart is needed; a value set in api/config.local.php wins."""
+    try:
+        saved = admin_core_saved(conn, ADMIN_CORE_BROWSER_TASK_ROW)
+    except Exception as exc:
+        log(f"  browser-aufgabe: Admin-Core-Einstellungen nicht lesbar ({type(exc).__name__}); es gilt nur config.local.php")
+        saved = {}
+    out = admin_core_overlay(cfg, saved, ADMIN_CORE_BROWSER_TASK_SETTINGS)
+    if out["_ADMIN_CORE_KEYS"]:
+        log(f"  browser-aufgabe: aus Admin Core: {out['_ADMIN_CORE_KEYS']}")
     return out
 
 
@@ -3793,6 +3829,7 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handof
         sess_on = False
     # Wie lange Mara auf die Person wartet (je Pause, je Auftrag; der Auftrag im Chat lebt 30 Minuten),
     # wie oft das Bild waehrend einer Uebernahme kommt und wie lange eine Pruefseite sich selbst loesen darf.
+    # 0.9.17: the two waiting times may also come from Admin Core (browser_task_settings_for_job()).
     takeover_timeout = cfg_int(cfg, "STU_EMBER_BROWSE_TAKEOVER_TIMEOUT", 600, 10, 900)
     takeover_total = cfg_int(cfg, "STU_EMBER_BROWSE_TAKEOVER_TOTAL", 900, 10, 1500)
     takeover_frame_ms = cfg_int(cfg, "STU_EMBER_BROWSE_TAKEOVER_FRAME_MS", 450, 250, 2000)
@@ -4822,6 +4859,8 @@ def process_job(conn, cfg, job, log):
         log(f"[job {job['id']}] FEHLER: {error}")
         finish_job(conn, job["id"], "error", error=error)
         return
+    # 0.9.17: the waiting times for the person saved in Admin Core, read when this task starts.
+    cfg = browser_task_settings_for_job(conn, cfg, log)
     # Derselbe Core (und dasselbe Kontextfenster) wie im Chat des Nutzers: so bleibt genau
     # ein Core im Speicher und Ollama laedt nichts neu.
     job_cfg = config_for_job(cfg, job)
