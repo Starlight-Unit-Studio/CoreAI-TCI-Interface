@@ -24,6 +24,7 @@ require_once __DIR__ . '/core_generator_license.php';
 require_once __DIR__ . '/mailer.php';
 require_once __DIR__ . '/web_search_providers.php';
 require_once __DIR__ . '/deep_research_settings.php';
+require_once __DIR__ . '/browser_task_settings.php';
 require_once __DIR__ . '/uninstall_store.php';
 require_once __DIR__ . '/update_store.php';
 require_once __DIR__ . '/files_store.php';
@@ -258,6 +259,14 @@ if ($method === 'GET') {
     $csrf = stu_csrf_token();
     if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
     stu_json(['ok' => true, 'deep_research' => coreui_deep_research_admin_state($pdo, coreui_deep_research_installed()), 'csrf_token' => $csrf]);
+  }
+
+  // 0.9.17: how long Mara waits for the person in a browser task, Inhaber only.
+  if ($action === 'browser_task_settings') {
+    if ($actorLevel !== 0) stu_json(['ok' => false, 'error' => 'owner_only'], 403);
+    $csrf = stu_csrf_token();
+    if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+    stu_json(['ok' => true, 'browser_tasks' => coreui_browser_task_admin_state($pdo), 'csrf_token' => $csrf]);
   }
 
   // 0.5.94: voice test results (P20.0), Inhaber only. The runs come from
@@ -1001,6 +1010,32 @@ if ($action === 'websearch_save' || $action === 'websearch_key_delete' || $actio
   } catch (Throwable $e) {
     if (function_exists('stu__log_error')) stu__log_error(['type' => 'websearch_admin_failed', 'action' => $action, 'message' => $e->getMessage()]);
     stu_json(['ok' => false, 'error' => 'websearch_failed'], 500);
+  }
+}
+
+// 0.9.17: the browser task settings, Inhaber only. A setting in api/config.local.php is never stored;
+// the audit names the settings that changed, never their values.
+if ($action === 'browser_task_save' || $action === 'browser_task_reset') {
+  if ($actorLevel !== 0) stu_json(['ok' => false, 'error' => 'owner_only'], 403);
+  $csrf = stu_csrf_token();
+  $errors = [];
+  if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+  try {
+    if ($action === 'browser_task_reset') {
+      $changed = array_keys(coreui_browser_task_saved($pdo)['values']);
+      coreui_browser_task_put($pdo, null);
+      coreui_admin_audit($pdo, (int)$actorId, 'browser_task_reset', 'app_settings', COREUI_BROWSER_TASK_ROW, ['changed' => $changed]);
+      stu_json(['ok' => true, 'browser_tasks' => coreui_browser_task_admin_state($pdo), 'csrf_token' => $csrf]);
+    }
+    $in = is_array($body['values'] ?? null) ? $body['values'] : [];
+    $changed = coreui_browser_task_admin_save($pdo, $in, $errors);
+    coreui_admin_audit($pdo, (int)$actorId, 'browser_task_save', 'app_settings', COREUI_BROWSER_TASK_ROW, ['changed' => $changed]);
+    stu_json(['ok' => true, 'browser_tasks' => coreui_browser_task_admin_state($pdo), 'csrf_token' => $csrf]);
+  } catch (InvalidArgumentException $e) {
+    stu_json(['ok' => false, 'error' => $e->getMessage(), 'fields' => (object)$errors, 'csrf_token' => $csrf], 400);
+  } catch (Throwable $e) {
+    if (function_exists('stu__log_error')) stu__log_error(['type' => 'browser_task_admin_failed', 'action' => $action, 'message' => $e->getMessage()]);
+    stu_json(['ok' => false, 'error' => 'browser_task_failed', 'csrf_token' => $csrf], 500);
   }
 }
 

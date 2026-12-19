@@ -331,7 +331,9 @@ const PARTS = {
   'Testmail an': ['Testmail an lea@example.com gesendet. Bitte Posteingang und Spam-Ordner prüfen.'],
   // js/coreui-admin-deep-research.js
   'Eigene Werte gespeichert am': ['Eigene Werte gespeichert am ' + WHEN + '.', 'Eigene Werte gespeichert am ' + WHEN + '. Werte aus api/config.local.php sind gesperrt.'],
-  '(übergangen)': ['qwen3-coder:480b-cloud (übergangen)']
+  '(übergangen)': ['qwen3-coder:480b-cloud (übergangen)'],
+  // 0.9.17: js/coreui-admin-browser-tasks.js, when the card cannot load.
+  'Browser-Aufgaben:': ['Browser-Aufgaben: Fehler: HTTP 500', 'Browser-Aufgaben: Die Sitzung ist abgelaufen. Bitte die Seite neu laden.']
 };
 // German texts the page never shows, with the reason.
 const ID_PART = 'js/coreui-admin-websearch.js: the end of an element id (websearchTavilyForm, websearchOllamaStatus)';
@@ -347,7 +349,7 @@ const SAME = new Set(['ADMIN', 'Browser', 'Python', 'Limits', 'Plan', 'PLAN', 'E
   // 0.9.12: the lore sources and chunks in js/admin.js (its check had read them as a comment before).
   'CHUNKS', '// CHUNK']);
 const FILES = ['js/admin.js', 'js/coreui-admin-legal.js', 'js/coreui-uninstall-admin.js', 'js/coreui-image-ab.js', 'js/coreui-image-samples.js', 'js/coreui-voice-samples.js',
-  'js/coreui-admin-websearch.js', 'js/coreui-admin-mail.js', 'js/coreui-admin-deep-research.js'];
+  'js/coreui-admin-websearch.js', 'js/coreui-admin-mail.js', 'js/coreui-admin-deep-research.js', 'js/coreui-admin-browser-tasks.js'];
 const usedParts = new Set();
 const usedNotShown = new Set();
 let checked = 0;

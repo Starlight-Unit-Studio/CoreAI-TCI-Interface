@@ -1,3 +1,27 @@
+COREAI: TCI INTERFACE // BROWSER TASK WAITING TIMES IN ADMIN CORE // 18.12.2026
+Source version: 0.9.17; base main 0.9.16 / PR #491. The operator chose "build the card" after 0.9.16: the two waiting times of a browser task get their own small owner card under Admin Core > Betrieb > Browser-Aufgaben, with the same rules as the Deep Research card.
+
+Server: the new api/browser_task_settings.php holds COREUI_BROWSER_TASK_SETTINGS with two int keys, STU_EMBER_BROWSE_TAKEOVER_TIMEOUT 600 10..900 (seconds per pause) and STU_EMBER_BROWSE_TAKEOVER_TOTAL 900 10..1500 (seconds per task over all pauses), and the row browser_task_settings in stu_app_settings ({"values":{...},"updated_at":"..."}, only non-defaults, reset deletes the row, no migration). A defined constant from api/config.local.php wins, is shown locked (read like the worker's cfg_int()) and never stored. No cross-check between the two values: run_browse() caps every pause at min(per pause, what is left of the total), so a pause longer than the total is harmless. api/admin.php: GET browser_task_settings before the CSRF check, POST browser_task_save/browser_task_reset after it (placed before the Deep Research POST block), both owner only, audit with the changed keys only, response key browser_tasks, error codes browser_task_invalid (with field errors) and browser_task_failed.
+
+Worker: tools/ember_browse_worker.py gets ADMIN_CORE_BROWSER_TASK_SETTINGS and ADMIN_CORE_BROWSER_TASK_ROW. The 0.9.15 reader and overlay are generalized to admin_core_saved(conn, row_key) and admin_core_overlay(cfg, saved, settings); research_settings_saved() and research_settings_overlay() keep their names and behaviour. The new browser_task_settings_for_job(conn, cfg, log) is called at the start of process_job(), before config_for_job(), so every browser task (Research and Do it in the browser) reads the saved values when it starts. Both keys were already in READ_WHEN_SET and not in DEFAULTS. Deep Research runs never pause for the person and never take these keys.
+
+UI: admin/index.html adds the card #browserTaskCard after #deepResearchCard with the two number fields, SPEICHERN and STANDARD WIEDERHERSTELLEN; the form reuses the deep-research-form styles. The new js/coreui-admin-browser-tasks.js (int fields only) loads on the Betrieb view and stays hidden when the answer has no browser_tasks state, so the Deep Research test's generic stand-in is not affected. js/coreui-ui-lang-en.js has the English texts and a pattern for the load error line "Browser-Aufgaben: ...".
+
+Stays config only: STU_EMBER_BROWSE_TAKEOVER_FRAME_MS and STU_EMBER_BROWSE_CHECK_WAIT_MS (operator decision with the recommendation).
+
+Preflights: line 2 of both names 0.9.17; both list the new files, run scripts/browser-task-settings-selftest.php (compose exec php / runuser www-data) and scripts/admin-browser-task-ui-selftest.cjs (Playwright for Node; skipped with a warning in Compose, an ok line in native, as for the other UI tests); the worker settings line names the browser task waiting times. CI runs both new tests; scripts/preflight-sync-selftest.py requires them in REQUIRED_TESTS and CI_SETTINGS_TESTS.
+
+Tests: scripts/browser-task-settings-selftest.php, scripts/admin-browser-task-ui-selftest.cjs (new), scripts/worker-config-selftest.py (section 6: keys, row, overlay, failed read, missing table, wrong types, bounds, process_job reading anew per task with run_browse stubbed, file first), scripts/ui-language-admin-selftest.cjs (the new script in FILES, its load error line in PARTS).
+
+Docs: README, docs/DEEP_RESEARCH_HYBRID_ARCHITECTURE.md, docs/CAPABILITIES.md, docs/USER_HANDBOOK.md, config/mara/MARA_SYSTEM_HANDBOOK.md.
+
+Open: #459 still waits for a real Studio signing key (operator decision).
+
+Tests actually run here are recorded in the PR. Not run here: both preflights on the real target system, the card against a real MariaDB and the worker reading the row from a real database.
+
+No migration, installer, updater or Modelfile change.
+
+
 COREAI: TCI INTERFACE // SEARCH AND BROWSER SETTINGS OF DEEP RESEARCH IN ADMIN CORE // 18.12.2026
 Source version: 0.9.16; base main 0.9.15 / PR #490 at 2fb859e7. The operator chose "remaining Deep Research values" after 0.9.15: the Deep Research settings that were still config only move into the owner card under Admin Core > Betrieb > Deep Research, with the same rules as 0.9.15.
 

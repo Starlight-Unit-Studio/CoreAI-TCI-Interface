@@ -4202,6 +4202,21 @@
       'Reset all values saved here to the defaults? Values from api/config.local.php stay.',
     'Wird zurückgesetzt …': 'Resetting …',
     'Auf den Standard zurückgesetzt.': 'Reset to the defaults.',
+    // 0.9.17: Admin Core > Betrieb > Browser-Aufgaben (js/coreui-admin-browser-tasks.js).
+    'Browser-Aufgaben': 'Browser tasks',
+    'Wie lange Mara auf die Person wartet, wenn eine Seite bei Recherche oder Im Browser erledigen eine Anmeldung, einen Bestätigungscode oder eine Prüfung verlangt. Deep Research wartet nie auf die Person. Jeder Auftrag, der danach startet, nutzt die gespeicherten Werte; ein laufender behält seine. Steht ein Wert in api/config.local.php, gilt dieser und ist hier gesperrt. Einstellen kann das nur der Inhaber.':
+      'How long Mara waits for the person when a page asks for a sign-in, a confirmation code or a check during Research or Do it in the browser. Deep Research never waits for the person. Every task that starts afterwards uses the saved values; a task in progress keeps its own. A value set in api/config.local.php applies and is locked here. Only the owner can change these settings.',
+    'Browser-Aufgaben werden geprüft …': 'Checking browser tasks …',
+    'WARTEZEIT PRO PAUSE (SEKUNDEN)': 'WAITING TIME PER PAUSE (SECONDS)',
+    'Antwortet die Person in einer Pause so lange nicht, macht Mara ohne sie weiter. 10 bis 900, Standard 600.':
+      'If the person does not answer within this time in a pause, Mara carries on without them. 10 to 900, default 600.',
+    'WARTEZEIT PRO AUFTRAG (SEKUNDEN)': 'WAITING TIME PER TASK (SECONDS)',
+    'So lange wartet Mara in einem Auftrag insgesamt, über alle Pausen; danach wartet sie in diesem Auftrag nicht noch einmal. Keine Pause dauert länger als der Rest dieser Zeit. 10 bis 1500, Standard 900.':
+      'How long Mara waits in one task in total, over all its pauses; after that she does not wait again in this task. No pause lasts longer than what is left of this time. 10 to 1500, default 900.',
+    'Nur der Inhaber kann die Browser-Aufgaben einstellen.': 'Only the owner can change the browser task settings.',
+    'Gespeichert. Jeder Auftrag, der jetzt startet, nutzt diese Werte.': 'Saved. Every task that starts now uses these values.',
+    'Beide Wartezeiten auf den Standard zurücksetzen? Werte aus api/config.local.php bleiben.':
+      'Reset both waiting times to the defaults? Values from api/config.local.php stay.',
     'Pay-as-you-go ist in diesem Tavily-Konto eingeschaltet.': 'Pay-as-you-go is switched on in this Tavily account.',
     'CoreAI nutzt den Schlüssel nicht, bis es dort ausgeschaltet ist (dann VERBINDUNG PRÜFEN) oder ein anderer Schlüssel gespeichert ist.':
       'CoreAI does not use the key until it is switched off there (then CHECK CONNECTION) or another key is saved.',
@@ -5353,6 +5368,8 @@
     [/^Gespeichert am (\d\d\.\d\d\.\d{4}, \d\d:\d\d) Uhr\.$/, 'Saved on $1.'],
     // 0.9.15: the Deep Research card: when the owner saved, and a role Core Ollama does not list or the worker ignores.
     [/^Eigene Werte gespeichert am (\d\d\.\d\d\.\d{4}, \d\d:\d\d) Uhr\.$/, 'Own values saved on $1.'],
+    // 0.9.17: the Browser-Aufgaben card when it cannot load.
+    [/^Browser-Aufgaben: ([\s\S]*)$/, function (m, t) { return 'Browser tasks: ' + t(m[1]); }],
     [/^([A-Za-z0-9][A-Za-z0-9._:\/-]*) \((nicht installiert|übergangen)\)$/, function (m) {
       return m[1] + (m[2] === 'übergangen' ? ' (ignored)' : ' (not installed)');
     }],

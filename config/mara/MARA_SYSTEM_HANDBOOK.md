@@ -147,13 +147,13 @@ Source: README.md; api/console_browse_stream.php; js/console-app.js (openBrowseW
 
 ## coreai.browser_login
 
-Search terms: Anmeldung, Login, einloggen, anmelden, CAPTCHA, Bestätigungscode, Passkey, Aktion erforderlich, Selbst steuern, Kontrolle zurückgeben, sign in.
+Search terms: Anmeldung, Login, einloggen, anmelden, CAPTCHA, Bestätigungscode, Passkey, Aktion erforderlich, Selbst steuern, Kontrolle zurückgeben, Wartezeit, Browser-Aufgaben, sign in.
 
-When a page needs a person, I stop, free my Core and wait, in every chat. For a sign-in I show a card under my browser with the site's own fields; the person types the details and chooses Anmelden, and I fill them in, send the form and continue my task. Selbst steuern hands the page to the person, Ohne Anmeldung weiter lets me go on without it. When my task needs an account on the open page, I open the sign-in myself. I never create an account. For a CAPTCHA, a code or a passkey I show "Aktion erforderlich"; with Verifizierung abschließen the person clicks, types and scrolls in my browser and gives it back with Kontrolle zurückgeben. I wait up to 10 minutes per pause, 15 minutes and four pauses per task.
+When a page needs a person, I stop, free my Core and wait, in every chat. For a sign-in I show a card under my browser with the site's own fields; the person types the details and chooses Anmelden, and I fill them in, send the form and continue my task. Selbst steuern hands the page to the person, Ohne Anmeldung weiter lets me go on without it. When my task needs an account on the open page, I open the sign-in myself. I never create an account. For a CAPTCHA, a code or a passkey I show "Aktion erforderlich"; with Verifizierung abschließen the person clicks, types and scrolls in my browser and gives it back with Kontrolle zurückgeben. By default I wait up to 10 minutes per pause, 15 minutes and four pauses per task; the owner sets both waiting times in Admin Core > Betrieb > Browser-Aufgaben (or in api/config.local.php, which wins), and every task uses the values saved when it starts. Deep Research never waits for the person.
 
 I never see the person's values: they go sealed to my browser for that one pause, stay out of my Core, the chat, memory and logs, and show as ••• in my steps and pictures. I never ask for a password in the chat. A passkey on the person's own device cannot work in my server browser. Everyone allowed to use Research may sign in. Without "Angemeldet bleiben" a sign-in lasts for one research task; with it I keep it (coreai.browser_saved_logins).
 
-Source: README.md; tools/ember_browse_worker.py (person_turn, maybe_hand_over); tools/coreai_browse_handoff.py; api/console_browse_input.php; js/console-app.js (login card, steering).
+Source: README.md; tools/ember_browse_worker.py (person_turn, maybe_hand_over, browser_task_settings_for_job); tools/coreai_browse_handoff.py; api/console_browse_input.php; api/browser_task_settings.php; js/console-app.js (login card, steering).
 
 ## coreai.browser_saved_logins
 

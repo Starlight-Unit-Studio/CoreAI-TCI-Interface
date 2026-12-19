@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.16: the owner also sets the search and browser settings of Deep Research in Admin Core; both preflights test them with the card and its server rules.
+# CoreAI: TCI Interface 0.9.17: the owner sets how long Mara waits for the person in a browser task in Admin Core; both preflights test the card and its server rules.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -735,6 +735,10 @@ UI_FILES=(
   js/coreui-admin-deep-research.js
   scripts/deep-research-settings-selftest.php
   scripts/admin-deep-research-ui-selftest.cjs
+  api/browser_task_settings.php
+  js/coreui-admin-browser-tasks.js
+  scripts/browser-task-settings-selftest.php
+  scripts/admin-browser-task-ui-selftest.cjs
   scripts/failed-turn-history-ui-selftest.cjs
   tools/ember_browse_worker.py
   tools/coreai_worker_provider.py
@@ -1094,7 +1098,7 @@ fi
 # 0.9.13: both workers read every setting their modules use from config.local.php (offline).
 worker_config_test=''
 if worker_config_test="$(python3 "$PROJECT_ROOT/scripts/worker-config-selftest.py" 2>&1)"; then
-  ok 'Worker settings: Deep Research limits, search and browser settings, local role Cores, MCP discovery, takeover times and work environments read from the configuration; Deep Research values saved in Admin Core apply per run.'
+  ok 'Worker settings: Deep Research limits, search and browser settings, local role Cores, MCP discovery, takeover times and work environments read from the configuration; Deep Research values saved in Admin Core apply per run, browser task waiting times per task.'
 else
   fail "Worker configuration self-test: $(printf '%s\n' "$worker_config_test" | tail -n 3)"
 fi
@@ -2694,6 +2698,15 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     fail "Deep Research settings self-test: $(printf '%s\n' "$deep_research_settings_test" | tail -n 3)"
   fi
 
+  # 0.9.17: Admin Core > Betrieb > Browser-Aufgaben: the waiting times for the person per pause and per task
+  # with the worker's bounds, api/config.local.php first and never stored, Inhaber only behind CSRF, audit without values.
+  browser_task_settings_test=''
+  if browser_task_settings_test="$(compose exec -T php php scripts/browser-task-settings-selftest.php 2>&1)"; then
+    ok "Browser task settings: the worker's waiting times and bounds, api/config.local.php first and the owner-only card verified."
+  else
+    fail "Browser task settings self-test: $(printf '%s\n' "$browser_task_settings_test" | tail -n 3)"
+  fi
+
   weather_test=''
   if weather_test="$(compose exec -T php php scripts/weather-live-selftest.php 2>&1)"; then
     ok '0.6.22: live weather within web search (WDR for NRW, live data for any location, no stale results) verified.'
@@ -3093,6 +3106,16 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
       fi
     else
       warn 'Deep Research settings: UI test skipped (Playwright for Node.js is not installed).'
+    fi
+    # 0.9.17: Admin Core > Betrieb > Browser-Aufgaben; needs Playwright for Node.
+    if node -e "require('playwright')" >/dev/null 2>&1; then
+      if node "$PROJECT_ROOT/scripts/admin-browser-task-ui-selftest.cjs" >/dev/null 2>&1; then
+        ok 'Browser task settings: owner card (locked file values, bounds, field errors, restore, English, phone) verified in browser.'
+      else
+        fail 'Browser task settings: UI test failed.'
+      fi
+    else
+      warn 'Browser task settings: UI test skipped (Playwright for Node.js is not installed).'
     fi
     # 0.8.80: a failed run without a saved answer stays visible after a reload; needs Playwright for Node.
     if node -e "require('playwright')" >/dev/null 2>&1; then
