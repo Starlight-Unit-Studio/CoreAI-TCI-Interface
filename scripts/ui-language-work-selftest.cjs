@@ -159,8 +159,8 @@ const browserFn = store.slice(store.indexOf('function coreui_work_browser_step('
 const browserTitles = [...browserFn.matchAll(/(?:\) =>|\$title = )\s*'([^']+)'/g)].map(m => m[1]);
 assert.ok(browserTitles.length >= 6, 'browser step titles read');
 browserTitles.forEach(title => titles.add(title));
-assert.match(read('js/console-app.js'), /title:'Browserrecherche fehlgeschlagen',\s*meta:\{public_note:'Die Browserrecherche ist fehlgeschlagen\.',source:'browser'\}/,
-  'the browser failure in the page is a note of the browser, not Mara\'s own words');
+assert.match(read('js/console-app.js'), /title:'Browserrecherche fehlgeschlagen',\s*meta:\{public_note:'Die Browserrecherche ist fehlgeschlagen\. Der Browser-Worker hat den Auftrag mit einem Fehler beendet; die genaue Ursache steht in seinem Log\.',source:'browser',job_id:jobId\}/,
+  'the browser failure in the page is a note of the browser with its job number, not Mara\'s own words');
 titles.add('Browserrecherche fehlgeschlagen');
 
 // The titles js/coreui-work-events.js itself knows (notes, display titles, folded steps).
@@ -261,6 +261,7 @@ for (const reason of reasons) {
 literals(resultFn).filter(text => text.length > 40 && /^[A-ZÄÖÜ]/.test(text) && !text.startsWith('Dateiänderung')).forEach(text => english(text, 'result note'));
 browserTitles.forEach(title => english(title + '.', 'browser note'));
 english('Die Browserrecherche ist fehlgeschlagen.', 'browser note');
+english('Die Browserrecherche ist fehlgeschlagen. Der Browser-Worker hat den Auftrag mit einem Fehler beendet; die genaue Ursache steht in seinem Log.', 'browser note');
 
 // --- Labels, counters, the live line, folded steps, the web list ------------------------------
 Object.keys(DETAIL_LABELS).forEach(key => { if (!['Core', 'Job', 'HTTP'].includes(DETAIL_LABELS[key])) english(DETAIL_LABELS[key], 'detail ' + key); });

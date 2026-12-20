@@ -61,6 +61,9 @@ def notify(kind, job_id):
 
 def active(conn, kind, job_id):
     """Only a bound task's owned run can stop it; legacy jobs keep their contract."""
+    # SHA2() answers in the connection collation, the stored digest is
+    # CHAR(64) ascii_bin. MariaDB refuses '=' between the two (error 1267),
+    # so the digest is converted to the column's own charset first.
     with conn.cursor() as cur:
         cur.execute("SELECT r.status,r.cancel_requested_at,m.id AS source_id "
                     "FROM stu_console_task_jobs b "
@@ -68,7 +71,7 @@ def active(conn, kind, job_id):
                     "AND r.user_id=b.user_id AND r.session_id=b.session_id "
                     "LEFT JOIN stu_chat_messages m ON m.id=r.turn_id AND m.user_id=r.user_id "
                     "AND m.session_id=r.session_id AND m.channel='console' AND m.deleted_at IS NULL "
-                    "AND SHA2(m.message,256)=b.source_sha256 "
+                    "AND CONVERT(SHA2(m.message,256) USING ascii) COLLATE ascii_bin=b.source_sha256 "
                     "WHERE b.job_kind=%s AND b.job_id=%s", (kind, job_id))
         row = cur.fetchone()
     if row is not None:

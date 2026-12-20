@@ -41,6 +41,7 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     "scripts/mail-settings-selftest.php",
     "scripts/task-jobs-selftest.php",
     "scripts/task-jobs-worker-selftest.py",
+    "scripts/task-jobs-mariadb-selftest.py",
     "scripts/task-goals-selftest.php",
     "scripts/context-capabilities-selftest.php",
     "scripts/core-context-memory-selftest.php",
@@ -219,6 +220,11 @@ def verify_ci(root: Path) -> list[str]:
     for line in CI_SETTINGS_TESTS:
         if not re.search(r"(?m)^\s+(?:- run: )?" + re.escape(line) + r"\s*$", ci):
             failures.append(f"CI: Admin Core settings regression is not executed: {line}")
+    # 0.9.19: the Python workers' SQL runs against the job's real MariaDB, not only against SQLite stand-ins.
+    database_job = re.search(r"(?ms)^  core-context-database:\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", ci)
+    if not database_job or "image: mariadb:" not in database_job.group(1) or not re.search(
+            r"(?m)^\s+python3 scripts/task-jobs-mariadb-selftest\.py\s*$", database_job.group(1)):
+        failures.append("CI: browser worker SQL regression does not run against the real MariaDB")
     return failures
 
 
@@ -481,14 +487,29 @@ def verify(root: Path, *, check_ci: bool = False) -> list[str]:
     for rel, mode in (("scripts/preflight.sh", "compose"), ("scripts/preflight-native.sh", "native")):
         body = (root / rel).read_text(encoding="utf-8")
         if crash_test not in body or body.count(crash_helper) < 2 or (
-                f'scripts/task-journal-crash-preflight.sh" {mode} 2>&1)"; then' not in body):
+                f'scripts/task-journal-crash-preflight.sh" {mode} ${{task_journal_worker:+"$task_journal_worker"}} 2>&1)"; then'
+                not in body):
             failures.append(f"{rel}: task journal crash test not registered AND executed in {mode} mode")
+        # 0.9.19: with the browser worker installed, its own Python SQL runs in the same throwaway database.
+        if "task_journal_worker='worker'" not in body or "*'Browser worker SQL verified in the throwaway database.'*" not in body:
+            failures.append(f"{rel}: browser worker SQL test not requested from the crash helper in {mode} mode")
     helper = (root / crash_helper).read_text(encoding="utf-8") if (root / crash_helper).is_file() else ""
     for token in ('DB_NAME="coreai_crash_${SUFFIX}_selftest"', "trap cleanup EXIT", "DROP DATABASE IF EXISTS",
                   "DROP USER IF EXISTS", "COREUI_SELFTEST_DB_PASS_STDIN=1", "database/migrations/*.sql",
-                  "*'isolated database)'*", "coreai_crash_[0-9a-f]{12}_selftest$"):
+                  "*'isolated database)'*", "coreai_crash_[0-9a-f]{12}_selftest$",
+                  "WORKER_TEST='scripts/task-jobs-mariadb-selftest.py'", "compose exec -T browse env COREUI_SELFTEST_DB=1",
+                  '"$PROJECT_ROOT/var/venv/bin/python" "$PROJECT_ROOT/$WORKER_TEST"',
+                  "printf '%s\\n' \"$DB_PASS\" | run_worker_test", "*'CoreAI worker SQL: '*'(isolated database)'*",
+                  "printf 'Browser worker SQL verified in the throwaway database.\\n'"):
         if token not in helper:
             failures.append(f"{crash_helper}: throwaway database contract missing: {token}")
+    worker_sql = "scripts/task-jobs-mariadb-selftest.py"
+    sql_test = (root / worker_sql).read_text(encoding="utf-8") if (root / worker_sql).is_file() else ""
+    for token in ('name.lower() != str(cfg.get("STU_DB_NAME", "")).lower()', r'[a-zA-Z0-9_]{1,55}_selftest',
+                  'os.environ.get("COREUI_DB_NAME") == "coreai_context_test"', "conn.rollback()", "worker.db_connect(cfg)",
+                  "CONVERT(SHA2(m.message,256) USING ascii) COLLATE ascii_bin=b.source_sha256"):
+        if token not in sql_test:
+            failures.append(f"{worker_sql}: isolated database contract missing: {token}")
     if "COREUI_DB_NAME" in helper or "STU_DB_NAME" in helper or "MARIADB_DATABASE" in helper:
         failures.append(f"{crash_helper}: must never address the CoreAI database")
     crash = (root / crash_test).read_text(encoding="utf-8") if (root / crash_test).is_file() else ""
