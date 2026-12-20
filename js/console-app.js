@@ -5366,8 +5366,9 @@
         if (payload && payload.status === 'error') {
           finishB('ABGESCHLOSSEN');
           if (Number(state.pendingBySession[sessionId]) !== turnId) return;
+          // 0.9.19: the job number goes along, so the person finds the cause in the browser worker's log.
           var failure = {kind:'commentary',state:'error',title:'Browserrecherche fehlgeschlagen',
-            meta:{public_note:'Die Browserrecherche ist fehlgeschlagen.',source:'browser'}};
+            meta:{public_note:'Die Browserrecherche ist fehlgeschlagen. Der Browser-Worker hat den Auftrag mit einem Fehler beendet; die genaue Ursache steht in seinem Log.',source:'browser',job_id:jobId}};
           rememberLiveWorkEvent(sessionId, turnId, runKey, failure);
           var events = liveWorkForReply(sessionId, turnId, runKey);
           delete state.pendingBySession[sessionId];

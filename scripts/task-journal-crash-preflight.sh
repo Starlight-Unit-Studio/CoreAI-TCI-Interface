@@ -1,18 +1,23 @@
 #!/usr/bin/env bash
 # CoreAI: TCI Interface 0.8.50 (#374): the task journal crash test against the real MariaDB of this host.
-#   bash scripts/task-journal-crash-preflight.sh compose|native
+#   bash scripts/task-journal-crash-preflight.sh compose|native [worker]
 # Both preflights call this. It creates a throwaway database coreai_crash_<hex>_selftest with its own
 # user, applies every migration of this release to it, runs scripts/task-journal-crash-selftest.php
 # (real worker processes are killed in the middle of a task) and always drops the database and the
 # user again. The CoreAI database, its user and its data are never touched. The root password is used
 # only inside the database container, as scripts/migrate.sh does (Compose), or not at all (native,
 # MariaDB root over the local socket); the test password travels on stdin, never in a command line.
+# 0.9.19: with "worker" (the browser worker is installed), scripts/task-jobs-mariadb-selftest.py also runs
+# in the same throwaway database with the browser worker's own Python runtime: every fixed SQL statement
+# of the Python workers and the task binding of browser and Deep Research jobs, on this MariaDB.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
 PROJECT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 MODE="${1:-}"
+WORKER="${2:-}"
 CRASH_TEST='scripts/task-journal-crash-selftest.php'
+WORKER_TEST='scripts/task-jobs-mariadb-selftest.py'
 COMPOSE_PROJECT='ember-coreui'
 
 say() {
@@ -43,6 +48,11 @@ case "$MODE" in
         COREUI_SELFTEST_DB_USER="$DB_USER" COREUI_SELFTEST_DB_PASS_STDIN=1 \
         php -d display_errors=stderr "$CRASH_TEST"
     }
+    run_worker_test() {
+      compose exec -T browse env COREUI_SELFTEST_DB=1 COREUI_SELFTEST_DB_NAME="$DB_NAME" \
+        COREUI_SELFTEST_DB_USER="$DB_USER" COREUI_SELFTEST_DB_PASS_STDIN=1 \
+        python3 "/var/www/coreui/$WORKER_TEST"
+    }
     ;;
   native)
     root_sql() {
@@ -53,12 +63,21 @@ case "$MODE" in
         COREUI_SELFTEST_DB_USER="$DB_USER" COREUI_SELFTEST_DB_PASS_STDIN=1 \
         php -d display_errors=stderr "$PROJECT_ROOT/$CRASH_TEST"
     }
+    run_worker_test() {
+      runuser -u www-data -- env COREUI_SELFTEST_DB=1 COREUI_SELFTEST_DB_NAME="$DB_NAME" \
+        COREUI_SELFTEST_DB_USER="$DB_USER" COREUI_SELFTEST_DB_PASS_STDIN=1 \
+        "$PROJECT_ROOT/var/venv/bin/python" "$PROJECT_ROOT/$WORKER_TEST"
+    }
     ;;
   *)
-    say 'Usage: bash scripts/task-journal-crash-preflight.sh compose|native'
+    say 'Usage: bash scripts/task-journal-crash-preflight.sh compose|native [worker]'
     exit 2
     ;;
 esac
+if [[ -n "$WORKER" && "$WORKER" != 'worker' ]]; then
+  say 'Usage: bash scripts/task-journal-crash-preflight.sh compose|native [worker]'
+  exit 2
+fi
 
 random_hex() {
   od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'
@@ -135,11 +154,29 @@ if [[ "$test_output" != *'isolated database)'* ]]; then
   exit 1
 fi
 
+if [[ "$WORKER" == 'worker' ]]; then
+  worker_output=''
+  worker_status=0
+  worker_output="$(printf '%s\n' "$DB_PASS" | run_worker_test 2>&1)" || worker_status=$?
+  if (( worker_status != 0 )); then
+    say "The browser worker SQL test failed (exit $worker_status):"
+    printf '%s\n' "$worker_output" | tail -n 12 >&2
+    exit 1
+  fi
+  if [[ "$worker_output" != *'CoreAI worker SQL: '*'(isolated database)'* ]]; then
+    say 'The browser worker SQL test did not run against the isolated database.'
+    exit 1
+  fi
+fi
+
 cleanup
 left="$(printf "SELECT (SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='%s') + (SELECT COUNT(*) FROM mysql.user WHERE User='%s');\n" \
   "$DB_NAME" "$DB_USER" | root_sql 2>/dev/null | tr -d '[:space:]')"
 if [[ "$left" != '0' ]]; then
   say "The throwaway test database or its user could not be removed: $DB_NAME"
   exit 1
+fi
+if [[ "$WORKER" == 'worker' ]]; then
+  printf 'Browser worker SQL verified in the throwaway database.\n'
 fi
 exit 0

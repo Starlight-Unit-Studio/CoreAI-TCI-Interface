@@ -649,6 +649,8 @@
     'FERTIG': 'DONE',
     'Browserrecherche fehlgeschlagen': 'Browser research failed',
     'Die Browserrecherche ist fehlgeschlagen.': 'The browser research failed.',
+    'Die Browserrecherche ist fehlgeschlagen. Der Browser-Worker hat den Auftrag mit einem Fehler beendet; die genaue Ursache steht in seinem Log.':
+      'The browser research failed. The browser worker ended the job with an error; the exact cause is in its log.',
     'Browser wird vorbereitet …': 'Preparing the browser …',
     'BROWSERKANAL WIRD SYNCHRONISIERT': 'SYNCING BROWSER CHANNEL',
     'Aktion erforderlich': 'Action required',

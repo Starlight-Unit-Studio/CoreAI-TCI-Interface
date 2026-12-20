@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.18: a write in the browser acts only on exactly the listed element and reads it again before the confirmed click; both preflights run the cases.
+# CoreAI: TCI Interface 0.9.19: browser tasks and Deep Research start again on real MariaDB; the Python workers' own SQL runs against this host's MariaDB in a throwaway database.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -432,6 +432,7 @@ UI_FILES=(
   tools/coreai_task_jobs.py
   scripts/task-jobs-selftest.php
   scripts/task-jobs-worker-selftest.py
+  scripts/task-jobs-mariadb-selftest.py
   api/tool_receipts.php
   scripts/task-journal-crash-selftest.php
   scripts/task-journal-crash-preflight.sh
@@ -670,6 +671,7 @@ UI_FILES=(
   tools/coreai_task_jobs.py
   scripts/task-jobs-selftest.php
   scripts/task-jobs-worker-selftest.py
+  scripts/task-jobs-mariadb-selftest.py
   api/tool_receipts.php
   api/console_agent_loop.php
   scripts/browse-worker-selftest.py
@@ -904,6 +906,15 @@ if task_jobs_worker_test="$(python3 "$PROJECT_ROOT/scripts/task-jobs-worker-self
   ok 'Async worker journal: observed reads, private digests, restart and source fencing verified.'
 else
   fail "Async worker journal self-test: ${task_jobs_worker_test:-Unknown error}"
+fi
+
+# 0.9.19: the task binding of browser and Deep Research jobs compares its digest in the column's own collation.
+# The same test runs against this host's MariaDB in the throwaway database of the task journal crash test.
+task_jobs_sql_test=''
+if task_jobs_sql_test="$(python3 "$PROJECT_ROOT/scripts/task-jobs-mariadb-selftest.py" 2>&1)"; then
+  ok 'Browser worker SQL rules: the task binding digest in the column'"'"'s own collation and the fixed worker statements verified.'
+else
+  fail "Browser worker SQL self-test failed: $(printf '%s\n' "$task_jobs_sql_test" | tail -n 3)"
 fi
 
 if worker_provider_test="$(python3 "$PROJECT_ROOT/scripts/worker-provider-selftest.py" 2>&1)"; then
@@ -3497,9 +3508,22 @@ if command -v php >/dev/null 2>&1; then
 
     # 0.8.50 (#374): workers killed in the middle of a task, against this host's MariaDB, in a throwaway
     # coreai_crash_<hex>_selftest database that is dropped afterwards. The CoreAI database is never touched.
+    # 0.9.19: with the browser worker enabled, its own Python SQL (every fixed statement and the task binding of
+    # browser and Deep Research jobs) runs in the same throwaway database with the worker's Python runtime.
     task_journal_crash=''
-    if task_journal_crash="$(bash "$PROJECT_ROOT/scripts/task-journal-crash-preflight.sh" native 2>&1)"; then
+    task_journal_worker=''
+    if [[ "$(read_constant STU_EMBER_BROWSE_ENABLED || printf '0')" == '1' && -x "$PROJECT_ROOT/var/venv/bin/python" ]]; then
+      task_journal_worker='worker'
+    fi
+    if task_journal_crash="$(bash "$PROJECT_ROOT/scripts/task-journal-crash-preflight.sh" native ${task_journal_worker:+"$task_journal_worker"} 2>&1)"; then
       ok 'Task journal crash test: killed workers, reaper, single takeover and finish rule verified on this MariaDB (throwaway database removed).'
+      if [[ -n "$task_journal_worker" ]]; then
+        if [[ "$task_journal_crash" == *'Browser worker SQL verified in the throwaway database.'* ]]; then
+          ok 'Browser worker SQL: every fixed statement of the Python workers and the task binding of browser and Deep Research jobs ran on this MariaDB (throwaway database removed).'
+        else
+          fail 'Browser worker SQL test did not report a result.'
+        fi
+      fi
     else
       fail "Task journal crash test failed on this MariaDB. Details: $(printf '%s\n' "$task_journal_crash" | tail -n 12)"
     fi

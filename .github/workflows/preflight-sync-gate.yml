@@ -57,6 +57,9 @@ jobs:
         run: |
           python3 -m pip install pymysql
           COREUI_ERASURE_NATIVE=1 python3 scripts/account-file-erasure-worker-selftest.py
+      - name: Browser worker SQL in the disposable database (task binding, every fixed worker statement)
+        run: |
+          python3 scripts/task-jobs-mariadb-selftest.py
   content-origin-runtime:
     name: content-origin-runtime
     runs-on: ubuntu-24.04
@@ -243,6 +246,7 @@ jobs:
           python3 scripts/preflight-package-selftest.py
           php scripts/task-jobs-selftest.php
           python3 scripts/task-jobs-worker-selftest.py
+          python3 scripts/task-jobs-mariadb-selftest.py
           php scripts/task-goals-selftest.php
           php scripts/context-capabilities-selftest.php
           php scripts/ai-context-selftest.php
