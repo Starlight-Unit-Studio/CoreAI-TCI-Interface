@@ -1,25 +1,58 @@
-COREAI: TCI INTERFACE // CI ON MARIADB 10.11 AND 11.4 // 20.12.2026
-Source version: 0.9.20; base main 0.9.19 / PR #494. The operator chose the recommendation of the 0.9.19 handover: the CI database job also runs on MariaDB 11.4, the version Docker Compose ships.
+COREAI: TCI INTERFACE // CI ON MARIADB 10.11, 11.8 AND 11.4 // 20.12.2026
+Source version: 0.9.20; base main 0.9.19 / PR #494. The operator chose the recommendation of the 0.9.19 handover: the CI database job also runs on MariaDB 11.4, the version Docker Compose ships. After the first CI run of PR #495 the operator also asked for MariaDB 11.8, which Debian 13 installs for native installs.
 
-Before: .github/workflows/preflight-sync-gate.yml job core-context-database used a GitHub service container mariadb:10.11 with the image's default server settings (utf8mb4_general_ci). compose.yaml ships mariadb:11.4 with --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --skip-name-resolve (plus --port and --bind-address for host networking). Native installs (Debian 12+, Ubuntu 24.04+) install the distribution's mariadb-server; Debian 12 and Ubuntu 24.04 ship 10.11, and install-native.sh creates the database with utf8mb4_unicode_ci.
+Before: .github/workflows/preflight-sync-gate.yml job core-context-database used a GitHub service container mariadb:10.11 with the image's default server settings; the image's entrypoint created the test database in the server default utf8mb4_general_ci.
+
+What the installs really use (read here from the packages and images, 20.12.2026):
+- compose.yaml: mariadb:11.4 with --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --skip-name-resolve (plus --port and --bind-address for host networking); the entrypoint creates the database in utf8mb4_unicode_ci.
+- Native installs (scripts/install-native.sh, Debian 12+ or Ubuntu 24.04+) install the distribution's mariadb-server and create the database with CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci.
+  - Debian 12: mariadb-server 1:10.11.19-0+deb12u1, 50-server.cnf sets utf8mb4 / utf8mb4_general_ci.
+  - Ubuntu 24.04: 1:10.11.14-0ubuntu0.24.04.1, the same two lines.
+  - Debian 13: 1:11.8.9+ds-0+deb13u1, no charset lines, so the server default utf8mb4_uca1400_ai_ci (also for utf8mb4 client connections).
+- Images: mariadb:10.11 (10.11.20) defaults to utf8mb4_general_ci, mariadb:11.8 (11.8.10) to utf8mb4_uca1400_ai_ci, the same as the packages. Only the database collation differs from a native install, because the entrypoint uses the server default.
 
 Change (workflow only, no application code):
-- core-context-database is a matrix with fail-fast: false and two include entries: mariadb '10.11' with server_options '' and mariadb '11.4' with the Compose server options except --port and --bind-address. Job name "core-context-database (MariaDB <version>)". main has no branch protection, rulesets or required checks (checked through the REST API before the change), so the old check name is not required anywhere.
-- The service container is replaced by a step "Start MariaDB <version> for this job": docker run -d --name coreai-ci-mariadb -p 13306:3306 with the same MARIADB_* variables, image "mariadb:${{ matrix.mariadb }}" and ${{ matrix.server_options }} as server arguments; up to 60 tries of healthcheck.sh --connect --innodb_initialized two seconds apart; then it prints VERSION(), @@collation_server and the database's default collation; on timeout it prints docker logs and fails. GitHub service containers cannot take server arguments, which is why a step is used.
-- The migration step uses docker exec -i coreai-ci-mariadb instead of the service id. The other steps (7 PHP database tests, native erasure consumer, task-jobs-mariadb-selftest.py) are unchanged and run in both entries.
+- core-context-database is a matrix with fail-fast: false and three include entries:
+  - mariadb '10.11', server_options '';
+  - mariadb '11.8', server_options '';
+  - mariadb '11.4', with the Compose server options except --port and --bind-address.
+  The job name is "core-context-database (MariaDB <version>)". main has no branch protection, rulesets or required checks (checked through the REST API before the change), so the old check name is not required anywhere.
+- The service container is replaced by a step "Start MariaDB <version> for this job".
+  - docker run -d --name coreai-ci-mariadb -p 13306:3306 with the same MARIADB_* variables, image "mariadb:${{ matrix.mariadb }}" and ${{ matrix.server_options }} as server arguments.
+  - It waits up to 60 tries of healthcheck.sh --connect --innodb_initialized, two seconds apart.
+  - Then it runs ALTER DATABASE $MARIADB_DATABASE CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci (as install-native.sh creates it; a no-op with the Compose options) and prints VERSION(), @@collation_server and the database's default collation.
+  - On timeout it prints docker logs and fails.
+  - GitHub service containers cannot take server arguments, which is why a step is used.
+- The migration step uses docker exec -i coreai-ci-mariadb instead of the service id. The other steps (7 PHP database tests, native erasure consumer, task-jobs-mariadb-selftest.py) are unchanged and run in every entry.
 
-Sync gate (scripts/preflight-sync-selftest.py, --ci only): new verify_ci_mariadb(root, job). It reads the database service of compose.yaml (image: mariadb:<tag>, command list), drops the flags starting with --port= and --bind-address= (COMPOSE_NETWORK_FLAGS), and requires in the core-context-database job: "fail-fast: false"; the literal start '"mariadb:${{ matrix.mariadb }}" ${{ matrix.server_options }}'; an include entry for NATIVE_MARIADB = "10.11"; an include entry for the Compose tag whose server_options equal the remaining Compose flags (order does not matter). An unreadable image or command fails. The 0.9.19 requirement (the worker SQL test runs inside the job) stays.
+Sync gate (scripts/preflight-sync-selftest.py, --ci only): new verify_ci_mariadb(root, job).
+- It reads the database service of compose.yaml (image: mariadb:<tag>, command list) and drops the flags starting with --port= and --bind-address= (COMPOSE_NETWORK_FLAGS).
+- It reads "CREATE DATABASE IF NOT EXISTS ... CHARACTER SET <cs> COLLATE <collation>;" from scripts/install-native.sh.
+- The matrix entries are kept as a list of (version, sorted options), so one version can appear natively and with the Compose options.
+- Required in the core-context-database job:
+  - "fail-fast: false";
+  - the literal start '"mariadb:${{ matrix.mariadb }}" ${{ matrix.server_options }}';
+  - the literal '-e "ALTER DATABASE $MARIADB_DATABASE CHARACTER SET <cs> COLLATE <collation>"';
+  - an entry (v, no options) for every NATIVE_MARIADB = ("10.11", "11.8");
+  - an entry (Compose tag, Compose options), order of the options free.
+- An unreadable Compose image or command, or an unreadable installer line, fails.
+- The 0.9.19 requirement (the worker SQL test runs inside the job) stays.
 
 Tests run here:
-- Replay: a script read the job from the workflow with PyYAML and ran each run: step with the matrix values substituted (PHP 8.3, a Python venv with only PyMySQL as python3, GITHUB_ACTIONS=true), against Docker images mariadb:10.11 (10.11.20, pulled through mirror.gcr.io because Docker Hub answered 429) and mariadb:11.4 (11.4.14). Both entries passed every step. Server and database collation: 10.11 utf8mb4_general_ci, 11.4 utf8mb4_unicode_ci; the 11.4 connection collation stays utf8mb4_uca1400_ai_ci.
-- Before the workflow change the whole job also passed by hand on 11.4 with the image defaults (utf8mb4_uca1400_ai_ci for server and database).
-- Reverse check: with the 0.9.19 query put back (SHA2(m.message,256)=b.source_sha256) the 11.4 entry failed in the worker SQL step with 1267 (utf8mb4_uca1400_ai_ci,COERCIBLE) and (ascii_bin,IMPLICIT); restored afterwards.
-- Sync gate negatives on a copy of the repository: Compose image 11.8, 11.4 entry removed, 10.11 entry removed, collation flag missing in CI, extra Compose flag, fail-fast true, fixed image in docker run, options not passed, worker SQL step removed, unreadable Compose image: 10 of 10 failed with their own message. A changed --port flag and reordered options passed.
+- Replay against real MariaDB: a script read the job from the workflow with PyYAML and ran each run: step with the matrix values substituted (PHP 8.3, a Python venv with only PyMySQL as python3, GITHUB_ACTIONS=true).
+  - Images mariadb:10.11 (10.11.20), mariadb:11.8 (11.8.10) and mariadb:11.4 (11.4.14), pulled through mirror.gcr.io because Docker Hub answered 429.
+  - All three entries passed every step.
+  - Printed server/database collation: 10.11 utf8mb4_general_ci/utf8mb4_unicode_ci, 11.8 utf8mb4_uca1400_ai_ci/utf8mb4_unicode_ci, 11.4 utf8mb4_unicode_ci/utf8mb4_unicode_ci.
+- The first version of this change (10.11 and 11.4, without the ALTER) also passed in CI on PR #495 (21 of 21 checks; both database logs show their version, collation and "CoreAI worker SQL: 168 fixed statements").
+- Reverse check: with the 0.9.19 query put back (SHA2(m.message,256)=b.source_sha256), every entry failed in the worker SQL step with 1267: 10.11 with utf8mb4_general_ci, 11.8 and 11.4 with utf8mb4_uca1400_ai_ci against ascii_bin. Restored afterwards.
+- Sync gate negatives on a copy of the repository: 16 of 16 failed with their own message.
+  - Compose image 11.8, 11.4 entry removed, 10.11 entry removed, 11.8 entry removed, native 11.8 with server options, collation flag missing in CI, extra Compose flag.
+  - fail-fast true, fixed image in docker run, options not passed, worker SQL step removed, unreadable Compose image.
+  - ALTER removed, ALTER with another collation, installer with another collation, unreadable installer line.
+  - Passed as they should: a changed --port flag, reordered options, and Compose on 11.8 with a second 11.8 entry carrying the Compose options.
 - The gates and the full suite are recorded in the PR.
 
 Not run here: both preflights on the real target system.
-
-Open idea, not done: Debian 13 installs MariaDB 11.8 for native installs. A third matrix entry would cover it; the sync gate's NATIVE_MARIADB holds only 10.11.
 
 No migration, installer, updater or Modelfile change.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.20: the CI database tests run on MariaDB 10.11 of native installs and on MariaDB 11.4 with the server options of the Docker Compose database.
+# CoreAI: TCI Interface 0.9.20: the CI database tests run on MariaDB 10.11 and 11.8 as native installs get them and on MariaDB 11.4 with the server options of the Docker Compose database.
 set -Eeuo pipefail
 IFS=$'\n\t'
 

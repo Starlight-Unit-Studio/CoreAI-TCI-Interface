@@ -11,8 +11,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Debian 12 and Ubuntu 24.04 install MariaDB 10.11 for native installs.
+          # Native installs: Debian 12 and Ubuntu 24.04 install MariaDB 10.11, Debian 13 installs 11.8.
+          # The images' server defaults match those packages (utf8mb4_general_ci on 10.11, utf8mb4_uca1400_ai_ci on 11.8).
           - mariadb: '10.11'
+            server_options: ''
+          - mariadb: '11.8'
             server_options: ''
           # compose.yaml ships this image with these server options (port and bind address are left to the job).
           - mariadb: '11.4'
@@ -40,6 +43,8 @@ jobs:
             "mariadb:${{ matrix.mariadb }}" ${{ matrix.server_options }}
           for attempt in $(seq 1 60); do
             if docker exec coreai-ci-mariadb healthcheck.sh --connect --innodb_initialized >/dev/null 2>&1; then
+              # The database as scripts/install-native.sh creates it; the Compose server options give the same collation.
+              docker exec coreai-ci-mariadb sh -ec 'exec mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" -e "ALTER DATABASE $MARIADB_DATABASE CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"'
               docker exec coreai-ci-mariadb sh -ec 'exec mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" -e "SELECT VERSION() AS version, @@collation_server AS server_collation, DEFAULT_COLLATION_NAME AS database_collation FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = DATABASE()" "$MARIADB_DATABASE"'
               exit 0
             fi

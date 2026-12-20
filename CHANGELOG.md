@@ -1,13 +1,28 @@
 # CoreAI: TCI Interface
 
-## 0.9.20 - CI tests the database on MariaDB 10.11 and 11.4
+## 0.9.20 - CI tests the database on MariaDB 10.11, 11.8 and 11.4
 
-- The 0.9.19 handover noted that the CI database job ran only on MariaDB 10.11 while Docker Compose ships 11.4. The `core-context-database` job now runs twice: on **MariaDB 10.11**, which Debian 12 and Ubuntu 24.04 install for native installs, and on **MariaDB 11.4** with the server options of the Compose database (`--character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --skip-name-resolve`; the port and the bind address stay with the job). Both runs apply all migrations, repeat migrations 068 to 071 and run the same PHP database tests, the native erasure consumer and the browser worker's SQL. One version failing does not cancel the other.
-- **Check names.** The job's checks are now called `core-context-database (MariaDB 10.11)` and `core-context-database (MariaDB 11.4)`. `main` has no required checks, so nothing waits for the old name.
-- **The database starts in a step of its own**, because GitHub's service containers cannot take server options. The step waits for `healthcheck.sh --connect --innodb_initialized` as the service did, prints the version and the server and database collations, and prints the server log if the database is not ready within two minutes.
-- **The sync gate follows compose.yaml.** `scripts/preflight-sync-selftest.py --ci` reads the MariaDB image and the server options of the Compose database service. It fails when CI does not run that version with those options, when the 10.11 run is missing, when the job starts a fixed image or drops the options, or when one failure cancels the other run. A new MariaDB version in `compose.yaml` therefore fails the pull request until CI tests it too.
+- The 0.9.19 handover noted that the CI database job ran only on MariaDB 10.11 while Docker Compose ships 11.4. The `core-context-database` job now runs three times, on every MariaDB that CoreAI installs:
+  - **MariaDB 10.11**, which Debian 12 and Ubuntu 24.04 install for native installs;
+  - **MariaDB 11.8**, which Debian 13 installs for native installs;
+  - **MariaDB 11.4** with the server options of the Compose database (`--character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --skip-name-resolve`; the port and the bind address stay with the job).
+- **Like the real installs.** The `mariadb-server` packages of Debian 12, Ubuntu 24.04 and Debian 13 were installed here and read: 10.11 runs with `utf8mb4_general_ci`, 11.8 with `utf8mb4_uca1400_ai_ci`, the same as the server defaults of the `mariadb:10.11` and `mariadb:11.8` images, so the native runs pass no server options. `scripts/install-native.sh` creates the CoreAI database with `utf8mb4_unicode_ci`; the job now sets its test database the same way before the migrations. Until now the 10.11 run tested a database in `utf8mb4_general_ci`, which no install has.
+- **Same work in every run:** all migrations, migrations 068 to 071 repeated, the PHP database tests, the native erasure consumer and the browser worker's SQL. One version failing does not cancel the others.
+- **Check names.** The job's checks are now called `core-context-database (MariaDB 10.11)`, `(MariaDB 11.8)` and `(MariaDB 11.4)`. `main` has no required checks, so nothing waits for the old name.
+- **The database starts in a step of its own**, because GitHub's service containers cannot take server options. The step waits for `healthcheck.sh --connect --innodb_initialized` as the service did, sets the database's collation, prints the version and the server and database collations, and prints the server log if the database is not ready within two minutes.
+- **The sync gate follows the installers.** `scripts/preflight-sync-selftest.py --ci` reads the MariaDB image and the server options of the Compose database service and the collation `scripts/install-native.sh` creates the database with. It fails when:
+  - CI does not run the Compose version with those options;
+  - a native run (10.11 or 11.8, image defaults) is missing;
+  - the test database is not set like the installer's;
+  - the job starts a fixed image or drops the options;
+  - one failure cancels the other runs.
+  A new MariaDB version in `compose.yaml` or a new collation in the installer therefore fails the pull request until CI follows. One version can run twice, natively and with the Compose options.
 - Docs: README (preflight paragraph).
-- Tests: the job's `run:` steps, read from the workflow and run here for both matrix entries against MariaDB 10.11.20 and 11.4.14, passed: all migrations, the 7 PHP database tests, the erasure consumer, 168 worker statements and the task binding. With the 0.9.19 query put back, the 11.4 run failed with error 1267 as on the target system. A check of the sync gate caught 10 of 10 changes (Compose shipping another version, a run missing, missing or extra server options, a fixed image, options not passed, `fail-fast: true`, the worker step removed, an unreadable image) and accepted a changed port flag and reordered options. Not run here: both preflights on the real target system.
+- Tests:
+  - **Workflow replay.** The job's `run:` steps, read from the workflow and run here for all three matrix entries against MariaDB 10.11.20, 11.8.10 and 11.4.14, passed: all migrations, the 7 PHP database tests, the erasure consumer, 168 worker statements and the task binding.
+  - **Reverse check.** With the 0.9.19 query put back, every run failed with error 1267, as on the target system.
+  - **Sync gate.** A check of the gate caught 16 of 16 changes and accepted a changed port flag, reordered options, and Compose moving to 11.8 with a second 11.8 run.
+  - Not run here: both preflights on the real target system.
 - No migration, installer, updater, Modelfile or application code change.
 
 ## 0.9.19 - Browser tasks and Deep Research start again on real MariaDB
