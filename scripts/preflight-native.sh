@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.20: the CI database tests run on MariaDB 10.11 and 11.8 as native installs get them and on MariaDB 11.4 with the server options of the Docker Compose database.
+# CoreAI: TCI Interface 0.9.21: a running CoreAI update stops this preflight at its first check, the update's own preflight continues, and an update or a service restart during the run is reported at its end.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -24,6 +24,17 @@ warn() {
   printf '[WARN]   %s\n' "$*" >&2
 }
 
+# 0.9.21: the CoreAI services with the run each one is in, for the update guard.
+service_markers() {
+  local unit id state
+  command -v systemctl >/dev/null 2>&1 || return 0
+  for unit in ember-coreui-python.service ember-coreui-browse.service mariadb.service nginx.service; do
+    id="$(systemctl show --property=InvocationID --value "$unit" 2>/dev/null || true)"
+    state="$(systemctl show --property=ActiveState --value "$unit" 2>/dev/null || true)"
+    printf '%s\t%s\t%s\t%s\n' "$unit" "$unit" "${id:--}" "${state:--}"
+  done
+}
+
 check_command() {
   if command -v "$1" >/dev/null 2>&1; then
     ok "Command available: $1"
@@ -45,6 +56,35 @@ read_constant() {
 }
 
 printf 'CoreAI: TCI Interface Native-Preflight, Version %s\n' "$VERSION"
+# UPDATE_GUARD (0.9.21): a CoreAI update recreates the services and runs its own
+# preflight. A preflight started alongside it loses its services in the middle
+# of live tests, so it stops here while one runs. The guard reads the processes
+# and the update files only; it never takes the updater's lock.
+update_guard_state=''
+update_guard_detail=''
+update_guard_out=''
+if update_guard_out="$(python3 "$PROJECT_ROOT/scripts/preflight-update-guard.py" start "$PROJECT_ROOT" --self "$$")"; then
+  update_guard_state="${update_guard_out%%$'\t'*}"
+  update_guard_detail="${update_guard_out#*$'\t'}"
+fi
+case "$update_guard_state" in
+  own) ok 'This preflight runs as part of a CoreAI update or installation.' ;;
+  clear) ok 'No CoreAI update, installation or other preflight runs alongside this preflight.' ;;
+  running) fail "A CoreAI update, installation or uninstallation is running right now: $update_guard_detail. It restarts the services and runs its own preflight, so this preflight stops here. Run it again once it has finished (Settings > System > CoreAI Update shows the progress)." ;;
+  preflight) fail "Another preflight is running right now: $update_guard_detail. Two preflights at once disturb each other's live tests, so this one stops here. Run it again once the other has finished." ;;
+  stale) warn "The update status says an update is running, but no update process exists ($update_guard_detail). The next update check marks it as interrupted; this preflight continues." ;;
+  pending) warn "An update can start during this preflight: $update_guard_detail. If one does, the last check of this preflight reports it." ;;
+  due) warn "An automatic CoreAI update to $update_guard_detail is due and can start during this preflight; the last check of this preflight reports it if it does. To hold it for 60 minutes first, choose Later in the update popup." ;;
+  unknown) warn "The update guard could not tell whether a CoreAI update is running ($update_guard_detail); this preflight continues." ;;
+  *) fail 'The update guard did not run (scripts/preflight-update-guard.py).' ;;
+esac
+if (( FAILURES > 0 )); then
+  printf '\nPreflight stopped early: %d issue(s).\n' "$FAILURES" >&2
+  printf 'Failed checks (repeated from above):\n' >&2
+  printf '[ERROR] %s\n' "${FAILURE_MESSAGES[@]}" >&2
+  exit 1
+fi
+update_guard_snapshot="$(service_markers | python3 "$PROJECT_ROOT/scripts/preflight-update-guard.py" snapshot "$PROJECT_ROOT" || true)"
 # PREFLIGHT_SYNC_GATE: installed runtime profile, independent of .github files.
 # Repository workflow checks use --ci in CI only. Package-export acceptance is
 # a CI source test; it must not require Git/workflow metadata on deployed hosts.
@@ -70,6 +110,15 @@ if terminal_language_report="$(python3 "$PROJECT_ROOT/scripts/terminal-language-
   ok 'English terminal diagnostics verified.'
 else
   fail "English terminal diagnostics check: ${terminal_language_report:-Unknown error}"
+fi
+
+# 0.9.21: the update guard against real stand-in processes of an update and
+# against the guard blocks of both preflights.
+update_guard_test=''
+if update_guard_test="$(python3 "$PROJECT_ROOT/scripts/preflight-update-guard-selftest.py" 2>&1)"; then
+  ok "Update guard: a running update stops a preflight, the update's own preflight continues and changes during a run are named."
+else
+  fail "Update guard self-test: $(printf '%s\n' "$update_guard_test" | tail -n 12)"
 fi
 
 UI_FILES=(
@@ -592,6 +641,8 @@ UI_FILES=(
   scripts/voice-service-selftest.py
   scripts/voice-read-selftest.php
   scripts/preflight-summary-selftest.py
+  scripts/preflight-update-guard.py
+  scripts/preflight-update-guard-selftest.py
   scripts/voice-wav-fixture.php
   scripts/voice-read-ui-selftest.cjs
   api/voice_transcribe.php
@@ -3825,6 +3876,21 @@ if command -v php >/dev/null 2>&1; then
   else
     pdf_selftest="${pdf_selftest//$'\r'/}"
     fail "$pdf_selftest"
+  fi
+fi
+
+# UPDATE_GUARD (0.9.21): an update, an installation or a restart of the services
+# while this preflight ran explains failures above that belong to no check.
+if [[ "$update_guard_state" != own ]]; then
+  update_guard_changes=''
+  update_guard_code=0
+  update_guard_changes="$(service_markers | python3 "$PROJECT_ROOT/scripts/preflight-update-guard.py" changes "$PROJECT_ROOT" "$update_guard_snapshot" --self "$$")" || update_guard_code=$?
+  if (( update_guard_code == 0 )); then
+    ok 'No CoreAI update, installation or service restart happened during this preflight.'
+  elif (( update_guard_code == 1 )); then
+    fail "A CoreAI update, an installation or a service restart happened during this preflight: $update_guard_changes. Checks that ran at the same time can have failed for that reason alone; run the preflight again once it has finished."
+  else
+    warn "The update guard could not compare the start and the end of this preflight (${update_guard_changes:-no detail}); the results above stand as reported."
   fi
 fi
 

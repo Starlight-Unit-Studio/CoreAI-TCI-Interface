@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.20: the CI database tests run on MariaDB 10.11 and 11.8 as native installs get them and on MariaDB 11.4 with the server options of the Docker Compose database.
+# CoreAI: TCI Interface 0.9.21: a running CoreAI update stops this preflight at its first check, the update's own preflight continues, and an update or a service restart during the run is reported at its end.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -61,7 +61,74 @@ check_service() {
   fi
 }
 
+# 0.9.21: identity, start and state of every service container (one-off runs left
+# out), for the update guard at the end of this preflight.
+service_markers() {
+  local ids
+  (( ${#COMPOSE_CMD[@]} > 0 )) || return 0
+  ids="$(compose ps -a -q 2>/dev/null || true)"
+  [[ -n "$ids" ]] || return 0
+  # shellcheck disable=SC2086
+  docker inspect --format 'the {{index .Config.Labels "com.docker.compose.service"}} container{{"\t"}}{{.Id}}{{"\t"}}{{.State.StartedAt}}{{"\t"}}{{.State.Status}}{{"\t"}}{{index .Config.Labels "com.docker.compose.oneoff"}}' $ids 2>/dev/null \
+    | awk -F '\t' '$5 != "True" { print $1 "\t" $2 "\t" $3 "\t" $4 }' || true
+}
+
+# 0.9.21: one service's container, compared around a live test that runs in it.
+service_marker() {
+  local id
+  id="$(compose ps -q "$1" 2>/dev/null | head -n 1 || true)"
+  if [[ -z "$id" ]]; then
+    printf 'absent'
+    return 0
+  fi
+  docker inspect --format '{{.Id}} {{.State.StartedAt}} {{.State.Status}}' "$id" 2>/dev/null || printf 'absent'
+}
+
+# Names the reason when a live test failed because its container went away.
+service_change_note() {
+  local now
+  now="$(service_marker "$1")"
+  [[ "$now" != "$2" ]] || return 0
+  if [[ "$now" == 'absent' ]]; then
+    printf ' (the %s container stopped or was removed while this test ran)' "$1"
+  elif [[ "${now%% *}" != "${2%% *}" ]]; then
+    printf ' (the %s container was recreated while this test ran, as a CoreAI update does)' "$1"
+  else
+    printf ' (the %s container restarted or stopped while this test ran)' "$1"
+  fi
+}
+
 printf 'CoreAI: TCI Interface Compose-Preflight, Version %s\n\n' "$VERSION"
+# UPDATE_GUARD (0.9.21): a CoreAI update recreates the services and runs its own
+# preflight. A preflight started alongside it loses its services in the middle
+# of live tests, so it stops here while one runs. The guard reads the processes
+# and the update files only; it never takes the updater's lock.
+update_guard_state=''
+update_guard_detail=''
+update_guard_out=''
+if update_guard_out="$(python3 "$PROJECT_ROOT/scripts/preflight-update-guard.py" start "$PROJECT_ROOT" --self "$$")"; then
+  update_guard_state="${update_guard_out%%$'\t'*}"
+  update_guard_detail="${update_guard_out#*$'\t'}"
+fi
+case "$update_guard_state" in
+  own) ok 'This preflight runs as part of a CoreAI update or installation.' ;;
+  clear) ok 'No CoreAI update, installation or other preflight runs alongside this preflight.' ;;
+  running) fail "A CoreAI update, installation or uninstallation is running right now: $update_guard_detail. It restarts the services and runs its own preflight, so this preflight stops here. Run it again once it has finished (Settings > System > CoreAI Update shows the progress)." ;;
+  preflight) fail "Another preflight is running right now: $update_guard_detail. Two preflights at once disturb each other's live tests, so this one stops here. Run it again once the other has finished." ;;
+  stale) warn "The update status says an update is running, but no update process exists ($update_guard_detail). The next update check marks it as interrupted; this preflight continues." ;;
+  pending) warn "An update can start during this preflight: $update_guard_detail. If one does, the last check of this preflight reports it." ;;
+  due) warn "An automatic CoreAI update to $update_guard_detail is due and can start during this preflight; the last check of this preflight reports it if it does. To hold it for 60 minutes first, choose Later in the update popup." ;;
+  unknown) warn "The update guard could not tell whether a CoreAI update is running ($update_guard_detail); this preflight continues." ;;
+  *) fail 'The update guard did not run (scripts/preflight-update-guard.py).' ;;
+esac
+if (( FAILURES > 0 )); then
+  printf '\nPreflight stopped early: %d issue(s).\n' "$FAILURES" >&2
+  printf 'Failed checks (repeated from above):\n' >&2
+  printf '[ERROR] %s\n' "${FAILURE_MESSAGES[@]}" >&2
+  exit 1
+fi
+# The update files now; the containers once Docker Compose is found below.
+update_guard_snapshot="$(python3 "$PROJECT_ROOT/scripts/preflight-update-guard.py" snapshot "$PROJECT_ROOT" </dev/null || true)"
 # PREFLIGHT_SYNC_GATE: installed runtime profile, independent of .github files.
 # Repository workflow checks use --ci in CI only. Package-export acceptance is
 # a CI source test; it must not require Git/workflow metadata on deployed hosts.
@@ -87,6 +154,15 @@ if terminal_language_report="$(python3 "$PROJECT_ROOT/scripts/terminal-language-
   ok 'English terminal diagnostics verified.'
 else
   fail "English terminal diagnostics check: ${terminal_language_report:-Unknown error}"
+fi
+
+# 0.9.21: the update guard against real stand-in processes of an update and
+# against the guard blocks of both preflights.
+update_guard_test=''
+if update_guard_test="$(python3 "$PROJECT_ROOT/scripts/preflight-update-guard-selftest.py" 2>&1)"; then
+  ok "Update guard: a running update stops a preflight, the update's own preflight continues and changes during a run are named."
+else
+  fail "Update guard self-test: $(printf '%s\n' "$update_guard_test" | tail -n 12)"
 fi
 
 if [[ ! -f "$ENV_FILE" ]]; then
@@ -622,6 +698,8 @@ UI_FILES=(
   scripts/voice-service-selftest.py
   scripts/voice-read-selftest.php
   scripts/preflight-summary-selftest.py
+  scripts/preflight-update-guard.py
+  scripts/preflight-update-guard-selftest.py
   scripts/voice-wav-fixture.php
   scripts/voice-read-ui-selftest.cjs
   api/voice_transcribe.php
@@ -1351,6 +1429,8 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
   else
     fail 'Compose configuration is invalid.'
   fi
+  # UPDATE_GUARD (0.9.21): the containers as this preflight found them.
+  update_guard_snapshot="$(service_markers | python3 "$PROJECT_ROOT/scripts/preflight-update-guard.py" snapshot "$PROJECT_ROOT" --base "$update_guard_snapshot" || true)"
 
   check_service database 'CoreAI: TCI Interface-MariaDB'
   check_service php 'CoreAI: TCI Interface-PHP-FPM'
@@ -2746,52 +2826,60 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
       fail 'Browser worker: private provider bridge or required PHP extensions missing.'
     fi
     browse_live=''
+    browse_marker="$(service_marker browse)"
     if browse_live="$(compose exec -T -e COREAI_BROWSE_LIVE=1 browse python3 scripts/browse-worker-selftest.py 2>&1)"; then
       ok 'Browser (real Chromium run): filled form, thinking screenshots, blocked login/contact and blocked local network.'
     else
-      fail "Browser live test: ${browse_live:-Unknown error}"
+      fail "Browser live test: ${browse_live:-Unknown error}$(service_change_note browse "$browse_marker")"
     fi
     browse_handoff_live=''
+    browse_marker="$(service_marker browse)"
     if browse_handoff_live="$(compose exec -T -e COREAI_BROWSE_LIVE=1 browse python3 scripts/browse-handoff-selftest.py 2>&1)"; then
       ok 'Browser handoff (real Chromium run): login card with the site fields, values only in the page, CAPTCHA and code by the person, unanswered pause ends.'
     else
-      fail "Browser handoff live test: $(printf '%s\n' "$browse_handoff_live" | tail -n 3)"
+      fail "Browser handoff live test: $(printf '%s\n' "$browse_handoff_live" | tail -n 3)$(service_change_note browse "$browse_marker")"
     fi
     browse_sessions_live=''
+    browse_marker="$(service_marker browse)"
     if browse_sessions_live="$(compose exec -T -e COREAI_BROWSE_LIVE=1 browse python3 scripts/browse-sessions-selftest.py 2>&1)"; then
       ok 'Saved sign-ins (real Chromium run): kept only on request, loaded on the next task, sign-in service along, guests and revoked sign-ins excluded.'
     else
-      fail "Saved sign-ins live test: $(printf '%s\n' "$browse_sessions_live" | tail -n 3)"
+      fail "Saved sign-ins live test: $(printf '%s\n' "$browse_sessions_live" | tail -n 3)$(service_change_note browse "$browse_marker")"
     fi
     browse_write_live=''
+    browse_marker="$(service_marker browse)"
     if browse_write_live="$(compose exec -T -e COREAI_BROWSE_LIVE=1 browse python3 scripts/browse-write-selftest.py 2>&1)"; then
       ok 'Browser write gate (browser worker container): site permission, single-use confirmation, no second submission and a log without values.'
     else
-      fail "Browser write gate live test: $(printf '%s\n' "$browse_write_live" | tail -n 3)"
+      fail "Browser write gate live test: $(printf '%s\n' "$browse_write_live" | tail -n 3)$(service_change_note browse "$browse_marker")"
     fi
     browse_task_live=''
+    browse_marker="$(service_marker browse)"
     if browse_task_live="$(compose exec -T -e COREAI_BROWSE_LIVE=1 browse python3 scripts/browse-task-selftest.py 2>&1)"; then
       ok 'Browser task (real Chromium run): site asked once, every submit confirmed and sent once, search stays reading, buying blocked, uploads only with attached files.'
     else
-      fail "Browser task live test: $(printf '%s\n' "$browse_task_live" | tail -n 3)"
+      fail "Browser task live test: $(printf '%s\n' "$browse_task_live" | tail -n 3)$(service_change_note browse "$browse_marker")"
     fi
     browse_acceptance_live=''
+    browse_marker="$(service_marker browse)"
     if browse_acceptance_live="$(compose exec -T -e COREAI_BROWSE_LIVE=1 browse python3 scripts/browse-acceptance-selftest.py 2>&1)"; then
       ok 'Browser acceptance (real Chromium run): wiki editor, account form, page dialogs, sign-in then write, timeout after the submit, injection, origin change, two jobs at once, an attached file and the element under the card.'
     else
-      fail "Browser acceptance live test: $(printf '%s\n' "$browse_acceptance_live" | tail -n 3)"
+      fail "Browser acceptance live test: $(printf '%s\n' "$browse_acceptance_live" | tail -n 3)$(service_change_note browse "$browse_marker")"
     fi
     browse_upload_live=''
+    browse_marker="$(service_marker browse)"
     if browse_upload_live="$(compose exec -T -e COREAI_BROWSE_LIVE=1 browse python3 scripts/browse-upload-selftest.py 2>&1)"; then
       ok 'Browser upload (real Chromium run): the attached file only after the confirmation, sent once with exactly its bytes, everything else refused before any question.'
     else
-      fail "Browser upload live test: $(printf '%s\n' "$browse_upload_live" | tail -n 3)"
+      fail "Browser upload live test: $(printf '%s\n' "$browse_upload_live" | tail -n 3)$(service_change_note browse "$browse_marker")"
     fi
     web_providers_worker=''
+    browse_marker="$(service_marker browse)"
     if web_providers_worker="$(compose exec -T -e COREAI_BROWSE_LIVE=1 browse python3 scripts/web-search-providers-selftest.py 2>&1)"; then
       ok 'Free search fallbacks in the browser worker: keys sealed by PHP open, shared limits and Deep Research allowance verified.'
     else
-      fail "Free search fallbacks worker test: $(printf '%s\n' "$web_providers_worker" | tail -n 3)"
+      fail "Free search fallbacks worker test: $(printf '%s\n' "$web_providers_worker" | tail -n 3)$(service_change_note browse "$browse_marker")"
     fi
   fi
 
@@ -4032,6 +4120,21 @@ if [[ -L /etc/nginx/sites-enabled/default || -e /etc/nginx/sites-enabled/default
   ok 'An existing Nginx default site was not removed.'
 else
   warn 'No Nginx default site found. CoreAI: TCI Interface does not change this state.'
+fi
+
+# UPDATE_GUARD (0.9.21): an update, an installation or a restart of the services
+# while this preflight ran explains failures above that belong to no check.
+if [[ "$update_guard_state" != own ]]; then
+  update_guard_changes=''
+  update_guard_code=0
+  update_guard_changes="$(service_markers | python3 "$PROJECT_ROOT/scripts/preflight-update-guard.py" changes "$PROJECT_ROOT" "$update_guard_snapshot" --self "$$")" || update_guard_code=$?
+  if (( update_guard_code == 0 )); then
+    ok 'No CoreAI update, installation or service restart happened during this preflight.'
+  elif (( update_guard_code == 1 )); then
+    fail "A CoreAI update, an installation or a service restart happened during this preflight: $update_guard_changes. Checks that ran at the same time can have failed for that reason alone; run the preflight again once it has finished."
+  else
+    warn "The update guard could not compare the start and the end of this preflight (${update_guard_changes:-no detail}); the results above stand as reported."
+  fi
 fi
 
 if (( FAILURES > 0 )); then
