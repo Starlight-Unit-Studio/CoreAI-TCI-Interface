@@ -138,6 +138,49 @@ CI_RELEASE_TESTS = ("python3 scripts/release-verification-selftest.py",)
 CI_SETTINGS_TESTS = ("php scripts/deep-research-settings-selftest.php", "node scripts/admin-deep-research-ui-selftest.cjs",
                      "php scripts/browser-task-settings-selftest.php", "node scripts/admin-browser-task-ui-selftest.cjs")
 RULE_FILES = ("AGENTS.md", "CLAUDE.md", "docs/VERSIONING_POLICY.md")
+# 0.9.20: native installs use the distribution's MariaDB: 10.11 on Debian 12 and Ubuntu 24.04, 11.8 on Debian 13.
+NATIVE_MARIADB = ("10.11", "11.8")
+# compose.yaml flags that only place the container on the host network; the CI job maps its own port.
+COMPOSE_NETWORK_FLAGS = ("--port=", "--bind-address=")
+
+
+def verify_ci_mariadb(root: Path, job: str) -> list[str]:
+    """The database job must run on native installs' MariaDB and on the image compose.yaml ships."""
+    try:
+        compose = (root / "compose.yaml").read_text(encoding="utf-8")
+        native = (root / "scripts/install-native.sh").read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return ["compose.yaml or scripts/install-native.sh unreadable: the shipped MariaDB cannot be compared with CI"]
+    created = re.search(r"CREATE DATABASE IF NOT EXISTS \S+ CHARACTER SET (\w+) COLLATE (\w+);", native)
+    if not created:
+        return ["scripts/install-native.sh: the character set and collation of the CoreAI database are not readable"]
+    service = re.search(r"(?ms)^  database:\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", compose)
+    image = re.search(r"(?m)^    image: mariadb:(\S+)\s*$", service.group(1)) if service else None
+    command = re.search(r"(?ms)^    command:\n((?:      - \S+\n)+)", service.group(1)) if service else None
+    if not image or not command:
+        return ["compose.yaml: database service has no readable MariaDB image and server options"]
+    shipped = image.group(1)
+    options = sorted(flag for flag in re.findall(r"(?m)^      - (\S+)$", command.group(1))
+                     if not flag.startswith(COMPOSE_NETWORK_FLAGS))
+    # A list, not a dict: one version can run twice, natively and with the Compose options.
+    entries = [(version, sorted(value.strip("'").split())) for version, value in
+               re.findall(r"(?m)^          - mariadb: '([^']+)'\n            server_options: (.*?)\s*$", job)]
+    failures = []
+    if not re.search(r"(?m)^      fail-fast: false\s*$", job):
+        failures.append("CI: one MariaDB version failing must not cancel the other database runs (fail-fast: false)")
+    if '"mariadb:${{ matrix.mariadb }}" ${{ matrix.server_options }}' not in job:
+        failures.append("CI: the database job does not start the MariaDB version and server options of its matrix entry")
+    # The images' server defaults match the distribution packages, so a native run passes no options.
+    for version in NATIVE_MARIADB:
+        if (version, []) not in entries:
+            failures.append(f"CI: the database job does not run on MariaDB {version} of native installs (image defaults, no server options)")
+    alter = (f'-e "ALTER DATABASE $MARIADB_DATABASE CHARACTER SET {created.group(1)} COLLATE {created.group(2)}"')
+    if alter not in job:
+        failures.append(f"CI: the test database is not set to {created.group(1)} {created.group(2)} as scripts/install-native.sh creates it")
+    if (shipped, options) not in entries:
+        failures.append(f"CI: the database job does not run on MariaDB {shipped}, the image compose.yaml ships, "
+                        f"with its server options: {' '.join(options)}")
+    return failures
 
 
 
@@ -222,9 +265,10 @@ def verify_ci(root: Path) -> list[str]:
             failures.append(f"CI: Admin Core settings regression is not executed: {line}")
     # 0.9.19: the Python workers' SQL runs against the job's real MariaDB, not only against SQLite stand-ins.
     database_job = re.search(r"(?ms)^  core-context-database:\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", ci)
-    if not database_job or "image: mariadb:" not in database_job.group(1) or not re.search(
-            r"(?m)^\s+python3 scripts/task-jobs-mariadb-selftest\.py\s*$", database_job.group(1)):
+    job = database_job.group(1) if database_job else ""
+    if "mariadb:" not in job or not re.search(r"(?m)^\s+python3 scripts/task-jobs-mariadb-selftest\.py\s*$", job):
         failures.append("CI: browser worker SQL regression does not run against the real MariaDB")
+    failures.extend(verify_ci_mariadb(root, job))
     return failures
 
 

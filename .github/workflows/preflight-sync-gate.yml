@@ -4,22 +4,22 @@ on:
   workflow_dispatch:
 jobs:
   core-context-database:
-    name: core-context-database
+    name: core-context-database (MariaDB ${{ matrix.mariadb }})
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    services:
-      mariadb:
-        image: mariadb:10.11
-        env:
-          MARIADB_DATABASE: coreai_context_test
-          MARIADB_USER: coreai_test
-          MARIADB_PASSWORD: fixture_password
-          MARIADB_ROOT_PASSWORD: fixture_root_password
-        ports:
-          - 13306:3306
-        options: >-
-          --health-cmd="healthcheck.sh --connect --innodb_initialized"
-          --health-interval=5s --health-timeout=5s --health-retries=20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Native installs: Debian 12 and Ubuntu 24.04 install MariaDB 10.11, Debian 13 installs 11.8.
+          # The images' server defaults match those packages (utf8mb4_general_ci on 10.11, utf8mb4_uca1400_ai_ci on 11.8).
+          - mariadb: '10.11'
+            server_options: ''
+          - mariadb: '11.8'
+            server_options: ''
+          # compose.yaml ships this image with these server options (port and bind address are left to the job).
+          - mariadb: '11.4'
+            server_options: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --skip-name-resolve
     env:
       COREUI_SELFTEST_DB: '1'
       COREUI_DB_HOST: 127.0.0.1
@@ -34,11 +34,30 @@ jobs:
           php-version: '8.3'
           extensions: mbstring, pdo_mysql, pdo_sqlite, curl, sodium
           coverage: none
+      - name: Start MariaDB ${{ matrix.mariadb }} for this job
+        run: |
+          set -eu
+          docker run -d --name coreai-ci-mariadb -p 13306:3306 \
+            -e MARIADB_DATABASE=coreai_context_test -e MARIADB_USER=coreai_test \
+            -e MARIADB_PASSWORD=fixture_password -e MARIADB_ROOT_PASSWORD=fixture_root_password \
+            "mariadb:${{ matrix.mariadb }}" ${{ matrix.server_options }}
+          for attempt in $(seq 1 60); do
+            if docker exec coreai-ci-mariadb healthcheck.sh --connect --innodb_initialized >/dev/null 2>&1; then
+              # The database as scripts/install-native.sh creates it; the Compose server options give the same collation.
+              docker exec coreai-ci-mariadb sh -ec 'exec mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" -e "ALTER DATABASE $MARIADB_DATABASE CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"'
+              docker exec coreai-ci-mariadb sh -ec 'exec mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" -e "SELECT VERSION() AS version, @@collation_server AS server_collation, DEFAULT_COLLATION_NAME AS database_collation FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = DATABASE()" "$MARIADB_DATABASE"'
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "MariaDB ${{ matrix.mariadb }} did not become ready." >&2
+          docker logs coreai-ci-mariadb >&2
+          exit 1
       - name: Apply the actual migrations and repeat the new migration
         run: |
           set -eu
           for migration in database/migrations/*.sql database/migrations/068_core_context_preferences.sql database/migrations/069_guest_retention.sql database/migrations/070_account_file_erasures.sql database/migrations/071_audit_retention_index.sql; do
-            docker exec -i "${{ job.services.mariadb.id }}" sh -ec 'exec mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" "$MARIADB_DATABASE"' < "$migration"
+            docker exec -i coreai-ci-mariadb sh -ec 'exec mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" "$MARIADB_DATABASE"' < "$migration"
           done
       - name: Verify native context writes, account export and deletion with rollback
         run: |
