@@ -1,3 +1,52 @@
+COREAI: TCI INTERFACE // ANSWER RECEIPT // 21.12.2026
+Source version: 0.9.23; base main 0.9.22 / PR #497. The operator asked for the next #374 stage; this closes the gap the 0.9.22 audit left at the SSE boundary.
+
+The gap (from the 0.9.22 audit, confirmed in the code):
+- api/console_stream.php saved the answer with ember_insert (its own transaction for the console channel), then separately called coreui_work_bind_response, coreui_console_generation_finish, coreui_agent_run_bind_response and the transition to completed (or interrupted/task_incomplete for an interruption notice).
+- A worker lost in between left the run "running" with response_message_id NULL. The reaper then ended it as interrupted/worker_lost.
+- Effects: coreui_agent_run_map_for_responses, coreui_work_map_for_responses and coreui_work_list find a run and its unbound work events only through the run's response_message_id, so the saved answer showed no run state, duration, task state or work steps. A continuation of an open task from that answer's run did not work. coreui_agent_run_active_snapshot kept offering the lost run (it has a checkpoint); the page declined it because the turn has a reply, and the reconnect only sent the saved answer again (idempotency check). Nothing was duplicated, but the run state was wrong.
+- The detached path in api/chat.php (STU_CHAT background job) had the same gap, with a longer window: ember_after_insert_tasks (memory and reflection Core calls) runs between the save and the binding.
+- Variant requests already found their answer after a loss (coreui_console_generation_reconcile by response_floor_id), but not their run.
+
+What changed:
+- api/chat.php ember_insert(..., ?callable $inTransaction = null): called with ($pdo, $insertedId) inside the console block, after coreui_console_session_touch and before the commit. In the detached path the callback binds the background run with the receipt; afterwards the old binding is only the fallback (background_response_unconfirmed as before), then coreui_agent_run_finish_answer.
+- api/console_stream.php: $taskInterrupted is read before the insert. The callback calls coreui_agent_run_answer_receipt. After the insert: the old bind only if the receipt failed (agent_response_binding_failed as before), then coreui_agent_run_finish_answer (agent_run_finish_conflict as before). In the idempotency branch (a reconnect that finds the saved answer): if the request holds a real turn lock (is_resource), coreui_agent_run_settle_answers for that turn's base run with staleness 0, in its own try/catch, so a failure never reaches the catch that would generate the answer again.
+- api/console_agent_runs.php:
+  - COREUI_AGENT_RUN_ANSWER_RECEIPTS: answer_saved => [completed, null], task_incomplete => [interrupted, task_incomplete].
+  - coreui_agent_run_bind_response(..., ?bool $taskIncomplete = null): with the flag it also writes the receipt into error_code. The status stays running.
+  - coreui_agent_run_answer_receipt: the bind with the receipt, in its own savepoint (coreui_answer_receipt). A statement-level failure (lock wait timeout) is rolled back to the savepoint and returns false; the answer stays saved and the caller binds as before. If the savepoint is gone (a deadlock rolled back the whole transaction), the original exception is rethrown, so ember_insert rolls back and throws as for any other statement of the save. The first version caught every failure and returned false: after a deadlock ember_insert then committed an empty transaction and returned the id of an answer that did not exist (found by case 16 below).
+  - coreui_agent_run_finish_answer: the worker's transition; when its compare-and-swap loses, true only if the run already ended bound to this answer.
+  - coreui_agent_run_settle_answers(uid, session, staleSeconds, turnId = 0): running runs with a bound response and a receipt marker; with staleSeconds the reaper's limits (cancel 45 s); with turnId only that turn's base run. Per run the same coreui_agent_run_transition as the worker (async job and journal checks), then finished_at = the run's updated_at at selection (its last sign of life, the answer save). Never throws (the lookup and each run have their own catch).
+  - coreui_agent_run_reap_stale calls it first; only what is left ends as worker_lost.
+  - coreui_agent_run_active_snapshot: resume candidates exclude turns with a saved console answer (NOT EXISTS on stu_chat_messages by reply_to_id), also for legacy runs without a binding.
+- No migration: error_code (existing column) carries the receipt while the run is running. No page code reads a run's error_code (the run_status poll and the history use the status).
+
+Tests (run here):
+- scripts/task-journal-crash-selftest.php against MariaDB 10.11.14 (local throwaway server, a database with all migrations, a user without the PROCESS privilege). Passed four times in a row, about 4 seconds. The worker now has the modes answer_open and answer_saved: it loads api/chat.php as a library and calls the real ember_insert with the receipt callback.
+  - Case 10: killed inside the insert transaction. No answer, no binding, run running without a marker; after the limit the reaper ends it as worker_lost; the snapshot offers checkpoint 1.
+  - Case 11: killed after the commit. One answer, bound, running, answer_saved; the history map finds the run and the timeline finds an unbound work event under the answer; a fresh run is not settled; after aging the reaper returns 1, completed, error NULL, still bound; finished_at older than NOW-500 s and not before started_at, duration under 60 s; journal completed; a second reap changes nothing; the snapshot is empty; finish_answer accepts the same answer and refuses another.
+  - Case 12: the same with an interruption notice: task_incomplete, then interrupted/task_incomplete with last_verified_step 1 in the history; no resume offer.
+  - Case 13: settle_answers with staleness 0 for another turn or without a turn ends nothing; for the turn it ends the run at once.
+  - Case 14: a run from before 0.9.23 with a confirmed step and an unbound saved answer, reaped to interrupted with resume_check safe: the snapshot offers nothing.
+  - Case 15 (worker mode answer_blocked, no steps, innodb_lock_wait_timeout 1): a second connection holds the run row FOR UPDATE. With innodb_rollback_on_timeout off (the default) the worker reports SAVED with an unbound answer; the answer exists, the run is unbound, and the fallback bind and finish_answer complete it. With it on, the save must fail as a whole (THROWN 1205, no answer).
+  - Case 16 (only with innodb_deadlock_detect on): the second connection inserts 50 work events in another chat (so it is the heavier transaction; work events in the same chat would take a foreign key S lock on the turn and block ember_insert's own turn lock), locks the run row, waits until the receipt waits for it (PROCESSLIST), then reads the new answer FOR UPDATE. MariaDB rolls back the answer's transaction: THROWN 1213, the second connection finds no row, no answer, run unbound and running.
+  - Offline wiring checks (CI and both preflights without a database): the callback before the commit, the order intent/insert/receipt/fallback/finish in the stream, the detached path, the settlement before the worker_lost update, the reconnect order is_resource/settle/catch/done, the snapshot condition.
+- Mutations: 13 of 13 deliberate faults failed the crash test (reaper without settlement, no end time from the receipt, snapshot with answered turns, no receipt marker, finish_answer without tolerance, tolerance of another answer, no turn filter, no staleness, interruption notice settled as completed, the callback after the commit, the receipt without its savepoint, a lost savepoint swallowed, every receipt failure thrown).
+- scripts/stabilize-backend-selftest.php: new case, a failed receipt lookup still lets the reaper end a lost run (mutation without the catch fails it). Its first run found that the settlement used DATE_FORMAT, which its SQLite stand-in lacks, and that a failing lookup stopped the whole reaper; the lookup now selects updated_at directly (DATETIME(3) keeps its milliseconds) and never throws.
+- Full local suite on the final tree: 311 of 323 self-tests passed; the 12 failures are the known environment ones of this container (browse-image, content-origin-deployment, content-origin-images, content-origin-runtime-check, content-origin-selftest.py, image-gen, image-service, python-worker-selftest.php, voice-hear-check, voice-live-check, voice-read, voice-settings). No other failure.
+- Not run here: MariaDB 11.4 and 11.8 (the CI step in core-context-database runs the crash test on 10.11, 11.8 and 11.4), and both preflights on the target system. Their OK line now reads "Task journal crash test: killed workers (also inside and after a project file write and the answer save), reaper, file store and answer receipt settlement, single takeover and finish rule verified on this MariaDB (throwaway database removed)."
+
+Still open in #374 (next stages):
+- a live crash test during provider inference;
+- the plan/build and media/image adapters on the journal;
+- continuing open goals after asynchronous results;
+- the run state after a page reload;
+- provider transport errors (429, token limits, empty or reasoning-only output, retry);
+- the end-to-end website build with readback, test, preview, interruption and resume, in a normal and in a project chat.
+
+No migration, installer, updater or Modelfile change.
+
+
 COREAI: TCI INTERFACE // FILE STORE SETTLEMENT // 21.12.2026
 Source version: 0.9.22; base main 0.9.21 / PR #496. The operator asked to take on the orchestrator issue #374; this is its first stage after the audit below.
 

@@ -579,7 +579,12 @@ def verify(root: Path, *, check_ci: bool = False) -> list[str]:
                   "information_schema.PROCESSLIST", "register_shutdown_function(",
                   # 0.9.22: killed inside and after the project file store's own write, and a write in flight.
                   "'hang' => 'store_open'", "'hang' => 'store_done'", "'hang' => 'store_hold'",
-                  "coreui_task_journal_reconcile_store($pdo, $g['uid'], $g['session'], $g['run'])"):
+                  "coreui_task_journal_reconcile_store($pdo, $g['uid'], $g['session'], $g['run'])",
+                  # 0.9.23: killed inside and after the answer save, and the run settled from its receipt.
+                  "$answerSpec($m, 'answer_open')", "$answerSpec($n, 'answer_saved')", "$answerSpec($o, 'answer_saved', true)",
+                  "coreui_agent_run_settle_answers($pdo, $p['uid'], $p['session'], 0, $p['turn'])",
+                  # 0.9.23: a lock wait timeout of the receipt keeps the answer, a deadlock fails the save as a whole.
+                  "['steps' => [], 'lock_wait' => 1] + $answerSpec($s, 'answer_blocked')", "$result === 'THROWN 1213'"):
         if token not in crash:
             failures.append(f"{crash_test}: crash test contract missing: {token}")
 

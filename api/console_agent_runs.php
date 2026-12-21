@@ -49,6 +49,9 @@ function coreui_agent_run_reap_stale(PDO $pdo, int $uid, string $sessionId,
       || !coreui_agent_run_schema_ready($pdo)) return 0;
   $stale = max(15, $staleSeconds);
   $cancel = $asCancel ? 1 : 0;
+  // #374 (0.9.23): a run whose answer is saved ends from that answer's receipt first, as its worker would
+  // have ended it. Only what is left (no receipt, or its settlement failed) ends below as lost.
+  $settled = coreui_agent_run_settle_answers($pdo, $uid, $sessionId, $stale);
   // finished_at first: MariaDB applies the assignments from left to right.
   $lost = $pdo->prepare(
     "UPDATE stu_console_agent_runs SET error_code='worker_lost',"
@@ -81,7 +84,7 @@ function coreui_agent_run_reap_stale(PDO $pdo, int $uid, string $sessionId,
     . "WHERE user_id=? AND session_id=? AND status='queued' AND updated_at < DATE_SUB(NOW(3), INTERVAL ? SECOND)"
   );
   $never->execute([$uid,$sessionId,COREUI_AGENT_RUN_QUEUED_STALE_SECONDS]);
-  return $ended + $never->rowCount();
+  return $settled + $ended + $never->rowCount();
 }
 
 /**
@@ -198,11 +201,15 @@ function coreui_agent_run_active_snapshot(PDO $pdo, int $uid, string $sessionId)
     // without making a NEW user message. Only a truly VERIFIED checkpoint
     // is offered, and only once per checkpoint version. The stream must
     // atomically claim it before issuing a paid model request.
-    $resume=$pdo->prepare("SELECT run_id,turn_id,run_key,status,cancel_requested_at "
-      . "FROM stu_console_agent_runs WHERE user_id=? AND session_id=? "
-      . "AND status='interrupted' AND response_message_id IS NULL "
-      . "AND cancel_requested_at IS NULL AND run_key='base' "
-      . "ORDER BY updated_at DESC LIMIT 3");
+    // #374 (0.9.23): never for a turn that already has a saved answer (also a run from before 0.9.23 whose
+    // worker died between saving the answer and binding it): its reconnect only sends that answer again.
+    $resume=$pdo->prepare("SELECT r.run_id,r.turn_id,r.run_key,r.status,r.cancel_requested_at "
+      . "FROM stu_console_agent_runs r WHERE r.user_id=? AND r.session_id=? "
+      . "AND r.status='interrupted' AND r.response_message_id IS NULL "
+      . "AND r.cancel_requested_at IS NULL AND r.run_key='base' "
+      . "AND NOT EXISTS (SELECT 1 FROM stu_chat_messages m WHERE m.user_id=r.user_id AND m.session_id=r.session_id "
+      . "AND m.reply_to_id=r.turn_id AND m.channel='console' AND m.deleted_at IS NULL) "
+      . "ORDER BY r.updated_at DESC LIMIT 3");
     $resume->execute([$uid,$sessionId]);
     foreach (($resume->fetchAll(PDO::FETCH_ASSOC) ?: []) as $candidate) {
       $id=(string)$candidate['run_id'];
@@ -298,21 +305,134 @@ function coreui_agent_run_transition_commit(
   return $changed;
 }
 
-/** Only a real, owned assistant response to this turn can complete a run. */
+/**
+ * #374 (0.9.23): the receipt a saved answer leaves on its still running run (in error_code, together with
+ * response_message_id), and the end each one stands for: [status, error_code]. The answer's own insert
+ * transaction writes it (coreui_agent_run_answer_receipt), so a run whose worker dies right after saving
+ * the answer is settled from it (coreui_agent_run_settle_answers) exactly as the worker would have ended it.
+ */
+const COREUI_AGENT_RUN_ANSWER_RECEIPTS = [
+  'answer_saved' => ['completed', null],
+  'task_incomplete' => ['interrupted', 'task_incomplete'],
+];
+
+/**
+ * Only a real, owned assistant response to this turn can complete a run. With $taskIncomplete (0.9.23) the
+ * binding is also the answer's receipt: how the worker ends the run (COREUI_AGENT_RUN_ANSWER_RECEIPTS).
+ */
 function coreui_agent_run_bind_response(
-  PDO $pdo, int $uid, string $sessionId, string $runId, int $responseId
+  PDO $pdo, int $uid, string $sessionId, string $runId, int $responseId, ?bool $taskIncomplete = null
 ): bool {
   if ($uid <= 0 || $responseId <= 0) return false;
+  $receipt = $taskIncomplete === null ? [] : [$taskIncomplete ? 'task_incomplete' : 'answer_saved'];
   $stmt = $pdo->prepare(
-    "UPDATE stu_console_agent_runs r SET r.response_message_id=?,r.updated_at=NOW(3) "
+    "UPDATE stu_console_agent_runs r SET r.response_message_id=?," . ($receipt !== [] ? 'r.error_code=?,' : '')
+    . "r.updated_at=NOW(3) "
     . "WHERE r.run_id=? AND r.user_id=? AND r.session_id=? AND r.status IN ('running','waiting_tool') "
     . "AND r.response_message_id IS NULL "
     . "AND EXISTS (SELECT 1 FROM stu_chat_messages m WHERE m.id=? AND m.user_id=r.user_id "
     . "AND m.session_id=r.session_id AND m.reply_to_id=r.turn_id "
     . "AND m.channel='console' AND m.deleted_at IS NULL)"
   );
-  $stmt->execute([$responseId,$runId,$uid,$sessionId,$responseId]);
+  $stmt->execute(array_merge([$responseId], $receipt, [$runId,$uid,$sessionId,$responseId]));
   return $stmt->rowCount() === 1;
+}
+
+/**
+ * #374 (0.9.23): binds a saved answer to its run with its receipt. ember_insert calls this inside the answer's
+ * own transaction, before its commit: the answer and its binding are saved together or not at all. It runs in
+ * its own savepoint. A failure of its statement alone (a lock wait timeout) is rolled back to that savepoint
+ * and returns false: the answer is still saved, and the caller binds it as before. A failure that ended the
+ * whole transaction (a deadlock) has taken the answer with it, so it is thrown: ember_insert then reports the
+ * save as failed, as for any other statement of the save, and never the id of an answer that was not saved.
+ */
+function coreui_agent_run_answer_receipt(
+  PDO $pdo, int $uid, string $sessionId, string $runId, int $responseId, bool $taskIncomplete
+): bool {
+  $savepoint = $pdo->inTransaction();
+  try {
+    if ($savepoint) $pdo->exec('SAVEPOINT coreui_answer_receipt');
+    $bound = coreui_agent_run_bind_response($pdo, $uid, $sessionId, $runId, $responseId, $taskIncomplete);
+    if ($savepoint) $pdo->exec('RELEASE SAVEPOINT coreui_answer_receipt');
+    return $bound;
+  } catch (Throwable $e) {
+    if ($savepoint) {
+      try {
+        $pdo->exec('ROLLBACK TO SAVEPOINT coreui_answer_receipt');
+        $pdo->exec('RELEASE SAVEPOINT coreui_answer_receipt');
+      } catch (Throwable $gone) {
+        throw $e; // the savepoint is gone with the whole transaction, the answer with it
+      }
+    }
+    error_log('[CoreAI] answer receipt: ' . get_class($e));
+    return false;
+  }
+}
+
+/**
+ * #374 (0.9.23): the worker ends its run after saving the answer. When its compare-and-swap loses because the
+ * run was meanwhile ended from this very answer's receipt (a settlement that took the worker for lost), the
+ * run has its end and the answer is not an error. Returns false only for a run that did not end with it.
+ */
+function coreui_agent_run_finish_answer(
+  PDO $pdo, int $uid, string $sessionId, string $runId, int $responseId, bool $taskIncomplete
+): bool {
+  if (coreui_agent_run_transition($pdo, $uid, $sessionId, $runId, 'running',
+      $taskIncomplete ? 'interrupted' : 'completed', $taskIncomplete ? 'task_incomplete' : null)) return true;
+  $run = coreui_agent_run_get($pdo, $uid, $sessionId, $runId);
+  return is_array($run) && $responseId > 0 && (int)($run['response_message_id'] ?? 0) === $responseId
+    && in_array((string)$run['status'], ['completed','interrupted','failed','cancelled'], true);
+}
+
+/**
+ * #374 (0.9.23): ends the runs of this session whose worker died after saving the answer (its receipt is on
+ * the run, coreui_agent_run_answer_receipt) and before ending the run. The same transition the worker would
+ * have made (with the same checks of asynchronous jobs and the journal). Its end time is its last sign of life
+ * (in the stream that is the moment the answer was saved), not the moment the loss was noticed. Only a run
+ * without a sign of life for $staleSeconds (the reaper's limits). With $staleSeconds 0 only the base run of
+ * $turnId, for a reconnect that holds
+ * that turn's lock: its stream worker is gone, and a worker still alive elsewhere has already fixed this end in
+ * the receipt, so ending the run now changes nothing it would do (coreui_agent_run_finish_answer accepts it).
+ * Returns the number of runs ended; never throws.
+ */
+function coreui_agent_run_settle_answers(
+  PDO $pdo, int $uid, string $sessionId, int $staleSeconds, int $turnId = 0
+): int {
+  if ($uid <= 0 || ($staleSeconds <= 0 && $turnId <= 0)) return 0;
+  $markers = array_keys(COREUI_AGENT_RUN_ANSWER_RECEIPTS);
+  $sql = 'SELECT run_id,error_code,updated_at AS saved_at '
+    . "FROM stu_console_agent_runs WHERE user_id=? AND session_id=? AND status='running' "
+    . 'AND response_message_id IS NOT NULL AND error_code IN (' . implode(',', array_fill(0, count($markers), '?')) . ') ';
+  $args = array_merge([$uid,$sessionId], $markers);
+  if ($staleSeconds > 0) {
+    $sql .= 'AND updated_at < DATE_SUB(NOW(3), INTERVAL CASE WHEN cancel_requested_at IS NOT NULL THEN ? ELSE ? END SECOND) ';
+    array_push($args, min($staleSeconds, COREUI_AGENT_RUN_CANCEL_STALE_SECONDS), $staleSeconds);
+  }
+  if ($turnId > 0) { $sql .= "AND turn_id=? AND run_key='base' "; $args[] = $turnId; }
+  try {
+    $q = $pdo->prepare($sql . 'ORDER BY updated_at ASC LIMIT 10');
+    $q->execute($args);
+    $receipts = $q->fetchAll(PDO::FETCH_ASSOC) ?: [];
+  } catch (Throwable $e) {
+    // Never in the reaper's way: without this settlement it ends the runs as lost, their answers still bound.
+    error_log('[CoreAI] answer receipt lookup: ' . get_class($e));
+    return 0;
+  }
+  $settled = 0;
+  foreach ($receipts as $row) {
+    [$to, $code] = COREUI_AGENT_RUN_ANSWER_RECEIPTS[(string)$row['error_code']];
+    try {
+      if (!coreui_agent_run_transition($pdo, $uid, $sessionId, (string)$row['run_id'], 'running', $to, $code)) continue;
+      $end = $pdo->prepare('UPDATE stu_console_agent_runs SET finished_at=? WHERE run_id=? AND user_id=? AND session_id=? '
+        . "AND status IN ('completed','interrupted','failed','cancelled') AND response_message_id IS NOT NULL AND finished_at>=?");
+      $end->execute([(string)$row['saved_at'], (string)$row['run_id'], $uid, $sessionId, (string)$row['saved_at']]);
+      $settled++;
+    } catch (Throwable $e) {
+      // The run stays running; the reaper then ends it as lost, with its answer still bound.
+      error_log('[CoreAI] answer receipt settlement: ' . get_class($e));
+    }
+  }
+  return $settled;
 }
 
 /** Lightweight run state for already authorized chat history responses. */

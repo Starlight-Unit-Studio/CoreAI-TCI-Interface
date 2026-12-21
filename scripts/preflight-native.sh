@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.22: a task step that a lost worker left inside a project file write is settled from the file store's own receipt, so the task resumes from its confirmed steps without writing a file twice.
+# CoreAI: TCI Interface 0.9.23: an answer is saved together with its run's receipt, so a worker that dies right after saving it leaves a run that ends as it would have, under that answer, never as lost.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -3569,7 +3569,7 @@ if command -v php >/dev/null 2>&1; then
       task_journal_worker='worker'
     fi
     if task_journal_crash="$(bash "$PROJECT_ROOT/scripts/task-journal-crash-preflight.sh" native ${task_journal_worker:+"$task_journal_worker"} 2>&1)"; then
-      ok 'Task journal crash test: killed workers (also inside and after a project file write), reaper, file store settlement, single takeover and finish rule verified on this MariaDB (throwaway database removed).'
+      ok 'Task journal crash test: killed workers (also inside and after a project file write and the answer save), reaper, file store and answer receipt settlement, single takeover and finish rule verified on this MariaDB (throwaway database removed).'
       if [[ -n "$task_journal_worker" ]]; then
         if [[ "$task_journal_crash" == *'Browser worker SQL verified in the throwaway database.'* ]]; then
           ok 'Browser worker SQL: every fixed statement of the Python workers and the task binding of browser and Deep Research jobs ran on this MariaDB (throwaway database removed).'

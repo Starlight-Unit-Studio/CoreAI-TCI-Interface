@@ -3645,7 +3645,10 @@ function ember_insert(
   ?string $thinkingContent = null,
   ?int $recipientUid = null,
   ?string $consoleSessionId = null,
-  ?int $replyToId = null
+  ?int $replyToId = null,
+  // #374 (0.9.23): called as ($pdo, $insertedId) inside the console insert's own transaction, before its
+  // commit: the run binding (coreui_agent_run_answer_receipt) is saved together with the answer or not at all.
+  ?callable $inTransaction = null
 ): int {
   $targetChannel = ($channel === 'console') ? 'console' : 'global';
   $uid = ($targetChannel === 'console' && $recipientUid !== null && $recipientUid > 0)
@@ -3785,6 +3788,7 @@ function ember_insert(
       coreui_console_attachment_store($pdo, $insertedId, $uid, coreui_image_pending_take());
     }
     coreui_console_session_touch($pdo, $uid, $sessionId, $insertedId);
+    if ($inTransaction !== null) $inTransaction($pdo, $insertedId);
   }
     if ($ownTransaction) $pdo->commit();
     elseif ($savepoint) $pdo->exec('RELEASE SAVEPOINT coreui_artifact_message');
@@ -11056,6 +11060,8 @@ if ($action === 'send') {
       }
     }
     $backgroundSavedId=0;
+    $backgroundReceipt=false;
+    $backgroundInterrupted=false;
     $reply = ember_generate_reply(
       $pdo,
       $char,
@@ -11094,6 +11100,8 @@ if ($action === 'send') {
           ? ember_public_thinking_status('complete')
           : null;
         $emberRecipient = ($channel === 'console') ? $uid : null;
+        // #374 (0.9.23): the answer and its run binding with its receipt are saved in one transaction.
+        $backgroundInterrupted=($GLOBALS['COREUI_AGENT_TASK_OUTCOME']??'')==='interrupted';
         $backgroundSavedId=ember_insert(
           $pdo,
           $reply,
@@ -11101,7 +11109,11 @@ if ($action === 'send') {
           $thinkingForInsert,
           $emberRecipient,
           $consoleSessionId,
-          (int)$id
+          (int)$id,
+          $backgroundRunId !== '' ? static function (PDO $db, int $messageId) use ($uid, $consoleSessionId, $backgroundRunId, $backgroundInterrupted, &$backgroundReceipt): void {
+            $backgroundReceipt=coreui_agent_run_answer_receipt($db,(int)$uid,(string)$consoleSessionId,
+              $backgroundRunId,$messageId,$backgroundInterrupted);
+          } : null
         );
         if (!ember_last_call_is_guardrail()) {
           ember_after_insert_tasks($pdo, $char, $message, $reply);
@@ -11120,13 +11132,11 @@ if ($action === 'send') {
       if ($backgroundSavedId>0) {
         coreui_work_bind_response($pdo,(int)$uid,(string)$consoleSessionId,
           (int)$id,'base',$backgroundSavedId);
-        if (!coreui_agent_run_bind_response($pdo,(int)$uid,(string)$consoleSessionId,
+        if (!$backgroundReceipt && !coreui_agent_run_bind_response($pdo,(int)$uid,(string)$consoleSessionId,
             $backgroundRunId,$backgroundSavedId))
           throw new RuntimeException('background_response_unconfirmed');
-        $interrupted=($GLOBALS['COREUI_AGENT_TASK_OUTCOME']??'')==='interrupted';
-        coreui_agent_run_transition($pdo,(int)$uid,(string)$consoleSessionId,
-          $backgroundRunId,'running',$interrupted?'interrupted':'completed',
-          $interrupted?'task_incomplete':null);
+        coreui_agent_run_finish_answer($pdo,(int)$uid,(string)$consoleSessionId,
+          $backgroundRunId,$backgroundSavedId,$backgroundInterrupted);
       } elseif ($bgBrowseJob>0) {
         if (!coreui_agent_run_attach_browse($pdo,(int)$uid,(string)$consoleSessionId,
             $backgroundRunId,$bgBrowseJob))
