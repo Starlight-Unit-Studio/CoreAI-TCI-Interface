@@ -1,5 +1,31 @@
 # CoreAI: TCI Interface
 
+## 0.9.21 - The preflight stops while a CoreAI update runs
+
+- The operator's preflight on the target system after 0.9.20 reported three browser errors (**Browser acceptance live test**, and twice `service "browse" is not running`). The browse container had been created a few minutes earlier, and `var/update/update.log` showed the preflight of an automatic update to 0.9.20 that passed the same acceptance test. The automatic update had recreated the containers in the middle of the manual preflight. Nothing in the preflight said so.
+- **Both preflights ask first whether something runs alongside them** (`scripts/preflight-update-guard.py`). They stop at once, before any other check, and name it with its process number when:
+  - the CoreAI updater runs (`scripts/coreai-updater.sh run`), also with its start time, phase and old version from `var/update/status.json`;
+  - an installer, `scripts/update-from-main.sh`, `setup.sh` or the uninstaller runs;
+  - another preflight runs.
+  The failure is repeated in the usual summary (**Preflight stopped early**). Only the outermost process of an update is named, not every step below it.
+- **The update's own preflight continues.** The preflight that the updater, `setup.sh` or `update-from-main.sh` runs is one of their own processes and is recognised as such; it runs as before.
+- **Waiting and warnings instead of a stop:**
+  - a running update check (the timer every 10 minutes) is waited for, up to 90 seconds, because it can queue an automatic update at its end;
+  - an update request that has not started within those 90 seconds is a warning;
+  - an opt-in automatic update that is due (the updater's own conditions: switched on, not held with **Later**, a newer commit, not tried before) is a warning that names the version and how to hold it for 60 minutes;
+  - a status that says "running" while no update process exists is a warning; the next update check marks it as interrupted.
+- **At the end, both preflights compare the start with the end.** They compare `VERSION`, `var/dev_source_commit`, the start time of the last update and the services: every container of the Compose project (id, start time, state; one-off runs left out), and for native installs `ember-coreui-python.service`, `ember-coreui-browse.service`, `mariadb.service` and `nginx.service` (the systemd run id and state). If something changed, the preflight fails with what changed, for example `the source version changed from 0.9.20 to 0.9.21; the browse container was recreated`, and asks to run it again. The update's own preflight skips this comparison.
+- **The browser live tests name a container that went away.** When one of the eight live tests in the browse container fails, the error now ends with `(the browse container was recreated while this test ran, as a CoreAI update does)`, `(... restarted or stopped ...)` or `(... stopped or was removed ...)` when that happened during the test.
+- **The guard only reads.** It reads the process table (`/proc`), `var/update/status.json`, `available.json` and `auto-attempt.json`, `var/update-request/auto.json`, `VERSION` and `var/dev_source_commit`. For `request.json` it only checks whether the file exists. It never opens, locks or writes a file of the updater: the updater drops a waiting update request when its lock is taken. Files the web app writes are read without following links and only as regular files of at most 64 KiB. If the guard itself cannot read the situation, that is a warning and the preflight continues.
+- Registration: `scripts/preflight-update-guard-selftest.py` runs in both preflights and in CI (offline job), the sync gate requires the start and the end check in both preflights, and `scripts/preflight-summary-selftest.py` counts the new stop block.
+- Docs: README (preflight paragraph).
+- Tests:
+  - **New self-test, 24 cases, about 11 seconds.** It uses real processes at the real paths in a throwaway directory. The updater stand-in opens and locks `var/update/.lock` and writes the status like the updater. It also cuts the guard blocks out of both shipped preflights and runs them. It passed here as root and as an unprivileged user, three times in a row.
+  - **A chain like the real one:** the updater started through its own path (as systemd starts it) ran `setup.sh` from a `/tmp/coreai-update.*` directory, which ran `./scripts/preflight.sh`. That preflight continued, and a preflight started by hand at the same time stopped with the updater's process number and start time.
+  - **Mutations:** 18 of 18 deliberate faults in the guard and in both preflights' wiring failed the self-test. The sync gate caught 5 of 5 missing registrations.
+  - Not run here: both preflights on the real target system.
+- No migration, installer, updater or Modelfile change.
+
 ## 0.9.20 - CI tests the database on MariaDB 10.11, 11.8 and 11.4
 
 - The 0.9.19 handover noted that the CI database job ran only on MariaDB 10.11 while Docker Compose ships 11.4. The `core-context-database` job now runs three times, on every MariaDB that CoreAI installs:

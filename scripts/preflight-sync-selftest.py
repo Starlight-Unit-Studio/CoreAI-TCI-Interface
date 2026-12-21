@@ -120,6 +120,8 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     # 0.9.17: the browser task settings in Admin Core (server rules and the owner card).
     "scripts/browser-task-settings-selftest.php",
     "scripts/admin-browser-task-ui-selftest.cjs",
+    # 0.9.21: the update guard (a running update stops a preflight, changes during a run are named).
+    "scripts/preflight-update-guard-selftest.py",
 )
 # Run by the offline CI job as well (no database, no Docker image there).
 CI_ERASURE_TESTS = ("php scripts/env-erasure-selftest.php", "python3 scripts/env-erasure-worker-selftest.py")
@@ -260,6 +262,8 @@ def verify_ci(root: Path) -> list[str]:
         failures.append("CI: final preflight failure-summary regression is not executed")
     if not re.search(r"(?m)^\s+python3 scripts/worker-config-selftest\.py\s*$", ci):
         failures.append("CI: worker configuration regression is not executed")
+    if not re.search(r"(?m)^\s+python3 scripts/preflight-update-guard-selftest\.py\s*$", ci):
+        failures.append("CI: preflight update guard regression is not executed")
     for line in CI_SETTINGS_TESTS:
         if not re.search(r"(?m)^\s+(?:- run: )?" + re.escape(line) + r"\s*$", ci):
             failures.append(f"CI: Admin Core settings regression is not executed: {line}")
@@ -297,6 +301,15 @@ def verify(root: Path, *, check_ci: bool = False) -> list[str]:
         # 0.9.14: the Deep Research role Cores are checked by the worker's own rules.
         if not re.search(r"ember_browse_worker\.py[^\n]*--check-research-cores\b", body):
             failures.append(f"{rel}: Deep Research role Core probe is not executed")
+        # 0.9.21: the update guard runs first and stops a run while an update runs; it is asked again at the end.
+        for needle, what in (
+            ('python3 "$PROJECT_ROOT/scripts/preflight-update-guard.py" start "$PROJECT_ROOT" --self "$$"', "start check"),
+            ('python3 "$PROJECT_ROOT/scripts/preflight-update-guard.py" changes "$PROJECT_ROOT" "$update_guard_snapshot" --self "$$"', "end check"),
+        ):
+            if needle not in body:
+                failures.append(f"{rel}: update guard {what} is not called")
+        if not (root / "scripts/preflight-update-guard.py").is_file():
+            failures.append("scripts/preflight-update-guard.py: missing")
         for test in REQUIRED_TESTS:
             if not (root / test).is_file():
                 failures.append(f"{test}: missing")

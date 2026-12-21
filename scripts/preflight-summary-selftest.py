@@ -26,7 +26,8 @@ STOP = '\nif (( FAILURES > 0 )); then\n'
 REPEAT = ("  printf 'Failed checks (repeated from above):\\n' >&2\n"
           "  printf '[ERROR] %s\\n' \"${FAILURE_MESSAGES[@]}\" >&2\n  exit 1\n")
 # Every place that ends a preflight on recorded failures; a new one must be added here.
-STOP_BLOCKS = {'scripts/preflight.sh': 2, 'scripts/preflight-native.sh': 1}
+# 0.9.21: the update guard at the start of both preflights ends a run while an update runs.
+STOP_BLOCKS = {'scripts/preflight.sh': 3, 'scripts/preflight-native.sh': 2}
 
 
 def stop_blocks(source):

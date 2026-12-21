@@ -1,0 +1,89 @@
+COREAI: TCI INTERFACE // PREFLIGHT UPDATE GUARD // 20.12.2026
+Source version: 0.9.21; base main 0.9.20 / PR #495. The operator chose "Build update guard" after the diagnosis of the 0.9.20 preflight on the target system.
+
+What happened on the target system (20.12.2026, from the operator's screenshots):
+- The 0.9.20 preflight passed the new check "[OK] Browser worker SQL: every fixed statement of the Python workers and the task binding of browser and Deep Research jobs ran on this MariaDB (throwaway database removed)." That is the acceptance of 0.9.19.
+- It also reported three errors: "Browser acceptance live test" (its detail was only the last line of the offline part), and "Browser upload live test" and "Free search fallbacks worker test" with service "browse" is not running.
+- docker inspect: ember-coreui-browse-1 running, OOMKilled false, exit code 0, no restarts, started 2026-12-20T22:46:57Z, created four minutes before; its log started with "Worker startet". 94 GiB of memory, 88 GiB available.
+- var/update/update.log ended with the preflight lines of an update, including "[OK] Browser acceptance (real Chromium run)", and VERSION read 0.9.20.
+- Cause: PR #495 merged at 22:35:54Z; the opt-in automatic update installed it one check later. setup.sh recreated the containers at 22:46:57Z while the manual preflight ran its browser live tests, and the update's own preflight ran at the same time and passed. Not a code fault, but nothing in the preflight named it.
+
+How the updater works (read, unchanged; scripts/coreai-updater.sh stays untouched, see #459):
+- systemd starts "coreai-updater.sh check" every 10 minutes and "coreai-updater.sh run" when var/update-request/request.json appears.
+- take_lock opens var/update/.lock on fd 9 and runs flock -n 9. "run" drops the request when the lock is taken ("An update is already running."), so nothing else may take that lock.
+- "run" writes status.json state=running with started_at, then runs setup.sh from /tmp/coreai-update.*; setup.sh runs scripts/install.sh and then ./scripts/preflight.sh, then writes var/dev_source_commit. Restart of pyworker/browse and state=done follow.
+- "check" releases the lock and then runs the auto-queue (opt-in): one automatic update per new commit, one check interval after it was first seen, not while held with Later (60 minutes), not for a commit already tried or failed.
+
+New: scripts/preflight-update-guard.py (Python 3, standard library only).
+- start ROOT --self PID [--wait 90] prints one line "STATE<TAB>detail". States:
+  - own: the preflight is a descendant of the updater "run", an installer, setup.sh, update-from-main.sh or the uninstaller.
+  - running: one of those runs and is not an ancestor or descendant of this preflight.
+  - preflight: another preflight runs.
+  - stale: status.json says running, but no update process exists (only said when every process is visible: root, or /proc without hidepid; otherwise it counts as running).
+  - pending: an update check or a request.json did not settle within the wait.
+  - due: the updater's own auto-queue conditions hold for a newer commit.
+  - unknown: the guard raised an error (a warning, not a stop).
+  - clear: none of these.
+- Processes are found in /proc/*/cmdline: a shell (bash, sh, dash, zsh, ksh; options skipped, -c ignored) running one of the scripts.
+  - The script path is resolved against /proc/PID/cwd and must be inside the installation; setup.sh may also be in /tmp/coreai-update.*.
+  - Editors, tail or cat on a script do not count.
+  - "This preflight" is the PID given with --self, its ancestors, its descendants (its own subshells and pipelines) and the guard's ancestors.
+  - Only the outermost process of an update is named.
+- A check process or request.json is waited for, polling every second, with one line on stderr: "Waiting up to 90 seconds: ...".
+- snapshot ROOT [--base JSON] prints JSON: VERSION, var/dev_source_commit, status.json started_at, and the service markers from stdin (LABEL, IDENTITY, START, STATE separated by tabs). With --base, the files part is kept and only the markers are taken.
+- changes ROOT JSON --self PID compares and prints the changes joined by "; ".
+  - Exit 1 for changes: version, commit, a new update start, a container recreated (other id), restarted (other start), changed state, appeared or disappeared, or an update process still running.
+  - Exit 2 when the guard cannot compare.
+- It only reads. It never opens var/update/.lock, never writes or removes a file, and only checks whether request.json exists. auto.json (written by the web app) and the other JSON files are opened with O_NOFOLLOW|O_NONBLOCK, accepted only as regular files of at most 64 KiB.
+
+Wiring (both preflights, the same text):
+- Right after the header: the guard's start check with fixed English messages per state, then a stop block "if (( FAILURES > 0 ))" that repeats the failures (Preflight stopped early).
+  - running and preflight are failures and stop.
+  - stale, pending, due and unknown are warnings.
+  - own and clear are OK.
+- The start snapshot follows.
+  - Docker Compose: the files at the start; the containers right after "Compose configuration is valid" (snapshot --base), because COMPOSE_CMD is only known there.
+  - Native: files and the systemd units at once.
+- service_markers:
+  - Compose: compose ps -a -q, then docker inspect: "the <service> container", Id, State.StartedAt, State.Status; com.docker.compose.oneoff=True left out.
+  - Native: ember-coreui-python.service, ember-coreui-browse.service, mariadb.service, nginx.service with systemctl show InvocationID and ActiveState.
+- Before the final summary: the end check (skipped when the start state was own). Exit 1 is a failure that names the changes and asks for a rerun; exit 2 is a warning.
+- Compose browse block: before each of the 8 live tests browse_marker="$(service_marker browse)". On failure the message ends with service_change_note: removed, recreated (as a CoreAI update does) or restarted.
+- scripts/preflight-update-guard-selftest.py runs after the English terminal check in both preflights (outside the shipping-gate section that the package test cuts out). Both new files are in both UI_FILES lists.
+- scripts/preflight-sync-selftest.py:
+  - REQUIRED_TESTS has the new self-test;
+  - both preflights must call the start check (--self "$$") and the end check;
+  - scripts/preflight-update-guard.py must exist;
+  - with --ci, the workflow must run the self-test.
+- scripts/preflight-summary-selftest.py: STOP_BLOCKS is now 3 for the Compose preflight and 2 for the native one.
+- .github/workflows/preflight-sync-gate.yml: the self-test and py_compile of both new files in "Verify both release preflight variants and test registration".
+
+Tests run here:
+- scripts/preflight-update-guard-selftest.py: 24 tests, about 11 seconds, passed as root and as nobody, three runs in a row. It covers:
+  - clear;
+  - a running updater (the lock still held by it afterwards, var/ unchanged byte and time);
+  - the update's own preflight through updater and setup.sh, and through the installer;
+  - installer, native installer, update-from-main, uninstaller and setup.sh alongside;
+  - only the outermost process named;
+  - a check waited for;
+  - a check that queues an update (stop);
+  - a request that never starts (pending after the wait, file unchanged);
+  - a stale status;
+  - another preflight versus the preflight's own subshell;
+  - tail and bash -c on the scripts not counted;
+  - a due automatic update and six conditions that make it not due;
+  - a FIFO, /dev/zero and a valid policy behind links not followed;
+  - the guard source without lock, write or remove calls;
+  - snapshot and changes (version, commit, update start, recreated, restarted, appeared, state change, disappeared);
+  - an update still running at the end;
+  - an unreadable snapshot (exit 2);
+  - the shipped blocks of both preflights: stop with the repeated failure, a failure at the end with the exact message, a quiet run passing, the update's own run not failed by its own version change, the due warning text, the live-test note in four cases, and the note on all 8 live tests.
+- A chain like the real one: an updater stand-in started through its own path (shebang, as systemd does) ran "bash ./setup.sh" from /tmp/coreai-update.guardtest, which ran "./scripts/preflight.sh" in the installation: "own the CoreAI updater". A preflight started by hand at the same time: "running the CoreAI updater (process 7956); update started at 2026-12-20T22:46:00Z, phase install".
+- Mutations: 18 of 18 failed the self-test. They covered own detection off, own subshells not excluded, other preflight ignored, links followed, any program counted, run seen as check, no waiting, markers not compared, stale as running and snooze ignored. In the wiring: both stop blocks without exit, the end check in own mode, the end failure as a warning, one live-test note missing, recreated reported as restarted, the Compose container snapshot missing, and due as OK.
+- Sync gate negatives on a copy: the native start check without --self, the Compose end check changed, the CI line removed, the self-test removed from the native manifest and the guard file missing: 5 of 5 failed with their own message.
+- The real scripts/preflight.sh in this container began with "[OK] No CoreAI update, installation or other preflight runs alongside this preflight." and the self-test OK. It then stopped early as before, for lack of an installation (var/compose.env, api/config.local.php).
+- The gates and the full suite are recorded in the PR.
+
+Not run here: both preflights on the real target system, a real systemd updater run and the end comparison against real containers. Recommended: run sudo ./scripts/preflight.sh again now that the 0.9.20 update has finished; once 0.9.21 is installed, check that the first line after the header is the guard's OK line.
+
+No migration, installer, updater or Modelfile change.
