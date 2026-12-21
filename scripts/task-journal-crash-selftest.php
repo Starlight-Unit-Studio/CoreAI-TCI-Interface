@@ -13,6 +13,10 @@ declare(strict_types=1);
 // (scripts/task-journal-crash-preflight.sh).
 // 0.9.22: also workers killed inside the project file store's own write and right after it, a write still
 // in flight while the lost run is settled, and a late write of a settled step.
+// 0.9.23: also workers killed inside the answer's own insert transaction and right after it: the receipt saved
+// with the answer ends the run as the worker would have (completed, or interrupted as an open task), from the
+// time the answer was saved, and a turn with a saved answer is never offered for a resume. A lock wait timeout of
+// the receipt keeps the saved answer; a deadlock fails the save as a whole.
 if (PHP_SAPI !== 'cli') exit(1);
 $root = dirname(__DIR__);
 require_once $root . '/api/console_agent_runs.php';
@@ -83,6 +87,38 @@ if (($argv[1] ?? '') === '--crash-worker') {
     if (!$done) { echo 'STEP_FAILED finish ' . (int)$step['n'] . "\n"; exit(2); }
     if (!$pdo->inTransaction()) coreui_agent_run_heartbeat($pdo, $uid, $session, $run);
   }
+  if (in_array($hang, ['answer_open', 'answer_saved', 'answer_blocked'], true)) {
+    // 0.9.23: the answer save of api/console_stream.php: the real ember_insert, with the run's receipt in its transaction.
+    if (!defined('STU_CHAT_LIB')) define('STU_CHAT_LIB', 1);
+    require_once $root . '/api/chat.php';
+    $incomplete = !empty($spec['incomplete']);
+    // answer_blocked: the run row is locked elsewhere, so the receipt waits; the test decides how that ends.
+    if (!empty($spec['lock_wait'])) $pdo->exec('SET SESSION innodb_lock_wait_timeout=' . (int)$spec['lock_wait']);
+    $bound = null;
+    try {
+      $saved = ember_insert($pdo, (string)$spec['answer'], 'console', null, $uid, $session, (int)$spec['turn'],
+        static function (PDO $db, int $messageId) use ($uid, $session, $run, $incomplete, $hang, $connection, &$bound): void {
+          if ($hang === 'answer_blocked') {
+            echo "ANSWER {$messageId} {$connection}\n";
+            fflush(STDOUT);
+            $bound = coreui_agent_run_answer_receipt($db, $uid, $session, $run, $messageId, $incomplete);
+            return;
+          }
+          if (!coreui_agent_run_answer_receipt($db, $uid, $session, $run, $messageId, $incomplete)) { echo "STEP_FAILED receipt\n"; exit(2); }
+          if ($hang !== 'answer_open') return;
+          echo "READY {$connection}\n"; // the answer and its receipt are written, not committed: the worker dies here
+          fflush(STDOUT);
+          fgets(STDIN);
+          exit(4);
+        });
+    } catch (PDOException $e) {
+      if ($hang !== 'answer_blocked') throw $e;
+      echo 'THROWN ' . (string)($e->errorInfo[1] ?? $e->getCode()) . "\n"; // MariaDB's own code: 1213 deadlock, 1205 timeout
+      exit(0);
+    }
+    if ($hang === 'answer_blocked') { echo 'SAVED ' . $saved . ' ' . ($bound ? 'bound' : 'unbound') . "\n"; exit(0); }
+    if ($saved <= 0) { echo "STEP_FAILED answer\n"; exit(2); }
+  }
   echo "READY {$connection}\n";
   fflush(STDOUT);
   fgets(STDIN); // blocks until SIGKILL; a closed pipe (parent gone) ends the worker
@@ -151,10 +187,44 @@ crash_test($settle !== false && $settle < $check, 'a reconnect settles the lost 
 $offer = strpos($runs, 'coreui_task_journal_reconcile_store($pdo,$uid,$sessionId,$id);');
 $offerCheck = strpos($runs, '$safe=coreui_task_journal_resume_check($pdo,$uid,$sessionId,$id);');
 crash_test($offer !== false && $offerCheck !== false && $offer < $offerCheck, 'reopening the chat settles it before offering a resume');
+// 0.9.23: the answer save and the end of the run.
+$callAt = strpos($chat, 'if ($inTransaction !== null) $inTransaction($pdo, $insertedId);');
+crash_test($callAt !== false && strpos($chat, 'if ($ownTransaction) $pdo->commit();', $callAt) !== false
+  && strpos($chat, 'if ($ownTransaction) $pdo->commit();', $callAt) - $callAt < 120,
+  'ember_insert hands the new answer to the run binding inside its own transaction, before the commit');
+$intentAt = strpos($stream, "\$taskInterrupted = (\$GLOBALS['COREUI_AGENT_TASK_OUTCOME'] ?? '') === 'interrupted';");
+$insertAt = strpos($stream, '$emberMsgId = ember_insert(');
+$receiptAt = strpos($stream, '$answerReceipt = coreui_agent_run_answer_receipt($db, (int)$uid, $sessionId, $agentRunId, $messageId, $taskInterrupted);');
+$fallbackAt = strpos($stream, 'if (!$answerReceipt && !coreui_agent_run_bind_response($pdo, (int)$uid, $sessionId, $agentRunId, $emberMsgId)) {');
+$finishAt = strpos($stream, 'if (!coreui_agent_run_finish_answer($pdo, (int)$uid, $sessionId, $agentRunId, $emberMsgId, $taskInterrupted)) {');
+crash_test($intentAt !== false && $insertAt !== false && $receiptAt !== false && $fallbackAt !== false && $finishAt !== false
+  && $intentAt < $insertAt && $insertAt < $receiptAt && $receiptAt < $fallbackAt && $fallbackAt < $finishAt,
+  'the stream saves its answer with the receipt of how the run ends, and only then ends the run');
+crash_test(str_contains($chat, '$backgroundReceipt=coreui_agent_run_answer_receipt($db,(int)$uid,(string)$consoleSessionId,')
+  && str_contains($chat, 'if (!$backgroundReceipt && !coreui_agent_run_bind_response($pdo,(int)$uid,(string)$consoleSessionId,')
+  && str_contains($chat, 'coreui_agent_run_finish_answer($pdo,(int)$uid,(string)$consoleSessionId,'),
+  'the detached run saves its answer the same way');
+crash_test(str_contains($runs, "if (\$savepoint) \$pdo->exec('SAVEPOINT coreui_answer_receipt');")
+  && str_contains($runs, "\$pdo->exec('ROLLBACK TO SAVEPOINT coreui_answer_receipt');")
+  && str_contains($runs, "        throw \$e; // the savepoint is gone with the whole transaction, the answer with it"),
+  'the receipt runs in its own savepoint and passes on a failure that ended the whole save');
+$settleAt = strpos($runs, '$settled = coreui_agent_run_settle_answers($pdo, $uid, $sessionId, $stale);');
+$lostAt = strpos($runs, "\"UPDATE stu_console_agent_runs SET error_code='worker_lost',\"");
+crash_test($settleAt !== false && $lostAt !== false && $settleAt < $lostAt, 'the reaper ends a run from its answer receipt before it calls it lost');
+$idemAt = strpos($stream, 'if (is_resource($turnLock)) {');
+$idemSettle = strpos($stream, 'if (coreui_agent_run_schema_ready($pdo)) coreui_agent_run_settle_answers($pdo, (int)$uid, $sessionId, 0, $afterId);');
+$idemCatch = strpos($stream, '} catch (Throwable $eSettle) {');
+$idemDone = strpos($stream, "sse_send('done', [", (int)$idemAt);
+crash_test($idemAt !== false && $idemSettle !== false && $idemCatch !== false && $idemDone !== false
+  && $idemAt < $idemSettle && $idemSettle < $idemCatch && $idemCatch < $idemDone,
+  'a reconnect that holds the turn lock ends the run of the saved answer at once, in its own try');
+crash_test(str_contains($runs, "AND NOT EXISTS (SELECT 1 FROM stu_chat_messages m WHERE m.user_id=r.user_id AND m.session_id=r.session_id \"\n"
+  . "      . \"AND m.reply_to_id=r.turn_id AND m.channel='console' AND m.deleted_at IS NULL) \""),
+  'a turn with a saved answer is never offered for a resume');
 
 $dbWanted = getenv('COREUI_SELFTEST_DB') === '1';
 if (!$dbWanted) {
-  echo "CoreAI task journal crash: claim, checkpoint, takeover, reaper, reconnect and file store fence wiring OK (no isolated database here)\n";
+  echo "CoreAI task journal crash: claim, checkpoint, takeover, reaper, reconnect, file store fence and answer receipt wiring OK (no isolated database here)\n";
   exit(0);
 }
 
@@ -595,6 +665,184 @@ $storeStep = static fn(array $tool, int $n): array => $tool + ['n' => $n, 'store
   $kill($w, $connection);
 }
 
-echo "CoreAI task journal crash: worker killed during a tool, inside the checkpoint, between steps and inside and after a "
-  . "project file write; reaper, store settlement, resume, racing reconnects, one-use checkpoint, cancel and finish rule OK "
-  . "(MariaDB {$version}, isolated database)\n";
+// --- 0.9.23: the answer save, before the stream acknowledges it -------------------------------------------------
+require_once $root . '/api/console_work_store.php';
+/** The saved answers to the run's turn, oldest first. */
+$answers = static function (array $ctx) use ($pdo): array {
+  $q = $pdo->prepare("SELECT id FROM stu_chat_messages WHERE user_id=? AND session_id=? AND reply_to_id=? AND channel='console' AND deleted_at IS NULL ORDER BY id");
+  $q->execute([$ctx['uid'], $ctx['session'], $ctx['turn']]);
+  return array_map('intval', $q->fetchAll(PDO::FETCH_COLUMN) ?: []);
+};
+/** Time passes for the whole run: its start and its last sign of life lie $seconds further back. */
+$ageRun = static function (array $ctx, int $seconds) use ($pdo): void {
+  $pdo->prepare('UPDATE stu_console_agent_runs SET started_at=DATE_SUB(started_at, INTERVAL ? SECOND), '
+    . 'updated_at=DATE_SUB(updated_at, INTERVAL ? SECOND) WHERE run_id=? AND user_id=?')->execute([$seconds, $seconds, $ctx['run'], $ctx['uid']]);
+};
+/** A step of the turn's work timeline, recorded before the answer (api/console_work_store.php keeps it unbound). */
+$workStep = static function (array $ctx) use ($pdo): void {
+  $pdo->prepare("INSERT INTO stu_console_work_events (user_id, session_id, turn_id, run_key, kind, state, title) VALUES (?, ?, ?, 'base', 'tool', 'success', 'Datei gespeichert')")
+    ->execute([$ctx['uid'], $ctx['session'], $ctx['turn']]);
+};
+$answerText = 'Die Startseite steht, der Test ist gruen.';
+$answerSpec = static fn(array $ctx, string $hang, bool $incomplete = false): array
+  => ['steps' => [$pageStep], 'hang' => $hang, 'turn' => $ctx['turn'], 'answer' => $answerText, 'incomplete' => $incomplete];
+{
+  // 10. The worker dies inside the answer's own insert transaction: neither the answer nor its binding is saved,
+  //     and the run resumes from its confirmed step like any lost run.
+  $m = $setup();
+  $w = $spawn($m, $answerSpec($m, 'answer_open'));
+  $kill($w, $ready($w));
+  $run = $runRow($m);
+  crash_test($answers($m) === [] && $run['response_message_id'] === null && $run['status'] === 'running' && $run['error_code'] === null,
+    'crash inside the answer save: no answer and no binding were saved');
+  $age($m, 600);
+  crash_test(coreui_agent_run_reap_stale($pdo, $m['uid'], $m['session']) === 1 && $runRow($m)['error_code'] === 'worker_lost',
+    'without an answer receipt the reaper ends the run as lost');
+  $offered = coreui_agent_run_active_snapshot($pdo, $m['uid'], $m['session']);
+  crash_test(($offered['id'] ?? '') === $m['run'] && ($offered['resume_checkpoint'] ?? 0) === 1,
+    'the unsaved answer is resumed from the confirmed step');
+
+  // 11. The worker dies after the answer is saved, before it ends its run: the answer's receipt ends the run as the
+  //     worker would have, once its worker is gone, and the history shows the run under the answer at once.
+  $n = $setup();
+  $workStep($n);
+  $w = $spawn($n, $answerSpec($n, 'answer_saved'));
+  $kill($w, $ready($w));
+  $saved = $answers($n);
+  $run = $runRow($n);
+  crash_test(count($saved) === 1 && (int)$run['response_message_id'] === $saved[0] && $run['status'] === 'running'
+    && $run['error_code'] === 'answer_saved', 'crash after the answer save: the answer is bound to its run with its receipt');
+  $history = coreui_agent_run_map_for_responses($pdo, $n['uid'], $n['session'], [$saved[0]]);
+  $timeline = coreui_work_map_for_responses($pdo, $n['uid'], $n['session'], [$saved[0]]);
+  crash_test(($history[$saved[0]]['id'] ?? '') === $n['run'] && count($timeline[$saved[0]] ?? []) === 1,
+    'the history finds the run and the work timeline of the saved answer');
+  crash_test(coreui_agent_run_reap_stale($pdo, $n['uid'], $n['session']) === 0 && $runRow($n)['status'] === 'running',
+    'a fresh sign of life is not ended');
+  $ageRun($n, 600);
+  crash_test(coreui_agent_run_reap_stale($pdo, $n['uid'], $n['session']) === 1, 'the reaper ends the run of the saved answer');
+  $run = $runRow($n);
+  crash_test($run['status'] === 'completed' && $run['error_code'] === null && (int)$run['response_message_id'] === $saved[0],
+    'the run is completed from the receipt, not lost: ' . json_encode([$run['status'], $run['error_code']]));
+  $times = $pdo->prepare('SELECT finished_at < DATE_SUB(NOW(3), INTERVAL 500 SECOND) AS at_save, finished_at >= started_at AS after_start '
+    . 'FROM stu_console_agent_runs WHERE run_id=?');
+  $times->execute([$n['run']]);
+  $time = $times->fetch();
+  $history = coreui_agent_run_map_for_responses($pdo, $n['uid'], $n['session'], [$saved[0]]);
+  $ms = $history[$saved[0]]['duration_ms'] ?? null;
+  crash_test((int)$time['at_save'] === 1 && (int)$time['after_start'] === 1 && is_int($ms) && $ms >= 0 && $ms < 60000,
+    'its end time is the answer save, not the moment the loss was noticed');
+  $task = $taskRow($n);
+  crash_test($task['status'] === 'completed' && ($history[$saved[0]]['task']['status'] ?? '') === 'completed', 'the journal is completed with it');
+  crash_test(coreui_agent_run_reap_stale($pdo, $n['uid'], $n['session']) === 0 && coreui_agent_run_active_snapshot($pdo, $n['uid'], $n['session']) === null,
+    'ending it twice changes nothing, and reopening the chat offers nothing');
+  crash_test(coreui_agent_run_finish_answer($pdo, $n['uid'], $n['session'], $n['run'], $saved[0], false)
+    && !coreui_agent_run_finish_answer($pdo, $n['uid'], $n['session'], $n['run'], $saved[0] + 1, false),
+    'a worker that was only slow accepts the end from its own answer, never one from another');
+
+  // 12. The same with a saved interruption notice: the run stays an open task, which the answer can continue.
+  $o = $setup();
+  $w = $spawn($o, $answerSpec($o, 'answer_saved', true));
+  $kill($w, $ready($w));
+  crash_test($runRow($o)['error_code'] === 'task_incomplete', 'the receipt of an interruption notice says the task is open');
+  $ageRun($o, 600);
+  coreui_agent_run_reap_stale($pdo, $o['uid'], $o['session']);
+  $saved = $answers($o);
+  $history = coreui_agent_run_map_for_responses($pdo, $o['uid'], $o['session'], [$saved[0]]);
+  crash_test(($history[$saved[0]]['status'] ?? '') === 'interrupted' && ($history[$saved[0]]['error_code'] ?? '') === 'task_incomplete'
+    && ($history[$saved[0]]['task']['last_verified_step'] ?? 0) === 1,
+    'the run is interrupted as an open task, so the answer offers to continue from step 1');
+  crash_test(coreui_agent_run_active_snapshot($pdo, $o['uid'], $o['session']) === null, 'the answered turn is not offered for a resume');
+
+  // 13. A reconnect that holds the turn lock ends the run of the saved answer at once, and only that one.
+  $p = $setup();
+  $w = $spawn($p, $answerSpec($p, 'answer_saved'));
+  $kill($w, $ready($w));
+  crash_test(coreui_agent_run_settle_answers($pdo, $p['uid'], $p['session'], 0, $p['turn'] + 1000) === 0
+    && coreui_agent_run_settle_answers($pdo, $p['uid'], $p['session'], 0) === 0 && $runRow($p)['status'] === 'running',
+    'another turn, or no turn, is not ended without the reaper\'s limit');
+  crash_test(coreui_agent_run_settle_answers($pdo, $p['uid'], $p['session'], 0, $p['turn']) === 1
+    && $runRow($p)['status'] === 'completed', 'the reconnect ends it at once');
+
+  // 14. A run from before 0.9.23: its worker saved the answer without binding it and died. The run has a checkpoint,
+  //     but its turn is answered: reopening the chat offers no resume (its reconnect would only send that answer).
+  $q = $setup();
+  crash_test($journal($q, 'claim', [1, $page])['status'] === 'claimed'
+    && $journal($q, 'finish', [1, $page, 'success', (string)$pageStep['result'], $pageStep['actual']]), 'setup: step 1 confirmed');
+  $pdo->prepare("INSERT INTO stu_chat_messages (channel, session_id, user_id, character_id, character_name, message, reply_to_id) VALUES ('console', ?, ?, 'ember', 'Mara', ?, ?)")
+    ->execute([$q['session'], $q['uid'], $answerText, $q['turn']]);
+  $age($q, 600);
+  coreui_agent_run_reap_stale($pdo, $q['uid'], $q['session']);
+  crash_test($runRow($q)['status'] === 'interrupted' && $runRow($q)['response_message_id'] === null
+    && ($journal($q, 'resume_check')['safe'] ?? false) === true, 'setup: an old lost run with a checkpoint and an unbound answer');
+  crash_test(coreui_agent_run_active_snapshot($pdo, $q['uid'], $q['session']) === null, 'a turn with a saved answer is never offered for a resume');
+
+  // 15. and 16.: the run row is locked by another transaction while the answer is saved (the worker does no step
+  //     first: its heartbeat would wait for that lock too).
+  $holder = crash_pdo($dsn, $dbUser, $dbPass);
+  $lockRun = static function (array $ctx) use ($holder): void {
+    $holder->prepare('SELECT run_id FROM stu_console_agent_runs WHERE run_id=? FOR UPDATE')->execute([$ctx['run']]);
+  };
+  $answerLine = static function (int $w) use ($line): array {
+    $got = $line($w);
+    crash_test(preg_match('/^ANSWER (\d+) (\d+)$/D', $got, $m) === 1, 'the worker saves its answer: ' . $got);
+    return [(int)$m[1], (int)$m[2]];
+  };
+  // 15. Longer than MariaDB waits for a lock: only the receipt's own statement is rolled back, to its savepoint.
+  //     The answer is saved, and the worker binds and ends its run as before.
+  $s = $setup();
+  $holder->beginTransaction();
+  $lockRun($s);
+  $w = $spawn($s, ['steps' => [], 'lock_wait' => 1] + $answerSpec($s, 'answer_blocked'));
+  [$answerId, $wc] = $answerLine($w);
+  $result = $line($w);
+  $holder->rollBack();
+  $kill($w, $wc);
+  if ((int)$pdo->query('SELECT @@innodb_rollback_on_timeout')->fetchColumn() === 1) {
+    // This server rolls back the whole transaction on a timeout: the save fails as a whole.
+    crash_test($result === 'THROWN 1205' && $answers($s) === [], 'a timeout that ended the whole save fails it: ' . $result);
+  } else {
+    crash_test($result === "SAVED {$answerId} unbound" && $answers($s) === [$answerId] && $runRow($s)['response_message_id'] === null,
+      'a lock wait timeout of the receipt rolls back only the receipt, the answer is saved: ' . $result);
+    crash_test(coreui_agent_run_bind_response($pdo, $s['uid'], $s['session'], $s['run'], $answerId)
+      && coreui_agent_run_finish_answer($pdo, $s['uid'], $s['session'], $s['run'], $answerId, false)
+      && $runRow($s)['status'] === 'completed', 'the worker then binds and ends the run as before');
+  }
+  // 16. A deadlock: the receipt waits for the run row, and the transaction holding it then waits for the new answer.
+  //     MariaDB rolls back the lighter transaction as a whole, the answer's. The save fails as a save, and the
+  //     receipt never leaves an id of an answer that was rolled back.
+  if ((int)$pdo->query('SELECT @@innodb_deadlock_detect')->fetchColumn() === 1) {
+    $d = $setup();
+    $elsewhere = $setup(); // the weight goes to another chat: its rows' foreign key checks lock that chat's turn only
+    $holder->beginTransaction();
+    $heavy = $holder->prepare("INSERT INTO stu_console_work_events (user_id, session_id, turn_id, run_key, kind, state, title) VALUES (?, ?, ?, 'base', 'tool', 'success', 'Schritt')");
+    for ($i = 0; $i < 50; $i++) $heavy->execute([$elsewhere['uid'], $elsewhere['session'], $elsewhere['turn']]); // the heavier transaction stays
+    $lockRun($d);
+    $w = $spawn($d, ['steps' => [], 'lock_wait' => 20] + $answerSpec($d, 'answer_blocked'));
+    [$answerId, $wc] = $answerLine($w);
+    $receiptWaits = $pdo->prepare("SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE ID=? AND COMMAND IN ('Query','Execute') "
+      . "AND INFO LIKE '%UPDATE stu_console_agent_runs r SET r.response_message_id%' AND TIME_MS>=200");
+    $deadline = microtime(true) + 20;
+    do {
+      $receiptWaits->execute([$wc]);
+      $blocked = (int)$receiptWaits->fetchColumn() === 1;
+      if (!$blocked) usleep(100000);
+    } while (!$blocked && microtime(true) < $deadline);
+    crash_test($blocked, 'setup: the receipt waits for the locked run row');
+    try {
+      $probe = $holder->prepare('SELECT id FROM stu_chat_messages WHERE id=? FOR UPDATE');
+      $probe->execute([$answerId]);
+      $holderGot = $probe->fetchColumn();
+    } catch (PDOException $e) {
+      crash_test(false, 'setup: MariaDB rolls back the lighter transaction, the answer\'s (' . (string)($e->errorInfo[1] ?? '') . ')');
+    }
+    $result = $line($w);
+    $holder->rollBack();
+    $kill($w, $wc);
+    crash_test($result === 'THROWN 1213' && $holderGot === false && $answers($d) === [] && $runRow($d)['response_message_id'] === null
+      && $runRow($d)['status'] === 'running', 'a deadlock in the receipt fails the save as a whole, never an answer reported as saved: ' . $result);
+  }
+}
+
+echo "CoreAI task journal crash: worker killed during a tool, inside the checkpoint, between steps, inside and after a "
+  . "project file write and inside and after the answer save; reaper, store settlement, answer receipt settlement, resume, "
+  . "racing reconnects, one-use checkpoint, cancel and finish rule OK (MariaDB {$version}, isolated database)\n";

@@ -369,6 +369,17 @@ try {
         if ($existingText === '') {
           $existingText = 'Diese ältere Antwort wurde vom CoreAI: TCI Interface-Sicherheitsfilter ausgeblendet.';
         }
+        // #374 (0.9.23): this request holds the turn lock, so the stream worker of this turn is gone. A base run
+        // that saved this answer and died before ending it is ended from the answer's receipt now, not only after
+        // the reaper's limit. Its own try: a failure here must never reach the catch below, which would generate
+        // the answer again.
+        if (is_resource($turnLock)) {
+          try {
+            if (coreui_agent_run_schema_ready($pdo)) coreui_agent_run_settle_answers($pdo, (int)$uid, $sessionId, 0, $afterId);
+          } catch (Throwable $eSettle) {
+            error_log('[CoreAI] answer receipt on reconnect: ' . get_class($eSettle));
+          }
+        }
         sse_send('done', [
           'work_events' => console_stream_saved_work_events($pdo,(int)$uid,$sessionId,
             $afterId,(int)$existing['id']),
@@ -1099,6 +1110,12 @@ try {
     : '';
 
   if (ember_agent_cancel_requested(true)) throw new RuntimeException('agent_cancelled');
+  // A stored interruption notice is a real answer to show, not proof
+  // that the model finished the requested multi-step work.
+  $taskInterrupted = ($GLOBALS['COREUI_AGENT_TASK_OUTCOME'] ?? '') === 'interrupted';
+  // #374 (0.9.23): the answer and its run binding, with the receipt of how this run ends, are one transaction.
+  // A worker that dies right after saving leaves a run that is settled from that receipt.
+  $answerReceipt = false;
   if ($replyFinal !== '') {
     $emberMsgId = ember_insert(
       $pdo,
@@ -1107,7 +1124,10 @@ try {
       $thinkingPublic !== '' ? $thinkingPublic : null,
       (int)$uid,
       $sessionId,
-      $afterId
+      $afterId,
+      $agentRunId !== '' ? static function (PDO $db, int $messageId) use ($uid, $sessionId, $agentRunId, $taskInterrupted, &$answerReceipt): void {
+        $answerReceipt = coreui_agent_run_answer_receipt($db, (int)$uid, $sessionId, $agentRunId, $messageId, $taskInterrupted);
+      } : null
     );
     // 0.8.34 (B5): the user's turn was hidden meanwhile (an earlier message was edited). Its
     // reply is not saved as an orphan; the run ends as cancelled.
@@ -1160,16 +1180,11 @@ try {
     }
   }
 
-  // A stored interruption notice is a real answer to show, not proof
-  // that the model finished the requested multi-step work.
-  $taskInterrupted = ($GLOBALS['COREUI_AGENT_TASK_OUTCOME'] ?? '') === 'interrupted';
   if ($emberMsgId > 0) {
-    if (!coreui_agent_run_bind_response($pdo, (int)$uid, $sessionId, $agentRunId, $emberMsgId)) {
+    if (!$answerReceipt && !coreui_agent_run_bind_response($pdo, (int)$uid, $sessionId, $agentRunId, $emberMsgId)) {
       throw new RuntimeException('agent_response_binding_failed');
     }
-    if (!coreui_agent_run_transition($pdo, (int)$uid, $sessionId, $agentRunId,
-        'running', $taskInterrupted ? 'interrupted' : 'completed',
-        $taskInterrupted ? 'task_incomplete' : null)) {
+    if (!coreui_agent_run_finish_answer($pdo, (int)$uid, $sessionId, $agentRunId, $emberMsgId, $taskInterrupted)) {
       throw new RuntimeException('agent_run_finish_conflict');
     }
   } elseif ($browseJobId > 0) {

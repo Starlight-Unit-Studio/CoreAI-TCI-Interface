@@ -57,6 +57,21 @@ A `pfile_write` or `pfile_edit` claim is fenced (`proof_kind='store_fence'`, `CO
 
 The resume context lists an unsaved step without its text. Unfenced claims (processes, commands, versions, claims from before 0.9.22) are not settled and keep blocking any resume. No migration: the marker uses the existing `proof_kind` and `proof_json` columns. The crash test kills workers inside the store's write transaction and after its commit, and keeps one write in flight during the settlement. CI runs it on MariaDB 10.11, 11.8 and 11.4.
 
+### Answer receipt (0.9.23)
+
+`ember_insert` (`api/chat.php`) saves a console answer in its own transaction and takes an optional callback that runs inside it, before the commit. The stream (`api/console_stream.php`) and the detached path of `api/chat.php` pass `coreui_agent_run_answer_receipt` there: the run's `response_message_id` is set together with the answer, and `error_code` carries the receipt of how the worker ends the run (`COREUI_AGENT_RUN_ANSWER_RECEIPTS`: `answer_saved` for `completed`, `task_incomplete` for `interrupted`/`task_incomplete`). The status stays `running`. The answer and its binding are saved together or not at all. The receipt runs in its own savepoint: a failure of its statement alone (a lock wait timeout) is rolled back to it, the answer is saved and the caller binds it as before; a failure that ended the whole transaction (a deadlock) is passed on, so the save fails as a save and never reports the id of an answer that was not saved.
+
+The worker then ends its run as before (`coreui_agent_run_finish_answer`). If a settlement has meanwhile ended the run from this very answer's receipt, that end is accepted; an end from another answer is not.
+
+`coreui_agent_run_settle_answers` ends the runs whose worker died after the answer and before the end:
+
+- The reaper calls it first, with its own limits (also the short cancel limit). Only what is left ends as `worker_lost`.
+- It uses the same transition as the worker, with the same checks of asynchronous jobs and the journal. `finished_at` is set to the run's last sign of life, which is the moment the answer was saved, not the moment the loss was noticed.
+- A stream reconnect that holds the turn lock and finds the saved answer settles that turn's base run at once: its stream worker is gone.
+- It never throws. If it fails, the reaper ends the run as lost, with the answer still bound.
+
+The resume offer (`coreui_agent_run_active_snapshot`) never offers a turn that has a saved answer, also for runs from before 0.9.23 whose answer was saved without a binding: their reconnect would only send that answer again. No migration: the receipt uses the existing `error_code` column of a running run. The crash test kills workers inside the answer's insert transaction and right after its commit, for a finished answer and for an interruption notice, and locks the run row during the save for a lock wait timeout and a real deadlock.
+
 ### User interface
 
 Both live response and chat history can include the server-owned task status, latest verified step and checkpoint revision. Existing chat messages and work-event logs stay intact; one stalled worker is never converted into a fake successful answer.
@@ -73,7 +88,7 @@ Both live response and chat history can include the server-owned task status, la
 
 ## Remaining scope of Issue #374
 
-Unify the native plan/build, browser/Playwright, Deep Research, web research, image/media and other asynchronous worker adapters with the same journal, leases, outcome verification and UI state. Build a first-class server-owned goal/dependency manifest with separate verified obligations (open checks since 0.8.49 are the first obligation derived from tool evidence). Test live worker crashes at the remaining dangerous points (during API inference, before SSE acknowledgement; a tool claim, the checkpoint transaction and the gap between steps are covered since 0.8.50, the project file store's own write since 0.9.22). The issue remains open until the entire system meets these contracts.
+Unify the native plan/build, browser/Playwright, Deep Research, web research, image/media and other asynchronous worker adapters with the same journal, leases, outcome verification and UI state. Build a first-class server-owned goal/dependency manifest with separate verified obligations (open checks since 0.8.49 are the first obligation derived from tool evidence). Test live worker crashes at the remaining dangerous points (during API inference; a tool claim, the checkpoint transaction and the gap between steps are covered since 0.8.50, the project file store's own write since 0.9.22, the answer save before the SSE acknowledgement since 0.9.23). The issue remains open until the entire system meets these contracts.
 
 
 ## Native verification goals (0.8.72)

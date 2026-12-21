@@ -411,6 +411,14 @@ try {
 stab_test($newRequest === true && $requestStatus($db, $rid)['status'] === 'error'
   && $db->query("SELECT status FROM stu_console_agent_runs WHERE run_key='$rid'")->fetchColumn() === 'interrupted',
   'after a worker loss a new variant is possible at once, not after 40 minutes: ' . json_encode([$newRequest, $requestStatus($db, $rid)]));
+// #374 (0.9.23): a failed lookup of saved answers' receipts never keeps the reaper from ending a lost run.
+$db = stab_db();
+$runRow($db, $rid, 25, 'running', "datetime('now', '-10 minutes')");
+$db->failOn = ['~SELECT run_id,error_code,updated_at AS saved_at ~'];
+$reaped = coreui_agent_run_reap_stale($db, 7, 'session_demo');
+$db->failOn = [];
+stab_test($reaped === 1 && $db->query("SELECT status || '/' || error_code FROM stu_console_agent_runs WHERE run_key='$rid'")->fetchColumn() === 'interrupted/worker_lost',
+  'a failed answer receipt lookup still ends the lost run: ' . json_encode($reaped));
 // A live worker (recent sign of life) keeps its action and the chat busy.
 $db = stab_db();
 $requestRow($db, $rid, 'running');
