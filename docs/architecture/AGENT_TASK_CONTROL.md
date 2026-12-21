@@ -45,6 +45,18 @@ The test starts real worker processes that work like the agent loop (claim, fini
 
 It also checks numeric step order (step 11 after step 10) and that no command, output or file text is stored. Offline (CI) it checks only the wiring. Its first real run found that `coreui_task_journal_get()` did not read `resume_checkpoint_version`: `resume_check` then never reported a used checkpoint, and reopening the chat offered a resume that `resume_claim` refused. The offline fake now returns only the selected columns.
 
+### File store settlement (0.9.22)
+
+A `pfile_write` or `pfile_edit` claim is fenced (`proof_kind='store_fence'`, `COREUI_TASK_JOURNAL_STORE_TOOLS`). Only the tool that claimed the step gets the claim (`coreui_task_journal_store_fence`: same account, chat, tool and SHA-256 of tool and input). Its write in `coreui_pfiles_write` first locks the claim (`coreui_task_journal_store_lock`, `FOR UPDATE`, open fenced claims only, otherwise `task_step_closed`). In the same transaction as the file row and its revision, it marks the claim with the store's receipt (`coreui_task_journal_store_commit`: `proof_kind='store_commit'`, path, revision, SHA-256, changed). The claim stays `claimed`. The worker's own receipt then takes the revision from that marker (`coreui_task_journal_store_receipt`), not from the file's current row.
+
+`coreui_task_journal_reconcile_store` settles the open fenced claims of a run whose worker is gone (run and journal `interrupted`). It runs in the resume offer (`coreui_agent_run_active_snapshot`) and on a stream reconnect, before `resume_check`.
+
+- A `store_commit` marker becomes a verified file receipt of that revision (`reconciled: store_commit`) and a new checkpoint.
+- A bare fence becomes an error receipt (`reconciled: store_not_committed`). The write and the marker are one transaction; a write still in flight holds the claim lock the settlement waits for; and a later write finds the claim closed.
+- The checkpoint version moves only with newly verified work, so a checkpoint is still taken over at most once. `last_step` moves on, so the resumed run does not collide with the settled step.
+
+The resume context lists an unsaved step without its text. Unfenced claims (processes, commands, versions, claims from before 0.9.22) are not settled and keep blocking any resume. No migration: the marker uses the existing `proof_kind` and `proof_json` columns. The crash test kills workers inside the store's write transaction and after its commit, and keeps one write in flight during the settlement. CI runs it on MariaDB 10.11, 11.8 and 11.4.
+
 ### User interface
 
 Both live response and chat history can include the server-owned task status, latest verified step and checkpoint revision. Existing chat messages and work-event logs stay intact; one stalled worker is never converted into a fake successful answer.
@@ -61,7 +73,7 @@ Both live response and chat history can include the server-owned task status, la
 
 ## Remaining scope of Issue #374
 
-Unify the native plan/build, browser/Playwright, Deep Research, web research, image/media and other asynchronous worker adapters with the same journal, leases, outcome verification and UI state. Build a first-class server-owned goal/dependency manifest with separate verified obligations (open checks since 0.8.49 are the first obligation derived from tool evidence). Test live worker crashes at the remaining dangerous points (during API inference, before SSE acknowledgement, inside the project file store's own write; a tool claim, the checkpoint transaction and the gap between steps are covered since 0.8.50). The issue remains open until the entire system meets these contracts.
+Unify the native plan/build, browser/Playwright, Deep Research, web research, image/media and other asynchronous worker adapters with the same journal, leases, outcome verification and UI state. Build a first-class server-owned goal/dependency manifest with separate verified obligations (open checks since 0.8.49 are the first obligation derived from tool evidence). Test live worker crashes at the remaining dangerous points (during API inference, before SSE acknowledgement; a tool claim, the checkpoint transaction and the gap between steps are covered since 0.8.50, the project file store's own write since 0.9.22). The issue remains open until the entire system meets these contracts.
 
 
 ## Native verification goals (0.8.72)

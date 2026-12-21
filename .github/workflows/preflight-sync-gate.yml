@@ -79,6 +79,15 @@ jobs:
       - name: Browser worker SQL in the disposable database (task binding, every fixed worker statement)
         run: |
           python3 scripts/task-jobs-mariadb-selftest.py
+      - name: Task journal crash test with killed workers in a throwaway *_selftest database
+        run: |
+          set -euo pipefail
+          docker exec coreai-ci-mariadb sh -ec 'exec mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" -e "CREATE DATABASE coreai_crash_ci_selftest CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; GRANT ALL PRIVILEGES ON coreai_crash_ci_selftest.* TO \"$MARIADB_USER\"@\"%\""'
+          for migration in database/migrations/*.sql; do
+            docker exec -i coreai-ci-mariadb sh -ec 'exec mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" coreai_crash_ci_selftest' < "$migration"
+          done
+          COREUI_SELFTEST_DB_NAME=coreai_crash_ci_selftest COREUI_SELFTEST_DB_USER=coreai_test COREUI_SELFTEST_DB_PASS=fixture_password php scripts/task-journal-crash-selftest.php | tee crash.out
+          grep -q 'isolated database)' crash.out
   content-origin-runtime:
     name: content-origin-runtime
     runs-on: ubuntu-24.04

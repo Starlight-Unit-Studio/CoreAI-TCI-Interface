@@ -419,6 +419,8 @@ try {
       && $generationRequest === null && $workRunKey === 'base'
       && empty($agentRun['response_message_id'])
       && coreui_task_journal_schema_ready($pdo)) {
+    // #374 (0.9.22): a file step of the lost worker is settled from the project store's own receipt first.
+    coreui_task_journal_reconcile_store($pdo,(int)$uid,$sessionId,$agentRunId);
     $safe=coreui_task_journal_resume_check($pdo,(int)$uid,$sessionId,$agentRunId);
     if (($safe['safe']??false)===true) {
       try {

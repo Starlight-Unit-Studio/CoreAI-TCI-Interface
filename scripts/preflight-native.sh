@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.21: a running CoreAI update stops this preflight at its first check, the update's own preflight continues, and an update or a service restart during the run is reported at its end.
+# CoreAI: TCI Interface 0.9.22: a task step that a lost worker left inside a project file write is settled from the file store's own receipt, so the task resumes from its confirmed steps without writing a file twice.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -3561,13 +3561,15 @@ if command -v php >/dev/null 2>&1; then
     # coreai_crash_<hex>_selftest database that is dropped afterwards. The CoreAI database is never touched.
     # 0.9.19: with the browser worker enabled, its own Python SQL (every fixed statement and the task binding of
     # browser and Deep Research jobs) runs in the same throwaway database with the worker's Python runtime.
+    # 0.9.22: also workers killed inside and right after a project file write, a write still in flight while the
+    # lost run is settled from the file store's receipt, and a late write of a settled step.
     task_journal_crash=''
     task_journal_worker=''
     if [[ "$(read_constant STU_EMBER_BROWSE_ENABLED || printf '0')" == '1' && -x "$PROJECT_ROOT/var/venv/bin/python" ]]; then
       task_journal_worker='worker'
     fi
     if task_journal_crash="$(bash "$PROJECT_ROOT/scripts/task-journal-crash-preflight.sh" native ${task_journal_worker:+"$task_journal_worker"} 2>&1)"; then
-      ok 'Task journal crash test: killed workers, reaper, single takeover and finish rule verified on this MariaDB (throwaway database removed).'
+      ok 'Task journal crash test: killed workers (also inside and after a project file write), reaper, file store settlement, single takeover and finish rule verified on this MariaDB (throwaway database removed).'
       if [[ -n "$task_journal_worker" ]]; then
         if [[ "$task_journal_crash" == *'Browser worker SQL verified in the throwaway database.'* ]]; then
           ok 'Browser worker SQL: every fixed statement of the Python workers and the task binding of browser and Deep Research jobs ran on this MariaDB (throwaway database removed).'
