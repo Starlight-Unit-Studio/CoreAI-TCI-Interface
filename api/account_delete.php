@@ -27,6 +27,7 @@ require_once __DIR__ . '/profile_store.php';
 require_once __DIR__ . '/deep_research_store.php';
 require_once __DIR__ . '/account_file_erasure.php';
 require_once __DIR__ . '/account_erasure_ledger.php';
+require_once __DIR__ . '/console_model_queue.php';
 
 /**
  * Why the actor may not delete the target ('' = allowed). Pure, so the rules
@@ -149,8 +150,11 @@ function coreui_account_delete_busy(PDO $pdo, int $uid): bool {
     "SELECT id FROM stu_ember_browse_jobs WHERE recipient_uid = ? AND status IN ('queued','running') LIMIT 1", [$uid]);
   $busy = array_merge($busy, coreui_account_delete_column($pdo,
     "SELECT id FROM stu_ember_py_jobs WHERE recipient_uid = ? AND status IN ('queued','running') LIMIT 1", [$uid]));
+  // 0.9.24 (#374): only a Core call of a live worker: a killed worker's ticket waits or runs no more, so it never
+  // keeps the account (its worker held the ticket's lock until the ticket's end; MariaDB freed it with the worker).
   $busy = array_merge($busy, coreui_account_delete_column($pdo,
-    "SELECT queue_id FROM stu_console_model_queue WHERE user_id = ? AND status IN ('queued','running') LIMIT 1", [$uid]));
+    "SELECT queue_id FROM stu_console_model_queue WHERE user_id = ? AND status IN ('queued','running')
+       AND IS_USED_LOCK(CONCAT(?, ticket_id)) IS NOT NULL LIMIT 1", [$uid, COREUI_MODEL_QUEUE_TICKET_LOCK]));
   return $busy !== [];
 }
 

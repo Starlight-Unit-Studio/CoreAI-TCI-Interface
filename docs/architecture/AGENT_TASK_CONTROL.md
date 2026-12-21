@@ -72,6 +72,17 @@ The worker then ends its run as before (`coreui_agent_run_finish_answer`). If a 
 
 The resume offer (`coreui_agent_run_active_snapshot`) never offers a turn that has a saved answer, also for runs from before 0.9.23 whose answer was saved without a binding: their reconnect would only send that answer again. No migration: the receipt uses the existing `error_code` column of a running run. The crash test kills workers inside the answer's insert transaction and right after its commit, for a finished answer and for an interruption notice, and locks the run row during the save for a lock wait timeout and a real deadlock.
 
+### Core call of a lost worker (0.9.24)
+
+Every Core call waits in one global FIFO queue (`api/console_model_queue.php`): a ticket row in `stu_console_model_queue` and one MariaDB named lock for the model. MariaDB frees the model lock when a killed worker's connection ends, and the Core (Ollama, or the provider's HTTP endpoint) sees the call's connection close with it. The ticket row stayed: a dead running ticket kept the account's deletion busy until the 10 s cleanup of a later call found it, and a dead waiting ticket at the head of the queue held every call behind it for up to 25 s.
+
+- Each ticket has a named lock of its own, `coreai_model_ticket:<ticket_id>` (independent of the lock namespace). The worker takes it before it inserts the ticket and holds it until the ticket's last status: the claim keeps it, the release frees it after the ticket's status and the model lock. A worker that gives up waiting frees it after its status.
+- A `queued` or `running` ticket whose lock is free has no live worker. `coreui_model_queue_settle` ends such tickets as `interrupted`: at every claim of the model, when the head of the queue is such a ticket (the next ticket in line is asked at once), and at the regular 10 s look. It never throws.
+- The account deletion (`coreui_account_delete_busy`) only waits for tickets whose lock is held.
+- A Core call is no side effect of the task journal: a run lost during its Core call resumes from its confirmed step. The run itself ends as before (the reaper after its limit, a reconnect with the turn lock).
+
+The crash test runs the real Core call of `api/chat.php` (queue, transfer, cancel check, heartbeat) against a fake Core of the test, with a lock namespace and a cache folder of its own. It kills a worker during its call while another call waits, a waiting worker at the head of the queue, and a worker during its call with no call after it, and cancels a call during its transfer.
+
 ### User interface
 
 Both live response and chat history can include the server-owned task status, latest verified step and checkpoint revision. Existing chat messages and work-event logs stay intact; one stalled worker is never converted into a fake successful answer.
@@ -88,7 +99,7 @@ Both live response and chat history can include the server-owned task status, la
 
 ## Remaining scope of Issue #374
 
-Unify the native plan/build, browser/Playwright, Deep Research, web research, image/media and other asynchronous worker adapters with the same journal, leases, outcome verification and UI state. Build a first-class server-owned goal/dependency manifest with separate verified obligations (open checks since 0.8.49 are the first obligation derived from tool evidence). Test live worker crashes at the remaining dangerous points (during API inference; a tool claim, the checkpoint transaction and the gap between steps are covered since 0.8.50, the project file store's own write since 0.9.22, the answer save before the SSE acknowledgement since 0.9.23). The issue remains open until the entire system meets these contracts.
+Unify the native plan/build, browser/Playwright, Deep Research, web research, image/media and other asynchronous worker adapters with the same journal, leases, outcome verification and UI state. Build a first-class server-owned goal/dependency manifest with separate verified obligations (open checks since 0.8.49 are the first obligation derived from tool evidence). Live worker crashes are tested at the dangerous points: a tool claim, the checkpoint transaction and the gap between steps since 0.8.50, the project file store's own write since 0.9.22, the answer save before the SSE acknowledgement since 0.9.23 and the Core call itself since 0.9.24. The provider's transport errors (rate limits, token limits, empty or reasoning-only answers and their retries) still need the same treatment. The issue remains open until the entire system meets these contracts.
 
 
 ## Native verification goals (0.8.72)

@@ -17,6 +17,10 @@ declare(strict_types=1);
 // with the answer ends the run as the worker would have (completed, or interrupted as an open task), from the
 // time the answer was saved, and a turn with a saved answer is never offered for a resume. A lock wait timeout of
 // the receipt keeps the saved answer; a deadlock fails the save as a whole.
+// 0.9.24: also workers killed during their Core call (the real call of api/chat.php against a fake Core of the test):
+// the Core's connection ends with the worker, the next call gets the model at once and ends the killed call's queue
+// ticket, a killed waiter holds up no call behind it, no account deletion waits for a dead call, and a cancel ends the
+// call within seconds. A Core call is no side effect: the run resumes from its confirmed step.
 if (PHP_SAPI !== 'cli') exit(1);
 $root = dirname(__DIR__);
 require_once $root . '/api/console_agent_runs.php';
@@ -32,6 +36,98 @@ function crash_pdo(string $dsn, string $user, string $pass): PDO {
     PDO::ATTR_TIMEOUT => 5,
     PDO::MYSQL_ATTR_INIT_COMMAND => "SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci",
   ]);
+}
+
+// --- Fake Core --------------------------------------------------------------------------------------------------
+// 0.9.24: a local stand-in for Ollama, started by the test below on a free port of 127.0.0.1. It answers /api/ps and
+// /api/show at once and holds every /api/chat call until the test says ANSWER (AUTO: also every later call at once;
+// HOLD: hold again). It reports each call (CALL_IN n) and each held call whose client closed the connection
+// (CALL_GONE n): Ollama notices such a client the same way and stops working on its request.
+if (($argv[1] ?? '') === '--fake-core') {
+  $server = stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
+  if ($server === false) exit(2);
+  $name = (string)stream_socket_get_name($server, false);
+  echo 'PORT ' . substr($name, (int)strrpos($name, ':') + 1) . "\n";
+  fflush(STDOUT);
+  $reply = static function ($client, string $body): void {
+    @fwrite($client, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " . strlen($body)
+      . "\r\nConnection: close\r\n\r\n" . $body);
+    @fclose($client);
+  };
+  $answer = '{"model":"coreai-crash-test:selftest","message":{"role":"assistant","content":"Hallo zurueck"},'
+    . '"done":true,"done_reason":"stop","eval_count":3,"prompt_eval_count":5}';
+  $clients = [];
+  $buffers = [];
+  $continued = [];
+  $held = [];
+  $next = 0;
+  $auto = false;
+  while (true) {
+    $read = array_merge([$server, STDIN], array_values($clients));
+    $none = null;
+    if (@stream_select($read, $none, $none, 1) === false) exit(3);
+    foreach ($read as $stream) {
+      if ($stream === $server) {
+        $client = @stream_socket_accept($server, 0);
+        if ($client !== false) {
+          $clients[++$next] = $client;
+          $buffers[$next] = '';
+        }
+        continue;
+      }
+      if ($stream === STDIN) {
+        $command = fgets(STDIN);
+        if ($command === false) exit(0); // the test is gone
+        $command = trim($command);
+        if ($command === 'ANSWER' || $command === 'AUTO') {
+          foreach (array_keys($held) as $id) {
+            $reply($clients[$id], $answer);
+            unset($clients[$id], $buffers[$id], $held[$id]);
+          }
+        }
+        if ($command === 'AUTO') $auto = true;
+        if ($command === 'HOLD') $auto = false;
+        continue;
+      }
+      $id = array_search($stream, $clients, true);
+      if ($id === false) continue;
+      $chunk = (string)@fread($stream, 65536);
+      if ($chunk === '' && feof($stream)) {
+        if (isset($held[$id])) {
+          echo "CALL_GONE {$id}\n";
+          fflush(STDOUT);
+        }
+        @fclose($stream);
+        unset($clients[$id], $buffers[$id], $held[$id]);
+        continue;
+      }
+      if (isset($held[$id])) continue;
+      $buffers[$id] .= $chunk;
+      $end = strpos($buffers[$id], "\r\n\r\n");
+      if ($end === false) continue;
+      $head = substr($buffers[$id], 0, $end);
+      if (!isset($continued[$id]) && stripos($head, 'expect: 100-continue') !== false) {
+        @fwrite($stream, "HTTP/1.1 100 Continue\r\n\r\n"); // curl waits for this before a larger body
+        $continued[$id] = true;
+      }
+      $length = preg_match('/^content-length:\s*(\d+)/mi', $head, $m) === 1 ? (int)$m[1] : 0;
+      if (strlen($buffers[$id]) - $end - 4 < $length) continue;
+      $path = preg_match('~^\S+ (\S+)~', $head, $m) === 1 ? $m[1] : '';
+      if ($path === '/api/chat') {
+        echo "CALL_IN {$id}\n";
+        fflush(STDOUT);
+        if ($auto) {
+          $reply($stream, $answer);
+          unset($clients[$id], $buffers[$id]);
+        } else {
+          $held[$id] = true;
+        }
+        continue;
+      }
+      $reply($stream, $path === '/api/ps' ? '{"models":[]}' : '{}');
+      unset($clients[$id], $buffers[$id]);
+    }
+  }
 }
 
 // --- Worker process -----------------------------------------------------------------------------------------
@@ -86,6 +182,34 @@ if (($argv[1] ?? '') === '--crash-worker') {
       (string)$step['state'], (string)$step['result'], $actual);
     if (!$done) { echo 'STEP_FAILED finish ' . (int)$step['n'] . "\n"; exit(2); }
     if (!$pdo->inTransaction()) coreui_agent_run_heartbeat($pdo, $uid, $session, $run);
+  }
+  if ($hang === 'core_call') {
+    // 0.9.24: the real Core call of api/chat.php (model queue, transfer, cancel check, heartbeat) against the test's
+    // fake Core. The model lock gets a namespace of its own: MariaDB's named locks belong to the whole server, the
+    // host's own Core lock too. The host's api/config.local.php defines both again (muted warnings); the test's
+    // values stay, which is checked before the call.
+    if (!defined('STU_CHAT_LIB')) define('STU_CHAT_LIB', 1);
+    define('STU_EMBER_LOCK_NAMESPACE', (string)$spec['namespace']);
+    define('STU_EMBER_OLLAMA_URL', 'http://127.0.0.1:' . (int)$spec['core_port'] . '/api/chat');
+    define('STU_EMBER_CACHE_DIR', (string)$spec['cache']);
+    $level = error_reporting(E_ALL & ~E_WARNING);
+    require_once $root . '/api/chat.php';
+    error_reporting($level);
+    if (ember_lock_name('global_ollama') !== $spec['namespace'] . ':global_ollama' || ember_url() !== STU_EMBER_OLLAMA_URL
+        || ember_cache_dir() !== (string)$spec['cache']) {
+      echo "STEP_FAILED isolation\n";
+      exit(2);
+    }
+    $GLOBALS['COREUI_WORK_CONTEXT'] = ['agent_run_id' => $run, 'user_id' => $uid, 'session_id' => $session];
+    $GLOBALS['COREUI_WORK_PDO'] = $pdo;
+    echo "CALL {$connection}\n";
+    fflush(STDOUT);
+    $text = ember_call_ollama('coreai-crash-test:selftest', 'Du bist ein Test.', 'Sag Hallo.', 60,
+      ['__skills' => 'none', '__suppress_fail_log' => true], null, false, false);
+    echo 'ANSWERED ' . json_encode(['text' => $text, 'err' => (string)($GLOBALS['STU_EMBER_LAST_CALL']['err'] ?? '')]) . "\n";
+    fflush(STDOUT);
+    fgets(STDIN); // blocks until SIGKILL
+    exit(4);
   }
   if (in_array($hang, ['answer_open', 'answer_saved', 'answer_blocked'], true)) {
     // 0.9.23: the answer save of api/console_stream.php: the real ember_insert, with the run's receipt in its transaction.
@@ -843,6 +967,171 @@ $answerSpec = static fn(array $ctx, string $hang, bool $incomplete = false): arr
   }
 }
 
+// --- 0.9.24: workers killed during their Core call ----------------------------------------------------------------
+// The real Core call of api/chat.php against a fake Core of this test (see --fake-core above), with a model lock
+// namespace of its own and a cache folder of its own, both removed again.
+require_once $root . '/api/account_delete.php';
+$namespace = 'coreai_crash_' . bin2hex(random_bytes(4));
+$modelLock = $namespace . ':global_ollama';
+$cache = sys_get_temp_dir() . '/coreai-crash-cache-' . bin2hex(random_bytes(6));
+crash_test(@mkdir($cache, 0700) && is_dir($cache), 'setup: a cache folder of the test\'s own');
+register_shutdown_function(static function () use ($cache): void {
+  if (!is_dir($cache)) return;
+  $items = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($cache, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
+  foreach ($items as $item) $item->isDir() ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
+  @rmdir($cache);
+});
+$coreProc = proc_open([PHP_BINARY, '-d', 'display_errors=stderr', __FILE__, '--fake-core'],
+  [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $corePipes);
+crash_test(is_resource($coreProc), 'the fake Core starts');
+stream_set_blocking($corePipes[1], false);
+stream_set_blocking($corePipes[2], false);
+$workers[] = ['proc' => $coreProc, 'pipes' => $corePipes, 'out' => '', 'err' => ''];
+$core = array_key_last($workers);
+crash_test(preg_match('/^PORT (\d+)$/D', $line($core), $m) === 1, 'the fake Core listens');
+$coreSpec = ['namespace' => $namespace, 'core_port' => (int)$m[1], 'cache' => $cache, 'hang' => 'core_call'];
+$coreSay = static function (string $command) use (&$workers, $core): void {
+  fwrite($workers[$core]['pipes'][0], $command . "\n");
+  fflush($workers[$core]['pipes'][0]);
+};
+$coreLine = static function (string $kind, float $timeout = 20.0) use ($line, $core): int {
+  $got = $line($core, $timeout);
+  crash_test(preg_match('/^' . $kind . ' (\d+)$/D', $got, $m) === 1, 'the fake Core reports ' . $kind . ': ' . $got);
+  return (int)$m[1];
+};
+$calling = static function (int $w) use ($line): int {
+  $got = $line($w);
+  crash_test(preg_match('/^CALL (\d+)$/D', $got, $m) === 1, 'the worker calls its Core: ' . $got);
+  return (int)$m[1];
+};
+$answered = static function (int $w, float $timeout = 30.0) use ($line): array {
+  $got = $line($w, $timeout);
+  crash_test(str_starts_with($got, 'ANSWERED '), 'the Core call returns: ' . $got);
+  return (array)json_decode(substr($got, 9), true);
+};
+$ticketOf = static function (array $ctx) use ($pdo): array {
+  $q = $pdo->prepare('SELECT queue_id, ticket_id, status FROM stu_console_model_queue WHERE run_id=? ORDER BY queue_id DESC LIMIT 1');
+  $q->execute([$ctx['run']]);
+  return $q->fetch() ?: [];
+};
+$ticketIs = static function (array $ctx, string $status, float $timeout = 20.0) use ($ticketOf): array {
+  $deadline = microtime(true) + $timeout;
+  do {
+    $row = $ticketOf($ctx);
+    if (($row['status'] ?? '') === $status) return $row;
+    usleep(50000);
+  } while (microtime(true) < $deadline);
+  crash_test(false, 'setup: the ticket is ' . $status . ' (it is ' . ($row['status'] ?? 'missing') . ')');
+  return [];
+};
+$lockFree = static function (array $contexts) use ($pdo, $modelLock, $ticketOf): bool {
+  $used = $pdo->prepare('SELECT IS_USED_LOCK(?)');
+  $used->execute([$modelLock]);
+  if ($used->fetchColumn() !== null) return false;
+  foreach ($contexts as $ctx) {
+    $used->execute([coreui_model_queue_ticket_lock((string)($ticketOf($ctx)['ticket_id'] ?? ''))]);
+    if ($used->fetchColumn() !== null) return false;
+  }
+  return true;
+};
+
+{
+  // 17. The worker dies during its Core call, after a confirmed step, while another call waits behind it.
+  $t = $setup();
+  $wt = $spawn($t, ['steps' => [$pageStep]] + $coreSpec);
+  $tc = $calling($wt);
+  $tCall = $coreLine('CALL_IN');
+  $u = $setup();
+  $wu = $spawn($u, ['steps' => []] + $coreSpec);
+  $uc = $calling($wu);
+  $ticketIs($u, 'queued');
+  crash_test(($ticketOf($t)['status'] ?? '') === 'running', 'setup: the first call holds the Core, the second waits');
+  $kill($wt, $tc);
+  $killedAt = microtime(true);
+  crash_test($coreLine('CALL_GONE') === $tCall, 'the Core sees the killed worker\'s call end, so it stops working on it');
+  $coreLine('CALL_IN');
+  crash_test(microtime(true) - $killedAt < 5.0, 'the waiting call reaches the Core at once ('
+    . round(microtime(true) - $killedAt, 2) . ' s)');
+  crash_test(($ticketOf($t)['status'] ?? '') === 'interrupted' && ($ticketOf($u)['status'] ?? '') === 'running',
+    'the killed call\'s ticket ends as interrupted when the next call takes the model');
+  crash_test(!coreui_account_delete_busy($pdo, $t['uid']) && coreui_account_delete_busy($pdo, $u['uid']),
+    'the killed call keeps no account deletion waiting; the live call does');
+  $coreSay('ANSWER');
+  $got = $answered($wu);
+  crash_test(($got['text'] ?? null) === 'Hallo zurueck' && ($ticketOf($u)['status'] ?? '') === 'completed' && $lockFree([$t, $u]),
+    'the next call is answered, ends its ticket and frees the model: ' . json_encode($got));
+  $kill($wu, $uc);
+  crash_test($answers($t) === [] && coreui_agent_run_reap_stale($pdo, $t['uid'], $t['session']) === 0 && $runRow($t)['status'] === 'running',
+    'no answer is saved; with its fresh heartbeat the killed worker\'s run is not yet lost');
+  $age($t, 600);
+  crash_test(coreui_agent_run_reap_stale($pdo, $t['uid'], $t['session']) === 1 && $runRow($t)['error_code'] === 'worker_lost',
+    'without a heartbeat the reaper ends it (worker_lost)');
+  $safe = $journal($t, 'resume_check');
+  crash_test($safe === ['safe' => true, 'last_step' => 1, 'last_verified_step' => 1, 'checkpoint_version' => 1],
+    'a Core call is no side effect: the run resumes from its confirmed step: ' . json_encode($safe));
+  $redo = $journal($t, 'claim', [1, $page]);
+  crash_test(($redo['status'] ?? '') === 'existing' && ($redo['state'] ?? '') === 'verified', 'the confirmed write is not written again');
+
+  // 18. The worker dies while it waits at the head of the queue: the call behind it is not held up.
+  $h = $setup();
+  $wh = $spawn($h, ['steps' => []] + $coreSpec);
+  $hc = $calling($wh);
+  $coreLine('CALL_IN');
+  $v = $setup();
+  $wv = $spawn($v, ['steps' => []] + $coreSpec);
+  $vc = $calling($wv);
+  $vTicket = $ticketIs($v, 'queued');
+  $x = $setup();
+  $wx = $spawn($x, ['steps' => []] + $coreSpec);
+  $xc = $calling($wx);
+  $xTicket = $ticketIs($x, 'queued');
+  crash_test((int)$vTicket['queue_id'] < (int)$xTicket['queue_id'], 'setup: the second call waits at the head, the third behind it');
+  $kill($wv, $vc);
+  $coreSay('AUTO'); // the first call is answered now, every later call at once
+  crash_test(($answered($wh)['text'] ?? null) === 'Hallo zurueck', 'the first call is answered');
+  $freeAt = microtime(true);
+  $coreLine('CALL_IN');
+  $got = $answered($wx);
+  crash_test(($got['text'] ?? null) === 'Hallo zurueck' && microtime(true) - $freeAt < 5.0,
+    'the call behind the killed waiter gets the Core as soon as it is free (' . round(microtime(true) - $freeAt, 2) . ' s), not 25 seconds later');
+  crash_test(($ticketOf($v)['status'] ?? '') === 'interrupted' && $lockFree([$h, $v, $x]), 'the killed waiter\'s ticket ends as interrupted');
+  $kill($wh, $hc);
+  $kill($wx, $xc);
+
+  // 19. A cancel during the Core call ends the call at once, with its connection, and frees the model.
+  $coreSay('HOLD');
+  $c = $setup();
+  $wc = $spawn($c, ['steps' => []] + $coreSpec);
+  $cc = $calling($wc);
+  $cCall = $coreLine('CALL_IN');
+  $ticketIs($c, 'running');
+  $cancel = coreui_agent_run_request_cancel($pdo, $c['uid'], $c['session'], $c['run']);
+  $cancelAt = microtime(true);
+  crash_test(($cancel['cancel_requested'] ?? false) === true && ($cancel['status'] ?? '') === 'running', 'setup: the cancel is requested');
+  $got = $answered($wc, 10.0);
+  crash_test(array_key_exists('text', $got) && $got['text'] === null && ($got['err'] ?? '') !== '' && microtime(true) - $cancelAt < 5.0,
+    'the Core call returns no answer within seconds (' . round(microtime(true) - $cancelAt, 2) . ' s): ' . json_encode($got));
+  crash_test($coreLine('CALL_GONE', 5.0) === $cCall, 'and the Core\'s connection is closed, so the Core stops working on it');
+  crash_test(($ticketOf($c)['status'] ?? '') === 'completed' && $lockFree([$c]) && !coreui_account_delete_busy($pdo, $c['uid']),
+    'the ticket ends and the model is free');
+  $kill($wc, $cc);
+
+  // 20. The worker dies during its Core call and no call comes after it: its ticket still says running, yet the
+  //     account's deletion does not wait for it, and the next look at the queue ends it.
+  $z = $setup();
+  $wz = $spawn($z, ['steps' => []] + $coreSpec);
+  $zc = $calling($wz);
+  $zCall = $coreLine('CALL_IN');
+  $ticketIs($z, 'running');
+  $kill($wz, $zc);
+  crash_test($coreLine('CALL_GONE') === $zCall, 'the Core sees the killed worker\'s call end');
+  crash_test(($ticketOf($z)['status'] ?? '') === 'running' && !coreui_account_delete_busy($pdo, $z['uid']),
+    'no call looked at the queue since, yet the account\'s deletion does not wait for the dead call');
+  crash_test(coreui_model_queue_settle($pdo, $z['uid']) === 1 && ($ticketOf($z)['status'] ?? '') === 'interrupted' && $lockFree([$z]),
+    'the next look at the queue ends its ticket as interrupted');
+}
+
 echo "CoreAI task journal crash: worker killed during a tool, inside the checkpoint, between steps, inside and after a "
-  . "project file write and inside and after the answer save; reaper, store settlement, answer receipt settlement, resume, "
-  . "racing reconnects, one-use checkpoint, cancel and finish rule OK (MariaDB {$version}, isolated database)\n";
+  . "project file write, inside and after the answer save and during its Core call; reaper, store settlement, answer "
+  . "receipt settlement, model queue settlement, resume, racing reconnects, one-use checkpoint, cancel and finish rule OK "
+  . "(MariaDB {$version}, isolated database)\n";

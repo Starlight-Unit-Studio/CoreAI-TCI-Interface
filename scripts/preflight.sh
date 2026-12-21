@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.23: an answer is saved together with its run's receipt, so a worker that dies right after saving it leaves a run that ends as it would have, under that answer, never as lost.
+# CoreAI: TCI Interface 0.9.24: a worker killed during its Core call frees the Core for the next call at once, its queue ticket ends as interrupted and no account deletion waits for it.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -1756,7 +1756,7 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     task_journal_worker='worker'
   fi
   if task_journal_crash="$(bash "$PROJECT_ROOT/scripts/task-journal-crash-preflight.sh" compose ${task_journal_worker:+"$task_journal_worker"} 2>&1)"; then
-    ok 'Task journal crash test: killed workers (also inside and after a project file write and the answer save), reaper, file store and answer receipt settlement, single takeover and finish rule verified on this MariaDB (throwaway database removed).'
+    ok 'Task journal crash test: killed workers (also inside and after a project file write, the answer save and during a Core call), reaper, file store, answer receipt and model queue settlement, single takeover and finish rule verified on this MariaDB (throwaway database removed).'
     if [[ -n "$task_journal_worker" ]]; then
       if [[ "$task_journal_crash" == *'Browser worker SQL verified in the throwaway database.'* ]]; then
         ok 'Browser worker SQL: every fixed statement of the Python workers and the task binding of browser and Deep Research jobs ran on this MariaDB (throwaway database removed).'
@@ -1817,7 +1817,7 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
   fi
 
   if compose exec -T php php scripts/model-queue-selftest.php >/dev/null 2>&1; then
-    ok 'P05: model FIFO queue, timeout, cancellation and lock release verified offline.'
+    ok 'P05: model FIFO queue, timeout, cancellation, lock release and settlement of tickets left by dead workers verified offline.'
   else
     fail 'P05-Model queue-self-test failed.'
   fi

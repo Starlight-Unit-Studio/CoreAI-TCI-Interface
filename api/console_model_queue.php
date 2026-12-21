@@ -65,6 +65,54 @@ function coreui_model_queue_holder_alive(PDO $pdo, string $lockName): bool {
 }
 
 /**
+ * 0.9.24 (#374): the worker of every ticket holds this named lock from before its ticket exists until the
+ * ticket is finished, while it waits and while its Core call runs. MariaDB frees it when the worker's
+ * connection ends, also for a worker that was killed. The ticket id is random, so the name is unique on the
+ * whole database server, whatever the installation's lock namespace (at most 52 characters).
+ */
+const COREUI_MODEL_QUEUE_TICKET_LOCK = 'coreai_model_ticket:';
+
+function coreui_model_queue_ticket_lock(string $ticketId): string {
+  return COREUI_MODEL_QUEUE_TICKET_LOCK . $ticketId;
+}
+
+/**
+ * 0.9.24 (#374): ends the waiting and running tickets whose worker is gone (interrupted) and returns how many.
+ * A waiting or running ticket whose lock is free has no live worker: its worker took the lock before the ticket
+ * existed and gives it up only after the ticket's last status. Before, a worker killed during its Core call
+ * left its ticket running until a later call found the model free (while another call held it, it stayed so,
+ * and the account's deletion counted it as work still running), and a worker killed while it waited at the
+ * head of the queue held every call behind it for up to 35 seconds. $uid > 0 limits it to one account.
+ * Never throws: a failure only leaves the tickets for the next look.
+ */
+function coreui_model_queue_settle(PDO $pdo, int $uid = 0): int {
+  try {
+    $find = $pdo->prepare(
+      "SELECT ticket_id,status FROM stu_console_model_queue
+       WHERE status IN ('queued','running')" . ($uid > 0 ? ' AND user_id=?' : '') . "
+         AND IS_USED_LOCK(CONCAT(?,ticket_id)) IS NULL
+       ORDER BY queue_id ASC LIMIT 100"
+    );
+    $find->execute($uid > 0 ? [$uid, COREUI_MODEL_QUEUE_TICKET_LOCK] : [COREUI_MODEL_QUEUE_TICKET_LOCK]);
+    $dead = $find->fetchAll(PDO::FETCH_ASSOC);
+    $end = $pdo->prepare(
+      "UPDATE stu_console_model_queue SET status='interrupted',finished_at=NOW(3),updated_at=NOW(3)
+       WHERE ticket_id=? AND status=?"
+    );
+    $settled = 0;
+    foreach ($dead as $row) {
+      // The status in the WHERE: a ticket that was finished in the meantime keeps its own end.
+      $end->execute([(string)$row['ticket_id'], (string)$row['status']]);
+      $settled += $end->rowCount();
+    }
+    return $settled;
+  } catch (Throwable $e) {
+    error_log('[CoreAI] model queue settle: ' . get_class($e));
+    return 0;
+  }
+}
+
+/**
  * Waits for this request's turn on the model. $timeoutSeconds is the wait for a free model.
  * 0.8.34: with $holderWaitSeconds > 0 the call keeps waiting while a live worker holds the model
  * (up to that many seconds more): a generation may hold the Core for many minutes, and a turn
@@ -79,11 +127,11 @@ function coreui_model_queue_acquire(
   $runId = is_array($context) ? (string)($context['agent_run_id'] ?? '') : '';
   $uid = is_array($context) ? (int)($context['user_id'] ?? 0) : 0;
   if (!preg_match('/^[a-f0-9]{32}$/D', $runId)) $runId = '';
-  $stmt = $pdo->prepare(
-    "INSERT INTO stu_console_model_queue (ticket_id,run_id,user_id,status)
-     VALUES (?,?,?,'queued')"
-  );
-  $stmt->execute([$ticketId, $runId !== '' ? $runId : null, $uid > 0 ? $uid : null]);
+  // 0.9.24 (#374): the ticket's own lock first, so no other worker ever sees this ticket without it.
+  $ticketLock = coreui_model_queue_ticket_lock($ticketId);
+  $own = $pdo->prepare('SELECT GET_LOCK(?,0)');
+  $own->execute([$ticketLock]);
+  if ((int)$own->fetchColumn() !== 1) throw new RuntimeException('model_queue_ticket_lock');
   $claimed = false;
   $cancelled = false;
   $deadline = microtime(true) + max(0, min(600, $timeoutSeconds));
@@ -93,6 +141,16 @@ function coreui_model_queue_acquire(
   $lastHeartbeat = 0.0;
   $lastCleanup = 0.0;
   try {
+    $stmt = $pdo->prepare(
+      "INSERT INTO stu_console_model_queue (ticket_id,run_id,user_id,status)
+       VALUES (?,?,?,'queued')"
+    );
+    $stmt->execute([$ticketId, $runId !== '' ? $runId : null, $uid > 0 ? $uid : null]);
+    // The first waiting ticket, and whether its worker still holds the ticket's lock.
+    $head = $pdo->prepare(
+      "SELECT ticket_id,IS_USED_LOCK(CONCAT(?,ticket_id)) IS NOT NULL AS live FROM stu_console_model_queue
+       WHERE status='queued' ORDER BY queue_id ASC LIMIT 1"
+    );
     do {
       if ($cancelRequested !== null && $cancelRequested()) {
         $cancelled = true;
@@ -107,21 +165,8 @@ function coreui_model_queue_acquire(
         $lastHeartbeat = $now;
       }
       if ($now - $lastCleanup >= 10.0) {
-        // A dead waiting worker cannot block every subsequent request.
-        $pdo->exec(
-          "UPDATE stu_console_model_queue SET status='interrupted',finished_at=NOW(3)
-           WHERE status='queued' AND updated_at < DATE_SUB(NOW(3),INTERVAL 25 SECOND)"
-        );
-        $owner = $pdo->prepare('SELECT IS_USED_LOCK(?)');
-        $owner->execute([$lockName]);
-        if ($owner->fetchColumn() === null) {
-          // Do not assume an in-flight provider call has ended while its
-          // connection still holds the named lock.
-          $pdo->exec(
-            "UPDATE stu_console_model_queue SET status='interrupted',finished_at=NOW(3)
-             WHERE status='running' AND started_at < DATE_SUB(NOW(3),INTERVAL 3 SECOND)"
-          );
-        }
+        // A dead worker's ticket cannot block every subsequent request (0.9.24: by its free ticket lock, at once).
+        coreui_model_queue_settle($pdo);
         // Keep the queue bounded; active and waiting tickets are never pruned.
         $pdo->exec(
           "DELETE FROM stu_console_model_queue
@@ -131,11 +176,15 @@ function coreui_model_queue_acquire(
         );
         $lastCleanup = $now;
       }
-      $head = $pdo->query(
-        "SELECT ticket_id FROM stu_console_model_queue
-         WHERE status='queued' ORDER BY queue_id ASC LIMIT 1"
-      );
-      if ($head && hash_equals($ticketId, (string)($head->fetchColumn() ?: ''))) {
+      $head->execute([COREUI_MODEL_QUEUE_TICKET_LOCK]);
+      $first = $head->fetch(PDO::FETCH_ASSOC);
+      $head->closeCursor();
+      $firstId = is_array($first) ? (string)($first['ticket_id'] ?? '') : '';
+      if ($firstId !== '' && !hash_equals($ticketId, $firstId) && empty($first['live'])
+          && coreui_model_queue_settle($pdo) > 0) {
+        continue; // 0.9.24: the worker ahead is gone, so the next ticket in line is asked at once
+      }
+      if ($firstId !== '' && hash_equals($ticketId, $firstId)) {
         $lock = $pdo->prepare('SELECT GET_LOCK(?,1)');
         $lock->execute([$lockName]);
         if ((int)$lock->fetchColumn() === 1) {
@@ -154,6 +203,8 @@ function coreui_model_queue_acquire(
             $claim->execute([$ticketId]);
             if ($claim->rowCount() === 1) {
               $claimed = true;
+              // 0.9.24: the ticket of a worker that died during its Core call ends now, not at a later call's look.
+              coreui_model_queue_settle($pdo);
               return $ticketId;
             }
           } finally {
@@ -184,12 +235,17 @@ function coreui_model_queue_acquire(
     return false;
   } finally {
     if (!$claimed) {
-      $status = $cancelled ? 'cancelled' : 'timed_out';
-      $stmt = $pdo->prepare(
-        "UPDATE stu_console_model_queue SET status=?,finished_at=NOW(3),updated_at=NOW(3)
-         WHERE ticket_id=? AND status='queued'"
-      );
-      $stmt->execute([$status,$ticketId]);
+      try {
+        $status = $cancelled ? 'cancelled' : 'timed_out';
+        $stmt = $pdo->prepare(
+          "UPDATE stu_console_model_queue SET status=?,finished_at=NOW(3),updated_at=NOW(3)
+           WHERE ticket_id=? AND status='queued'"
+        );
+        $stmt->execute([$status,$ticketId]);
+      } finally {
+        // 0.9.24: the ticket's lock goes after its last status; a claimed ticket keeps it until its release.
+        $pdo->prepare('SELECT RELEASE_LOCK(?)')->execute([$ticketLock]);
+      }
     }
   }
 }
@@ -205,8 +261,15 @@ function coreui_model_queue_release(PDO $pdo, string $lockName, string $ticketId
       $stmt->execute([$ticketId]);
     }
   } finally {
-    // Always release the connection-bound lock even if bookkeeping fails.
-    $stmt = $pdo->prepare('SELECT RELEASE_LOCK(?)');
-    $stmt->execute([$lockName]);
+    try {
+      // Always release the connection-bound lock even if bookkeeping fails.
+      $stmt = $pdo->prepare('SELECT RELEASE_LOCK(?)');
+      $stmt->execute([$lockName]);
+    } finally {
+      // 0.9.24 (#374): the ticket's own lock last, after its last status.
+      if (preg_match('/^[a-f0-9]{32}$/D', $ticketId)) {
+        $pdo->prepare('SELECT RELEASE_LOCK(?)')->execute([coreui_model_queue_ticket_lock($ticketId)]);
+      }
+    }
   }
 }
