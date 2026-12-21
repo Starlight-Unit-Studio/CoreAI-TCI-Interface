@@ -1,0 +1,48 @@
+COREAI: TCI INTERFACE // FILE STORE SETTLEMENT // 21.12.2026
+Source version: 0.9.22; base main 0.9.21 / PR #496. The operator asked to take on the orchestrator issue #374; this is its first stage after the audit below.
+
+Audit of the open #374 items against the code (21.12.2026):
+- Covered before this stage: one tool or a DONE/BLOCKED block per Core reply with one repair (0.8.13); the durable journal with per-step claims, the receipt and the checkpoint in one transaction, and the one-use takeover (0.8.14); open checks (0.8.49); the crash test against the host's MariaDB for a kill during a tool, inside the checkpoint and between steps (0.8.50); native verification goals (0.8.72); browser and research job bindings (0.8.73).
+- Crash during provider inference: the run has no open claim, so the reaper and the resume behave like a kill between steps (tested since 0.8.50). The first inference of a run has no confirmed checkpoint and is not resumed. Kept as is: no automatic paid retry.
+- Crash before the SSE acknowledgement: after the answer is saved, a reconnect of the same turn sends the saved answer (idempotency check in api/console_stream.php) and generates nothing again. Gap left for a later stage: if the worker dies between saving the answer and binding it to the run, the run stays "interrupted" although the answer exists. Nothing is duplicated, but the run state is not exact.
+- The project file store's own write (closed by this stage): a worker lost during [DATEI_NEU] or [DATEI_AENDERN] left the claim open. resume_check then refused every resume for good ("unconfirmed_side_effect"), and the resume offer in coreui_agent_run_active_snapshot never showed it. Yet coreui_pfiles_write writes the file row and its revision in one transaction (coreui_pfiles_atomic), so the store knows the outcome. The revisions table was not usable as proof: coreui_pfiles_add_revision prunes old revisions.
+
+What changed:
+- api/console_task_journal.php:
+  - COREUI_TASK_JOURNAL_STORE_TOOLS = pfile_write, pfile_edit. coreui_task_journal_claim inserts their claims with proof_kind 'store_fence' (a literal in the SQL, the bound parameters are unchanged) and remembers the fence for this request ($GLOBALS['COREUI_TASK_STORE_FENCE']). coreui_task_journal_finish clears it.
+  - coreui_task_journal_store_fence(uid, session, tool) returns the fence only for the tool that claimed it (same account, chat, tool, and SHA-256 of tool and input).
+  - coreui_task_journal_store_lock (FOR UPDATE on the open fenced claim, else RuntimeException task_step_closed) and coreui_task_journal_store_commit (proof_kind 'store_commit' with path, revision, SHA-256 and changed in proof_json; the state stays 'claimed').
+  - coreui_task_journal_store_receipt and coreui_task_journal_store_marker read that marker.
+  - coreui_task_journal_reconcile_store(uid, session, run):
+    - first a non-locking probe; then in one transaction the open fenced claims FOR UPDATE, then the journal row FOR UPDATE, and the run status (both must be 'interrupted');
+    - store_commit becomes 'verified' with proof {kind file, reconciled store_commit, path, revision, SHA-256}; a bare fence becomes 'error' with {reconciled store_not_committed};
+    - last_step moves to the settled step; last_verified_step and checkpoint_version move only for a verified step;
+    - returns {verified, not_saved}, or null on any error (rolled back; the claim then stays open and blocks as before).
+  - coreui_task_journal_resume_context also lists "Schritt N: <tool> nicht gespeichert (...)" for settled unsaved steps (model-facing German, like the other lines).
+- api/project_files_store.php coreui_pfiles_write: opts['task_fence']. Inside the transaction it locks the claim first, then the file row. In the unchanged-content branch and after the revision, it commits the marker. A fence for another account, or without the journal functions, is refused.
+- api/project_file_tools.php: pfile_write and pfile_edit pass the fence of their own step. New tool message for task_step_closed.
+- api/chat.php (the loop's journal closure): the receipt of a successful file step takes path, revision and SHA-256 from the store's marker when its path matches; otherwise the current file row as before.
+- api/console_stream.php: settlement before resume_check on a reconnect of an interrupted base run.
+- api/console_agent_runs.php coreui_agent_run_active_snapshot: settlement before resume_check for each resume candidate. Without it a run with a lost file step would never be offered, and so never be settled.
+- No migration: the existing proof_kind (VARCHAR 32) and proof_json (TEXT) columns of stu_console_task_actions carry the marker.
+
+Tests (run here):
+- scripts/task-journal-crash-selftest.php against MariaDB 10.11.14 (local throwaway server, a coreai_crash_local_selftest database with all migrations, a user without the PROCESS privilege). Passed three times in a row, about 2 seconds.
+  - New case 7: a kill inside the store transaction. The file and revision are rolled back. A still-running run is not settled. The resume offer settles step 2 as not saved and offers checkpoint 1. The resume context says step 2 was not saved. A late write of the settled step is refused (task_step_closed) and changes nothing. Settling twice changes nothing. After the takeover, the page is written again as step 3. A write of another tool in the same request leaves step 3's claim untouched, and a repeat after the receipt is an ordinary write.
+  - New case 8: a kill after the store commit and before the receipt. The step is settled as verified with the dead worker's revision. That is checkpoint 2, and the page is never written again.
+  - New case 9: a write held open in a live worker while the run is reaped. The settlement worker waits in its locking read (seen in its own PROCESSLIST row: Execute, FOR UPDATE, at least 1 s). After the commit it records verified with that revision.
+  - Case 1 now uses a process step (prun "npm test") for the unknown outcome. It stays blocked, and the settlement leaves it open. Its old file step is exactly what cases 7 to 9 now settle.
+  - Offline wiring checks (run in CI and both preflights without a database): claim fence, lock before the file row, marker with the file, both tools pass the fence, the receipt from the marker, and settlement before resume_check in the stream and the snapshot.
+- Mutations: 16 of 17 deliberate faults failed the crash test (store lock skipped, marker missing, lock without FOR UPDATE or accepting closed claims, claim not fenced, fence ignoring the SHA-256, settling a live run or without a lock, an unsaved step moving the checkpoint, a fence settled as saved, the context hiding the unsaved step, no settlement in the snapshot or the stream, unfenced tools, the receipt from the current file, the fence kept after the receipt). The 17th, dropping the tool name comparison of the fence, is equivalent: the SHA-256 covers the tool name.
+- 35 existing self-tests that load the changed files passed (task-journal, task-jobs, task-goals, agent-loop, agent-runs, agent-run-liveness, project-files, project-file-tools, chat-workspace, stabilize-*, work-events-persistence and others).
+- Not run here: MariaDB 11.4 and 11.8 (the new CI step "Task journal crash test with killed workers in a throwaway *_selftest database" in core-context-database runs it on 10.11, 11.8 and 11.4), and both preflights on the target system. The preflights run the extended crash test in their throwaway database; their OK line now reads "Task journal crash test: killed workers (also inside and after a project file write), reaper, file store settlement, single takeover and finish rule verified on this MariaDB (throwaway database removed)."
+
+Still open in #374 (next stages):
+- binding a saved answer to its run when the worker dies right after saving it (the SSE boundary above);
+- the plan/build and media/image adapters on the journal;
+- continuing open goals after asynchronous results;
+- the run state after a page reload;
+- provider transport errors (429, token limits, empty or reasoning-only output, retry);
+- the end-to-end website build with readback, test, preview, interruption and resume, in a normal and in a project chat.
+
+No migration, installer, updater or Modelfile change.

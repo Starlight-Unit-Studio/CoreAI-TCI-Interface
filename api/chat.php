@@ -7758,6 +7758,13 @@ AKTUELLER ABSENDER (WICHTIG): {$senderChar['name']} [{$senderChar['id']}]
             $path=coreui_agent_file_target($tool);
             if ($path==='') return false;
             try {
+              // #374 (0.9.22): a fenced write's receipt names the revision this step committed, not the
+              // file's current state, which another change may already have moved on.
+              $store=in_array((string)$tool['tool'],COREUI_TASK_JOURNAL_STORE_TOOLS,true)
+                ? coreui_task_journal_store_receipt($pdo,$consoleUid,$sid,$runId,$step) : null;
+              if ($store!==null && $store['file_path']===coreui_pfiles_path($path)) {
+                return coreui_task_journal_finish($pdo,$consoleUid,$sid,$runId,$step,$tool,$state,$result,$store);
+              }
               $projectId=coreui_pftools_project($pdo,$consoleUid,$sid);
               if ($projectId==='') return false;
               $file=coreui_pfiles_row($pdo,$consoleUid,$projectId,coreui_pfiles_path($path));

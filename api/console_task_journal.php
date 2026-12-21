@@ -192,6 +192,13 @@ function coreui_task_journal_tool_sha(array $tool): string {
 }
 
 /**
+ * #374 (0.9.22): the tools whose effect the project store commits in its own transaction
+ * (api/project_files_store.php, coreui_pfiles_write). Their claims are fenced: the write locks the claim,
+ * refuses a claim that is no longer open, and commits a marker on it together with the file.
+ */
+const COREUI_TASK_JOURNAL_STORE_TOOLS = ['pfile_write','pfile_edit'];
+
+/**
  * Atomic insert/compare. A duplicate step is never executed twice, even
  * when the original worker died before recording its result.
  * `claimed` means this worker acquired a NEW claim, not a prior claim.
@@ -205,17 +212,25 @@ function coreui_task_journal_claim(PDO $pdo, int $uid, string $session, string $
     return ['status'=>'invalid'];
   }
   $hash=coreui_task_journal_tool_sha($tool);
+  // #374 (0.9.22): a file step is fenced. The project store commits its write together with a marker
+  // on this claim (coreui_task_journal_store_lock/_commit), so a lost worker's step can be settled later.
+  $fenced=in_array($tool['tool'],COREUI_TASK_JOURNAL_STORE_TOOLS,true);
   try {
     $insert=$pdo->prepare(
       'INSERT IGNORE INTO stu_console_task_actions '
-      . '(run_id,user_id,session_id,step_no,tool_name,input_sha256,state) '
-      . "SELECT j.run_id,j.user_id,j.session_id,?,?,?,'claimed' "
+      . '(run_id,user_id,session_id,step_no,tool_name,input_sha256,state,proof_kind) '
+      . "SELECT j.run_id,j.user_id,j.session_id,?,?,?,'claimed'," . ($fenced ? "'store_fence'" : 'NULL') . ' '
       . 'FROM stu_console_task_journal j '
       . 'JOIN stu_console_agent_runs r ON r.run_id=j.run_id '
       . 'WHERE j.run_id=? AND j.user_id=? AND j.session_id=? '
       . "AND j.status='running' AND r.status='running' AND r.cancel_requested_at IS NULL");
     $insert->execute([$step,$tool['tool'],$hash,$run,$uid,$session]);
-    if ($insert->rowCount() === 1) return ['status'=>'claimed','sha256'=>$hash];
+    if ($insert->rowCount() === 1) {
+      // The write of exactly this tool in this request carries the claim (coreui_task_journal_store_fence).
+      if ($fenced) $GLOBALS['COREUI_TASK_STORE_FENCE']=['uid'=>$uid,'session'=>$session,'run'=>$run,
+        'step'=>$step,'tool'=>$tool['tool'],'sha256'=>$hash];
+      return ['status'=>'claimed','sha256'=>$hash];
+    }
     $read=$pdo->prepare('SELECT tool_name,input_sha256,state,proof_kind,proof_sha256 '
       . 'FROM stu_console_task_actions WHERE run_id=? AND user_id=? '
       . 'AND session_id=? AND step_no=? LIMIT 1');
@@ -334,12 +349,164 @@ function coreui_task_journal_finish(PDO $pdo, int $uid, string $session, string 
     if ($journal->rowCount() !== 1) throw new RuntimeException('task_checkpoint_conflict');
     if ($outer) $pdo->exec('RELEASE SAVEPOINT coreui_task_journal_step');
     else $pdo->commit();
+    $fence=$GLOBALS['COREUI_TASK_STORE_FENCE'] ?? null;
+    if (is_array($fence) && ($fence['run'] ?? '')===$run && ($fence['step'] ?? 0)===$step)
+      unset($GLOBALS['COREUI_TASK_STORE_FENCE']);
     return true;
   } catch (Throwable $e) {
     if ($outer) $pdo->exec('ROLLBACK TO SAVEPOINT coreui_task_journal_step');
     elseif ($pdo->inTransaction()) $pdo->rollBack();
     error_log('[CoreAI] task checkpoint: '.get_class($e));
     return false;
+  }
+}
+
+/**
+ * #374 (0.9.22): the open fenced claim of this request for exactly this tool, or null. Only the tool that
+ * claimed the step gets it (same account, chat, tool and SHA-256 of tool and input), so any other write
+ * of the request stays unfenced and can never close or mark this claim.
+ */
+function coreui_task_journal_store_fence(int $uid, string $session, array $tool): ?array {
+  $fence=$GLOBALS['COREUI_TASK_STORE_FENCE'] ?? null;
+  if (!is_array($fence) || ($fence['uid'] ?? null)!==$uid || ($fence['session'] ?? null)!==$session
+      || ($fence['tool'] ?? null)!==($tool['tool'] ?? null)
+      || !in_array($fence['tool'],COREUI_TASK_JOURNAL_STORE_TOOLS,true)
+      || !is_string($fence['sha256'] ?? null)
+      || !hash_equals($fence['sha256'],coreui_task_journal_tool_sha($tool))) return null;
+  return $fence;
+}
+
+/**
+ * #374 (0.9.22): inside the project store's write transaction, before the file row is touched. Locks the
+ * claim; a claim that is no longer open (settled after a lost worker, finished, another tool) refuses the
+ * write. A settlement that holds the lock first makes this wait, and one that comes later waits for it.
+ */
+function coreui_task_journal_store_lock(PDO $pdo, array $fence): void {
+  if (!$pdo->inTransaction() || !coreui_task_journal_valid_ref((int)($fence['uid'] ?? 0),
+      (string)($fence['session'] ?? ''),(string)($fence['run'] ?? ''))) throw new RuntimeException('task_step_closed');
+  $q=$pdo->prepare('SELECT id FROM stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? '
+    . "AND step_no=? AND tool_name=? AND input_sha256=? AND state='claimed' AND proof_kind='store_fence' FOR UPDATE");
+  $q->execute([(string)$fence['run'],(int)$fence['uid'],(string)$fence['session'],(int)$fence['step'],
+    (string)$fence['tool'],(string)$fence['sha256']]);
+  if ($q->fetchColumn()===false) throw new RuntimeException('task_step_closed');
+}
+
+/**
+ * #374 (0.9.22): the store's own receipt, written in the same transaction as the file and its revision.
+ * The claim stays 'claimed' (the worker's receipt follows with coreui_task_journal_finish); a claim with this
+ * marker but no receipt is a write that committed. $changed false: the file already had this content.
+ */
+function coreui_task_journal_store_commit(PDO $pdo, array $fence, array $file, bool $changed): void {
+  $path=(string)($file['path'] ?? '');
+  $sha=(string)($file['sha256'] ?? '');
+  $revision=(int)($file['revision'] ?? 0);
+  if ($path==='' || $revision<=0 || preg_match('/^[a-f0-9]{64}$/D',$sha)!==1) throw new RuntimeException('task_step_closed');
+  $q=$pdo->prepare("UPDATE stu_console_task_actions SET proof_kind='store_commit',proof_json=?,updated_at=NOW(3) "
+    . "WHERE run_id=? AND user_id=? AND session_id=? AND step_no=? AND input_sha256=? AND state='claimed' "
+    . "AND proof_kind='store_fence'");
+  $q->execute([json_encode(['store'=>['file_path'=>$path,'file_revision'=>$revision,'file_sha256'=>$sha,
+      'changed'=>$changed]],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR),
+    (string)$fence['run'],(int)$fence['uid'],(string)$fence['session'],(int)$fence['step'],(string)$fence['sha256']]);
+  if ($q->rowCount()!==1) throw new RuntimeException('task_step_closed');
+}
+
+/** The store's receipt of a fenced claim: what was committed and the file it was committed to. */
+function coreui_task_journal_store_marker(?string $proofJson): ?array {
+  $meta=json_decode((string)$proofJson,true);
+  $store=is_array($meta) ? ($meta['store'] ?? null) : null;
+  if (!is_array($store) || !is_string($store['file_path'] ?? null) || $store['file_path']===''
+      || !is_int($store['file_revision'] ?? null) || $store['file_revision']<=0
+      || !is_string($store['file_sha256'] ?? null) || preg_match('/^[a-f0-9]{64}$/D',$store['file_sha256'])!==1) return null;
+  return ['file_path'=>$store['file_path'],'file_revision'=>$store['file_revision'],'file_sha256'=>$store['file_sha256']];
+}
+
+/**
+ * #374 (0.9.22): for the worker's own receipt, the file and revision this step committed (not the current
+ * state of the file, which another change may have moved on). Null for an unfenced or uncommitted step.
+ */
+function coreui_task_journal_store_receipt(PDO $pdo, int $uid, string $session, string $run, int $step): ?array {
+  if (!coreui_task_journal_valid_ref($uid,$session,$run) || $step<=0) return null;
+  try {
+    $q=$pdo->prepare('SELECT proof_json FROM stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? '
+      . "AND step_no=? AND state='claimed' AND proof_kind='store_commit' LIMIT 1");
+    $q->execute([$run,$uid,$session,$step]);
+    $json=$q->fetchColumn();
+    return is_string($json) ? coreui_task_journal_store_marker($json) : null;
+  } catch (Throwable $e) {
+    error_log('[CoreAI] task store receipt: '.get_class($e));
+    return null;
+  }
+}
+
+/**
+ * #374 (0.9.22): settles the open file steps of an interrupted run from the project store's own receipt.
+ * A claim with the store's marker committed its file: it becomes a verified receipt of that revision and a
+ * new checkpoint. A fenced claim without it committed nothing (the write and the marker are one
+ * transaction, and a write still in flight holds the lock this waits for): it becomes an error receipt
+ * that changed nothing, and that write can never commit later. The checkpoint version only moves with
+ * newly verified work, so one checkpoint is still taken over once (no endless paid retries). Unfenced
+ * claims (processes, versions, writes from before 0.9.22) stay open and keep blocking any resume.
+ * Returns the counts, or null when nothing could be settled.
+ */
+function coreui_task_journal_reconcile_store(PDO $pdo, int $uid, string $session, string $run): ?array {
+  if (!coreui_task_journal_valid_ref($uid,$session,$run) || $pdo->inTransaction()) return null;
+  $none=['verified'=>0,'not_saved'=>0];
+  try {
+    $probe=$pdo->prepare('SELECT 1 FROM stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? '
+      . "AND state='claimed' AND proof_kind IN ('store_fence','store_commit') LIMIT 1");
+    $probe->execute([$run,$uid,$session]);
+    if ($probe->fetchColumn()===false) return $none;
+    $pdo->beginTransaction();
+    $q=$pdo->prepare('SELECT step_no,tool_name,proof_kind,proof_json FROM stu_console_task_actions '
+      . "WHERE run_id=? AND user_id=? AND session_id=? AND state='claimed' "
+      . "AND proof_kind IN ('store_fence','store_commit') ORDER BY step_no FOR UPDATE");
+    $q->execute([$run,$uid,$session]);
+    $open=$q->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    $q=$pdo->prepare('SELECT status FROM stu_console_task_journal WHERE run_id=? AND user_id=? AND session_id=? FOR UPDATE');
+    $q->execute([$run,$uid,$session]);
+    $q2=$pdo->prepare('SELECT status FROM stu_console_agent_runs WHERE run_id=? AND user_id=? AND session_id=?');
+    $q2->execute([$run,$uid,$session]);
+    // Only a run whose worker is gone: a live run settles its own steps.
+    if ($open===[] || $q->fetchColumn()!=='interrupted' || $q2->fetchColumn()!=='interrupted') {
+      $pdo->rollBack();
+      return $none;
+    }
+    $settle=$pdo->prepare('UPDATE stu_console_task_actions SET state=?,proof_kind=?,proof_sha256=?,proof_json=?,'
+      . "updated_at=NOW(3) WHERE run_id=? AND user_id=? AND session_id=? AND step_no=? AND state='claimed'");
+    $verified=0; $notSaved=0; $lastStep=0; $lastVerified=0; $summary=null;
+    foreach ($open as $row) {
+      $step=(int)$row['step_no'];
+      $marker=$row['proof_kind']==='store_commit' ? coreui_task_journal_store_marker($row['proof_json']) : null;
+      if ($row['proof_kind']==='store_commit' && $marker===null) throw new RuntimeException('task_store_marker_invalid');
+      $proof=$marker!==null
+        ? ['kind'=>'file','reconciled'=>'store_commit']+$marker+['verified'=>true]
+        : ['kind'=>'file','reconciled'=>'store_not_committed','verified'=>false];
+      $json=json_encode($proof,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+      $settle->execute([$marker!==null ? 'verified' : 'error','file',hash('sha256',$json),$json,$run,$uid,$session,$step]);
+      if ($settle->rowCount()!==1) throw new RuntimeException('task_step_already_finalized');
+      $lastStep=max($lastStep,$step);
+      if ($marker!==null) {
+        $verified++;
+        $lastVerified=max($lastVerified,$step);
+        $summary=['step'=>$step,'tool'=>(string)$row['tool_name'],'proof'=>$proof];
+      } else $notSaved++;
+    }
+    $journal=$pdo->prepare('UPDATE stu_console_task_journal SET last_step=GREATEST(last_step,?),'
+      . 'last_verified_step=GREATEST(last_verified_step,?),'
+      . 'checkpoint_version=checkpoint_version+?,'
+      . 'evidence_json=COALESCE(?,evidence_json),updated_at=NOW(3) '
+      . "WHERE run_id=? AND user_id=? AND session_id=? AND status='interrupted'");
+    $journal->execute([$lastStep,$lastVerified,$verified>0 ? 1 : 0,
+      $summary!==null ? json_encode($summary,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR) : null,
+      $run,$uid,$session]);
+    // The journal row is locked above and was 'interrupted', so this update applies (its row count is not
+    // used: MariaDB counts changed rows, and a settlement that only records a step leaves the version).
+    $pdo->commit();
+    return ['verified'=>$verified,'not_saved'=>$notSaved];
+  } catch (Throwable $e) {
+    if ($pdo->inTransaction()) $pdo->rollBack();
+    error_log('[CoreAI] task store settlement: '.get_class($e));
+    return null;
   }
 }
 
@@ -442,9 +609,11 @@ function coreui_task_journal_resume_claim(PDO $pdo,int $uid,string $session,
 function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
     string $run): string {
   if (!coreui_task_journal_valid_ref($uid,$session,$run)) return '';
-  $q=$pdo->prepare("SELECT step_no,tool_name,proof_kind,proof_json FROM "
+  // #374 (0.9.22): with the file steps a lost worker left unsaved (coreui_task_journal_reconcile_store).
+  $q=$pdo->prepare("SELECT step_no,tool_name,state,proof_kind,proof_json FROM "
     . "stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? "
-    . "AND state='verified' ORDER BY step_no DESC LIMIT 64");
+    . "AND (state='verified' OR (state='error' AND proof_kind='file' "
+    . "AND proof_json LIKE '%\"reconciled\":\"store_not_committed\"%')) ORDER BY step_no DESC LIMIT 64");
   $q->execute([$run,$uid,$session]);
   $receipts=array_reverse($q->fetchAll(PDO::FETCH_ASSOC) ?: []);
   $lines=[];
@@ -453,6 +622,12 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
     if (!is_array($meta)) continue;
     $type=(string)($receipt['tool_name']??'');
     if (preg_match('/^[a-z][a-z0-9_]{0,31}$/D',$type)!==1) continue;
+    if (($receipt['state']??'')!=='verified') {
+      if (($meta['reconciled']??'')==='store_not_committed')
+        $lines[]='Schritt '.(int)$receipt['step_no'].': '.$type.' nicht gespeichert (Abbruch vor dem Speichern, '
+          . 'Datei unveraendert; bei Bedarf als neuen Schritt ausfuehren)';
+      continue;
+    }
     $line='Schritt '.(int)$receipt['step_no'].': '.$type.' bestaetigt';
     if (isset($meta['file_revision']))$line.=', Dateirevision '.(int)$meta['file_revision'];
     if (isset($meta['file_sha256']) && preg_match('/^[a-f0-9]{64}$/D',$meta['file_sha256']))

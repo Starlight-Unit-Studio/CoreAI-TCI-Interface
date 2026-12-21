@@ -272,6 +272,11 @@ def verify_ci(root: Path) -> list[str]:
     job = database_job.group(1) if database_job else ""
     if "mariadb:" not in job or not re.search(r"(?m)^\s+python3 scripts/task-jobs-mariadb-selftest\.py\s*$", job):
         failures.append("CI: browser worker SQL regression does not run against the real MariaDB")
+    # 0.9.22 (#374): workers killed inside the project file store's write, on every MariaDB of the matrix.
+    if not re.search(r"(?m)^\s+COREUI_SELFTEST_DB_NAME=coreai_crash_ci_selftest COREUI_SELFTEST_DB_USER=\S+ "
+                     r"COREUI_SELFTEST_DB_PASS=\S+ php scripts/task-journal-crash-selftest\.php \| tee crash\.out\s*$", job) \
+            or not re.search(r"(?m)^\s+grep -q 'isolated database\)' crash\.out\s*$", job):
+        failures.append("CI: the task journal crash test does not run against the job's real MariaDB")
     failures.extend(verify_ci_mariadb(root, job))
     return failures
 
@@ -571,7 +576,10 @@ def verify(root: Path, *, check_ci: bool = False) -> list[str]:
         failures.append(f"{crash_helper}: must never address the CoreAI database")
     crash = (root / crash_test).read_text(encoding="utf-8") if (root / crash_test).is_file() else ""
     for token in ("strcasecmp($dbName, (string)STU_DB_NAME) !== 0", "_selftest$/D", "proc_terminate($workers[$w]['proc'], 9);",
-                  "information_schema.PROCESSLIST", "register_shutdown_function("):
+                  "information_schema.PROCESSLIST", "register_shutdown_function(",
+                  # 0.9.22: killed inside and after the project file store's own write, and a write in flight.
+                  "'hang' => 'store_open'", "'hang' => 'store_done'", "'hang' => 'store_hold'",
+                  "coreui_task_journal_reconcile_store($pdo, $g['uid'], $g['session'], $g['run'])"):
         if token not in crash:
             failures.append(f"{crash_test}: crash test contract missing: {token}")
 

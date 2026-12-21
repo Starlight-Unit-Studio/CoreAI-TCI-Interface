@@ -858,6 +858,9 @@ function coreui_pftools_run(PDO $pdo, int $uid, string $sessionId, array $tool, 
     }
     [$rawPath, $body] = coreui_pftools_split((string)$tool['input']);
     $path = coreui_pfiles_path($rawPath);
+    // #374 (0.9.22): the write of a claimed task step goes under its claim (coreui_pfiles_write, task_fence).
+    $fence = function_exists('coreui_task_journal_store_fence') ? coreui_task_journal_store_fence($uid, $sessionId, $tool) : null;
+    $fenceOpt = $fence !== null ? ['task_fence'=>$fence] : [];
     if ($kind === 'pfile_edit') {
       $file = coreui_pfiles_get($pdo, $uid, $projectId, $path);
       $applied = coreui_pftools_apply_edits($file['content'], coreui_pftools_parse_edit_blocks($body));
@@ -866,7 +869,7 @@ function coreui_pftools_run(PDO $pdo, int $uid, string $sessionId, array $tool, 
         return 'Die Datei ' . $path . ' wurde NICHT geaendert: ' . $applied['error'];
       }
       $result = coreui_pfiles_write($pdo, $uid, $projectId, $path, $applied['content'], 'mara',
-        ['base_sha256'=>$file['sha256'], 'session_id'=>$sessionId]);
+        ['base_sha256'=>$file['sha256'], 'session_id'=>$sessionId] + $fenceOpt);
       if (!$result['changed']) return 'Die Datei ' . $path . ' hatte diesen Inhalt schon; nichts geaendert.';
       coreui_pftools_record($pdo, 'success', 'Projektdatei geaendert', ['count'=>1]);
       return 'Datei ' . $path . ' geaendert (jetzt Stand ' . $result['file']['revision'] . '): ' . $applied['removed']
@@ -877,7 +880,7 @@ function coreui_pftools_run(PDO $pdo, int $uid, string $sessionId, array $tool, 
     if ($kind === 'pfile_write') {
       $content = coreui_pftools_file_body($body);
       $existing = coreui_pfiles_row($pdo, $uid, $projectId, $path);
-      $result = coreui_pfiles_write($pdo, $uid, $projectId, $path, $content, 'mara', ['session_id'=>$sessionId]);
+      $result = coreui_pfiles_write($pdo, $uid, $projectId, $path, $content, 'mara', ['session_id'=>$sessionId] + $fenceOpt);
       if (!$result['changed']) return 'Die Datei ' . $path . ' hatte diesen Inhalt schon; nichts geaendert.';
       coreui_pftools_record($pdo, 'success', $existing === null ? 'Projektdatei angelegt' : 'Projektdatei ersetzt', ['count'=>1]);
       return 'Datei ' . $path . ($existing === null ? ' angelegt' : ' ganz ersetzt') . ' (Stand ' . $result['file']['revision'] . ', '
@@ -896,6 +899,8 @@ function coreui_pftools_run(PDO $pdo, int $uid, string $sessionId, array $tool, 
       'file_too_large'=>'die Datei waere groesser als 512 KB',
       'not_text'=>'der Inhalt ist kein reiner Text',
       'file_changed'=>'die Datei wurde gerade anders geaendert; lies sie neu',
+      // #374 (0.9.22): the claim of this step was settled after a lost worker, or is not open any more.
+      'task_step_closed'=>'dieser Arbeitsschritt ist nicht mehr offen (nach einem Abbruch schon abgeschlossen); nichts geaendert',
       'project_full'=>'das Projekt ist voll (200 Dateien oder 10 MB)',
       'storage_full'=>'der Speicher des Kontos ist voll',
       'invalid_command'=>'der Befehl muss eine Zeile mit hoechstens 400 Zeichen sein',

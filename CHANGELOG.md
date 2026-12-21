@@ -1,5 +1,33 @@
 # CoreAI: TCI Interface
 
+## 0.9.22 - A file step of a lost worker is settled from the file store
+
+- Issue #374, first stage of the remaining crash boundaries: **the project file store's own write.** Until now a worker that died while Mara wrote or changed a project file (`[DATEI_NEU]`, `[DATEI_AENDERN]`) left the step claimed but unconfirmed. The run could then never resume (`unconfirmed_side_effect`), although the store writes the file and its revision in one database transaction and knows whether that happened. Reopening the chat offered nothing, and a reconnect ended with `agent_run_interrupted`.
+- **Every file step now writes under its claim** (`api/console_task_journal.php`, `api/project_files_store.php`, `api/project_file_tools.php`):
+  - The claim of a `pfile_write` or `pfile_edit` step is marked as fenced.
+  - The store's write transaction first locks that claim. A claim that is no longer open refuses the write (`task_step_closed`), so nothing is changed.
+  - Together with the file and its revision, the write commits a receipt on the claim: path, revision, SHA-256, and whether the content changed. The claim stays open until the worker's own receipt follows, as before.
+  - Only the tool that claimed the step gets the claim: same account, chat, tool, and SHA-256 of tool and input. Any other write of the same request stays an ordinary write.
+- **A lost file step is settled from that receipt** (`coreui_task_journal_reconcile_store`) when the chat is reopened (the resume offer) and when the stream reconnects, before the resume check. This happens only for a run whose worker is gone (run and journal `interrupted`).
+  - With the store's receipt, the write committed. The step becomes a verified receipt of exactly that revision, and a new checkpoint to resume from.
+  - Without the receipt, nothing was saved: the receipt and the file are one transaction, and a write still in flight holds the lock the settlement waits for. The step becomes an error receipt that changed nothing, and that write can never commit later.
+  - The checkpoint version only moves with newly verified work, so a checkpoint is still taken over at most once (no endless paid retries). The step number does move on, so the resumed run does not collide with the settled step.
+  - Processes, commands, versions and claims from before 0.9.22 are not settled. They stay open and keep blocking any resume, as before.
+- **The resumed Core is told.** Its server checkpoint lists a step that was not saved, without the file text, so it writes the file again as a new step if it still needs it. A confirmed write is never written again.
+- **The worker's own receipt of a file step names the revision this step committed** (from the store's receipt), not the file's current state, which another change may have moved on meanwhile.
+- **The crash test covers it** (`scripts/task-journal-crash-selftest.php`), against the real MariaDB, with the real file tool and store. Workers are killed with SIGKILL:
+  - inside the store's own write transaction: MariaDB rolls the file back, the step is settled as not saved, the chat offers the resume from the confirmed step, the Core is told, and a late write of the settled step is refused;
+  - after the store committed and before the worker's receipt: the step is settled as saved, with the dead worker's revision, and can be resumed.
+  A third case keeps a write in flight while the lost run is settled: the settlement waits for its lock and records the committed write. Two more checks: a write of another tool in the same request leaves the open claim untouched, and a repeat after the receipt is an ordinary write. The first existing case now uses a process step (`npm test`), which stays blocked; the file step it used before is the new settlement case.
+- **CI runs the crash test against the database.** The `core-context-database` job now runs it on MariaDB 10.11, 11.8 and 11.4, in a throwaway `coreai_crash_ci_selftest` database. Before, CI ran it only offline, and the database part ran only in the preflights on the target system. The sync gate requires this step and the new crash cases. The preflights' OK line of the crash test names the file store.
+- Tests run here:
+  - The crash test passed three times in a row against MariaDB 10.11.14, in a throwaway database with every migration, without the PROCESS privilege (like the preflights' throwaway user). Its offline wiring part also passed.
+  - Mutations: 16 of 17 deliberate faults failed the crash test. The 17th (the tool name check of the claim) is equivalent: the SHA-256 already contains the tool name.
+  - 35 existing self-tests that touch the changed files passed: journal, async jobs, agent loop, agent runs, project files, file tools, workspaces and stabilisation.
+  - Not run here: MariaDB 11.4 and 11.8 (the new CI step), and both preflights on the real target system.
+- Still open in #374: the crash boundaries during provider inference and before the SSE acknowledgement, the plan/build and media adapters, continuing open goals after async results, the run state after a reload, the provider transport errors, and the end-to-end website acceptance in a normal and a project chat.
+- No migration, installer, updater or Modelfile change.
+
 ## 0.9.21 - The preflight stops while a CoreAI update runs
 
 - The operator's preflight on the target system after 0.9.20 reported three browser errors (**Browser acceptance live test**, and twice `service "browse" is not running`). The browse container had been created a few minutes earlier, and `var/update/update.log` showed the preflight of an automatic update to 0.9.20 that passed the same acceptance test. The automatic update had recreated the containers in the middle of the manual preflight. Nothing in the preflight said so.

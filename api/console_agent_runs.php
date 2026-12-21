@@ -206,6 +206,9 @@ function coreui_agent_run_active_snapshot(PDO $pdo, int $uid, string $sessionId)
     $resume->execute([$uid,$sessionId]);
     foreach (($resume->fetchAll(PDO::FETCH_ASSOC) ?: []) as $candidate) {
       $id=(string)$candidate['run_id'];
+      // #374 (0.9.22): a file step its lost worker left open is settled from the store's receipt, so
+      // the run can be offered from its confirmed steps instead of staying blocked for good.
+      coreui_task_journal_reconcile_store($pdo,$uid,$sessionId,$id);
       $safe=coreui_task_journal_resume_check($pdo,$uid,$sessionId,$id);
       if (($safe['safe']??false)!==true) continue;
       return [

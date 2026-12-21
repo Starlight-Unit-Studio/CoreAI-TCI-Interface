@@ -228,7 +228,15 @@ function coreui_pfiles_write(PDO $pdo, int $uid, string $projectId, string $path
   $path = coreui_pfiles_path($path);
   $content = coreui_pfiles_text($content);
   $sha = hash('sha256', $content);
-  return coreui_pfiles_atomic($pdo, static function () use ($pdo, $uid, $project, $path, $content, $sha, $source, $opts): array {
+  // #374 (0.9.22): a step of a task run (api/console_task_journal.php) writes under its claim: the claim is
+  // locked first, a claim that is no longer open refuses the write, and the store's receipt on the claim
+  // commits with the file and its revision or not at all.
+  $fence = isset($opts['task_fence']) && is_array($opts['task_fence']) ? $opts['task_fence'] : null;
+  if ($fence !== null && (!function_exists('coreui_task_journal_store_lock') || (int)($fence['uid'] ?? 0) !== $uid)) {
+    throw new RuntimeException('task_step_closed');
+  }
+  return coreui_pfiles_atomic($pdo, static function () use ($pdo, $uid, $project, $path, $content, $sha, $source, $opts, $fence): array {
+    if ($fence !== null) coreui_task_journal_store_lock($pdo, $fence);
     $row = coreui_pfiles_row($pdo, $uid, $project['id'], $path, true);
     if ($row !== null && !empty($opts['create_only'])) throw new RuntimeException('file_exists');
     if ($row === null && $source === 'edit') throw new RuntimeException('file_not_found');
@@ -236,6 +244,7 @@ function coreui_pfiles_write(PDO $pdo, int $uid, string $projectId, string $path
       throw new RuntimeException('file_changed');
     }
     if ($row !== null && hash_equals((string)$row['sha256'], $sha)) {
+      if ($fence !== null) coreui_task_journal_store_commit($pdo, $fence, $row, false);
       return ['file'=>coreui_pfiles_public($row), 'changed'=>false];
     }
     coreui_pfiles_check_room($pdo, $uid, $project['id'], $row, strlen($content));
@@ -259,7 +268,9 @@ function coreui_pfiles_write(PDO $pdo, int $uid, string $projectId, string $path
       coreui_pfiles_add_revision($pdo, $id, $project['id'], $uid, $revision, $path, $content,
         $source === 'create' ? 'edit' : $source, $sessionId, $messageId);
     }
-    return ['file'=>coreui_pfiles_public(coreui_pfiles_row($pdo, $uid, $project['id'], $path)), 'changed'=>true];
+    $saved = coreui_pfiles_row($pdo, $uid, $project['id'], $path);
+    if ($fence !== null) coreui_task_journal_store_commit($pdo, $fence, is_array($saved) ? $saved : [], true);
+    return ['file'=>coreui_pfiles_public($saved), 'changed'=>true];
   });
 }
 
