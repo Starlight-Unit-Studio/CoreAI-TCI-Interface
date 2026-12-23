@@ -283,6 +283,31 @@ assert(coreWording.textContent.includes('Ich bereite meine Antwort vor. Sie ist 
   && coreWording.textContent.includes('Ich konnte meine Antwort nicht vollständig abschließen. Ich prüfe die Ursache.'),
   'the #115 sentences are phrased naturally');
 assert.equal(work.displayTitle('Modellstream gestartet'),'Ich bearbeite deine Anfrage');
+// #374 (0.9.25): a request to the Core without an answer names its class, in Mara's words, without "Modell".
+const coreCallNote = (title, reason) => work.note(work.normalize({id:950,kind:'model',state:'error',title,meta:{reason}}));
+assert.equal(coreCallNote('Anfrage an den Core fehlgeschlagen','provider_rate_limited'),
+  'Der Anbieter meldet zu viele Anfragen. Ich sende die Anfrage nicht automatisch erneut.');
+assert.equal(coreCallNote('Modellstream fehlgeschlagen','provider_auth_refused'),
+  'Der Anbieter hat den API-Schlüssel abgelehnt. Ich sende die Anfrage nicht erneut.');
+assert.equal(coreCallNote('Modellstream fehlgeschlagen','stream_timeout'),
+  'Ich konnte meine Antwort nicht vollständig abschließen. Ich prüfe die Ursache.', 'other stream reasons keep the old note');
+assert.equal(coreCallNote('Anfrage an den Core fehlgeschlagen','something_else'),
+  'Meine Anfrage an den Core brachte keine Antwort. Ich sende sie nicht automatisch erneut.');
+assert.equal(coreCallNote('Externer Core nicht verfuegbar, Standard-Core antwortet','provider_credentials_missing'),
+  'Für den gewählten externen Core ist kein lesbarer API-Schlüssel hinterlegt. Ich antworte mit dem Standard-Core.');
+const coreCallRun = work.create({expanded:true,events:[
+  {id:960,kind:'model',state:'error',title:'Anfrage an den Core fehlgeschlagen',
+    meta:{reason:'provider_context_exceeded',provider:'external',http_code:400,provider_context_tokens:32768,context_tokens:131072}},
+  {id:961,kind:'model',state:'error',title:'Anfrage an den Core fehlgeschlagen',meta:{reason:'provider_rate_limited',http_code:429,retry_after_s:30}},
+  {id:962,kind:'run',state:'info',title:'Auftrag nach fehlgeschlagener Anfrage an den Core unterbrochen',meta:{reason:'provider_rate_limited'}},
+  {id:963,kind:'model',state:'info',title:'Externer Core nicht verfuegbar, Standard-Core antwortet',meta:{reason:'core_not_offered'}}]});
+assert(!/Modell|Core-Aufruf|\u2013|\u2014/.test(coreCallRun.textContent)
+  && coreCallRun.textContent.includes('Mein Core konnte nicht antworten')
+  && coreCallRun.textContent.includes('Auftrag unterbrochen')
+  && coreCallRun.textContent.includes('Der externe Core ist nicht verfügbar')
+  && coreCallRun.textContent.includes('Die Anfrage passt nicht in das Kontextfenster des Anbieters.')
+  && coreCallRun.textContent.includes('Der Anbieter bietet den gewählten externen Core nicht mehr an.'),
+  'a failed request to the Core, its run and an unusable external Core read naturally: ' + coreCallRun.textContent);
 assert.equal(work.note(work.normalize({id:900,kind:'error',state:'error',
   title:'Modellstream unvollstaendig',meta:{reason:'provider_refused',error_type:'ollama_architecture'}})),
   'Mein Core hat die Anfrage mit einem Fehler beendet. Ich starte sie nicht automatisch erneut.',

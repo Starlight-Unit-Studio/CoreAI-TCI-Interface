@@ -304,7 +304,7 @@ $fallbackAt = strpos($streamSource, '$fallback = ember_generate_reply(');
 stab_test($planAt !== false && $fallbackAt !== false && $planAt < $fallbackAt
   && str_contains($streamSource, "\$streamUnsafe = \$streamPlan === 'sync_fallback';")
   && !str_contains($streamSource, "\$streamUnsafe = empty(\$acc['ok'])")
-  && str_contains($streamSource, "\$reply = ember_stream_failure_text(\$streamPlan, !empty(\$acc['external']),\n      (int)(\$acc['http_code'] ?? 0), (string)(\$acc['error_type'] ?? ''));")
+  && str_contains($streamSource, "\$reply = ember_stream_failure_text(\$streamPlan, !empty(\$acc['external']),\n      (int)(\$acc['http_code'] ?? 0), (string)(\$acc['error_type'] ?? ''), ember_stream_call_report(\$acc));")
   && str_contains($streamSource, "CURLOPT_TIMEOUT        => \$timeoutOverride === null\n      ? \$limits['total']")
   && str_contains($streamSource, "CURLOPT_LOW_SPEED_TIME  => \$limits['first_byte'],"),
   'console_stream.php decides by the plan and limits the stream by pauses');
@@ -693,7 +693,7 @@ stab_test(str_contains($streamSource, "'content_chars'=>\$afterTools ? (int)\$la
   'an empty answer after tool steps is described by the last call, the first reply separately');
 stab_test(str_contains($chatSource, "'Modellantwort erhalten', ['model'=>\$primaryModel] + ember_last_call_timing());")
   && str_contains($chatSource, "['model'=>\$primaryModel] + \$fileModelStatus + ember_last_call_timing());")
-  && str_contains($streamSource, "'content_chars'=>strlen(\$contentAcc)] + \$callContext + \$timing);"),
+  && str_contains($streamSource, "'content_chars'=>strlen(\$contentAcc)] + \$callContext + \$timing + \$providerLimit);"),
   'each loop step, the first reply and the stream record their timing in the work view');
 
 echo "Backend stabilisation OK: stream pauses and refusals, closed actions, queue wait, answer before memory, "

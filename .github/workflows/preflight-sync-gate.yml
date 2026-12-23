@@ -188,6 +188,7 @@ jobs:
             api/chat.php scripts/memory-reflection-selftest.php \
             api/model_provider.php api/deep_research_store.php tools/coreai_worker_provider.php \
             scripts/external-provider-selftest.php scripts/deep-research-selftest.php \
+            api/core_call_outcome.php scripts/provider-transport-selftest.php \
             api/memory_origin.php scripts/memory-origin-selftest.php api/memories.php \
             api/console_session_store.php api/console_sessions.php \
             api/context_time.php scripts/context-time-selftest.php api/console_compaction.php \
@@ -216,6 +217,7 @@ jobs:
           set -eu
           export http_proxy="$HTTP_PROXY" https_proxy="$HTTPS_PROXY" all_proxy="$ALL_PROXY" no_proxy="$NO_PROXY"
           COREUI_SELFTEST_DB=0 php scripts/external-provider-selftest.php
+          php scripts/provider-transport-selftest.php
           COREUI_SELFTEST_DB=0 php scripts/deep-research-selftest.php
           php -l api/mail_template.php
           php -l api/mailer.php

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.24: a worker killed during its Core call frees the Core for the next call at once, its queue ticket ends as interrupted and no account deletion waits for it.
+# CoreAI: TCI Interface 0.9.25: a Core call that brings no answer text is named by its class (HTTP 429 with the provider's wait, a refused or missing key, a context overflow, a timeout, a filtered or blank answer) and never ends as completed.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -428,6 +428,8 @@ UI_FILES=(
   api/model_provider.php
   scripts/external-provider-selftest.php
   scripts/external-provider-ui-selftest.cjs
+  api/core_call_outcome.php
+  scripts/provider-transport-selftest.php
   scripts/sandbox-image-selftest.py
   database/migrations/049_project_versions.sql
   api/project_vcs_store.php
@@ -2634,6 +2636,15 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
   else
     external_provider_test_exit=$?
     fail "External API adapter self-test (exit ${external_provider_test_exit}): ${external_provider_test:-No PHP output; inspect the PHP service logs}"
+  fi
+
+  # 0.9.25 (#374): every way a Core call ends without answer text has one class, local and external alike.
+  provider_transport_test=''
+  if provider_transport_test="$(compose exec -T php php -d display_errors=stderr -d log_errors=1 scripts/provider-transport-selftest.php 2>&1)"; then
+    ok 'Provider transport self-test passed (HTTP 429, refused or missing keys, context overflow, timeouts, filtered and blank answers).'
+  else
+    provider_transport_exit=$?
+    fail "Provider transport self-test (exit ${provider_transport_exit}): ${provider_transport_test:-No PHP output; inspect the PHP service logs}"
   fi
 
   # 0.7.80 (P11 A): versions and working states; the Git export is checked with git where it exists.

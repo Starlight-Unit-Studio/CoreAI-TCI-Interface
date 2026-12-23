@@ -122,6 +122,8 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     "scripts/admin-browser-task-ui-selftest.cjs",
     # 0.9.21: the update guard (a running update stops a preflight, changes during a run are named).
     "scripts/preflight-update-guard-selftest.py",
+    # 0.9.25 (#374): the classes of a Core call without answer text, local and external.
+    "scripts/provider-transport-selftest.php",
 )
 # Run by the offline CI job as well (no database, no Docker image there).
 CI_ERASURE_TESTS = ("php scripts/env-erasure-selftest.php", "python3 scripts/env-erasure-worker-selftest.py")
@@ -264,6 +266,9 @@ def verify_ci(root: Path) -> list[str]:
         failures.append("CI: worker configuration regression is not executed")
     if not re.search(r"(?m)^\s+python3 scripts/preflight-update-guard-selftest\.py\s*$", ci):
         failures.append("CI: preflight update guard regression is not executed")
+    # 0.9.25 (#374): provider transport failures, offline against the test's own stand-in server.
+    if not re.search(r"(?m)^\s+php scripts/provider-transport-selftest\.php\s*$", ci):
+        failures.append("CI: provider transport regression is not executed")
     for line in CI_SETTINGS_TESTS:
         if not re.search(r"(?m)^\s+(?:- run: )?" + re.escape(line) + r"\s*$", ci):
             failures.append(f"CI: Admin Core settings regression is not executed: {line}")

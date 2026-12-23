@@ -37,7 +37,9 @@ function coreui_work_safe_meta(array $raw): array {
     // 0.6.41 (P20.5): the image progress card (steps of the image, its width).
     'steps','image_px','reference_count','time_limit_s','elapsed_s','peak_rss_mb',
     // 0.8.34: where a Core call spent its time (Ollama's load, prompt reading and writing), in ms.
-    'load_ms','prompt_eval_ms','eval_ms'];
+    'load_ms','prompt_eval_ms','eval_ms',
+    // #374 (0.9.25): the provider's Retry-After wait (s) and the context limit it named (tokens).
+    'retry_after_s','provider_context_tokens'];
   $allowedStrings = ['model','call_model','error_type','ollama_version','file_name','reason','source','done_reason','image_phase','image_encoder','provider','context_identity','context_source',
     // 0.8.59: engines that refused a web search ("brave:captcha/duckduckgo:too_many_requests") and the source asked last.
     'blocked_engines','search_provider'];
@@ -52,7 +54,7 @@ function coreui_work_safe_meta(array $raw): array {
   }
   foreach ($allowedNumbers as $key) {
     if (isset($raw[$key]) && (is_int($raw[$key]) || is_numeric($raw[$key]))) {
-      $max = in_array($key, ['context_window','context_tokens','prompt_eval_count','eval_count'], true) ? 2147483647 : 100000000;
+      $max = in_array($key, ['context_window','context_tokens','provider_context_tokens','prompt_eval_count','eval_count'], true) ? 2147483647 : 100000000;
       $safe[$key] = max(-1, min($max, (int)$raw[$key]));
     }
   }

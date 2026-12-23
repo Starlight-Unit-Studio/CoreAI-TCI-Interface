@@ -25,7 +25,31 @@
     reference_count:'Referenzbilder', time_limit_s:'Bild-Zeitlimit (s)',
     elapsed_s:'Bild-Laufzeit (s)', peak_rss_mb:'Maximaler Bild-RAM (MB)',
     // 0.8.59: the web search's own report (api/console_web_search.php).
-    blocked_engines:'Abweisende Suchmaschinen', search_provider:'Suchquelle'
+    blocked_engines:'Abweisende Suchmaschinen', search_provider:'Suchquelle',
+    // #374 (0.9.25): the provider's own wait and context limit for a refused request (numbers only).
+    retry_after_s:'Wartezeit des Anbieters (s)', provider_context_tokens:'Kontextfenster des Anbieters (Tokens)'
+  };
+
+  // #374 (0.9.25): why a request to the Core brought no answer, by its class (api/core_call_outcome.php).
+  var CORE_CALL_FAILURES = {
+    provider_rate_limited:'Der Anbieter meldet zu viele Anfragen. Ich sende die Anfrage nicht automatisch erneut.',
+    provider_auth_refused:'Der Anbieter hat den API-Schlüssel abgelehnt. Ich sende die Anfrage nicht erneut.',
+    provider_credentials_missing:'Für den gewählten externen Core ist kein lesbarer API-Schlüssel hinterlegt. Ich habe nichts gesendet.',
+    provider_context_exceeded:'Die Anfrage passt nicht in das Kontextfenster des Anbieters. Ich sende sie nicht gekürzt erneut.',
+    provider_http_error:'Der Anbieter hat die Anfrage mit einem HTTP-Fehler abgelehnt. Ich sende sie nicht erneut.',
+    provider_error:'Der Anbieter hat statt einer Antwort einen Fehler gemeldet. Ich sende die Anfrage nicht erneut.',
+    core_timeout:'Mein Core hat zu lange nicht geantwortet. Ich starte die Anfrage nicht automatisch neu.',
+    transport_error:'Die Verbindung zu meinem Core ist fehlgeschlagen. Ich starte die Anfrage nicht automatisch neu.',
+    model_queue_timeout:'Mein Core war die ganze Wartezeit über belegt. Ich habe die Anfrage nicht gesendet.',
+    output_incomplete:'Die Antwort meines Cores kam nicht vollständig an. Ich starte sie nicht automatisch neu.',
+    output_filtered:'Ein Inhaltsfilter hat meine Antwort zurückgehalten. Ich sende die Anfrage nicht erneut.'
+  };
+  // #374 (0.9.25): why the external Core chosen in the Core menu does not answer this turn.
+  var EXTERNAL_UNAVAILABLE = {
+    provider_credentials_missing:'Für den gewählten externen Core ist kein lesbarer API-Schlüssel hinterlegt. Ich antworte mit dem Standard-Core.',
+    provider_not_ready:'Der externe Adapter ist ausgeschaltet oder unvollständig eingerichtet. Ich antworte mit dem Standard-Core.',
+    core_not_offered:'Der Anbieter bietet den gewählten externen Core nicht mehr an. Ich antworte mit dem Standard-Core.',
+    core_not_released:'Der gewählte externe Core ist für dieses Konto nicht freigegeben. Ich antworte mit dem Standard-Core.'
   };
 
   // Bounded shape reasons of an unreadable tool reply (never model text).
@@ -265,8 +289,22 @@
           ? 'Meine Ausgabe ist unvollständig. Ich prüfe, ob ich sie sicher fortsetzen kann.'
           : 'Meine Antwort ist eingetroffen. Ich prüfe jetzt, ob sie vollständig und für den Auftrag verwendbar ist.';
       case 'Modellstream fehlgeschlagen':
+        // #374 (0.9.25): a refused stream names its class (HTTP 429, refused or missing key, ...).
+        if (Object.prototype.hasOwnProperty.call(CORE_CALL_FAILURES, event.meta.reason)) return CORE_CALL_FAILURES[event.meta.reason];
+        return 'Ich konnte meine Antwort nicht vollständig abschließen. Ich prüfe die Ursache.';
       case 'Modellaufruf ohne Antwort':
         return 'Ich konnte meine Antwort nicht vollständig abschließen. Ich prüfe die Ursache.';
+      // #374 (0.9.25): a request inside the work that brought no answer, and the run it ended.
+      case 'Anfrage an den Core fehlgeschlagen':
+        return Object.prototype.hasOwnProperty.call(CORE_CALL_FAILURES, event.meta.reason)
+          ? CORE_CALL_FAILURES[event.meta.reason]
+          : 'Meine Anfrage an den Core brachte keine Antwort. Ich sende sie nicht automatisch erneut.';
+      case 'Auftrag nach fehlgeschlagener Anfrage an den Core unterbrochen':
+        return 'Die Aufgabe ist nicht abgeschlossen. Die Ursache steht im Schritt darüber; bisherige Ergebnisse bleiben erhalten.';
+      case 'Externer Core nicht verfuegbar, Standard-Core antwortet':
+        return Object.prototype.hasOwnProperty.call(EXTERNAL_UNAVAILABLE, event.meta.reason)
+          ? EXTERNAL_UNAVAILABLE[event.meta.reason]
+          : 'Der gewählte externe Core ist gerade nicht verfügbar. Ich antworte mit dem Standard-Core.';
       case 'Kurze Werkzeugentscheidung nicht bestaetigt':
         return 'Ich konnte die Werkzeugentscheidung nicht sicher bestätigen. Deshalb starte ich keinen unbelegten Projektbau.';
       case 'Mara hat die Umsetzung des gespeicherten Plans gewaehlt':
@@ -693,6 +731,10 @@
     'Modellaufruf ohne Antwort':'Ich konnte noch nicht antworten',
     'Modellstream unvollstaendig':'Meine Antwortübertragung ist unvollständig',
     'Modellwarteschlange nicht verfuegbar':'Meine Warteschlange ist nicht verfügbar',
+    // #374 (0.9.25)
+    'Anfrage an den Core fehlgeschlagen':'Mein Core konnte nicht antworten',
+    'Auftrag nach fehlgeschlagener Anfrage an den Core unterbrochen':'Auftrag unterbrochen',
+    'Externer Core nicht verfuegbar, Standard-Core antwortet':'Der externe Core ist nicht verfügbar',
     // 0.8.47: a command that was only announced, and what became of it.
     'Angekuendigter Befehl ohne Marker':'Ich habe einen Befehl nur angekündigt',
     'Befehl nach Rueckfrage angefordert':'Ich führe den Befehl jetzt aus',

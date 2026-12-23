@@ -721,7 +721,7 @@ ext_test(substr_count($chat, $singleResident) === 1
 ext_test(str_contains($chat, '  $sys = ember_turn_persona_system();') && str_contains($chat, '  $sysBase = ember_turn_persona_system();')
   && substr_count($chat, 'ember_persona_system_for(ember_model())') === 1, 'both chat turns take the persona of this turn\'s Core');
 ext_test(str_contains($settings, "\$externalChoice = coreui_provider_choice((string)\$settings['model_override']);")
-  && str_contains($settings, "coreui_ai_external_usable(\$pdo, \$uid, \$externalChoice, \$capability));")
+  && str_contains($settings, "\$usable = coreui_ai_external_usable(\$pdo, \$uid, \$externalChoice, \$capability);\n    \$settings['external'] = coreui_provider_account_external(\$capability, \$externalChoice, \$usable);")
   && str_contains($settings, "if (array_key_exists('model_override', \$patch)) {"), 'each turn checks the account');
 ext_test(str_contains($admin, "if (\$action === 'external_api_key_save' || \$action === 'external_api_key_delete') {\n  if (\$actorLevel !== 0) stu_json(['ok' => false, 'error' => 'owner_only'], 403);")
   && str_contains($admin, "if (coreui_provider_server_key() !== '') stu_json(['ok' => false, 'error' => 'external_key_in_server_config'], 409);")

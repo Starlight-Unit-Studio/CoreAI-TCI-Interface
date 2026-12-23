@@ -404,29 +404,38 @@ loop_test(str_contains($lean,'Datei gelesen: style.css')
   && str_contains($lean,'Setze den Projektauftrag'),
   'recovery prompt is lean, preserves latest source and audited older receipts');
 
+// #374 (0.9.25): each failed call is named by its class (api/core_call_outcome.php) and ends the project run at
+// once; a blank local answer keeps its own path. Never a second, possibly paid, request.
 $blockedStatuses=[
-  ['provider'=>'external','http_code'=>429,'transport_ok'=>false,'curl_errno'=>0,'done_reason'=>''],
-  ['provider'=>'external','http_code'=>401,'transport_ok'=>false,'curl_errno'=>0,'done_reason'=>''],
-  ['provider'=>'external','http_code'=>400,'transport_ok'=>false,'curl_errno'=>0,'done_reason'=>''],
-  ['provider'=>'external','http_code'=>200,'transport_ok'=>false,'curl_errno'=>28,'done_reason'=>''],
-  ['provider'=>'ollama','http_code'=>200,'transport_ok'=>true,'curl_errno'=>0,'done_reason'=>'stop'],
-  ['provider'=>'external','http_code'=>200,'transport_ok'=>true,'curl_errno'=>0,'done_reason'=>'content_filter'],
+  ['provider_rate_limited',['provider'=>'external','http_code'=>429,'transport_ok'=>false,'curl_errno'=>0,'done_reason'=>'']],
+  ['provider_auth_refused',['provider'=>'external','http_code'=>401,'transport_ok'=>false,'curl_errno'=>0,'done_reason'=>'']],
+  ['provider_http_error',['provider'=>'external','http_code'=>400,'transport_ok'=>false,'curl_errno'=>0,'done_reason'=>'']],
+  ['core_timeout',['provider'=>'external','http_code'=>200,'transport_ok'=>false,'curl_errno'=>28,'done_reason'=>'']],
+  ['empty_output',['provider'=>'ollama','http_code'=>200,'transport_ok'=>true,'curl_errno'=>0,'done_seen'=>true,'done'=>true,'done_reason'=>'stop']],
+  ['output_filtered',['provider'=>'external','http_code'=>200,'transport_ok'=>true,'curl_errno'=>0,'done_seen'=>true,'done'=>true,'done_reason'=>'content_filter']],
 ];
-foreach ($blockedStatuses as $status) {
+foreach ($blockedStatuses as [$class,$status]) {
   $calls=0;$events=[];
   $blocked=coreui_agent_loop_run('[DATEI: style.css]',
     ['tool'=>'pfile_read','input'=>'style.css'],'BASIS',$projectFileTools,0,
     static function(string $prompt) use (&$calls):?string { $calls++;return null; },
     static fn(array $tool):string => 'Datei style.css (Stand 1): Lesbar',
     static function(string $kind,string $state,string $title,array $meta) use (&$events):void {
-      $events[]=['kind'=>$kind,'state'=>$state,'meta'=>$meta];
+      $events[]=['kind'=>$kind,'state'=>$state,'title'=>$title,'meta'=>$meta];
     },static fn():bool=>false,null,null,static fn():array=>$status);
-  $failed=array_values(array_filter($events,static fn(array $e):bool =>
-    ($e['meta']['reason']??'')==='empty_followup_after_tool'));
+  $hard=$class!=='empty_output';
+  $failed=array_values(array_filter($events,static fn(array $e):bool => $e['kind']==='model'
+    && ($e['meta']['reason']??'')===($hard ? $class : 'empty_followup_after_tool')));
   loop_test($calls===1 && count($failed)===1
     && ($failed[0]['meta']['http_code']??0)===$status['http_code']
-    && str_contains((string)$blocked['out'],'noch nicht abgeschlossen'),
-    'no charge-generating blind retries on HTTP failures, throttling, local models or filters');
+    && $blocked['outcome']==='interrupted' && $blocked['core_call']===$class
+    && ($hard
+      ? $blocked['reason']===$class && $failed[0]['title']==='Anfrage an den Core fehlgeschlagen'
+        && str_starts_with((string)$blocked['out'],coreui_core_call_failure_text($class,$status))
+        && str_contains((string)$blocked['out'],'Der Projektauftrag ist deshalb unterbrochen') && $blocked['terminal']
+      : $blocked['reason']==='model_empty_after_tool' && ($failed[0]['meta']['error_type']??'')==='empty_output'
+        && str_contains((string)$blocked['out'],'noch nicht abgeschlossen')),
+    'no charge-generating blind retries on HTTP failures, throttling, local models or filters, each named: ' . $class);
 }
 loop_test(coreui_agent_empty_followup_retryable(['provider'=>'external','http_code'=>200,
   'transport_ok'=>true,'curl_errno'=>0,'done_seen'=>true,'done'=>true,'done_reason'=>'stop'])
@@ -866,12 +875,27 @@ loop_test($r['out'] === null && count($prompts) === 2 && count($tools) === 1 && 
   && ($missing[0]['meta']['done_reason'] ?? '') === 'stop' && ($missing[0]['meta']['eval_count'] ?? 0) === 235
   && ($missing[0]['meta']['provider'] ?? '') === 'external' && ($missing[0]['meta']['step'] ?? 0) === 1,
   'blank twice: no third request, the work view names the step and how the call ended: ' . json_encode($events));
-foreach ([['provider'=>'ollama'] + $externalBlank, ['http_code'=>429, 'transport_ok'=>false] + $externalBlank,
-    ['done_reason'=>'content_filter'] + $externalBlank, []] as $status) {
+foreach ([['provider'=>'ollama'] + $externalBlank, []] as $status) {
   [$r, $prompts, $tools, $events] = $plainChat([null, 'nie gefragt'], $status);
   loop_test($r['out'] === null && count($prompts) === 1 && count($tools) === 1
     && in_array('empty_followup_after_tool', $reasons($events), true) && !in_array('empty_followup_recovery', $reasons($events), true),
-    'no second request for a local Core, a refused or filtered call or an unknown status: ' . json_encode($status));
+    'no second request for a local Core or an unknown status: ' . json_encode($status));
+}
+// #374 (0.9.25): a refused or filtered call is no blank answer. The ordinary chat ends at once with Mara's
+// explanation of its class, interrupted and never completed; no second request, no "no evaluable answer".
+foreach ([['provider_rate_limited', ['http_code'=>429, 'transport_ok'=>false, 'retry_after_s'=>30] + $externalBlank],
+    ['output_filtered', ['done_reason'=>'content_filter'] + $externalBlank]] as [$class, $status]) {
+  [$r, $prompts, $tools, $events] = $plainChat([null, 'nie gefragt'], $status);
+  $failedCall = array_values(array_filter($events, static fn(array $e): bool => $e['title'] === 'Anfrage an den Core fehlgeschlagen'));
+  loop_test(count($prompts) === 1 && count($tools) === 1 && $r['outcome'] === 'interrupted' && $r['reason'] === $class
+    && $r['core_call'] === $class && !empty($r['terminal'])
+    && str_starts_with((string)$r['out'], coreui_core_call_failure_text($class, $status))
+    && str_contains((string)$r['out'], 'Die Aufgabe ist deshalb noch nicht abgeschlossen')
+    && count($failedCall) === 1 && ($failedCall[0]['meta']['reason'] ?? '') === $class
+    && ($class !== 'provider_rate_limited' || (($failedCall[0]['meta']['retry_after_s'] ?? 0) === 30
+      && str_contains((string)$r['out'], 'etwa 30 Sekunden')))
+    && !in_array('empty_followup_after_tool', $reasons($events), true) && !in_array('empty_followup_recovery', $reasons($events), true),
+    'no second request for a refused or filtered call; the chat names its class: ' . $class . ' ' . json_encode([$r, $events]));
 }
 
 // Wiring in chat.php: private chat only, before the old single step, Python only calculates.

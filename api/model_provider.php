@@ -239,6 +239,19 @@ function coreui_provider_active(): ?array {
   return ['label'=>(string)($external['label'] ?? COREUI_PROVIDER_LABEL_DEFAULT), 'base_url'=>$baseUrl, 'model'=>$model];
 }
 
+/**
+ * #374 (0.9.25): why the external Core this turn is fixed to cannot be called now, or '' when it can or the turn
+ * uses local Ollama. The turn chose its provider at its start (coreui_ai_runtime_apply); a key that was removed
+ * or became unreadable since then ends the call as 'provider_credentials_missing'. It never falls back to local
+ * Ollama in the middle of the work, which would answer with another Core under the chosen one's name.
+ */
+function coreui_provider_turn_blocked(): string {
+  $runtime = function_exists('coreui_ai_runtime_settings') ? coreui_ai_runtime_settings() : [];
+  if (($runtime['provider'] ?? 'local') !== 'external' || !is_array($runtime['external'] ?? null)) return '';
+  // The address and the Core were checked when the turn began; only the key can go away since.
+  return coreui_provider_key() === '' ? 'provider_credentials_missing' : '';
+}
+
 /** Persist the effective provider choice, not the local placeholder used by chat helpers. */
 function coreui_provider_job_choice(?string $local): ?string {
   $runtime = function_exists('coreui_ai_runtime_settings') ? coreui_ai_runtime_settings() : [];

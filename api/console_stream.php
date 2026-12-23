@@ -524,6 +524,7 @@ try {
     $resumedFromCheckpoint ? 'Bestaetigter Projektstand wird fortgesetzt' : 'Auftrag gestartet',
     $resumedFromCheckpoint ? ['reason'=>'task_checkpoint_resumed',
       'step'=>(int)($GLOBALS['COREUI_TASK_RESUME_STEP']??0)] : []);
+  ember_record_external_unavailable($pdo);
 
   $exactCalculation = (!$isVisionTurn && $attachmentIds === [] && $generationMode !== 'continue' && $composerIntentStream === null)
     ? ember_exact_integer_calculation($promptMessage)
@@ -699,7 +700,20 @@ try {
         $executionRepair !== '' ? $u . $executionRepair
           : coreui_task_decision_repair_prompt($u,(string)($decision['shape'] ?? ''),$reply),
         false,null,false,false);
-      if (!empty($fix['ok']) && !empty($fix['done']) && empty($fix['truncated'])) {
+      // #374 (0.9.25): a repair the provider refused (HTTP 429, a refused key, a context overflow) is no invalid
+      // decision. It ends the resumed run with that call's class and Mara's explanation; nothing is sent again.
+      $fixFailure = coreui_core_call_stream_failure($fix);
+      if ($fixFailure !== '' && $fixFailure !== 'cancelled') {
+        $fixReport = ember_stream_call_report($fix);
+        coreui_work_record($pdo,'model','error','Anfrage an den Core fehlgeschlagen',
+          coreui_core_call_failure_meta($fixFailure,$fixReport));
+        $GLOBALS['COREUI_AGENT_TASK_OUTCOME']='interrupted';
+        $GLOBALS['COREUI_AGENT_TASK_REASON']=$fixFailure;
+        $reply=coreui_core_call_failure_text($fixFailure,$fixReport,
+          coreui_ollama_error_hint((string)($fix['error_type'] ?? '')))
+          . ' Der Projektauftrag ist deshalb unterbrochen; bereits gespeicherte Dateien bleiben erhalten.';
+        $decision=['kind'=>'core_call_failed','text'=>'','tool'=>null,'shape'=>''];
+      } elseif (!empty($fix['ok']) && !empty($fix['done']) && empty($fix['truncated'])) {
         $candidate=ember_sanitize_public_reply((string)($fix['content']??''),
           (string)($fix['thinking']??''));
         $repaired=$parseTask($candidate);
@@ -863,8 +877,11 @@ try {
        'ollama_version'=>(string)($acc['ollama_version'] ?? ''),
        'error_type'=>$failureType !== '' ? $failureType : (string)($acc['failure'] ?? '')]);
     $reply = ember_stream_failure_text($streamPlan, !empty($acc['external']),
-      (int)($acc['http_code'] ?? 0), (string)($acc['error_type'] ?? ''));
+      (int)($acc['http_code'] ?? 0), (string)($acc['error_type'] ?? ''), ember_stream_call_report($acc));
     $GLOBALS['COREUI_AGENT_TASK_OUTCOME'] = 'interrupted';
+    // #374 (0.9.25): the run keeps the class of the refused call (HTTP 429, refused or missing key, ...).
+    $GLOBALS['COREUI_AGENT_TASK_REASON'] = $streamPlan === 'timeout_error' ? 'core_timeout'
+      : coreui_core_call_stream_failure(['failure'=>'provider'] + $acc);
     $acc['truncated'] = false;
     $hasMarker = false;
     $projectDecision = null;
@@ -1113,6 +1130,8 @@ try {
   // A stored interruption notice is a real answer to show, not proof
   // that the model finished the requested multi-step work.
   $taskInterrupted = ($GLOBALS['COREUI_AGENT_TASK_OUTCOME'] ?? '') === 'interrupted';
+  // #374 (0.9.25): why it was interrupted, when a failed Core call ended it (the run's error code).
+  $taskReason = $taskInterrupted ? (string)($GLOBALS['COREUI_AGENT_TASK_REASON'] ?? '') : '';
   // #374 (0.9.23): the answer and its run binding, with the receipt of how this run ends, are one transaction.
   // A worker that dies right after saving leaves a run that is settled from that receipt.
   $answerReceipt = false;
@@ -1125,8 +1144,9 @@ try {
       (int)$uid,
       $sessionId,
       $afterId,
-      $agentRunId !== '' ? static function (PDO $db, int $messageId) use ($uid, $sessionId, $agentRunId, $taskInterrupted, &$answerReceipt): void {
-        $answerReceipt = coreui_agent_run_answer_receipt($db, (int)$uid, $sessionId, $agentRunId, $messageId, $taskInterrupted);
+      $agentRunId !== '' ? static function (PDO $db, int $messageId) use ($uid, $sessionId, $agentRunId, $taskInterrupted, $taskReason, &$answerReceipt): void {
+        $answerReceipt = coreui_agent_run_answer_receipt($db, (int)$uid, $sessionId, $agentRunId, $messageId,
+          $taskInterrupted, $taskReason);
       } : null
     );
     // 0.8.34 (B5): the user's turn was hidden meanwhile (an earlier message was edited). Its
@@ -1184,7 +1204,7 @@ try {
     if (!$answerReceipt && !coreui_agent_run_bind_response($pdo, (int)$uid, $sessionId, $agentRunId, $emberMsgId)) {
       throw new RuntimeException('agent_response_binding_failed');
     }
-    if (!coreui_agent_run_finish_answer($pdo, (int)$uid, $sessionId, $agentRunId, $emberMsgId, $taskInterrupted)) {
+    if (!coreui_agent_run_finish_answer($pdo, (int)$uid, $sessionId, $agentRunId, $emberMsgId, $taskInterrupted, $taskReason)) {
       throw new RuntimeException('agent_run_finish_conflict');
     }
   } elseif ($browseJobId > 0) {
@@ -1218,8 +1238,9 @@ try {
     ] + ($afterTools ? ['first_reply_chars'=>strlen($contentAll)] : []);
     coreui_work_record($pdo, 'model', 'error', 'Keine auswertbare Core-Antwort',
       $statusMeta);
+    // #374 (0.9.25): the run names the class of the Core call that left it without an answer.
     coreui_agent_run_transition($pdo, (int)$uid, $sessionId, $agentRunId,
-      'running', 'failed', 'empty_response');
+      'running', 'failed', ember_last_call_empty_code($acc));
   }
 
   // Persist the measured server-side duration at millisecond resolution.
@@ -1435,6 +1456,20 @@ function console_stream_ollama(string $model, string $systemPrompt, string $user
 
   $flags = JSON_UNESCAPED_UNICODE;
   if (defined('JSON_INVALID_UTF8_SUBSTITUTE')) $flags |= JSON_INVALID_UTF8_SUBSTITUTE;
+  $workDb = $GLOBALS['COREUI_WORK_PDO'] ?? null;
+  // #374 (0.9.25): a turn fixed to an external Core whose key is gone sends nothing, and nothing to local Ollama.
+  $providerBlocked = function_exists('coreui_provider_turn_blocked') ? coreui_provider_turn_blocked() : '';
+  if ($providerBlocked !== '') {
+    if ($workDb instanceof PDO) {
+      coreui_work_record($workDb, 'model', 'error', 'Modellstream fehlgeschlagen',
+        coreui_core_call_failure_meta($providerBlocked, ['provider'=>'external'] + $callContext)
+          + ['model'=>(string)($callContext['call_model'] ?? $model)]);
+    }
+    return ['thinking'=>'', 'content'=>'', 'ok'=>false, 'done'=>false, 'truncated'=>false, 'done_reason'=>'',
+      'eval_count'=>0, 'prompt_eval_count'=>0, 'context_tokens'=>0, 'failure'=>'provider', 'error_type'=>'',
+      'ollama_version'=>'', 'http_code'=>0, 'curl_errno'=>0, 'external'=>true, 'call_error'=>$providerBlocked,
+      'retry_after_s'=>0, 'provider_context_tokens'=>0] + $callContext;
+  }
   // 0.8.11: an external OpenAI-compatible API instead of Ollama when this account chose it; its
   // event stream is turned into Ollama lines, so everything below stays (api/model_provider.php).
   $wire = coreui_provider_wire(coreui_provider_active(), $url, $payload, $model);
@@ -1490,10 +1525,11 @@ function console_stream_ollama(string $model, string $systemPrompt, string $user
     if (isset($msg['content']) && is_string($msg['content'])) $contentAcc .= $msg['content'];
   };
 
-  $workDb = $GLOBALS['COREUI_WORK_PDO'] ?? null;
   if ($workDb instanceof PDO) {
     coreui_work_record($workDb, 'model', 'info', 'Modellstream vorbereitet', ['model'=>$wire['model']]);
   }
+  // #374 (0.9.25): the provider's Retry-After wait is the only header kept.
+  $headerState = (object)[];
   $ch = curl_init($wire['url']);
   curl_setopt_array($ch, [
     CURLOPT_POST           => true,
@@ -1528,6 +1564,7 @@ function console_stream_ollama(string $model, string $systemPrompt, string $user
       }
       return 0;
     },
+    CURLOPT_HEADERFUNCTION => coreui_core_call_header_reader($headerState),
     // Ollama streamt NDJSON: eine JSON-Zeile pro Token-Schritt.
     CURLOPT_WRITEFUNCTION  => static function ($ch, $chunk) use (&$buf, $consumeLine, $feed, &$lastHeartbeat, $transfer, &$localErrorBody, $wire) {
       if ($chunk !== '') $transfer->last_byte = microtime(true);
@@ -1605,6 +1642,21 @@ function console_stream_ollama(string $model, string $systemPrompt, string $user
   $errorType = !$wire['external'] && !$ok
     ? ($apiError !== '' ? coreui_ollama_error_code($apiError)
       : coreui_ollama_error_body_code($localErrorBody)) : '';
+  // #374 (0.9.25): a request too large for the provider's context window, with the limit it names (a number).
+  $providerContextTokens = 0;
+  if (!$ok && $httpCode >= 400 && in_array($errorType, ['', 'ollama_error'], true)) {
+    $localMessage = '';
+    if ($apiError === '' && $localErrorBody !== '') {
+      $localJson = json_decode(substr($localErrorBody, 0, 16384), true);
+      $localMessage = is_array($localJson) && is_string($localJson['error'] ?? null) ? $localJson['error'] : '';
+    }
+    $errorMessage = $apiError !== '' ? $apiError : $localMessage;
+    if (coreui_core_call_context_exceeded($errorMessage)) {
+      $errorType = 'provider_context_exceeded';
+      $providerContextTokens = coreui_core_call_context_limit($errorMessage);
+    }
+  }
+  $retryAfter = (int)($headerState->retry_after_s ?? 0);
   $diagnosticVersion = !$wire['external'] && !$ok && $httpCode >= 400 ? coreui_ollama_error_version() : '';
   // Prompt plus answer filling the local window is a different cause than
   // an explicit output cap; show and remember it instead of guessing.
@@ -1637,6 +1689,9 @@ function console_stream_ollama(string $model, string $systemPrompt, string $user
     coreui_usage_record_call($wire['model'], $promptEvalCount, $evalCount, $wire['external'] ? false : ($payload['think'] ?? false));
   }
   if ($workDb instanceof PDO) {
+    // #374 (0.9.25): the provider's own Retry-After wait and the context limit it named, when it sent them.
+    $providerLimit = array_filter(['retry_after_s'=>$retryAfter, 'provider_context_tokens'=>$providerContextTokens],
+      static fn(int $value): bool => $value > 0);
     // A completed HTTP exchange can still stop at an output-token limit.
     // Never show a green success tick when Ollama reports truncated content.
     coreui_work_record($workDb, 'model',
@@ -1644,14 +1699,14 @@ function console_stream_ollama(string $model, string $systemPrompt, string $user
       $truncated ? 'Modellstream abgeschnitten'
         : ($ok ? 'Modellstream empfangen' : 'Modellstream fehlgeschlagen'),
       ['model'=>$wire['model'],'http_code'=>$httpCode,'duration_ms'=>$modelDurationMs,
-        'reason'=>$failure !== '' ? ember_stream_failure_reason($failure, $httpCode, $stallReason)
+        'reason'=>$failure !== '' ? ember_stream_failure_reason($failure, $httpCode, $stallReason, $errorType)
           : ($truncated ? ($contextTokens > 0 ? 'context_window_full' : 'output_truncated') : 'completed'),
         'done_reason'=>$doneReason, 'eval_count'=>$evalCount,
         'prompt_eval_count'=>$promptEvalCount,
         'context_tokens'=>$contextTokens,
         'curl_errno'=>$curlErrno, 'error_type'=>$errorType, 'ollama_version'=>$diagnosticVersion,
         'thinking_chars'=>strlen($thinkingAcc),
-        'content_chars'=>strlen($contentAcc)] + $callContext + $timing);
+        'content_chars'=>strlen($contentAcc)] + $callContext + $timing + $providerLimit);
   }
   return [
     'thinking' => $thinkingAcc,
@@ -1669,6 +1724,11 @@ function console_stream_ollama(string $model, string $systemPrompt, string $user
     'ollama_version' => $diagnosticVersion,
     'http_code' => $httpCode,
     'external' => (bool)$wire['external'],
+    // #374 (0.9.25): for the shared class of a failed call (api/core_call_outcome.php).
+    'curl_errno' => $curlErrno,
+    'call_error' => '',
+    'retry_after_s' => $retryAfter,
+    'provider_context_tokens' => $providerContextTokens,
   ] + $callContext + $timing;
 }
 
