@@ -134,6 +134,18 @@ try {
   try { coreui_account_delete_tx($pdo, $uid); delete_test(false, 'deleted while a job runs'); }
   catch (RuntimeException $e) { delete_test($e->getMessage() === 'account_busy', 'busy: ' . $e->getMessage()); }
   $pdo->exec('ROLLBACK TO SAVEPOINT busy_try');
+  // 0.9.24 (#374): a Core call keeps the account only while its worker lives, i.e. holds the ticket's own lock.
+  // A worker killed during its call leaves the ticket running, without that lock.
+  $pdo->exec('SAVEPOINT queue_try');
+  $queueTicket = bin2hex(random_bytes(16));
+  $pdo->prepare("INSERT INTO stu_console_model_queue (ticket_id, user_id, status, owner_connection_id, started_at) VALUES (?, ?, 'running', 1, NOW(3))")
+    ->execute([$queueTicket, $uid]);
+  delete_test(!coreui_account_delete_busy($pdo, $uid), 'a dead worker\'s Core call does not keep the account');
+  $queueLock = $pdo->prepare('SELECT GET_LOCK(?, 0)');
+  $queueLock->execute([coreui_model_queue_ticket_lock($queueTicket)]);
+  delete_test((int)$queueLock->fetchColumn() === 1 && coreui_account_delete_busy($pdo, $uid), 'a live worker\'s Core call does');
+  $pdo->prepare('SELECT RELEASE_LOCK(?)')->execute([coreui_model_queue_ticket_lock($queueTicket)]);
+  $pdo->exec('ROLLBACK TO SAVEPOINT queue_try');
 
   $result = coreui_account_delete_tx($pdo, $uid);
   delete_test($result['sessions_deleted'] === 2 && $result['messages_deleted'] === 3, 'chats and messages: ' . json_encode($result));

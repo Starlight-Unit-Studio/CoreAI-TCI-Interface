@@ -584,7 +584,14 @@ def verify(root: Path, *, check_ci: bool = False) -> list[str]:
                   "$answerSpec($m, 'answer_open')", "$answerSpec($n, 'answer_saved')", "$answerSpec($o, 'answer_saved', true)",
                   "coreui_agent_run_settle_answers($pdo, $p['uid'], $p['session'], 0, $p['turn'])",
                   # 0.9.23: a lock wait timeout of the receipt keeps the answer, a deadlock fails the save as a whole.
-                  "['steps' => [], 'lock_wait' => 1] + $answerSpec($s, 'answer_blocked')", "$result === 'THROWN 1213'"):
+                  "['steps' => [], 'lock_wait' => 1] + $answerSpec($s, 'answer_blocked')", "$result === 'THROWN 1213'",
+                  # 0.9.24: killed during the real Core call against a fake Core, with a model lock namespace of its own.
+                  "if (($argv[1] ?? '') === '--fake-core') {", "$namespace = 'coreai_crash_' . bin2hex(random_bytes(4));",
+                  "'hang' => 'core_call'", "define('STU_EMBER_LOCK_NAMESPACE', (string)$spec['namespace']);",
+                  "ember_lock_name('global_ollama') !== $spec['namespace'] . ':global_ollama'",
+                  "!coreui_account_delete_busy($pdo, $t['uid']) && coreui_account_delete_busy($pdo, $u['uid'])",
+                  "coreui_agent_run_request_cancel($pdo, $c['uid'], $c['session'], $c['run'])",
+                  "coreui_model_queue_settle($pdo, $z['uid']) === 1"):
         if token not in crash:
             failures.append(f"{crash_test}: crash test contract missing: {token}")
 

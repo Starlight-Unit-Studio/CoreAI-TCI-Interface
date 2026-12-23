@@ -1,0 +1,44 @@
+COREAI: TCI INTERFACE // CORE CALL OF A LOST WORKER // 21.12.2026
+Source version: 0.9.24; base main 0.9.23 / PR #498. The operator asked for the next #374 stage; this is the crash boundary during provider inference.
+
+What a worker killed during its Core call left (measured here before the fix, real MariaDB 10.11.14, real queue code, a stand-in Core):
+- The model lock (MariaDB named lock ember_lock_name('global_ollama')) is bound to the worker's connection, so MariaDB freed it at once and the waiting call reached the Core 0.25 s after the kill. The Core saw the call's HTTP connection close (Ollama stops a request whose client is gone).
+- The ticket row in stu_console_model_queue stayed "running". The old 10 s cleanup only ended running tickets while the model lock was free (3 s rule), so while the next call held the model it stayed running, also after that call was done. coreui_account_delete_busy counted it, so the account's deletion was refused with account_busy until a later call found the model free.
+- A worker killed while it waited at the head of the queue held every call behind it until the old 25 s rule on updated_at (plus the 10 s cadence): the next call waited 29.13 s.
+- The run itself was already handled: a reconnect holding the turn lock ends it as interrupted/unconfirmed_restart, the reaper as worker_lost after 180 s without a heartbeat; the Core-in-use mark expires after 180 s. A Core call claims no journal step, so the run resumes from its last confirmed step.
+- Verified separately: ember_call_ollama never opens the configured database (a listener on the configured port saw no connection attempt during a call).
+
+What changed:
+- api/console_model_queue.php:
+  - COREUI_MODEL_QUEUE_TICKET_LOCK = 'coreai_model_ticket:' and coreui_model_queue_ticket_lock($ticketId) (52 characters, independent of STU_EMBER_LOCK_NAMESPACE; the ticket id is 32 random hex characters).
+  - coreui_model_queue_acquire takes GET_LOCK(ticket lock, 0) before the INSERT (RuntimeException model_queue_ticket_lock if not 1; the INSERT is now inside the try). The head query also returns whether the head's ticket lock is held. A head that is not ours, not live, and settled (coreui_model_queue_settle > 0) makes the loop ask again at once. After a successful claim the call settles dead tickets. The 10 s cleanup calls coreui_model_queue_settle instead of the 25 s and 3 s time rules (the prune DELETE stays). The finally of a call that was not claimed sets its status in its own try and frees the ticket lock last.
+  - coreui_model_queue_settle($pdo, $uid = 0): queued or running tickets with IS_USED_LOCK(CONCAT(prefix, ticket_id)) IS NULL, at most 100, oldest first; each UPDATE to interrupted keeps the selected status in its WHERE, so a ticket finished meanwhile keeps its end. Returns the number; never throws (error_log with the class only).
+  - coreui_model_queue_release: completed, then RELEASE of the model lock, then (nested finally) RELEASE of the ticket lock.
+- api/account_delete.php: requires console_model_queue.php; the busy query counts queued/running tickets only with IS_USED_LOCK(CONCAT(prefix, ticket_id)) IS NOT NULL.
+- Every Core call path goes through ember_global_lock_acquire / ember_generation_lock_release (chat, stream, memory summary, voice, preload, image). The Python browser worker takes the model lock without a ticket, unchanged.
+- Updates: setup.sh recreates the PHP container (Compose) or restarts PHP-FPM (native), so old and new queue code never wait side by side. Only a manual source change without a PHP restart could let a 0.9.23 call that still waits be ended as interrupted; it would then end with the usual queue timeout.
+- No migration.
+
+Tests (run here):
+- scripts/task-journal-crash-selftest.php against MariaDB 10.11.14 (local throwaway server, a database with all migrations, a user without the PROCESS privilege), about 7 s, no file and no process left behind.
+  - New --fake-core mode: a stand-in Core on 127.0.0.1 port 0 (the php container uses the host network, so the port is a free one of the host). /api/ps and /api/show are answered at once; /api/chat calls are held until ANSWER (AUTO answers every later call at once, HOLD holds again); it reports CALL_IN n and CALL_GONE n when a held call's client closes.
+  - New worker mode core_call: loads api/chat.php as a library with its own STU_EMBER_LOCK_NAMESPACE (coreai_crash_<8 hex>), STU_EMBER_OLLAMA_URL (the stand-in) and STU_EMBER_CACHE_DIR (a temp folder removed at the end); the host's config.local.php defines the first two again, its warnings are muted, and the worker checks ember_lock_name, ember_url and ember_cache_dir before the call (STEP_FAILED isolation otherwise). It calls the real ember_call_ollama with __skills none, with the run's work context and heartbeat connection.
+  - Case 17: killed during the call after a confirmed project file step while a second call waits: CALL_GONE for the killed call, the second call's CALL_IN within 5 s, the killed ticket interrupted and the live one running, coreui_account_delete_busy false for the killed account and true for the live one; after ANSWER the second call gets "Hallo zurueck", its ticket is completed and every lock is free. No answer saved, the reaper ends nothing while the heartbeat is fresh and worker_lost after aging; resume_check safe from step 1; the confirmed write is not claimed again.
+  - Case 18: holder, waiter at the head, waiter behind it; the head waiter is killed, then AUTO: the third call is answered within 5 s of the first call's answer (without the fix 9.2 s at the 10 s look, before 0.9.24 up to 29 s); the killed waiter's ticket interrupted; locks free.
+  - Case 19: cancel during the transfer (coreui_agent_run_request_cancel): ANSWERED with text null and an error within 5 s, CALL_GONE for the call, ticket completed, locks free, the account not busy.
+  - Case 20: killed during the call with no call after it: the ticket still running, coreui_account_delete_busy false; coreui_model_queue_settle for that account returns 1 and the ticket is interrupted.
+- scripts/model-queue-selftest.php (offline): the fake PDO now models the ticket locks; new checks for the lock before the INSERT, the lock freed after the last status and after the model, a waiter that gives up freeing its lock, the next claim settling a killed call's ticket, a dead head not holding calls, a live waiter keeping its place, no lock left; source checks for the claim, three settle calls and the deletion query.
+- scripts/account-delete-selftest.php (database part): a running ticket without its lock does not make the account busy, the same ticket with its lock held does.
+- Mutations: 7 of 7 deliberate faults failed a test (no settle at the claim, no settle at a dead head, the old deletion query: offline and database case 20, no ticket lock taken, the ticket lock kept after the release, no cancel check in the Core call's transfer callback in api/chat.php, a settlement that ignores the lock).
+- Same database: account-delete, account-data-map and account-lifecycle passed. The image test's database queue part (a call with a 1 s limit waits 5 s behind an image and then runs) passed on its own; the whole image test fails in this container at the known content origin signing step, as before.
+- Full local suite on the final tree: 311 of 323 self-tests passed; the 12 failures are the known environment ones of this container (browse-image, content-origin-deployment, content-origin-images, content-origin-runtime-check, content-origin-selftest.py, image-gen, image-service, python-worker-selftest.php, voice-hear-check, voice-live-check, voice-read, voice-settings). No other failure.
+- Preflights: OK lines now read "P05: model FIFO queue, timeout, cancellation, lock release and settlement of tickets left by dead workers verified offline." and "Task journal crash test: killed workers (also inside and after a project file write, the answer save and during a Core call), reaper, file store, answer receipt and model queue settlement, single takeover and finish rule verified on this MariaDB (throwaway database removed)." Not run here: both preflights on the target system, MariaDB 11.4 and 11.8 (CI runs the crash test on 10.11, 11.8 and 11.4).
+
+Still open in #374 (next stages):
+- provider transport errors (429, token limits, empty or reasoning-only output, retry);
+- the plan/build and media/image adapters on the journal;
+- continuing open goals after asynchronous results;
+- the run state after a page reload;
+- the end-to-end website build with readback, test, preview, interruption and resume, in a normal and in a project chat.
+
+No migration, installer, updater or Modelfile change.
