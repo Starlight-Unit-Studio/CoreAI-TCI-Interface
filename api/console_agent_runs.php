@@ -31,6 +31,13 @@ const COREUI_AGENT_RUN_STALE_SECONDS = 180;
 const COREUI_AGENT_RUN_CANCEL_STALE_SECONDS = 45;
 /** A queued run is claimed by its stream at once; one that waited this long was never started. */
 const COREUI_AGENT_RUN_QUEUED_STALE_SECONDS = 600;
+/**
+ * #374 (0.9.26): how long a run that waits for a tool (a browser job) counts as at work, measured from its last
+ * change. The chat list (its spinner) and the opened chat (the active run after a reload) use this one value;
+ * before, the list stopped after 30 minutes and the chat after 45, so for a quarter of an hour the list said
+ * Mara was done while the chat showed her at work.
+ */
+const COREUI_AGENT_RUN_WAITING_TOOL_SECONDS = 2700;
 
 function coreui_agent_run_heartbeat(PDO $pdo, int $uid, string $sessionId, string $runId): void {
   $stmt = $pdo->prepare("UPDATE stu_console_agent_runs SET updated_at=NOW(3) "
@@ -91,7 +98,8 @@ function coreui_agent_run_reap_stale(PDO $pdo, int $uid, string $sessionId,
  * 0.6.19: chats in which Mara is working right now, for the spinner in the chat
  * list ([session_id => true]). Only runs with a recent sign of life count, with
  * the same limits as the reaper, so a lost worker never shows a spinner for long;
- * a run waiting for a tool (browser job) counts for up to 30 minutes.
+ * a run waiting for a tool (browser job) counts for COREUI_AGENT_RUN_WAITING_TOOL_SECONDS (0.9.26: 45 minutes,
+ * the same window as the active run of an opened chat).
  */
 function coreui_agent_run_working_sessions(PDO $pdo, int $uid): array {
   if ($uid <= 0 || !coreui_agent_run_schema_ready($pdo)) return [];
@@ -99,9 +107,10 @@ function coreui_agent_run_working_sessions(PDO $pdo, int $uid): array {
     "SELECT DISTINCT session_id FROM stu_console_agent_runs WHERE user_id=? AND ("
     . "(status='running' AND updated_at >= DATE_SUB(NOW(3), INTERVAL ? SECOND)) OR "
     . "(status='queued' AND updated_at >= DATE_SUB(NOW(3), INTERVAL ? SECOND)) OR "
-    . "(status='waiting_tool' AND updated_at >= DATE_SUB(NOW(3), INTERVAL 1800 SECOND)))"
+    . "(status='waiting_tool' AND updated_at >= DATE_SUB(NOW(3), INTERVAL ? SECOND)))"
   );
-  $st->execute([$uid, COREUI_AGENT_RUN_STALE_SECONDS, COREUI_AGENT_RUN_QUEUED_STALE_SECONDS]);
+  $st->execute([$uid, COREUI_AGENT_RUN_STALE_SECONDS, COREUI_AGENT_RUN_QUEUED_STALE_SECONDS,
+    COREUI_AGENT_RUN_WAITING_TOOL_SECONDS]);
   $working = [];
   foreach ($st->fetchAll(PDO::FETCH_COLUMN) ?: [] as $sessionId) $working[(string)$sessionId] = true;
   return $working;
@@ -192,9 +201,9 @@ function coreui_agent_run_active_snapshot(PDO $pdo, int $uid, string $sessionId)
     WHERE user_id=? AND session_id=?
       AND status IN ('queued','running','waiting_tool')
       AND NOT (status='waiting_tool' AND response_message_id IS NOT NULL)
-      AND updated_at >= DATE_SUB(NOW(), INTERVAL 45 MINUTE)
+      AND updated_at >= DATE_SUB(NOW(3), INTERVAL ? SECOND)
     ORDER BY updated_at DESC, created_at DESC LIMIT 1");
-  $stmt->execute([$uid,$sessionId]);
+  $stmt->execute([$uid,$sessionId,COREUI_AGENT_RUN_WAITING_TOOL_SECONDS]);
   $row = $stmt->fetch(PDO::FETCH_ASSOC);
   if (!is_array($row) && coreui_task_journal_schema_ready($pdo)) {
     // Reopening an ordinary or project chat can restore a crashed turn
@@ -546,7 +555,7 @@ function coreui_agent_run_request_cancel(
   if ($queued->rowCount() === 1) {
     if (coreui_task_journal_schema_ready($pdo))
       coreui_task_journal_sync($pdo,$uid,$sessionId,$runId,'cancelled');
-    return ['status'=>'cancelled','cancel_requested'=>true];
+    return ['status'=>'cancelled','cancel_requested'=>true,'error_code'=>null,'answered'=>false];
   }
 
   $active = $pdo->prepare(
@@ -558,9 +567,12 @@ function coreui_agent_run_request_cancel(
   if (coreui_task_jobs_ready($pdo)) coreui_task_jobs_cancel($pdo,$uid,$sessionId,$runId);
   $run = coreui_agent_run_get($pdo,$uid,$sessionId,$runId);
   if ($run === null) throw new RuntimeException('agent_run_not_found');
+  // #374 (0.9.26): an ended run says why and whether it saved an answer (the page shows it as the history does).
   return [
     'status'=>(string)$run['status'],
     'cancel_requested'=>!empty($run['cancel_requested_at']),
+    'error_code'=>$run['error_code'] !== null ? (string)$run['error_code'] : null,
+    'answered'=>!empty($run['response_message_id']),
   ];
 }
 

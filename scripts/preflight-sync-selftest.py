@@ -124,6 +124,8 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     "scripts/preflight-update-guard-selftest.py",
     # 0.9.25 (#374): the classes of a Core call without answer text, local and external.
     "scripts/provider-transport-selftest.php",
+    # 0.9.26 (#374): how a question's latest run ended, after a reload, and one waiting window.
+    "scripts/run-state-history-selftest.php",
 )
 # Run by the offline CI job as well (no database, no Docker image there).
 CI_ERASURE_TESTS = ("php scripts/env-erasure-selftest.php", "python3 scripts/env-erasure-worker-selftest.py")
@@ -269,6 +271,9 @@ def verify_ci(root: Path) -> list[str]:
     # 0.9.25 (#374): provider transport failures, offline against the test's own stand-in server.
     if not re.search(r"(?m)^\s+php scripts/provider-transport-selftest\.php\s*$", ci):
         failures.append("CI: provider transport regression is not executed")
+    # 0.9.26 (#374): the run state after a reload, offline and on the database job's real MariaDB.
+    if not re.search(r"(?m)^\s+COREUI_SELFTEST_DB=0 php scripts/run-state-history-selftest\.php\s*$", ci):
+        failures.append("CI: offline run state regression is not executed")
     for line in CI_SETTINGS_TESTS:
         if not re.search(r"(?m)^\s+(?:- run: )?" + re.escape(line) + r"\s*$", ci):
             failures.append(f"CI: Admin Core settings regression is not executed: {line}")
@@ -282,6 +287,10 @@ def verify_ci(root: Path) -> list[str]:
                      r"COREUI_SELFTEST_DB_PASS=\S+ php scripts/task-journal-crash-selftest\.php \| tee crash\.out\s*$", job) \
             or not re.search(r"(?m)^\s+grep -q 'isolated database\)' crash\.out\s*$", job):
         failures.append("CI: the task journal crash test does not run against the job's real MariaDB")
+    if not re.search(r"(?m)^\s+php scripts/run-state-history-selftest\.php \| tee run-state\.out\s*$", job) \
+            or not re.search(r"(?m)^\s+grep -q 'OK \(database\)\$' run-state\.out\s*$", job) \
+            or not re.search(r"(?m)^\s+set -euo pipefail\n\s+php scripts/run-state-history-selftest\.php", job):
+        failures.append("CI: the run state test does not run against the job's real MariaDB")
     failures.extend(verify_ci_mariadb(root, job))
     return failures
 

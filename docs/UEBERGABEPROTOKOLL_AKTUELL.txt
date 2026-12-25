@@ -1,3 +1,42 @@
+COREAI: TCI INTERFACE // RUN STATE AFTER A RELOAD // 25.12.2026
+Source version: 0.9.26; base main 0.9.25 / PR #500. The operator asked for the next #374 stage; this is the UI run state (issue item 48: paused/interrupted/waiting and a truthful end, resilient to a reload).
+
+What was wrong before (read in the code and reproduced on MariaDB 10.11 with the new test):
+- coreui_work_failed_turns selected only runs with status failed or interrupted and response_message_id NULL, ordered by finished_at. A cancelled run (the person's Stop, or never_started from the reaper of a queued run) was never returned, so after a reload the question stood alone; live only the system line "Auftrag abgebrochen." was shown and it vanished with the next redraw.
+- Runs without any work event were skipped ("if ($steps === []) continue;"), so a lost worker before the first step (worker_lost, finished_at NULL) showed nothing.
+- The latest failed run won even when a newer run of the same turn was still running or had answered: an old failure stood below a question that was working again. Because runs with a response id were filtered out in SQL, an edited question (its answers soft-deleted by the edit, console_action_store.php) could get the failure of an older run back.
+- buildMessageDetails showed AUFTRAG only for a task journal entry and never the error code; an ordinary chat showed no run state at all.
+- coreui_agent_run_working_sessions used 1800 s for waiting_tool, coreui_agent_run_active_snapshot INTERVAL 45 MINUTE: between 30 and 45 minutes the chat list showed the chat idle while the opened chat still showed the run.
+
+What changed:
+- api/console_work_store.php: COREUI_WORK_TURN_END_STATES ['failed','interrupted','cancelled']. coreui_work_failed_turns reads every run of the listed turns without a saved, undeleted answer (r.response_message_id selected, no SQL filter on it), ordered turn_id, created_at, updated_at; the last row per turn wins. It is skipped when its status is not an end state, its code is turn_deleted, or it has a response_message_id. Steps may be []. error_code is the code if it matches ^[a-z0-9_]{1,64}$, else null (before: 'failed'). finished_at falls back to updated_at.
+- api/console_agent_runs.php: COREUI_AGENT_RUN_WAITING_TOOL_SECONDS = 2700, bound as INTERVAL ? SECOND in working_sessions and active_snapshot. coreui_agent_run_request_cancel returns error_code and answered (queued: null, false).
+- api/console_actions.php: run_status adds answered.
+- js/console-app.js:
+  - endTurnWithoutAnswer(ses, turnId, status, errorCode, answered) after clearAgentRun. The turn id must be a number or a digit string (the pending mark may be true). The question must be in the cache, not an ember row, and without an ember reply. Then it gets failed_run {status, error_code, finished_at now, work_events from the live bucket of that turn}, the pending mark is deleted, appendFailedTurnEl draws the row, and resetGenerationUi runs afterwards (so drainQueuedTurn output comes below the row). answered: loadChatHistory. No row drawn: the old system line.
+  - Used by pollCancelledRun and requestActiveRunCancel (cancelled, interrupted, failed; error_code and answered from the server), the SSE 'cancelled' handler and the named SSE 'error' handler (status interrupted; the code passes on when runEndReason knows it). turn_deleted, agent_run_completed and generation requests keep their old paths. Duplicate ends are prevented by the existing run id checks (clearAgentRun runs in resetGenerationUi).
+  - failedReplyText(sessionId, events, status, errorCode): cancelled + never_started, cancelled (with the project suffix), stepless failed/interrupted without "Der Grund steht im Arbeitsweg darüber." (project texts unchanged).
+  - failedReasonEl: a .msg-failed-reason line (label GRUND and the reason) for a stepless, not cancelled run with a known code; also on the live empty-answer path.
+  - appendFailedTurnEl: TURN_END_STATES, empty work_events allowed (no timeline), nothing for a question with an ember reply in the cache (a stale failed_run after a new run or an edit; the edit path also deletes failed_run of the edited question), class "msg-row ember is-failed is-cancelled" for cancelled (is-failed stays, because js/coreui-ui-language.js leaves the text of ember rows without is-failed untranslated as Mara's own words). The live empty-answer path keeps failed_run on the question also without steps.
+  - RUN_END_REASONS and runEndReason(code) before RETRY_STATES; buildMessageDetails shows AUFTRAG from task.status, else agent_run.status, and GRUND when the state is not completed and the run's code (else the task's) is known.
+- js/coreui-ui-lang-en.js: the new texts and reasons, TASK, CONFIRMED STEP, Queued.
+- css/console.css: .msg-failed-reason, .msg-failed-reason-label, .msg-row.ember.is-cancelled .msg-bubble, with dark-mode rules.
+- README (the current state of an unanswered message, the answer details, the shared waiting window), docs/architecture/AGENT_TASK_CONTROL.md (User interface, remaining scope).
+- No migration, installer, updater or Modelfile change.
+
+Tests (run here):
+- scripts/run-state-history-selftest.php (new): offline wiring OK; against MariaDB 10.11.14 (local throwaway server of this session, socket in the scratchpad, port 13307, database coreai_rsh_local with every migration) OK, rolled back, no rows left. 9 of 9 mutations caught (old query, first run wins, stepless skipped, cancelled dropped, turn_deleted shown, old response filter, partial answer of the latest run ignored, 30-minute list window, answered missing); a harmless comment as control passed. Registered: both preflights (file list and run block, the English ok line says whether it ran on real rows), CI offline job (COREUI_SELFTEST_DB=0) and PHP syntax list, CI database job (own step with pipefail, grep for "OK (database)"), sync gate (REQUIRED_TESTS and both CI checks; 3 of 3 registration mutations caught).
+- scripts/failed-turn-history-ui-selftest.cjs: passed in Chromium; 7 of 7 mutations caught.
+- scripts/response-timing-ui-selftest.js: passed; 4 of 4 mutations caught.
+- scripts/stabilize-frontend-selftest.cjs: 19 checks passed after the update to the new end.
+- Unchanged and passing: retry-hint-ui, work-events-ui, agent-loop, agent-runs, agent-run-liveness, stabilize-backend, ui-language-chat (1303 texts), ui-language.
+- Gates and the full local suite: see the changelog entry and the PR.
+- Not run here: MariaDB 11.4 and 11.8, both preflights on the target system.
+
+Open in #374: the plan/build and media adapters, continuing open goals after async results, the end-to-end website acceptance in a normal and a project chat.
+Next steps for the operator: merge after CI; run both preflights on the target system (the new test runs there as www-data and in the php container, on real rows inside a rolled-back transaction).
+
+
 COREAI: TCI INTERFACE // PROVIDER TRANSPORT // 23.12.2026
 Source version: 0.9.25; base main 0.9.24 / PR #499. The operator asked for the next #374 stage; this is provider transport (issue items 47 and 68, acceptance 4).
 

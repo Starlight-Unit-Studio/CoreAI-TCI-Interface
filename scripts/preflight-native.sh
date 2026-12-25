@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.25: a Core call that brings no answer text is named by its class (HTTP 429 with the provider's wait, a refused or missing key, a context overflow, a timeout, a filtered or blank answer) and never ends as completed.
+# CoreAI: TCI Interface 0.9.26: after a reload every question without an answer says how its latest run ended (cancelled, never started, broken off or failed, also without recorded steps), the message details name the run's state and reason, and the chat list and the opened chat share one waiting window.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -387,6 +387,7 @@ UI_FILES=(
   scripts/external-provider-ui-selftest.cjs
   api/core_call_outcome.php
   scripts/provider-transport-selftest.php
+  scripts/run-state-history-selftest.php
   scripts/sandbox-image-selftest.py
   database/migrations/049_project_versions.sql
   api/project_vcs_store.php
@@ -2213,6 +2214,20 @@ if command -v php >/dev/null 2>&1; then
   else
     provider_transport_exit=$?
     fail "Provider transport self-test (exit ${provider_transport_exit}): ${provider_transport_test:-No PHP output; inspect the PHP service logs}"
+  fi
+
+  # 0.9.26 (#374): after a reload every question without an answer says how its latest run ended (cancelled,
+  # never started, broken off, failed, also without steps); the chat list and the opened chat share one waiting
+  # window. With a configured database the history query runs on real rows inside a rolled-back transaction.
+  run_state_test=''
+  if run_state_test="$(runuser -u www-data -- php -d display_errors=stderr -d log_errors=1 "$PROJECT_ROOT/scripts/run-state-history-selftest.php" 2>&1)"; then
+    case "$run_state_test" in
+      *'OK (database)'*) ok 'Run state after a reload self-test passed on real database rows (rolled back).' ;;
+      *) ok 'Run state after a reload self-test passed (wiring only; no database configured for it).' ;;
+    esac
+  else
+    run_state_exit=$?
+    fail "Run state after a reload self-test (exit ${run_state_exit}): ${run_state_test:-No PHP output; inspect the PHP service logs}"
   fi
 
   # 0.7.80 (P11 A): versions and working states; the Git export is checked with git where it exists.

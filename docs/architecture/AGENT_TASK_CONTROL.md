@@ -111,6 +111,8 @@ The test (`scripts/provider-transport-selftest.php`) runs the real synchronous c
 
 Both live response and chat history can include the server-owned task status, latest verified step and checkpoint revision. Existing chat messages and work-event logs stay intact; one stalled worker is never converted into a fake successful answer.
 
+Since 0.9.26 the end of a turn without a saved answer is decided by the turn's latest run (`coreui_work_failed_turns`): failed, interrupted and cancelled runs (including `never_started`) are returned with their steps, also when they recorded none, and a newer working or answered run of the same turn hides an older failure. A run cancelled because its question was edited (`turn_deleted`) is not returned. The client draws the same row live (`endTurnWithoutAnswer`) and after a reload, and the answer details show the run's state and a plain reason for its error code without exposing the raw code. The chat list and the opened chat share one waiting window for `waiting_tool` runs (`COREUI_AGENT_RUN_WAITING_TOOL_SECONDS`, 45 minutes). `run-state-history-selftest.php` checks this on real MariaDB rows inside a rolled-back transaction.
+
 ## Required invariants
 
 - No file/command/browse invocation inferred from language alone.
@@ -123,7 +125,7 @@ Both live response and chat history can include the server-owned task status, la
 
 ## Remaining scope of Issue #374
 
-Unify the native plan/build, browser/Playwright, Deep Research, web research, image/media and other asynchronous worker adapters with the same journal, leases, outcome verification and UI state. Build a first-class server-owned goal/dependency manifest with separate verified obligations (open checks since 0.8.49 are the first obligation derived from tool evidence). Live worker crashes are tested at the dangerous points: a tool claim, the checkpoint transaction and the gap between steps since 0.8.50, the project file store's own write since 0.9.22, the answer save before the SSE acknowledgement since 0.9.23 and the Core call itself since 0.9.24. Since 0.9.25 the provider's transport errors (rate limits, refused or missing keys, context overflows, timeouts, filtered, empty or reasoning-only answers and their retries) have one class each and end a run as interrupted with that class. The issue remains open until the entire system meets these contracts.
+Unify the native plan/build, browser/Playwright, Deep Research, web research, image/media and other asynchronous worker adapters with the same journal, leases, outcome verification and UI state. Build a first-class server-owned goal/dependency manifest with separate verified obligations (open checks since 0.8.49 are the first obligation derived from tool evidence). Live worker crashes are tested at the dangerous points: a tool claim, the checkpoint transaction and the gap between steps since 0.8.50, the project file store's own write since 0.9.22, the answer save before the SSE acknowledgement since 0.9.23 and the Core call itself since 0.9.24. Since 0.9.25 the provider's transport errors (rate limits, refused or missing keys, context overflows, timeouts, filtered, empty or reasoning-only answers and their retries) have one class each and end a run as interrupted with that class. Since 0.9.26 a reload shows the same end of every unanswered turn as the live chat did, from the turn's latest run. The issue remains open until the entire system meets these contracts.
 
 
 ## Native verification goals (0.8.72)

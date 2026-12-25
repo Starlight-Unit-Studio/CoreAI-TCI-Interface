@@ -83,7 +83,24 @@ assert(detailsText.includes('Unterbrochen')
   && detailsText.includes('BESTAETIGTER SCHRITT: #9'),
   'only persisted task state and verified checkpoint numbers are shown');
 const noTask=detailsFactory({id:13,reply_to_id:12});
-assert(!noTask.textContent.includes('CHECKPOINT'),
+assert(!noTask.textContent.includes('CHECKPOINT') && !noTask.textContent.includes('AUFTRAG'),
   'legacy messages without task journal stay unchanged');
+// #374 (0.9.26): an answer of an ordinary chat (no task journal) shows how its run ended, and why when it
+// did not finish; the task's own code counts when the run has none; an unknown code shows no reason.
+const runOnly=detailsFactory({id:14,reply_to_id:13,agent_run:{status:'interrupted',error_code:'provider_rate_limited'}}).textContent;
+assert(runOnly.includes('AUFTRAG: Unterbrochen') && runOnly.includes('GRUND: Anfragelimit des Anbieters erreicht (HTTP 429)')
+  && !runOnly.includes('CHECKPOINT'), 'the run status and reason without a task: ' + runOnly);
+const done=detailsFactory({id:15,reply_to_id:14,agent_run:{status:'completed',error_code:null}}).textContent;
+assert(done.includes('AUFTRAG: Abgeschlossen') && !done.includes('GRUND'), 'a finished run has no reason: ' + done);
+const doneWithCode=detailsFactory({id:18,reply_to_id:17,agent_run:{status:'completed',error_code:'worker_lost'}}).textContent;
+assert(doneWithCode.includes('AUFTRAG: Abgeschlossen') && !doneWithCode.includes('GRUND'), 'a finished run shows no reason even with a code');
+const fromTask=detailsFactory({id:16,reply_to_id:15,agent_run:{status:'completed',error_code:null,
+  task:{status:'blocked',error_code:'task_incomplete',checkpoint_version:2}}}).textContent;
+assert(fromTask.includes('AUFTRAG: Blockiert') && fromTask.includes('GRUND: Die Aufgabe ist nicht vollständig erledigt')
+  && fromTask.includes('CHECKPOINT: #2'), 'the task status decides and brings its reason: ' + fromTask);
+const unknown=detailsFactory({id:17,reply_to_id:16,agent_run:{status:'failed',error_code:'some_future_code'}}).textContent;
+assert(unknown.includes('AUFTRAG: Fehlgeschlagen') && !unknown.includes('GRUND') && !unknown.includes('some_future_code'),
+  'an unknown code shows no reason and no raw code: ' + unknown);
+assert(!detailsText.includes('GRUND'), 'a task without a code has no reason line');
 
 console.log('CoreUI persisted response timing UI selftest: OK');
