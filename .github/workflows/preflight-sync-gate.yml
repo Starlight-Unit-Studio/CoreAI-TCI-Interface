@@ -79,6 +79,11 @@ jobs:
           set -euo pipefail
           php scripts/image-step-artifacts-selftest.php | tee image-step.out
           grep -q 'OK (database)$' image-step.out
+      - name: Plan and build steps in the task journal on real rows (rolled back)
+        run: |
+          set -euo pipefail
+          php scripts/plan-step-journal-selftest.php | tee plan-step.out
+          grep -q 'OK (database)$' plan-step.out
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -201,6 +206,7 @@ jobs:
             api/core_call_outcome.php scripts/provider-transport-selftest.php \
             api/console_work_store.php api/console_actions.php api/console_messages.php scripts/run-state-history-selftest.php \
             api/image_gen.php scripts/image-step-artifacts-selftest.php \
+            api/console_artifact_store.php scripts/plan-step-journal-selftest.php \
             api/memory_origin.php scripts/memory-origin-selftest.php api/memories.php \
             api/console_session_store.php api/console_sessions.php \
             api/context_time.php scripts/context-time-selftest.php api/console_compaction.php \
@@ -232,6 +238,7 @@ jobs:
           php scripts/provider-transport-selftest.php
           COREUI_SELFTEST_DB=0 php scripts/run-state-history-selftest.php
           COREUI_SELFTEST_DB=0 php scripts/image-step-artifacts-selftest.php
+          COREUI_SELFTEST_DB=0 php scripts/plan-step-journal-selftest.php
           COREUI_SELFTEST_DB=0 php scripts/deep-research-selftest.php
           php -l api/mail_template.php
           php -l api/mailer.php

@@ -128,6 +128,8 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     "scripts/run-state-history-selftest.php",
     # 0.9.27 (#374): an image step that says what it left behind, its receipt and the reuse after a resume.
     "scripts/image-step-artifacts-selftest.php",
+    # 0.9.28 (#374): the plan and build steps in the task journal, their receipts, the reuse and the restore.
+    "scripts/plan-step-journal-selftest.php",
 )
 # Run by the offline CI job as well (no database, no Docker image there).
 CI_ERASURE_TESTS = ("php scripts/env-erasure-selftest.php", "python3 scripts/env-erasure-worker-selftest.py")
@@ -279,6 +281,9 @@ def verify_ci(root: Path) -> list[str]:
     # 0.9.27 (#374): the image step artifacts, offline and on the database job's real MariaDB.
     if not re.search(r"(?m)^\s+COREUI_SELFTEST_DB=0 php scripts/image-step-artifacts-selftest\.php\s*$", ci):
         failures.append("CI: offline image step artifacts regression is not executed")
+    # 0.9.28 (#374): the plan and build steps, offline and on the database job's real MariaDB.
+    if not re.search(r"(?m)^\s+COREUI_SELFTEST_DB=0 php scripts/plan-step-journal-selftest\.php\s*$", ci):
+        failures.append("CI: offline plan step journal regression is not executed")
     for line in CI_SETTINGS_TESTS:
         if not re.search(r"(?m)^\s+(?:- run: )?" + re.escape(line) + r"\s*$", ci):
             failures.append(f"CI: Admin Core settings regression is not executed: {line}")
@@ -300,6 +305,10 @@ def verify_ci(root: Path) -> list[str]:
             or not re.search(r"(?m)^\s+grep -q 'OK \(database\)\$' image-step\.out\s*$", job) \
             or not re.search(r"(?m)^\s+set -euo pipefail\n\s+php scripts/image-step-artifacts-selftest\.php", job):
         failures.append("CI: the image step artifacts test does not run against the job's real MariaDB")
+    if not re.search(r"(?m)^\s+php scripts/plan-step-journal-selftest\.php \| tee plan-step\.out\s*$", job) \
+            or not re.search(r"(?m)^\s+grep -q 'OK \(database\)\$' plan-step\.out\s*$", job) \
+            or not re.search(r"(?m)^\s+set -euo pipefail\n\s+php scripts/plan-step-journal-selftest\.php", job):
+        failures.append("CI: the plan step journal test does not run against the job's real MariaDB")
     failures.extend(verify_ci_mariadb(root, job))
     return failures
 

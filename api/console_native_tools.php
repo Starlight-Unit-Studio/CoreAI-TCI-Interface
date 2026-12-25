@@ -614,7 +614,8 @@ function coreui_native_plan_source_manifest(string $markdown): ?array {
 }
 
 function coreui_native_tool_build_request(PDO $pdo, int $uid, string $sessionId,
-                                           string $description): ?string {
+                                           string $description, ?array &$requestedFiles = null): ?string {
+  $requestedFiles = [];
   $description = trim($description);
   if ($description === '' || strlen($description) > 12000) return null;
   $plan = coreui_plan_latest($pdo,$uid,$sessionId);
@@ -656,7 +657,173 @@ function coreui_native_tool_build_request(PDO $pdo, int $uid, string $sessionId,
     $header .= "Der folgende persistierte Plan ist verbindlicher Projektkontext ("
       . strlen($source) . " Bytes, Version ".(int)$plan['version']."):\n" . $source . "\n";
   }
+  // #374 (0.9.28): the files this request names, which the build step's receipt must all show.
+  $requestedFiles = $files;
   return $header . "[COREUI_ENDE_PLANUNGSKONTEXT]\n";
+}
+
+/** #374 (0.9.28): the turn's work stays open (the run ends as interrupted with this reason, not as completed). */
+function coreui_native_task_open(string $reason): void {
+  $GLOBALS['COREUI_AGENT_TASK_OUTCOME'] = 'interrupted';
+  $GLOBALS['COREUI_AGENT_TASK_REASON'] = $reason;
+}
+
+/**
+ * #374 (0.9.28): the run whose task journal records this request's native steps, or '' when there is none (then
+ * the plan and build tools work as before, without receipts). Only the request's own run, still running.
+ */
+function coreui_native_journal_run(PDO $pdo, int $uid, string $sessionId): string {
+  $ctx = $GLOBALS['COREUI_WORK_CONTEXT'] ?? [];
+  $run = is_array($ctx) ? (string)($ctx['agent_run_id'] ?? '') : '';
+  if (!is_array($ctx) || (int)($ctx['user_id'] ?? 0) !== $uid || (string)($ctx['session_id'] ?? '') !== $sessionId
+      || !function_exists('coreui_task_journal_claim') || !coreui_task_journal_valid_ref($uid,$sessionId,$run)
+      || !coreui_task_journal_schema_ready($pdo)) return '';
+  try {
+    $journal = coreui_task_journal_get($pdo,$uid,$sessionId,$run);
+  } catch (Throwable $e) {
+    return '';
+  }
+  return is_array($journal) && ($journal['status'] ?? '') === 'running' ? $run : '';
+}
+
+/**
+ * #374 (0.9.28): claims one native step ('plan' or 'plan_build') right before its first effect, with the next free
+ * step number of the run. Returns the claim, null without a journal, or false when it was refused (then nothing
+ * may be saved or built: an earlier claim can mean an effect of a lost worker).
+ */
+function coreui_native_step_claim(PDO $pdo, int $uid, string $sessionId, string $kind, string $input): array|false|null {
+  $run = coreui_native_journal_run($pdo,$uid,$sessionId);
+  if ($run === '') return null;
+  $tool = ['tool'=>$kind,'input'=>$input];
+  $step = coreui_task_journal_next_step($pdo,$uid,$sessionId,$run);
+  if ($step <= 0 || (coreui_task_journal_claim($pdo,$uid,$sessionId,$run,$step,$tool)['status'] ?? '') !== 'claimed') {
+    if (function_exists('coreui_work_record')) {
+      coreui_work_record($pdo,'tool','error','Projektwerkzeug ohne sicheren Checkpoint gestoppt',
+        ['reason'=>'tool_checkpoint_conflict','step'=>max(0,$step)]);
+    }
+    return false;
+  }
+  // A work-loop step of this worker after it numbers after it (api/chat.php, coreui_agent_loop_run).
+  $GLOBALS['COREUI_TASK_RESUME_STEP'] = max((int)($GLOBALS['COREUI_TASK_RESUME_STEP'] ?? 0), $step);
+  return ['run'=>$run,'step'=>$step,'tool'=>$tool];
+}
+
+/** #374 (0.9.28): Mara's answer when a native step could not be claimed; nothing was saved or built. */
+function coreui_native_step_refused(): string {
+  coreui_native_task_open('task_incomplete');
+  return 'Ich konnte diesen Arbeitsschritt nicht sicher im Auftragsjournal vormerken. '
+    . 'Deshalb habe ich nichts gespeichert und nichts gebaut.';
+}
+
+/**
+ * #374 (0.9.28): finishes the plan step from the plan store's own receipt (the versions it committed under the
+ * claim, coreui_task_journal_plan_receipt), not from the worker's memory: verified only when its last version is
+ * a complete plan. $stop is the fixed word for why it stopped. A refused finish leaves the claim open, which
+ * blocks a resume (fail closed).
+ */
+function coreui_native_plan_step_finish(PDO $pdo, int $uid, string $sessionId, $claim, string $stop): bool {
+  if (!is_array($claim)) return false;
+  $receipt = coreui_task_journal_plan_receipt($pdo,$uid,$sessionId,$claim['run'],$claim['step']);
+  $complete = is_array($receipt) && $receipt['plan_complete'] === true;
+  $result = $receipt === null ? 'plan not saved'
+    : 'plan v' . $receipt['plan_version'] . ($complete ? ' complete' : ' draft');
+  $done = coreui_task_journal_finish($pdo,$uid,$sessionId,$claim['run'],$claim['step'],$claim['tool'],
+    $complete ? 'success' : 'error',$result,['artifact_kind'=>'plan','plan_stop'=>$stop] + ($receipt ?? []));
+  unset($GLOBALS['COREUI_TASK_PLAN_FENCE']);
+  return $done;
+}
+
+/**
+ * #374 (0.9.28): what a build delivered, from the project writer's files (pure): its job, the files, how many of
+ * the requested ones are missing, one SHA-256 over "name:sha256" lines and whether one is partial.
+ */
+function coreui_native_build_files_receipt(int $jobId, array $files, array $requested): array {
+  $lines = [];
+  $names = [];
+  $partial = false;
+  foreach ($files as $file) {
+    $name = is_array($file) ? (string)($file['name'] ?? '') : '';
+    $lines[] = $name . ':' . (is_array($file) ? (string)($file['sha256'] ?? '') : '');
+    $names[strtolower($name)] = true;
+    if (!is_array($file) || !empty($file['partial'])) $partial = true;
+  }
+  $missing = 0;
+  foreach ($requested as $name) if (!isset($names[strtolower((string)$name)])) $missing++;
+  return ['artifact_kind'=>'project_build','job_id'=>max(0,$jobId),'file_count'=>count($files),
+    'requested_count'=>count($requested),'missing'=>$missing,
+    'artifact_sha256'=>$files !== [] ? hash('sha256',implode("\n",$lines)) : '','partial'=>$partial];
+}
+
+/** #374 (0.9.28): a build is verified only with its job's files, every requested one among them, none partial (pure). */
+function coreui_native_build_verified(array $receipt): bool {
+  return (int)($receipt['job_id'] ?? 0) > 0 && (int)($receipt['file_count'] ?? 0) > 0
+    && ($receipt['missing'] ?? 1) === 0 && ($receipt['partial'] ?? true) === false
+    && preg_match('/^[a-f0-9]{64}$/D',(string)($receipt['artifact_sha256'] ?? '')) === 1;
+}
+
+/** #374 (0.9.28): the files this build delivered for the turn (the writer's pending downloads, never kept ones). */
+function coreui_native_build_receipt(int $uid, string $sessionId, int $turnId, array $requested): array {
+  $pending = function_exists('coreui_console_artifact_pending')
+    ? coreui_console_artifact_pending($uid,$sessionId,$turnId) : null;
+  return coreui_native_build_files_receipt((int)($pending['job_id'] ?? 0),
+    $pending !== null ? array_values((array)$pending['files']) : [],$requested);
+}
+
+/**
+ * #374 (0.9.28): the kept files of a verified build, as the answer's downloads, when they still match its receipt
+ * (same job of this turn and revision, same names and hashes, none partial). Null otherwise.
+ */
+function coreui_native_build_files(PDO $pdo, int $uid, string $sessionId, int $turnId, array $build): ?array {
+  if (!function_exists('coreui_console_artifact_prepare_job')) return null;
+  try {
+    $pending = coreui_console_artifact_prepare_job($pdo,$uid,$sessionId,$turnId,
+      coreui_console_artifact_revision($pdo,$turnId),(int)($build['job_id'] ?? 0));
+  } catch (Throwable $e) {
+    return null;
+  }
+  $receipt = coreui_native_build_files_receipt((int)$pending['job_id'],array_values((array)$pending['files']),[]);
+  if ($receipt['file_count'] !== (int)($build['file_count'] ?? -1) || $receipt['partial']
+      || !hash_equals((string)($build['artifact_sha256'] ?? ''),$receipt['artifact_sha256'])) return null;
+  return $pending;
+}
+
+/**
+ * #374 (0.9.28): a resumed run's verified build of exactly this build request (same plan bytes, same files) is
+ * not built again: its kept files become the answer's downloads and the reuse is a step of the timeline. Null
+ * when there is none to reuse.
+ */
+function coreui_native_build_reuse(PDO $pdo, int $uid, string $sessionId, int $turnId, string $request): ?string {
+  $run = coreui_native_journal_run($pdo,$uid,$sessionId);
+  if ($run === '') return null;
+  $sha = coreui_task_journal_tool_sha(['tool'=>'plan_build','input'=>$request]);
+  foreach (array_reverse(coreui_task_journal_builds($pdo,$uid,$sessionId,$run,$sha)) as $build) {
+    $pending = coreui_native_build_files($pdo,$uid,$sessionId,$turnId,$build);
+    if ($pending === null) continue;
+    // Kept apart from this request's own builds (api/console_artifact_store.php, coreui_console_artifact_resumed).
+    $GLOBALS['COREUI_RESUMED_ARTIFACTS'] = $pending;
+    if (function_exists('coreui_work_record')) {
+      coreui_work_record($pdo,'artifact','success','Projektdateien bereits erstellt',
+        ['reason'=>'build_reused','job_id'=>(int)$build['job_id'],'file_count'=>count($pending['files'])]);
+    }
+    return 'Die Projektdateien dieses Plans hatte ich in diesem Auftrag schon erstellt. Ich stelle dieselben '
+      . count($pending['files']) . ' Dateien erneut zum Download bereit und baue sie nicht noch einmal.';
+  }
+  return null;
+}
+
+/**
+ * #374 (0.9.28): at a resume, the files of the lost worker's last verified build go with the resumed run's answer;
+ * they lived only in the lost worker's memory until its answer was saved. Returns how many files were restored.
+ */
+function coreui_native_build_restore(PDO $pdo, int $uid, string $sessionId, string $run, int $turnId): int {
+  if (!function_exists('coreui_task_journal_builds')) return 0;
+  foreach (array_reverse(coreui_task_journal_builds($pdo,$uid,$sessionId,$run)) as $build) {
+    $pending = coreui_native_build_files($pdo,$uid,$sessionId,$turnId,$build);
+    if ($pending === null) continue;
+    $GLOBALS['COREUI_RESUMED_ARTIFACTS'] = $pending;
+    return count($pending['files']);
+  }
+  return 0;
 }
 
 /**
@@ -705,7 +872,13 @@ function coreui_native_tool_apply(
   $draft = in_array($kind,['PLAN_SAVE','PLAN_APPEND'],true)
     && (!empty($tool['draft']) || $modelWasTruncated);
   if (in_array($kind,['PLAN_SAVE','PLAN_APPEND','PLAN_CONTINUE','PLAN_AND_BUILD'],true)) {
+    // #374 (0.9.28): every version of this tool call (its own and the continuation's) belongs to one journaled
+    // plan step. It is claimed right before the first version is written and finished from the plan store's
+    // own receipt before any build decision; without a task journal the tool works as before.
+    $planStep = null;
     try {
+      $planText = null;
+      $planAppend = false;
       if ($kind === 'PLAN_CONTINUE') {
         $saved = coreui_plan_latest($pdo,$uid,$sessionId);
         if (!is_array($saved)) return 'Hier ist noch kein Projektplan gespeichert.';
@@ -714,8 +887,7 @@ function coreui_native_tool_apply(
         if (coreui_plan_is_draft_markdown((string)$saved['markdown'])) {
           if ($planGenerate === null)
             return 'Der Entwurf ist erhalten, aber die Fortsetzung ist momentan nicht verfuegbar.';
-          $saved = coreui_plan_save($pdo,$uid,$sessionId,$turnId,
-            (string)$saved['markdown'],false);
+          $planText = (string)$saved['markdown'];
         }
       } elseif ($kind === 'PLAN_APPEND' && $draft) {
         // Incomplete additions must never make an approved previous plan
@@ -725,15 +897,20 @@ function coreui_native_tool_apply(
         $existingText = coreui_plan_draft_text((string)$previous['markdown']);
         $extended = coreui_plan_merge_chunk($existingText,(string)$tool['body']);
         if (!is_string($extended)) return 'Die Planerweiterung war eine Wiederholung oder nicht zusammenfuehrbar.';
-        $saved = coreui_plan_save($pdo,$uid,$sessionId,$turnId,
-          COREUI_PLAN_DRAFT_MARKER . "\n\n" . $extended,false);
+        $planText = COREUI_PLAN_DRAFT_MARKER . "\n\n" . $extended;
       } else {
         $planText = $draft ? COREUI_PLAN_DRAFT_MARKER . "\n\n" . $tool['body'] : $tool['body'];
-        $saved = coreui_plan_save($pdo,$uid,$sessionId,$turnId,$planText,
-          $kind==='PLAN_APPEND');
+        $planAppend = $kind === 'PLAN_APPEND';
+      }
+      if ($planText !== null) {
+        $planStep = coreui_native_step_claim($pdo,$uid,$sessionId,'plan',$kind . "\n" . $planText);
+        if ($planStep === false) return coreui_native_step_refused();
+        $saved = coreui_plan_save($pdo,$uid,$sessionId,$turnId,$planText,$planAppend);
       }
     } catch (Throwable $e) {
       error_log('[CoreUI] Native plan save failed: '.get_class($e));
+      coreui_native_plan_step_finish($pdo,$uid,$sessionId,$planStep,'save_failed');
+      coreui_native_task_open('plan_incomplete');
       return 'Ich konnte den Markdown-Projektplan nicht dauerhaft speichern. '
         . 'Die Datenbankmigration und die maximale Dateigroesse muessen geprueft werden.';
     }
@@ -742,8 +919,9 @@ function coreui_native_tool_apply(
         ['file_name'=>'projektplan-v'.(int)$saved['version'].'.md',
           'source'=>'native_plan_tool']);
     }
+    $autoSegments = 0;
+    $progressReason = '';
     if ($kind !== 'PLAN_AND_BUILD') {
-      $autoSegments = 0;
       $progressReason = $planGenerate === null ? 'continuation_unavailable' : '';
       if ($planGenerate !== null && coreui_plan_is_draft_markdown((string)$saved['markdown'])) {
         $progress = coreui_plan_autorun($pdo,$uid,$sessionId,$turnId,$saved,
@@ -752,7 +930,14 @@ function coreui_native_tool_apply(
         $autoSegments = (int)$progress['segments'];
         $progressReason = (string)($progress['reason'] ?? 'unknown');
       }
-      if (coreui_plan_is_draft_markdown((string)$saved['markdown'])) {
+    }
+    // The plan step ends with the plan, before a build is decided or started: a lost worker after this point
+    // left a settled plan, never an open claim.
+    $planDraft = coreui_plan_is_draft_markdown((string)$saved['markdown']);
+    coreui_native_plan_step_finish($pdo,$uid,$sessionId,$planStep,
+      !$planDraft ? 'completed' : (preg_match('/^[a-z_]{1,40}$/D',$progressReason) === 1 ? $progressReason : 'draft_saved'));
+    if ($kind !== 'PLAN_AND_BUILD') {
+      if ($planDraft) {
         // Report the actual server stop condition, not a vague request for Continue.
         $reasonText = match ($progressReason) {
           'model_incomplete' => 'Die Modellantwort war abgeschnitten oder der Aufruf wurde nicht bestaetigt.',
@@ -765,6 +950,8 @@ function coreui_native_tool_apply(
           'continuation_unavailable' => 'Der automatische Modellaufruf ist derzeit nicht verfuegbar.',
           default => 'Ein nicht zugeordneter technischer Fehler hat die Fortsetzung unterbrochen.',
         };
+        // #374 (0.9.28): an unfinished plan is open work, not a completed turn.
+        coreui_native_task_open('plan_incomplete');
         return 'Ich habe den Projektplan als UNVOLLSTAENDIGEN Markdown-Entwurf v'
           . (int)$saved['version'] . ' gesichert. '
           . ($autoSegments > 0
@@ -807,16 +994,20 @@ function coreui_native_tool_apply(
     $description = $tool['body'];
   }
   if (function_exists('ember_py_enabled') && !ember_py_enabled()) {
+    coreui_native_task_open('build_incomplete');
     return 'Der Datei-Writer ist derzeit deaktiviert. Es wurde kein Projekt erstellt.';
   }
-  $request = coreui_native_tool_build_request($pdo,$uid,$sessionId,$description);
+  $requestedFiles = [];
+  $request = coreui_native_tool_build_request($pdo,$uid,$sessionId,$description,$requestedFiles);
   if ($request === null) {
     $lastPlan = coreui_plan_latest($pdo,$uid,$sessionId);
     if ($lastPlan && coreui_plan_is_draft_markdown((string)$lastPlan['markdown'])) {
+      coreui_native_task_open('plan_incomplete');
       return 'Der gespeicherte Projektplan ist noch ein unvollstaendiger Entwurf. '
         . 'Ich starte damit keine Dateierstellung und gebe keinen fertigen ZIP-Download vor. '
         . 'Zuerst muss die Planung abgeschlossen und als neue fertige Version gespeichert werden.';
     }
+    coreui_native_task_open('build_incomplete');
     if ($lastPlan && coreui_native_plan_source_manifest((string)$lastPlan['markdown']) === null) {
       return 'Der Projektplan enthaelt keine sicher nutzbare Quelldateiliste. '
         . 'Die Planung muss korrigiert werden, bevor Dateien erzeugt werden.';
@@ -825,6 +1016,13 @@ function coreui_native_tool_apply(
       . 'Entweder ist die Dateiliste ungueltig oder der gespeicherte Plan '
       . 'ist zu gross fuer einen einzelnen Core-Durchlauf. Die Markdown-Datei bleibt erhalten.';
   }
+  // #374 (0.9.28): a resumed run's verified build of exactly this request is never built a second time.
+  $reused = coreui_native_build_reuse($pdo,$uid,$sessionId,$turnId,$request);
+  if ($reused !== null) return $reused;
+  // The build is one journaled step, claimed before the writer starts. Its Python job may outlive a lost worker,
+  // so its claim is never settled afterwards: an open build blocks every resume (no second build of it).
+  $buildStep = coreui_native_step_claim($pdo,$uid,$sessionId,'plan_build',$request);
+  if ($buildStep === false) return coreui_native_step_refused();
   if (function_exists('coreui_work_record')) {
     coreui_work_record($pdo,'tool','info','Mara hat selbst den Projekt-Writer aufgerufen',
       ['reason'=>'model_requested_project_build']);
@@ -836,17 +1034,29 @@ function coreui_native_tool_apply(
   $previousSourceMode = $GLOBALS['COREUI_NATIVE_SOURCE_PROJECT'] ?? null;
   $GLOBALS['COREUI_NATIVE_TOOL_REENTRY'] = true;
   $GLOBALS['COREUI_NATIVE_SOURCE_PROJECT'] = true;
+  $response = null;
+  $failed = false;
   try {
     $response = $build($request);
-    return is_string($response) && trim($response) !== ''
-      ? $response
-      : 'Der Projekt-Writer hat keinen bestaetigten Download geliefert.';
   } catch (Throwable $e) {
     error_log('[CoreUI] Native project build failed: '.get_class($e));
-    return 'Der Projektauftrag konnte nicht abgeschlossen werden. Es wird kein Download vorgetaeuscht.';
+    $failed = true;
   } finally {
     unset($GLOBALS['COREUI_NATIVE_TOOL_REENTRY']);
     if ($previousSourceMode === null) unset($GLOBALS['COREUI_NATIVE_SOURCE_PROJECT']);
     else $GLOBALS['COREUI_NATIVE_SOURCE_PROJECT'] = $previousSourceMode;
   }
+  $answered = !$failed && is_string($response) && trim($response) !== '';
+  // #374 (0.9.28): the build is verified only with the writer's files for this turn: every requested file
+  // among them and none partial. Otherwise the turn's work stays open.
+  $receipt = coreui_native_build_receipt($uid,$sessionId,$turnId,$requestedFiles);
+  $built = $answered && coreui_native_build_verified($receipt);
+  if (is_array($buildStep)) {
+    coreui_task_journal_finish($pdo,$uid,$sessionId,$buildStep['run'],$buildStep['step'],$buildStep['tool'],
+      $built ? 'success' : 'error',
+      'build ' . ($built ? 'verified' : 'incomplete') . ' ' . (int)$receipt['file_count'] . ' files',$receipt);
+  }
+  if (!$built) coreui_native_task_open('build_incomplete');
+  if ($failed) return 'Der Projektauftrag konnte nicht abgeschlossen werden. Es wird kein Download vorgetaeuscht.';
+  return $answered ? $response : 'Der Projekt-Writer hat keinen bestaetigten Download geliefert.';
 }

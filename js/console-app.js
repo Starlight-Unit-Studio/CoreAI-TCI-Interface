@@ -1338,6 +1338,20 @@
       kept.textContent = images.length === 1 ? 'Das fertige Bild bleibt erhalten.' : 'Die fertigen Bilder bleiben erhalten.';
       content.appendChild(kept);
     }
+    // #374 (0.9.28): plan versions the run had already saved stay downloadable below its end, as in an answer.
+    var plans = (Array.isArray(run.plans) ? run.plans : []).filter(function (plan) {
+      return plan && plan.kind === 'plan' && /^[a-f0-9]{32}$/.test(String(plan.id || ''));
+    });
+    var planCards = plans.length && window.CoreUIArtifacts && typeof window.CoreUIArtifacts.render === 'function'
+      ? window.CoreUIArtifacts.render(plans, 0) : null;
+    if (planCards && planCards.childNodes.length) {
+      content.appendChild(planCards);
+      var keptPlan = document.createElement('div');
+      keptPlan.className = 'msg-failed-kept';
+      keptPlan.textContent = plans.length === 1 ? 'Der gesicherte Projektplan bleibt erhalten.'
+        : 'Die gesicherten Planversionen bleiben erhalten.';
+      content.appendChild(keptPlan);
+    }
     var timeEl = document.createElement('div');
     timeEl.className = 'msg-time';
     var when = new Date(run.finished_at || record.created_at || Date.now());
@@ -2572,7 +2586,10 @@
     async_artifact_missing:'Das Ergebnis der Hintergrundaufgabe fehlt',
     async_citations_missing:'Die Quellen der Recherche fehlen',
     async_read_evidence_missing:'Die gelesenen Seiten sind nicht belegt',
-    async_outcome_unknown:'Das Ergebnis der Hintergrundaufgabe ist unklar'
+    async_outcome_unknown:'Das Ergebnis der Hintergrundaufgabe ist unklar',
+    // #374 (0.9.28): a plan that stayed a draft, a build without every requested file (api/console_native_tools.php).
+    plan_incomplete:'Der Projektplan ist noch nicht vollständig',
+    build_incomplete:'Der Projektbau hat nicht alle Dateien vollständig geliefert'
   };
   function runEndReason(code) {
     var key = String(code || '');

@@ -199,6 +199,18 @@ function coreui_task_journal_tool_sha(array $tool): string {
 const COREUI_TASK_JOURNAL_STORE_TOOLS = ['pfile_write','pfile_edit'];
 
 /**
+ * #374 (0.9.28): the native plan step (api/console_native_tools.php). Every Markdown version it saves is written
+ * by the plan store (coreui_plan_save) under a fence of its own, so a lost worker's plan step can be settled later.
+ */
+const COREUI_TASK_JOURNAL_PLAN_TOOL = 'plan';
+
+/**
+ * #374 (0.9.28): the project writer's build of a saved plan. Its Python job may outlive a lost worker, so its
+ * claim is never settled: an open build blocks every resume, and a verified one is never built again.
+ */
+const COREUI_TASK_JOURNAL_BUILD_TOOL = 'plan_build';
+
+/**
  * Atomic insert/compare. A duplicate step is never executed twice, even
  * when the original worker died before recording its result.
  * `claimed` means this worker acquired a NEW claim, not a prior claim.
@@ -215,11 +227,13 @@ function coreui_task_journal_claim(PDO $pdo, int $uid, string $session, string $
   // #374 (0.9.22): a file step is fenced. The project store commits its write together with a marker
   // on this claim (coreui_task_journal_store_lock/_commit), so a lost worker's step can be settled later.
   $fenced=in_array($tool['tool'],COREUI_TASK_JOURNAL_STORE_TOOLS,true);
+  // #374 (0.9.28): a plan step is fenced the same way; the plan store commits each version with a marker on it.
+  $planFenced=$tool['tool']===COREUI_TASK_JOURNAL_PLAN_TOOL;
   try {
     $insert=$pdo->prepare(
       'INSERT IGNORE INTO stu_console_task_actions '
       . '(run_id,user_id,session_id,step_no,tool_name,input_sha256,state,proof_kind) '
-      . "SELECT j.run_id,j.user_id,j.session_id,?,?,?,'claimed'," . ($fenced ? "'store_fence'" : 'NULL') . ' '
+      . "SELECT j.run_id,j.user_id,j.session_id,?,?,?,'claimed'," . ($fenced ? "'store_fence'" : ($planFenced ? "'plan_fence'" : 'NULL')) . ' '
       . 'FROM stu_console_task_journal j '
       . 'JOIN stu_console_agent_runs r ON r.run_id=j.run_id '
       . 'WHERE j.run_id=? AND j.user_id=? AND j.session_id=? '
@@ -229,6 +243,9 @@ function coreui_task_journal_claim(PDO $pdo, int $uid, string $session, string $
       // The write of exactly this tool in this request carries the claim (coreui_task_journal_store_fence).
       if ($fenced) $GLOBALS['COREUI_TASK_STORE_FENCE']=['uid'=>$uid,'session'=>$session,'run'=>$run,
         'step'=>$step,'tool'=>$tool['tool'],'sha256'=>$hash];
+      // The plan versions of exactly this step in this request carry the claim (coreui_task_journal_plan_fence).
+      if ($planFenced) $GLOBALS['COREUI_TASK_PLAN_FENCE']=['uid'=>$uid,'session'=>$session,'run'=>$run,
+        'step'=>$step,'sha256'=>$hash];
       return ['status'=>'claimed','sha256'=>$hash];
     }
     $read=$pdo->prepare('SELECT tool_name,input_sha256,state,proof_kind,proof_sha256 '
@@ -285,6 +302,35 @@ function coreui_task_journal_proof(string $result, string $state,
       $proof['requested_count']=$actual['requested_count'];
     if (is_string($actual['artifact_sha256']??null) && preg_match('/^[a-f0-9]{64}$/D',$actual['artifact_sha256']))
       $proof['artifact_sha256']=$actual['artifact_sha256'];
+  }
+  // #374 (0.9.28): a plan step names the versions the plan store kept for it (coreui_task_journal_plan_receipt):
+  // the first and last version, how many it saved, the last one's id, SHA-256 and size, whether that one is
+  // complete, and the fixed word for why the step stopped. No Markdown.
+  if ($kind===COREUI_TASK_JOURNAL_PLAN_TOOL && ($actual['artifact_kind']??null)==='plan') {
+    $proof['kind']='artifact';
+    $proof['artifact_kind']='plan';
+    foreach (['plan_first_version','plan_version','plan_saves','plan_bytes'] as $key)
+      if (is_int($actual[$key]??null) && $actual[$key]>0) $proof[$key]=$actual[$key];
+    if (is_string($actual['plan_id']??null) && preg_match('/^[a-f0-9]{32}$/D',$actual['plan_id']))
+      $proof['plan_id']=$actual['plan_id'];
+    if (is_string($actual['plan_sha256']??null) && preg_match('/^[a-f0-9]{64}$/D',$actual['plan_sha256']))
+      $proof['plan_sha256']=$actual['plan_sha256'];
+    $proof['plan_complete']=($actual['plan_complete']??null)===true;
+    if (is_string($actual['plan_stop']??null) && preg_match('/^[a-z_]{1,40}$/D',$actual['plan_stop']))
+      $proof['plan_stop']=$actual['plan_stop'];
+  }
+  // #374 (0.9.28): a build step names what the project writer delivered for the turn (coreui_native_build_receipt):
+  // its Python job, the number of files against the requested ones, one SHA-256 over their names and hashes and
+  // whether one of them is partial. No source, no path.
+  if ($kind===COREUI_TASK_JOURNAL_BUILD_TOOL && ($actual['artifact_kind']??null)==='project_build') {
+    $proof['kind']='artifact';
+    $proof['artifact_kind']='project_build';
+    if (is_int($actual['job_id']??null) && $actual['job_id']>0) $proof['job_id']=$actual['job_id'];
+    foreach (['file_count','requested_count'] as $key)
+      if (is_int($actual[$key]??null) && $actual[$key]>=0 && $actual[$key]<=10000) $proof[$key]=$actual[$key];
+    if (is_string($actual['artifact_sha256']??null) && preg_match('/^[a-f0-9]{64}$/D',$actual['artifact_sha256']))
+      $proof['artifact_sha256']=$actual['artifact_sha256'];
+    $proof['partial']=($actual['partial']??null)===true;
   }
   if (isset($actual['file_path']) && is_string($actual['file_path']) && function_exists('coreui_pfiles_path')) {
     try { $proof['file_path'] = coreui_pfiles_path($actual['file_path']); } catch (Throwable $e) {}
@@ -367,6 +413,9 @@ function coreui_task_journal_finish(PDO $pdo, int $uid, string $session, string 
     $fence=$GLOBALS['COREUI_TASK_STORE_FENCE'] ?? null;
     if (is_array($fence) && ($fence['run'] ?? '')===$run && ($fence['step'] ?? 0)===$step)
       unset($GLOBALS['COREUI_TASK_STORE_FENCE']);
+    $fence=$GLOBALS['COREUI_TASK_PLAN_FENCE'] ?? null;
+    if (is_array($fence) && ($fence['run'] ?? '')===$run && ($fence['step'] ?? 0)===$step)
+      unset($GLOBALS['COREUI_TASK_PLAN_FENCE']);
     return true;
   } catch (Throwable $e) {
     if ($outer) $pdo->exec('ROLLBACK TO SAVEPOINT coreui_task_journal_step');
@@ -454,6 +503,139 @@ function coreui_task_journal_store_receipt(PDO $pdo, int $uid, string $session, 
 }
 
 /**
+ * #374 (0.9.28): the open plan claim of this request, or null. Only the plan step of the same account and chat
+ * gets it (coreui_task_journal_claim sets it for the 'plan' tool alone), so no other write goes under it.
+ */
+function coreui_task_journal_plan_fence(int $uid, string $session): ?array {
+  $fence=$GLOBALS['COREUI_TASK_PLAN_FENCE'] ?? null;
+  if (!is_array($fence) || ($fence['uid'] ?? null)!==$uid || ($fence['session'] ?? null)!==$session
+      || !is_string($fence['run'] ?? null) || !is_int($fence['step'] ?? null) || $fence['step']<=0
+      || !is_string($fence['sha256'] ?? null) || preg_match('/^[a-f0-9]{64}$/D',$fence['sha256'])!==1) return null;
+  return $fence;
+}
+
+/**
+ * #374 (0.9.28): inside the plan store's insert transaction, before the version is written. Locks the open plan
+ * claim and returns the marker of the versions it already saved (null for the first one). A claim that is no
+ * longer open (settled after a lost worker, finished) refuses the write; a settlement that holds the lock first
+ * makes this wait, and one that comes later waits for it.
+ */
+function coreui_task_journal_plan_lock(PDO $pdo, array $fence): ?array {
+  if (!$pdo->inTransaction() || !coreui_task_journal_valid_ref((int)($fence['uid'] ?? 0),
+      (string)($fence['session'] ?? ''),(string)($fence['run'] ?? ''))) throw new RuntimeException('task_step_closed');
+  $q=$pdo->prepare('SELECT proof_kind,proof_json FROM stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? '
+    . "AND step_no=? AND tool_name=? AND input_sha256=? AND state='claimed' AND proof_kind IN ('plan_fence','plan_commit') FOR UPDATE");
+  $q->execute([(string)$fence['run'],(int)$fence['uid'],(string)$fence['session'],(int)$fence['step'],
+    COREUI_TASK_JOURNAL_PLAN_TOOL,(string)$fence['sha256']]);
+  $row=$q->fetch(PDO::FETCH_ASSOC);
+  if (!is_array($row)) throw new RuntimeException('task_step_closed');
+  if ($row['proof_kind']==='plan_fence') return null;
+  $marker=coreui_task_journal_plan_marker($row['proof_json']);
+  if ($marker===null) throw new RuntimeException('task_step_closed');
+  return $marker;
+}
+
+/**
+ * #374 (0.9.28): the plan store's own receipt, written in the same transaction as the new version: the step's
+ * first and last version, how many it saved, and the last one's id, SHA-256, size and completeness. The claim
+ * stays 'claimed' (the worker's receipt follows with coreui_task_journal_finish).
+ */
+function coreui_task_journal_plan_commit(PDO $pdo, array $fence, ?array $prior, array $saved, bool $complete): void {
+  $version=(int)($saved['version'] ?? 0);
+  $marker=['plan_first_version'=>$prior!==null ? $prior['plan_first_version'] : $version,'plan_version'=>$version,
+    'plan_saves'=>$prior!==null ? $prior['plan_saves']+1 : 1,'plan_id'=>(string)($saved['id'] ?? ''),
+    'plan_sha256'=>(string)($saved['sha256'] ?? ''),'plan_bytes'=>(int)($saved['byte_size'] ?? 0),'plan_complete'=>$complete];
+  $json=json_encode(['plan'=>$marker],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+  if (coreui_task_journal_plan_marker($json)===null) throw new RuntimeException('task_step_closed');
+  $q=$pdo->prepare("UPDATE stu_console_task_actions SET proof_kind='plan_commit',proof_json=?,updated_at=NOW(3) "
+    . "WHERE run_id=? AND user_id=? AND session_id=? AND step_no=? AND input_sha256=? AND state='claimed' "
+    . "AND proof_kind IN ('plan_fence','plan_commit')");
+  $q->execute([$json,(string)$fence['run'],(int)$fence['uid'],(string)$fence['session'],(int)$fence['step'],
+    (string)$fence['sha256']]);
+  if ($q->rowCount()!==1) throw new RuntimeException('task_step_closed');
+}
+
+/** #374 (0.9.28): the plan store's receipt on a plan claim, or null when it is not a valid one. */
+function coreui_task_journal_plan_marker(?string $proofJson): ?array {
+  $meta=json_decode((string)$proofJson,true);
+  $plan=is_array($meta) ? ($meta['plan'] ?? null) : null;
+  if (!is_array($plan)) return null;
+  foreach (['plan_first_version','plan_version','plan_saves','plan_bytes'] as $key)
+    if (!is_int($plan[$key] ?? null) || $plan[$key]<=0) return null;
+  if ($plan['plan_first_version']>$plan['plan_version'] || $plan['plan_bytes']>262144
+      || !is_string($plan['plan_id'] ?? null) || preg_match('/^[a-f0-9]{32}$/D',$plan['plan_id'])!==1
+      || !is_string($plan['plan_sha256'] ?? null) || preg_match('/^[a-f0-9]{64}$/D',$plan['plan_sha256'])!==1
+      || !is_bool($plan['plan_complete'] ?? null)) return null;
+  return ['plan_first_version'=>$plan['plan_first_version'],'plan_version'=>$plan['plan_version'],
+    'plan_saves'=>$plan['plan_saves'],'plan_id'=>$plan['plan_id'],'plan_sha256'=>$plan['plan_sha256'],
+    'plan_bytes'=>$plan['plan_bytes'],'plan_complete'=>$plan['plan_complete']];
+}
+
+/**
+ * #374 (0.9.28): for the worker's own receipt, the versions this plan step saved, from the plan store's marker
+ * (not from the worker's memory). Null for a plan step that saved nothing.
+ */
+function coreui_task_journal_plan_receipt(PDO $pdo, int $uid, string $session, string $run, int $step): ?array {
+  if (!coreui_task_journal_valid_ref($uid,$session,$run) || $step<=0) return null;
+  try {
+    $q=$pdo->prepare('SELECT proof_json FROM stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? '
+      . "AND step_no=? AND tool_name=? AND state='claimed' AND proof_kind='plan_commit' LIMIT 1");
+    $q->execute([$run,$uid,$session,$step,COREUI_TASK_JOURNAL_PLAN_TOOL]);
+    $json=$q->fetchColumn();
+    return is_string($json) ? coreui_task_journal_plan_marker($json) : null;
+  } catch (Throwable $e) {
+    error_log('[CoreAI] task plan receipt: '.get_class($e));
+    return null;
+  }
+}
+
+/**
+ * #374 (0.9.28): the next free step number of a run, for a native step outside the work loop (a plan or a build
+ * of the stream's first reply). 0 when the receipts cannot be read.
+ */
+function coreui_task_journal_next_step(PDO $pdo, int $uid, string $session, string $run): int {
+  if (!coreui_task_journal_valid_ref($uid,$session,$run)) return 0;
+  try {
+    $q=$pdo->prepare('SELECT COALESCE(MAX(step_no),0)+1 FROM stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=?');
+    $q->execute([$run,$uid,$session]);
+    return max(0,(int)$q->fetchColumn());
+  } catch (Throwable $e) {
+    error_log('[CoreAI] task next step: '.get_class($e));
+    return 0;
+  }
+}
+
+/**
+ * #374 (0.9.28): the verified builds of a run, in step order, from their receipts: job, file count and one SHA-256
+ * over the delivered files. With $inputSha only the builds of exactly that build request. Empty when there are
+ * none or the receipts cannot be read. The caller checks the job's files are still kept and unchanged.
+ */
+function coreui_task_journal_builds(PDO $pdo, int $uid, string $session, string $run, ?string $inputSha = null): array {
+  if (!coreui_task_journal_valid_ref($uid,$session,$run)
+      || ($inputSha!==null && preg_match('/^[a-f0-9]{64}$/D',$inputSha)!==1)) return [];
+  try {
+    $s=$pdo->prepare('SELECT step_no,proof_json FROM stu_console_task_actions '
+      . "WHERE run_id=? AND user_id=? AND session_id=? AND tool_name=? AND state='verified' AND proof_kind='artifact' "
+      . ($inputSha!==null ? 'AND input_sha256=? ' : '') . 'ORDER BY step_no');
+    $s->execute($inputSha!==null ? [$run,$uid,$session,COREUI_TASK_JOURNAL_BUILD_TOOL,$inputSha]
+      : [$run,$uid,$session,COREUI_TASK_JOURNAL_BUILD_TOOL]);
+    $builds=[];
+    while (is_array($row=$s->fetch(PDO::FETCH_ASSOC))) {
+      $proof=json_decode((string)$row['proof_json'],true);
+      if (!is_array($proof) || ($proof['artifact_kind']??null)!=='project_build' || !is_int($proof['job_id']??null)
+          || $proof['job_id']<=0 || !is_int($proof['file_count']??null) || $proof['file_count']<=0
+          || !is_string($proof['artifact_sha256']??null) || preg_match('/^[a-f0-9]{64}$/D',$proof['artifact_sha256'])!==1) continue;
+      $builds[]=['step'=>(int)$row['step_no'],'job_id'=>$proof['job_id'],'file_count'=>$proof['file_count'],
+        'artifact_sha256'=>$proof['artifact_sha256']];
+    }
+    return $builds;
+  } catch (Throwable $e) {
+    error_log('[CoreAI] task builds: '.get_class($e));
+    return [];
+  }
+}
+
+/**
  * #374 (0.9.22): settles the open file steps of an interrupted run from the project store's own receipt.
  * A claim with the store's marker committed its file: it becomes a verified receipt of that revision and a
  * new checkpoint. A fenced claim without it committed nothing (the write and the marker are one
@@ -461,20 +643,23 @@ function coreui_task_journal_store_receipt(PDO $pdo, int $uid, string $session, 
  * that changed nothing, and that write can never commit later. The checkpoint version only moves with
  * newly verified work, so one checkpoint is still taken over once (no endless paid retries). Unfenced
  * claims (processes, versions, writes from before 0.9.22) stay open and keep blocking any resume.
+ * #374 (0.9.28): the plan store's plan steps the same way: a plan claim with the store's marker keeps the versions
+ * it committed (confirmed when the last one is complete, else an error receipt of the kept draft, counted in
+ * 'drafts'); one without it saved nothing. A build claim is never settled here.
  * Returns the counts, or null when nothing could be settled.
  */
 function coreui_task_journal_reconcile_store(PDO $pdo, int $uid, string $session, string $run): ?array {
   if (!coreui_task_journal_valid_ref($uid,$session,$run) || $pdo->inTransaction()) return null;
-  $none=['verified'=>0,'not_saved'=>0];
+  $none=['verified'=>0,'not_saved'=>0,'drafts'=>0];
   try {
     $probe=$pdo->prepare('SELECT 1 FROM stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? '
-      . "AND state='claimed' AND proof_kind IN ('store_fence','store_commit') LIMIT 1");
+      . "AND state='claimed' AND proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit') LIMIT 1");
     $probe->execute([$run,$uid,$session]);
     if ($probe->fetchColumn()===false) return $none;
     $pdo->beginTransaction();
     $q=$pdo->prepare('SELECT step_no,tool_name,proof_kind,proof_json FROM stu_console_task_actions '
       . "WHERE run_id=? AND user_id=? AND session_id=? AND state='claimed' "
-      . "AND proof_kind IN ('store_fence','store_commit') ORDER BY step_no FOR UPDATE");
+      . "AND proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit') ORDER BY step_no FOR UPDATE");
     $q->execute([$run,$uid,$session]);
     $open=$q->fetchAll(PDO::FETCH_ASSOC) ?: [];
     $q=$pdo->prepare('SELECT status FROM stu_console_task_journal WHERE run_id=? AND user_id=? AND session_id=? FOR UPDATE');
@@ -488,36 +673,51 @@ function coreui_task_journal_reconcile_store(PDO $pdo, int $uid, string $session
     }
     $settle=$pdo->prepare('UPDATE stu_console_task_actions SET state=?,proof_kind=?,proof_sha256=?,proof_json=?,'
       . "updated_at=NOW(3) WHERE run_id=? AND user_id=? AND session_id=? AND step_no=? AND state='claimed'");
-    $verified=0; $notSaved=0; $lastStep=0; $lastVerified=0; $summary=null;
+    $counts=$none; $lastStep=0; $lastVerified=0; $summary=null;
     foreach ($open as $row) {
       $step=(int)$row['step_no'];
-      $marker=$row['proof_kind']==='store_commit' ? coreui_task_journal_store_marker($row['proof_json']) : null;
-      if ($row['proof_kind']==='store_commit' && $marker===null) throw new RuntimeException('task_store_marker_invalid');
-      $proof=$marker!==null
-        ? ['kind'=>'file','reconciled'=>'store_commit']+$marker+['verified'=>true]
-        : ['kind'=>'file','reconciled'=>'store_not_committed','verified'=>false];
+      $kind=(string)$row['proof_kind'];
+      if ($kind==='plan_fence' || $kind==='plan_commit') {
+        $plan=$kind==='plan_commit' ? coreui_task_journal_plan_marker($row['proof_json']) : null;
+        if ($kind==='plan_commit' && $plan===null) throw new RuntimeException('task_plan_marker_invalid');
+        $ok=$plan!==null && $plan['plan_complete'];
+        $proof=$plan!==null
+          ? ['kind'=>'artifact','artifact_kind'=>'plan','reconciled'=>'plan_commit']+$plan+['verified'=>$ok]
+          : ['kind'=>'artifact','artifact_kind'=>'plan','reconciled'=>'plan_not_saved','plan_complete'=>false,'verified'=>false];
+        $proofKind='artifact';
+        $counter=$ok ? 'verified' : ($plan!==null ? 'drafts' : 'not_saved');
+      } else {
+        $marker=$kind==='store_commit' ? coreui_task_journal_store_marker($row['proof_json']) : null;
+        if ($kind==='store_commit' && $marker===null) throw new RuntimeException('task_store_marker_invalid');
+        $ok=$marker!==null;
+        $proof=$marker!==null
+          ? ['kind'=>'file','reconciled'=>'store_commit']+$marker+['verified'=>true]
+          : ['kind'=>'file','reconciled'=>'store_not_committed','verified'=>false];
+        $proofKind='file';
+        $counter=$ok ? 'verified' : 'not_saved';
+      }
       $json=json_encode($proof,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
-      $settle->execute([$marker!==null ? 'verified' : 'error','file',hash('sha256',$json),$json,$run,$uid,$session,$step]);
+      $settle->execute([$ok ? 'verified' : 'error',$proofKind,hash('sha256',$json),$json,$run,$uid,$session,$step]);
       if ($settle->rowCount()!==1) throw new RuntimeException('task_step_already_finalized');
+      $counts[$counter]++;
       $lastStep=max($lastStep,$step);
-      if ($marker!==null) {
-        $verified++;
+      if ($ok) {
         $lastVerified=max($lastVerified,$step);
         $summary=['step'=>$step,'tool'=>(string)$row['tool_name'],'proof'=>$proof];
-      } else $notSaved++;
+      }
     }
     $journal=$pdo->prepare('UPDATE stu_console_task_journal SET last_step=GREATEST(last_step,?),'
       . 'last_verified_step=GREATEST(last_verified_step,?),'
       . 'checkpoint_version=checkpoint_version+?,'
       . 'evidence_json=COALESCE(?,evidence_json),updated_at=NOW(3) '
       . "WHERE run_id=? AND user_id=? AND session_id=? AND status='interrupted'");
-    $journal->execute([$lastStep,$lastVerified,$verified>0 ? 1 : 0,
+    $journal->execute([$lastStep,$lastVerified,$counts['verified']>0 ? 1 : 0,
       $summary!==null ? json_encode($summary,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR) : null,
       $run,$uid,$session]);
     // The journal row is locked above and was 'interrupted', so this update applies (its row count is not
     // used: MariaDB counts changed rows, and a settlement that only records a step leaves the version).
     $pdo->commit();
-    return ['verified'=>$verified,'not_saved'=>$notSaved];
+    return $counts;
   } catch (Throwable $e) {
     if ($pdo->inTransaction()) $pdo->rollBack();
     error_log('[CoreAI] task store settlement: '.get_class($e));
@@ -625,10 +825,12 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
     string $run): string {
   if (!coreui_task_journal_valid_ref($uid,$session,$run)) return '';
   // #374 (0.9.22): with the file steps a lost worker left unsaved (coreui_task_journal_reconcile_store).
+  // #374 (0.9.28): and the plan steps that ended as a draft or saved nothing.
   $q=$pdo->prepare("SELECT step_no,tool_name,state,proof_kind,proof_json FROM "
     . "stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? "
     . "AND (state='verified' OR (state='error' AND proof_kind='file' "
-    . "AND proof_json LIKE '%\"reconciled\":\"store_not_committed\"%')) ORDER BY step_no DESC LIMIT 64");
+    . "AND proof_json LIKE '%\"reconciled\":\"store_not_committed\"%') "
+    . "OR (state='error' AND tool_name='plan' AND proof_kind='artifact')) ORDER BY step_no DESC LIMIT 64");
   $q->execute([$run,$uid,$session]);
   $receipts=array_reverse($q->fetchAll(PDO::FETCH_ASSOC) ?: []);
   $lines=[];
@@ -641,12 +843,22 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
       if (($meta['reconciled']??'')==='store_not_committed')
         $lines[]='Schritt '.(int)$receipt['step_no'].': '.$type.' nicht gespeichert (Abbruch vor dem Speichern, '
           . 'Datei unveraendert; bei Bedarf als neuen Schritt ausfuehren)';
+      elseif ($type===COREUI_TASK_JOURNAL_PLAN_TOOL && is_int($meta['plan_version']??null) && $meta['plan_version']>0)
+        $lines[]='Schritt '.(int)$receipt['step_no'].': plan nur als Entwurf gesichert (Planversion v'
+          . $meta['plan_version'].', nicht vollstaendig; den Entwurf fortsetzen statt neu schreiben)';
+      elseif ($type===COREUI_TASK_JOURNAL_PLAN_TOOL)
+        $lines[]='Schritt '.(int)$receipt['step_no'].': plan nicht gespeichert';
       continue;
     }
     $line='Schritt '.(int)$receipt['step_no'].': '.$type.' bestaetigt';
     if (isset($meta['file_revision']))$line.=', Dateirevision '.(int)$meta['file_revision'];
     if (isset($meta['file_sha256']) && preg_match('/^[a-f0-9]{64}$/D',$meta['file_sha256']))
       $line.=', Datei-SHA256 '.$meta['file_sha256'];
+    // #374 (0.9.28): the saved plan version, and a build's files that are kept for the answer.
+    if ($type===COREUI_TASK_JOURNAL_PLAN_TOOL && is_int($meta['plan_version']??null) && $meta['plan_version']>0)
+      $line.=', Planversion v'.$meta['plan_version'].(($meta['plan_complete']??null)===true ? ' (vollstaendig)' : '');
+    if ($type===COREUI_TASK_JOURNAL_BUILD_TOOL && is_int($meta['file_count']??null) && $meta['file_count']>0)
+      $line.=', '.$meta['file_count'].' Projektdateien zum Download vorgemerkt (nicht erneut bauen)';
     $lines[]=$line;
   }
   try {

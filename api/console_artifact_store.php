@@ -152,6 +152,17 @@ function coreui_console_artifact_pending(int $uid, string $sessionId, int $trigg
     && ($pending['trigger_id'] ?? null) === $triggerId && !empty($pending['files']) ? $pending : null;
 }
 
+/**
+ * #374 (0.9.28): the kept files of the run's verified build for this turn (api/console_native_tools.php,
+ * coreui_native_build_files), outside the pending set of the request's own builds: a new build that fails
+ * never reads them as its own result. The answer takes them only without files of its own.
+ */
+function coreui_console_artifact_resumed(int $uid, string $sessionId, int $triggerId): ?array {
+  $kept = $GLOBALS['COREUI_RESUMED_ARTIFACTS'] ?? null;
+  return is_array($kept) && ($kept['uid'] ?? null) === $uid && ($kept['session_id'] ?? null) === $sessionId
+    && ($kept['trigger_id'] ?? null) === $triggerId && !empty($kept['files']) ? $kept : null;
+}
+
 /** The message and every output share the caller's transaction. */
 function coreui_console_artifact_attach(PDO $pdo, int $uid, string $sessionId, int $triggerId, int $messageId, array $pending): void {
   if (!$pdo->inTransaction()) throw new LogicException('artifact_transaction_required');

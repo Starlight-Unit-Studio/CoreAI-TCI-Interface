@@ -339,6 +339,10 @@ const COREUI_AGENT_RUN_ANSWER_RECEIPTS = [
   'output_limit_reached' => ['interrupted', 'output_limit_reached'],
   'reasoning_only' => ['interrupted', 'reasoning_only'],
   'empty_output' => ['interrupted', 'empty_output'],
+  // #374 (0.9.28): a native plan that stayed a draft, and a build without every requested file
+  // (api/console_native_tools.php), end the run as open work with their own reason.
+  'plan_incomplete' => ['interrupted', 'plan_incomplete'],
+  'build_incomplete' => ['interrupted', 'build_incomplete'],
 ];
 
 /**

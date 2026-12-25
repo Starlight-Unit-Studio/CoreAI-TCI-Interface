@@ -449,6 +449,8 @@ try {
           foreach (coreui_image_owned($pdo,(int)$uid,
               coreui_task_journal_images($pdo,(int)$uid,$sessionId,$agentRunId)) as $keptImage)
             coreui_image_pending_add($keptImage);
+          // #374 (0.9.28): and the files of its last verified build (api/console_native_tools.php), never built again.
+          coreui_native_build_restore($pdo,(int)$uid,$sessionId,$agentRunId,$afterId);
           $promptMessage .= "\n\n" . $receiptContext . coreui_task_protocol_prompt();
         }
       }
@@ -1123,7 +1125,8 @@ try {
 
   // Safety-Strip etwaiger Marker (wie im normalen Pfad); Erwaehnungen in Code bleiben.
   if ($reply !== '') $reply = trim(ember_strip_stray_tool_markers($reply));
-  if ($reply === '' && coreui_console_artifact_pending((int)$uid, $sessionId, $afterId)) {
+  if ($reply === '' && (coreui_console_artifact_pending((int)$uid, $sessionId, $afterId)
+      || coreui_console_artifact_resumed((int)$uid, $sessionId, $afterId))) {
     $reply = 'Die erzeugten Dateien stehen unten zum Herunterladen bereit.';
   }
   $replyFinal = $reply;

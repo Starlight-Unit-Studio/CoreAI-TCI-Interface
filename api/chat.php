@@ -3678,8 +3678,11 @@ function ember_insert(
   $text = ($targetChannel === 'console')
     ? chat_clean_console_message($text)
     : chat_clean_message($text);
+  // #374 (0.9.28): without files of this request, the answer takes the kept files of the run's verified build
+  // (a resumed run restored them, or a build request found it already built; api/console_native_tools.php).
   $pendingArtifacts = $targetChannel === 'console'
-    ? coreui_console_artifact_pending($uid, (string)$sessionId, (int)$replyToId) : null;
+    ? (coreui_console_artifact_pending($uid, (string)$sessionId, (int)$replyToId)
+      ?? coreui_console_artifact_resumed($uid, (string)$sessionId, (int)$replyToId)) : null;
   if ($text === '' && $pendingArtifacts !== null) $text = 'Die erzeugten Dateien stehen unten zum Herunterladen bereit.';
   if ($text === '') return 0;
   // Im privaten CoreUI-Chat wird eine echte Modellantwort niemals nachtraeglich
@@ -3794,7 +3797,7 @@ function ember_insert(
   }
     if ($ownTransaction) $pdo->commit();
     elseif ($savepoint) $pdo->exec('RELEASE SAVEPOINT coreui_artifact_message');
-    if ($pendingArtifacts !== null) unset($GLOBALS['COREUI_PENDING_ARTIFACTS']);
+    if ($pendingArtifacts !== null) unset($GLOBALS['COREUI_PENDING_ARTIFACTS'], $GLOBALS['COREUI_RESUMED_ARTIFACTS']);
   } catch (Throwable $e) {
     if ($ownTransaction && $pdo->inTransaction()) $pdo->rollBack();
     elseif ($savepoint && $pdo->inTransaction()) {
