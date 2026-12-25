@@ -27,9 +27,15 @@ function coreui_plan_latest(PDO $pdo, int $uid, string $sessionId): ?array {
   return is_array($row) ? $row : null;
 }
 
+/**
+ * #374 (0.9.28): in a journaled plan step (api/console_native_tools.php) the version is fenced like a project file
+ * write: the open plan claim is locked first, and the version and the claim's marker (the plan store's own receipt,
+ * coreui_task_journal_plan_commit) are one transaction. A claim that is no longer open refuses the write with
+ * task_step_closed. $fence is the open plan claim; without one, the request's own (coreui_task_journal_plan_fence).
+ */
 function coreui_plan_save(
   PDO $pdo, int $uid, string $sessionId, int $turnId,
-  string $markdown, bool $append = false
+  string $markdown, bool $append = false, ?array $fence = null
 ): array {
   if ($uid <= 0 || $turnId <= 0 || !preg_match('~^[A-Za-z0-9_-]{8,40}$~D', $sessionId)
       || !coreui_plan_schema_ready($pdo)) throw new RuntimeException('plan_schema_missing');
@@ -42,7 +48,29 @@ function coreui_plan_save(
     AND channel='console' AND deleted_at IS NULL LIMIT 1");
   $check->execute([$turnId,$uid,$sessionId]);
   if (!$check->fetchColumn()) throw new RuntimeException('plan_turn_unowned');
+  $fence ??= function_exists('coreui_task_journal_plan_fence') ? coreui_task_journal_plan_fence($uid,$sessionId) : null;
+  if ($fence === null) return coreui_plan_insert($pdo,$uid,$sessionId,$turnId,$markdown,$append);
+  if (!function_exists('coreui_task_journal_plan_lock') || ($fence['uid'] ?? null) !== $uid
+      || ($fence['session'] ?? null) !== $sessionId) throw new RuntimeException('task_step_closed');
+  $outer = $pdo->inTransaction();
+  if ($outer) $pdo->exec('SAVEPOINT coreui_plan_save');
+  else $pdo->beginTransaction();
+  try {
+    $prior = coreui_task_journal_plan_lock($pdo,$fence);
+    $saved = coreui_plan_insert($pdo,$uid,$sessionId,$turnId,$markdown,$append);
+    coreui_task_journal_plan_commit($pdo,$fence,$prior,$saved,!coreui_plan_is_draft_markdown($saved['markdown']));
+    if ($outer) $pdo->exec('RELEASE SAVEPOINT coreui_plan_save');
+    else $pdo->commit();
+    return $saved;
+  } catch (Throwable $e) {
+    if ($outer) $pdo->exec('ROLLBACK TO SAVEPOINT coreui_plan_save');
+    elseif ($pdo->inTransaction()) $pdo->rollBack();
+    throw $e;
+  }
+}
 
+/** The new immutable version itself (coreui_plan_save checks the request and its fence first). */
+function coreui_plan_insert(PDO $pdo, int $uid, string $sessionId, int $turnId, string $markdown, bool $append): array {
   $previous = coreui_plan_latest($pdo,$uid,$sessionId);
   if ($append && !$previous) throw new RuntimeException('plan_not_found');
   if ($append) {

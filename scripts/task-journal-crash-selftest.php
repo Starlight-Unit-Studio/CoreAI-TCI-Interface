@@ -21,11 +21,16 @@ declare(strict_types=1);
 // the Core's connection ends with the worker, the next call gets the model at once and ends the killed call's queue
 // ticket, a killed waiter holds up no call behind it, no account deletion waits for a dead call, and a cancel ends the
 // call within seconds. A Core call is no side effect: the run resumes from its confirmed step.
+// 0.9.28: also workers killed in a plan step (the plan store's own fenced versions) after its drafts, after its
+// complete version and inside a version's transaction, a version still in flight while the lost run is settled, a
+// late version of a settled step, and a lost build claim, which blocks every resume.
 if (PHP_SAPI !== 'cli') exit(1);
 $root = dirname(__DIR__);
 require_once $root . '/api/console_agent_runs.php';
 // 0.9.22: the real file tools and project store, for the workers that die inside a file write.
 require_once $root . '/api/project_file_tools.php';
+// 0.9.28: the real plan store, for the workers that die inside a plan step.
+require_once $root . '/api/console_plan_store.php';
 
 function crash_pdo(string $dsn, string $user, string $pass): PDO {
   // The options of stu_pdo() (api/db.php), so the test speaks to MariaDB like CoreAI does.
@@ -178,6 +183,30 @@ if (($argv[1] ?? '') === '--crash-worker') {
       if ($last && in_array($hang, ['store_open', 'store_done'], true)) break; // dies before the step's receipt
       $actual = coreui_task_journal_store_receipt($pdo, $uid, $session, $run, (int)$step['n']) ?? [];
     }
+    if (!empty($step['plan'])) {
+      // 0.9.28: the plan store (api/console_plan_store.php) writes each version under the claim's fence.
+      $versions = array_values((array)$step['plan']);
+      foreach ($versions as $j => $markdown) {
+        if ($last && $j === array_key_last($versions) && in_array($hang, ['plan_open', 'plan_hold'], true)) {
+          $pdo->beginTransaction(); // the last version is written, not committed
+        }
+        coreui_plan_save($pdo, $uid, $session, (int)$spec['turn'], (string)$markdown);
+      }
+      if ($last && $hang === 'plan_hold') {
+        echo "READY {$connection}\n";
+        fflush(STDOUT);
+        if (trim((string)fgets(STDIN)) !== 'COMMIT') exit(3);
+        $pdo->commit();
+        echo "COMMITTED\n";
+        fflush(STDOUT);
+        fgets(STDIN);
+        exit(4);
+      }
+      if ($last && in_array($hang, ['plan_open', 'plan_saved'], true)) break; // dies before the step's receipt
+      $receipt = coreui_task_journal_plan_receipt($pdo, $uid, $session, $run, (int)$step['n']);
+      if ($receipt === null) { echo 'STEP_FAILED plan ' . (int)$step['n'] . "\n"; exit(2); }
+      $actual = ['artifact_kind' => 'plan', 'plan_stop' => 'completed'] + $receipt;
+    }
     $done = coreui_task_journal_finish($pdo, $uid, $session, $run, (int)$step['n'], $tool,
       (string)$step['state'], (string)$step['result'], $actual);
     if (!$done) { echo 'STEP_FAILED finish ' . (int)$step['n'] . "\n"; exit(2); }
@@ -284,8 +313,8 @@ $store = $read('api/project_files_store.php');
 $tools = $read('api/project_file_tools.php');
 $chat = $read('api/chat.php');
 crash_test(str_contains($journalSource, "const COREUI_TASK_JOURNAL_STORE_TOOLS = ['pfile_write','pfile_edit'];")
-  && str_contains($journalSource, "\"SELECT j.run_id,j.user_id,j.session_id,?,?,?,'claimed',\" . (\$fenced ? \"'store_fence'\" : 'NULL')"),
-  'a file step is claimed as fenced');
+  && str_contains($journalSource, "\"SELECT j.run_id,j.user_id,j.session_id,?,?,?,'claimed',\" . (\$fenced ? \"'store_fence'\" : (\$planFenced ? \"'plan_fence'\" : 'NULL'))"),
+  'a file step is claimed as fenced (0.9.28: a plan step too)');
 $lock = strpos($store, 'if ($fence !== null) coreui_task_journal_store_lock($pdo, $fence);');
 $row = strpos($store, '$row = coreui_pfiles_row($pdo, $uid, $project[\'id\'], $path, true);', (int)$lock);
 $unchanged = strpos($store, 'if ($fence !== null) coreui_task_journal_store_commit($pdo, $fence, $row, false);');
@@ -513,7 +542,7 @@ $test = ['tool' => 'prun', 'input' => 'npm test'];
   crash_test($runRow($a)['status'] === 'interrupted' && $runRow($a)['error_code'] === 'worker_lost', 'the run is interrupted (worker_lost)');
   $task = $taskRow($a);
   crash_test($task['status'] === 'interrupted' && $task['last_error_code'] === 'worker_lost', 'the journal follows the run');
-  crash_test($journal($a, 'reconcile_store') === ['verified' => 0, 'not_saved' => 0] && ($actions($a)[2]['state'] ?? '') === 'claimed',
+  crash_test($journal($a, 'reconcile_store') === ['verified' => 0, 'not_saved' => 0, 'drafts' => 0] && ($actions($a)[2]['state'] ?? '') === 'claimed',
     'the store settlement leaves a process step open');
   $safe = $journal($a, 'resume_check');
   crash_test($safe === ['safe' => false, 'reason' => 'unconfirmed_side_effect', 'step' => 2, 'tool' => 'prun'],
@@ -689,7 +718,7 @@ $storeStep = static fn(array $tool, int $n): array => $tool + ['n' => $n, 'store
     'the receipt of step 1 names the revision the store committed for it');
   crash_test($fileRow($g, $gp, 'about.html') === null && $revisions($gp, 'about.html') === 0,
     'the killed write left no file and no revision');
-  crash_test(coreui_task_journal_reconcile_store($pdo, $g['uid'], $g['session'], $g['run']) === ['verified' => 0, 'not_saved' => 0]
+  crash_test(coreui_task_journal_reconcile_store($pdo, $g['uid'], $g['session'], $g['run']) === ['verified' => 0, 'not_saved' => 0, 'drafts' => 0]
     && ($actions($g)[2]['state'] ?? '') === 'claimed', 'a run that still looks alive is not settled');
   $age($g, 600);
   coreui_agent_run_reap_stale($pdo, $g['uid'], $g['session']);
@@ -717,7 +746,7 @@ $storeStep = static fn(array $tool, int $n): array => $tool + ['n' => $n, 'store
   }
   crash_test($refused === 'task_step_closed' && $fileRow($g, $gp, 'about.html') === null && $revisions($gp, 'about.html') === 0,
     'a late write of the settled step is refused and changes nothing');
-  crash_test(coreui_task_journal_reconcile_store($pdo, $g['uid'], $g['session'], $g['run']) === ['verified' => 0, 'not_saved' => 0],
+  crash_test(coreui_task_journal_reconcile_store($pdo, $g['uid'], $g['session'], $g['run']) === ['verified' => 0, 'not_saved' => 0, 'drafts' => 0],
     'settling twice changes nothing');
   crash_test(($journal($g, 'resume_claim')['ok'] ?? false) === true, 'the run is taken over from checkpoint 1');
   $redo = $journal($g, 'claim', [3, $about]);
@@ -749,7 +778,7 @@ $storeStep = static fn(array $tool, int $n): array => $tool + ['n' => $n, 'store
     && (int)($fileRow($h, $hp, 'about.html')['revision'] ?? 0) === 1, 'crash after the write: the file is saved, the step still open');
   $age($h, 600);
   coreui_agent_run_reap_stale($pdo, $h['uid'], $h['session']);
-  crash_test(coreui_task_journal_reconcile_store($pdo, $h['uid'], $h['session'], $h['run']) === ['verified' => 1, 'not_saved' => 0],
+  crash_test(coreui_task_journal_reconcile_store($pdo, $h['uid'], $h['session'], $h['run']) === ['verified' => 1, 'not_saved' => 0, 'drafts' => 0],
     'the store receipt settles step 2 as saved');
   $proof = json_decode((string)($actions($h)[2]['proof_json'] ?? ''), true);
   crash_test(($actions($h)[2]['state'] ?? '') === 'verified' && ($proof['reconciled'] ?? '') === 'store_commit'
@@ -786,11 +815,141 @@ $storeStep = static fn(array $tool, int $n): array => $tool + ['n' => $n, 'store
   fwrite($workers[$w]['pipes'][0], "COMMIT\n");
   fflush($workers[$w]['pipes'][0]);
   crash_test($line($w) === 'COMMITTED', 'the slow worker commits its write');
-  crash_test(json_decode($line($r), true) === ['verified' => 1, 'not_saved' => 0], 'the settlement records the committed write');
+  crash_test(json_decode($line($r), true) === ['verified' => 1, 'not_saved' => 0, 'drafts' => 0], 'the settlement records the committed write');
   $proof = json_decode((string)($actions($k)[2]['proof_json'] ?? ''), true);
   crash_test(($proof['reconciled'] ?? '') === 'store_commit' && ($proof['file_sha256'] ?? '') === $aboutSha && $revisions($kp, 'about.html') === 1,
     'step 2 is confirmed with the revision it committed');
   $kill($w, $connection);
+}
+
+// --- 0.9.28: the plan store's own versions and the project build -----------------------------------------------
+$planTool = ['tool' => 'plan', 'input' => "PLAN_SAVE\n# Homepage"];
+$draftOne = COREUI_PLAN_DRAFT_MARKER . "\n\n# Homepage\n\n## Dateien\n- index.html\n- style.css";
+$draftTwo = $draftOne . "\n- main.js\n\n## Seiten\nStart und Galerie";
+$completePlan = "# Homepage\n\n## Dateien\n- index.html\n- style.css\n- main.js\n\n## Seiten\nStart und Galerie\n\n## Abschluss\nFertig.";
+$planStep = static fn(array $versions): array => $planTool + ['n' => 2, 'plan' => $versions, 'state' => 'success', 'result' => 'plan complete'];
+$planVersions = static function (array $ctx) use ($pdo): array {
+  $q = $pdo->prepare('SELECT id, version, markdown FROM stu_console_project_plans WHERE user_id=? AND session_id=? ORDER BY version');
+  $q->execute([$ctx['uid'], $ctx['session']]);
+  return $q->fetchAll() ?: [];
+};
+$planProof = static fn(array $ctx, int $step): array => (array)json_decode((string)($actions($ctx)[$step]['proof_json'] ?? ''), true);
+$lateVersion = static function (array $ctx) use ($pdo, $planTool, $planVersions): bool {
+  $before = count($planVersions($ctx));
+  $fence = ['uid' => $ctx['uid'], 'session' => $ctx['session'], 'run' => $ctx['run'], 'step' => 2,
+    'sha256' => coreui_task_journal_tool_sha($planTool)];
+  try {
+    coreui_plan_save($pdo, $ctx['uid'], $ctx['session'], $ctx['turn'], '# Zu spaet', false, $fence);
+  } catch (RuntimeException $e) {
+    return $e->getMessage() === 'task_step_closed' && count($planVersions($ctx)) === $before;
+  }
+  return false;
+};
+
+{
+  // 10. The worker dies after its plan step saved two drafts, before its receipt: the store's marker keeps them as
+  //     an error receipt of the last draft, the run resumes from its confirmed step and learns the draft is there.
+  $p = $setup();
+  $w = $spawn($p, ['turn' => $p['turn'], 'steps' => [$pageStep, $planStep([$draftOne, $draftTwo])], 'hang' => 'plan_saved']);
+  $kill($w, $ready($w));
+  $kept = $planVersions($p);
+  crash_test(($actions($p)[2]['state'] ?? '') === 'claimed' && count($kept) === 2 && coreui_plan_is_draft_markdown((string)$kept[1]['markdown']),
+    'crash after two drafts: both versions are saved, the plan step still open');
+  $age($p, 600);
+  coreui_agent_run_reap_stale($pdo, $p['uid'], $p['session']);
+  crash_test(coreui_task_journal_reconcile_store($pdo, $p['uid'], $p['session'], $p['run']) === ['verified' => 0, 'not_saved' => 0, 'drafts' => 1],
+    'the plan store\'s marker settles the step as a kept draft');
+  $proof = $planProof($p, 2);
+  crash_test(($actions($p)[2]['state'] ?? '') === 'error' && ($proof['reconciled'] ?? '') === 'plan_commit' && ($proof['plan_complete'] ?? null) === false
+    && ($proof['plan_version'] ?? 0) === (int)$kept[1]['version'] && ($proof['plan_first_version'] ?? 0) === (int)$kept[0]['version']
+    && ($proof['plan_saves'] ?? 0) === 2 && ($proof['plan_id'] ?? '') === $kept[1]['id'] && !str_contains((string)$actions($p)[2]['proof_json'], 'Galerie'),
+    'the settled receipt names the versions the dead worker kept: ' . json_encode($proof));
+  $task = $taskRow($p);
+  crash_test((int)$task['checkpoint_version'] === 1 && (int)$task['last_step'] === 2 && (int)$task['last_verified_step'] === 1,
+    'a draft moves the step number on, not the checkpoint');
+  crash_test($journal($p, 'resume_check') === ['safe' => true, 'last_step' => 2, 'last_verified_step' => 1, 'checkpoint_version' => 1],
+    'the run resumes from its confirmed step 1');
+  $context = $journal($p, 'resume_context');
+  crash_test(str_contains($context, 'Schritt 2: plan nur als Entwurf gesichert (Planversion v' . (int)$kept[1]['version'] . ', nicht vollstaendig;')
+    && !str_contains($context, 'Galerie'), 'the resumed Core learns that the draft is kept, without its text');
+  crash_test($lateVersion($p), 'a late version of the settled step is refused and changes nothing');
+  crash_test(coreui_task_journal_reconcile_store($pdo, $p['uid'], $p['session'], $p['run']) === ['verified' => 0, 'not_saved' => 0, 'drafts' => 0],
+    'settling twice changes nothing');
+
+  // 11. The worker dies after its complete version: the step is confirmed and is the new checkpoint.
+  $q = $setup();
+  $w = $spawn($q, ['turn' => $q['turn'], 'steps' => [$pageStep, $planStep([$draftOne, $completePlan])], 'hang' => 'plan_saved']);
+  $kill($w, $ready($w));
+  $age($q, 600);
+  coreui_agent_run_reap_stale($pdo, $q['uid'], $q['session']);
+  crash_test(coreui_task_journal_reconcile_store($pdo, $q['uid'], $q['session'], $q['run']) === ['verified' => 1, 'not_saved' => 0, 'drafts' => 0],
+    'the marker of a complete version settles the step as confirmed');
+  $proof = $planProof($q, 2);
+  $kept = $planVersions($q);
+  crash_test(($actions($q)[2]['state'] ?? '') === 'verified' && ($proof['plan_complete'] ?? null) === true && ($proof['verified'] ?? null) === true
+    && ($proof['plan_version'] ?? 0) === (int)$kept[1]['version'] && !coreui_plan_is_draft_markdown((string)$kept[1]['markdown']),
+    'the settled receipt names the complete version: ' . json_encode($proof));
+  crash_test($journal($q, 'resume_check') === ['safe' => true, 'last_step' => 2, 'last_verified_step' => 2, 'checkpoint_version' => 2],
+    'the complete plan is a new checkpoint to resume from');
+  crash_test(str_contains($journal($q, 'resume_context'), 'Schritt 2: plan bestaetigt, Planversion v' . (int)$kept[1]['version'] . ' (vollstaendig)')
+    && ($journal($q, 'claim', [2, $planTool])['status'] ?? '') === 'existing', 'the plan is never written again');
+
+  // 12. The worker dies inside the transaction of its second version: MariaDB rolls it back with its marker.
+  $o = $setup();
+  $w = $spawn($o, ['turn' => $o['turn'], 'steps' => [$pageStep, $planStep([$draftOne, $completePlan])], 'hang' => 'plan_open']);
+  $kill($w, $ready($w));
+  $kept = $planVersions($o);
+  crash_test(count($kept) === 1 && coreui_plan_is_draft_markdown((string)$kept[0]['markdown']), 'the killed version left nothing; the draft before it is kept');
+  $age($o, 600);
+  coreui_agent_run_reap_stale($pdo, $o['uid'], $o['session']);
+  crash_test(coreui_task_journal_reconcile_store($pdo, $o['uid'], $o['session'], $o['run']) === ['verified' => 0, 'not_saved' => 0, 'drafts' => 1]
+    && ($planProof($o, 2)['plan_version'] ?? 0) === (int)$kept[0]['version'] && ($planProof($o, 2)['plan_saves'] ?? 0) === 1,
+    'the settlement names only the committed draft');
+  crash_test($lateVersion($o) && count($planVersions($o)) === 1, 'the dead step can never add a version later');
+
+  // 13. A version still in flight while the lost run is settled: the settlement waits for it and records it.
+  $v = $setup();
+  $w = $spawn($v, ['turn' => $v['turn'], 'steps' => [$pageStep, $planStep([$draftOne, $completePlan])], 'hang' => 'plan_hold']);
+  $connection = $ready($w);
+  $age($v, 600);
+  coreui_agent_run_reap_stale($pdo, $v['uid'], $v['session']);
+  crash_test($runRow($v)['status'] === 'interrupted', 'the slow plan worker counts as lost');
+  $r = $spawn($v, ['mode' => 'reconcile']);
+  $settler = $ready($r);
+  fwrite($workers[$r]['pipes'][0], "GO\n");
+  fflush($workers[$r]['pipes'][0]);
+  $deadline = microtime(true) + 20;
+  do {
+    $waiting->execute([$settler]);
+    $blocked = (int)$waiting->fetchColumn() === 1;
+    if (!$blocked) usleep(100000);
+  } while (!$blocked && microtime(true) < $deadline);
+  crash_test($blocked && proc_get_status($workers[$r]['proc'])['running'] && $workers[$r]['out'] === '',
+    'the settlement waits for the plan version in flight');
+  fwrite($workers[$w]['pipes'][0], "COMMIT\n");
+  fflush($workers[$w]['pipes'][0]);
+  crash_test($line($w) === 'COMMITTED', 'the slow worker commits its version');
+  crash_test(json_decode($line($r), true) === ['verified' => 1, 'not_saved' => 0, 'drafts' => 0], 'the settlement records the committed version');
+  crash_test(($planProof($v, 2)['plan_complete'] ?? null) === true && count($planVersions($v)) === 2, 'step 2 is confirmed with the version it committed');
+  $kill($w, $connection);
+
+  // 14. The worker dies while the project writer builds the plan: the build's claim is never settled (its Python
+  //     job may outlive the worker), so no resume can build the same plan a second time.
+  $b = $setup();
+  $buildStep = ['tool' => 'plan_build', 'input' => "Erstelle die folgenden vollstaendigen Projektdateien\n[COREUI_PLANUNGSKONTEXT]", 'n' => 3];
+  $w = $spawn($b, ['turn' => $b['turn'], 'steps' => [$pageStep, $planStep([$completePlan]), $buildStep], 'hang' => 'claim']);
+  $kill($w, $ready($w));
+  $rows = $actions($b);
+  crash_test(($rows[2]['state'] ?? '') === 'verified' && ($rows[3]['state'] ?? '') === 'claimed' && ($rows[3]['tool_name'] ?? '') === 'plan_build',
+    'crash during the build: the plan is confirmed, the build claim open');
+  $age($b, 600);
+  coreui_agent_run_reap_stale($pdo, $b['uid'], $b['session']);
+  crash_test(coreui_task_journal_reconcile_store($pdo, $b['uid'], $b['session'], $b['run']) === ['verified' => 0, 'not_saved' => 0, 'drafts' => 0]
+    && ($actions($b)[3]['state'] ?? '') === 'claimed', 'the settlement leaves the build claim open');
+  $safe = $journal($b, 'resume_check');
+  crash_test(($safe['safe'] ?? null) === false && ($safe['reason'] ?? '') === 'unconfirmed_side_effect' && ($safe['tool'] ?? '') === 'plan_build',
+    'an open build blocks the resume: ' . json_encode($safe));
+  crash_test(($journal($b, 'resume_claim')['ok'] ?? null) === false && $journal($b, 'builds') === [], 'no takeover, and no build to reuse');
 }
 
 // --- 0.9.23: the answer save, before the stream acknowledges it -------------------------------------------------
@@ -1154,6 +1313,7 @@ $lockFree = static function (array $contexts) use ($pdo, $modelLock, $ticketOf):
 }
 
 echo "CoreAI task journal crash: worker killed during a tool, inside the checkpoint, between steps, inside and after a "
-  . "project file write, inside and after the answer save and during its Core call; reaper, store settlement, answer "
-  . "receipt settlement, model queue settlement, resume, racing reconnects, one-use checkpoint, cancel and finish rule OK "
+  . "project file write, inside and after a plan version, during a project build, inside and after the answer save and "
+  . "during its Core call; reaper, store and plan settlement, answer receipt settlement, model queue settlement, resume, "
+  . "racing reconnects, one-use checkpoint, cancel and finish rule OK "
   . "(MariaDB {$version}, isolated database)\n";

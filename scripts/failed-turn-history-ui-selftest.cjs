@@ -5,6 +5,7 @@
 // #374 (0.9.26): also a run the person cancelled, one that was never started and one without any recorded
 // step; and a run that ends live without an answer is drawn by the same renderer as after a reload.
 // #374 (0.9.27): the images a run made before it ended stay visible below its end, live and after a reload.
+// #374 (0.9.28): and the plan versions it saved, as downloads (after a reload; the server sends them with the run).
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -64,8 +65,11 @@ const failedEvents = [
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({viewport: {width: 412, height: 900}});
-    await page.setContent('<!doctype html><html><body><div id="host"></div></body></html>');
+    // 0.9.28: a base address, as app.html has one, for the download routes of the cards.
+    await page.setContent('<!doctype html><html><head><base href="https://coreai.test/"></head><body><div id="host"></div></body></html>');
     await page.addScriptTag({content: fs.readFileSync(path.join(root, 'js/coreui-work-events.js'), 'utf8')});
+    // 0.9.28: the real download cards, as below an answer.
+    await page.addScriptTag({content: fs.readFileSync(path.join(root, 'js/coreui-artifacts.js'), 'utf8')});
     await page.addScriptTag({content: `
       var messagesInner = document.getElementById('host');
       var state = {activeSessionId: 's1', assistantName: 'Mara', pendingBySession: {}};
@@ -164,6 +168,35 @@ const failedEvents = [
       [img(1), img(2), img(3), img(4), img(5)]), '52');
     assert.equal(await page.locator('[data-failed-turn="52"] figure.msg-generated').count(), 4, 'at most four images');
     assert.equal(await page.locator('[data-failed-turn="52"] .msg-failed-kept').textContent(), 'Die fertigen Bilder bleiben erhalten.');
+    assert.equal(await page.locator('.msg-artifacts').count(), 0, 'no plan cards without plans');
+
+    // 0.9.28: a run that saved plan versions before it ended keeps them as downloads below its end, with a line
+    // that they stay. Only plan entries with a valid id; the link is the authenticated plan route of that id.
+    const plan = (n, v) => ({id: String(n).repeat(32), name: 'projektplan-v' + v + '.md', mime_type: 'text/markdown', size_bytes: 900,
+      sha256: 'f'.repeat(64), partial: false, available: true, kind: 'plan'});
+    assert.equal(await page.evaluate(p => window.draw({id: 53, session_id: 's1', failed_run: {status: 'interrupted', error_code: 'plan_incomplete',
+      work_events: [], images: [], plans: p}}), [plan(3, 2), {id: '../x', name: 'projektplan-v1.md', kind: 'plan', size_bytes: 1},
+      Object.assign(plan(4, 9), {kind: 'file'})]), '53');
+    const planRow = page.locator('[data-failed-turn="53"]');
+    assert.equal(await planRow.locator('.msg-artifacts .msg-artifact').count(), 1, 'one valid plan version is drawn');
+    assert.equal(await planRow.locator('.msg-file-name').textContent(), 'projektplan-v2.md');
+    assert(String(await planRow.locator('a.msg-artifact-link').getAttribute('href')).endsWith('/api/console_plan.php?id=' + '3'.repeat(32)),
+      'the card downloads from the plan route');
+    assert.equal(await planRow.locator('.msg-failed-kept').textContent(), 'Der gesicherte Projektplan bleibt erhalten.');
+    assert.equal(await planRow.locator('.msg-failed-reason').textContent(), 'GRUNDDer Projektplan ist noch nicht vollständig');
+    assert.deepEqual(await planRow.locator('.msg-content > *').evaluateAll(nodes => nodes.map(n => n.className)),
+      ['msg-heading', 'msg-bubble', 'msg-failed-reason', 'msg-artifacts', 'msg-failed-kept', 'msg-time'],
+      'the end, its reason, the plan, the line that it stays, the time');
+    assert.equal(await page.evaluate(p => window.draw({id: 54, session_id: 's1', failed_run: {status: 'interrupted', error_code: 'build_incomplete',
+      work_events: [], plans: p}}), [plan(5, 1), plan(6, 2)]), '54');
+    assert.equal(await page.locator('[data-failed-turn="54"] .msg-artifacts .msg-artifact').count(), 2);
+    assert.equal(await page.locator('[data-failed-turn="54"] .msg-failed-kept').textContent(), 'Die gesicherten Planversionen bleiben erhalten.');
+    assert.equal(await page.locator('[data-failed-turn="54"] .msg-failed-reason').textContent(),
+      'GRUNDDer Projektbau hat nicht alle Dateien vollständig geliefert');
+    assert.equal(await page.evaluate(p => window.draw({id: 55, session_id: 's1', failed_run: {status: 'failed', work_events: [], plans: p}}),
+      [{id: '../x', kind: 'plan'}]), '55');
+    assert.equal(await page.locator('[data-failed-turn="55"] .msg-artifacts, [data-failed-turn="55"] .msg-failed-kept').count(), 0,
+      'no card and no line without a valid plan');
 
     // 0.9.26: the live end. The chat had the question and its live steps; the run was cancelled. The question
     // keeps the run (a redraw shows it as a reload does) and the row stands below the question, before a
@@ -256,5 +289,5 @@ const failedEvents = [
   } finally {
     await browser.close();
   }
-  console.log('CoreAI turns without an answer after a reload and live: failed, broken off, cancelled, never started and stepless runs, with steps, reason, an honest text and the images they kept below the question OK');
+  console.log('CoreAI turns without an answer after a reload and live: failed, broken off, cancelled, never started and stepless runs, with steps, reason, an honest text and the images and plan versions they kept below the question OK');
 })().catch(error => { console.error(error); process.exit(1); });

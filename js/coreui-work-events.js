@@ -426,6 +426,9 @@
       // #374 (0.9.27): a resumed run does not make an image again that it already made for the same request.
       case 'Bild bereits erstellt':
         return 'Dieses Bild hatte ich in diesem Auftrag schon erstellt. Ich erzeuge es nicht noch einmal; es hängt an meiner Antwort.';
+      // #374 (0.9.28): a resumed run does not build the same plan again; the files of its verified build are attached.
+      case 'Projektdateien bereits erstellt':
+        return 'Diese Projektdateien hatte ich in diesem Auftrag schon erstellt. Ich baue sie nicht noch einmal; sie hängen an meiner Antwort.';
       default:
         // Future and plugin-defined work events also get a truthful note,
         // without shipping one dedicated model-specific UI workaround.
@@ -773,7 +776,7 @@
     'Mara hat selbst den Projekt-Writer aufgerufen':1,
     'Freigegebenes Webprojekt im Quelltextmodus gestartet':1,
     'Homepage-Projektdateien erkannt':1,'Projektquellen vollstaendig':1,
-    'Downloaddateien gesichert':1,'Reparierte Dateien gesichert':1,
+    'Downloaddateien gesichert':1,'Reparierte Dateien gesichert':1,'Projektdateien bereits erstellt':1,
     'Markdown-Projektplan gespeichert':1,'Markdown-Projektplan abgeschlossen':1,
     'Werkzeugantwort wird einmal korrigiert':1,'Werkzeugantwort korrigiert':1,
     'Korrekturversuch vorbereitet':1,'Unvollstaendiger Python-Code nicht ausgefuehrt':1,

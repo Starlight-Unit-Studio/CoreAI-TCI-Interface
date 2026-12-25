@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.27: an image step of the work loop says what it really left behind: it is a success only when every requested image is kept, its receipt names those images, a resumed run attaches them again instead of making them twice, and a question without an answer still shows the images made for it.
+# CoreAI: TCI Interface 0.9.28: Mara's plan and build tools are journaled steps: a plan that stays a draft and a build without all its files end the run as open work, a lost worker's plan versions are settled from the plan store's own marker, a resumed run attaches its verified build again instead of building it twice, and a question without an answer still offers its plan versions.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -432,6 +432,7 @@ UI_FILES=(
   scripts/provider-transport-selftest.php
   scripts/run-state-history-selftest.php
   scripts/image-step-artifacts-selftest.php
+  scripts/plan-step-journal-selftest.php
   scripts/sandbox-image-selftest.py
   database/migrations/049_project_versions.sql
   api/project_vcs_store.php
@@ -2676,6 +2677,21 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
   else
     image_step_exit=$?
     fail "Image step artifacts self-test (exit ${image_step_exit}): ${image_step_test:-No PHP output; inspect the PHP service logs}"
+  fi
+
+  # 0.9.28 (#374): Mara's plan and build tools are journaled steps. A plan that stays a draft and a build without
+  # all its files end the run as open work, a lost worker's plan versions are settled from the plan store's own
+  # marker, a resumed run attaches its verified build again instead of building it twice, and a turn without an
+  # answer still offers its plan versions. With a configured database the tools run on real rows (rolled back).
+  plan_step_test=''
+  if plan_step_test="$(compose exec -T php php -d display_errors=stderr -d log_errors=1 scripts/plan-step-journal-selftest.php 2>&1)"; then
+    case "$plan_step_test" in
+      *'OK (database)'*) ok 'Plan step journal self-test passed on real database rows (rolled back).' ;;
+      *) ok 'Plan step journal self-test passed (wiring only; no database configured for it).' ;;
+    esac
+  else
+    plan_step_exit=$?
+    fail "Plan step journal self-test (exit ${plan_step_exit}): ${plan_step_test:-No PHP output; inspect the PHP service logs}"
   fi
 
   # 0.7.80 (P11 A): versions and working states; the Git export is checked with git where it exists.

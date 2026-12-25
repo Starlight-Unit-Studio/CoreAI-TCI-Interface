@@ -321,6 +321,7 @@ function coreui_work_failed_turns(PDO $pdo, int $uid, string $sessionId, array $
       'finished_at'=>$finished > 0 ? gmdate('c', $finished) : null,
       'work_events'=>$steps,
       'images'=>coreui_work_kept_images($pdo, $uid, $steps),
+      'plans'=>coreui_work_kept_plans($pdo, $uid, $sessionId, (int)$turnId),
     ];
   }
   return $map;
@@ -354,6 +355,24 @@ function coreui_work_kept_images(PDO $pdo, int $uid, array $steps): array {
       'url'=>function_exists('stu_public_path') ? stu_public_path($url) : $url, 'image_url'=>null, 'generated'=>true];
   }
   return $images;
+}
+
+/**
+ * #374 (0.9.28): the plan versions a turn without an answer saved (each one an immutable version that no answer
+ * took), in the shape of an answer's plan downloads (coreui_plan_artifact_map). The newest 64, oldest first.
+ */
+function coreui_work_kept_plans(PDO $pdo, int $uid, string $sessionId, int $turnId): array {
+  if ($uid <= 0 || $turnId <= 0 || !function_exists('coreui_plan_schema_ready') || !coreui_plan_schema_ready($pdo)) return [];
+  $rows = $pdo->prepare('SELECT id,version,byte_size,sha256 FROM stu_console_project_plans WHERE user_id=? AND session_id=?'
+    . ' AND source_turn_id=? AND response_message_id IS NULL ORDER BY created_at DESC,version DESC LIMIT 64');
+  $rows->execute([$uid, $sessionId, $turnId]);
+  $plans = [];
+  foreach (array_reverse($rows->fetchAll(PDO::FETCH_ASSOC) ?: []) as $row) {
+    $plans[] = ['id'=>(string)$row['id'], 'name'=>'projektplan-v' . (int)$row['version'] . '.md',
+      'mime_type'=>'text/markdown', 'size_bytes'=>(int)$row['byte_size'], 'sha256'=>(string)$row['sha256'],
+      'partial'=>false, 'available'=>true, 'kind'=>'plan'];
+  }
+  return $plans;
 }
 
 /** Active-run work steps: safely scoped by account, session, turn and run key. */
