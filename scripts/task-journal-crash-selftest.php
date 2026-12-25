@@ -216,19 +216,20 @@ if (($argv[1] ?? '') === '--crash-worker') {
     if (!defined('STU_CHAT_LIB')) define('STU_CHAT_LIB', 1);
     require_once $root . '/api/chat.php';
     $incomplete = !empty($spec['incomplete']);
+    $reason = (string)($spec['reason'] ?? ''); // 0.9.25: the class of a failed Core call
     // answer_blocked: the run row is locked elsewhere, so the receipt waits; the test decides how that ends.
     if (!empty($spec['lock_wait'])) $pdo->exec('SET SESSION innodb_lock_wait_timeout=' . (int)$spec['lock_wait']);
     $bound = null;
     try {
       $saved = ember_insert($pdo, (string)$spec['answer'], 'console', null, $uid, $session, (int)$spec['turn'],
-        static function (PDO $db, int $messageId) use ($uid, $session, $run, $incomplete, $hang, $connection, &$bound): void {
+        static function (PDO $db, int $messageId) use ($uid, $session, $run, $incomplete, $reason, $hang, $connection, &$bound): void {
           if ($hang === 'answer_blocked') {
             echo "ANSWER {$messageId} {$connection}\n";
             fflush(STDOUT);
             $bound = coreui_agent_run_answer_receipt($db, $uid, $session, $run, $messageId, $incomplete);
             return;
           }
-          if (!coreui_agent_run_answer_receipt($db, $uid, $session, $run, $messageId, $incomplete)) { echo "STEP_FAILED receipt\n"; exit(2); }
+          if (!coreui_agent_run_answer_receipt($db, $uid, $session, $run, $messageId, $incomplete, $reason)) { echo "STEP_FAILED receipt\n"; exit(2); }
           if ($hang !== 'answer_open') return;
           echo "READY {$connection}\n"; // the answer and its receipt are written, not committed: the worker dies here
           fflush(STDOUT);
@@ -318,9 +319,10 @@ crash_test($callAt !== false && strpos($chat, 'if ($ownTransaction) $pdo->commit
   'ember_insert hands the new answer to the run binding inside its own transaction, before the commit');
 $intentAt = strpos($stream, "\$taskInterrupted = (\$GLOBALS['COREUI_AGENT_TASK_OUTCOME'] ?? '') === 'interrupted';");
 $insertAt = strpos($stream, '$emberMsgId = ember_insert(');
-$receiptAt = strpos($stream, '$answerReceipt = coreui_agent_run_answer_receipt($db, (int)$uid, $sessionId, $agentRunId, $messageId, $taskInterrupted);');
+// 0.9.25 (#374): the receipt and the end also carry the class of a failed Core call ($taskReason).
+$receiptAt = strpos($stream, "\$answerReceipt = coreui_agent_run_answer_receipt(\$db, (int)\$uid, \$sessionId, \$agentRunId, \$messageId,\n          \$taskInterrupted, \$taskReason);");
 $fallbackAt = strpos($stream, 'if (!$answerReceipt && !coreui_agent_run_bind_response($pdo, (int)$uid, $sessionId, $agentRunId, $emberMsgId)) {');
-$finishAt = strpos($stream, 'if (!coreui_agent_run_finish_answer($pdo, (int)$uid, $sessionId, $agentRunId, $emberMsgId, $taskInterrupted)) {');
+$finishAt = strpos($stream, 'if (!coreui_agent_run_finish_answer($pdo, (int)$uid, $sessionId, $agentRunId, $emberMsgId, $taskInterrupted, $taskReason)) {');
 crash_test($intentAt !== false && $insertAt !== false && $receiptAt !== false && $fallbackAt !== false && $finishAt !== false
   && $intentAt < $insertAt && $insertAt < $receiptAt && $receiptAt < $fallbackAt && $fallbackAt < $finishAt,
   'the stream saves its answer with the receipt of how the run ends, and only then ends the run');
@@ -808,8 +810,9 @@ $workStep = static function (array $ctx) use ($pdo): void {
     ->execute([$ctx['uid'], $ctx['session'], $ctx['turn']]);
 };
 $answerText = 'Die Startseite steht, der Test ist gruen.';
-$answerSpec = static fn(array $ctx, string $hang, bool $incomplete = false): array
-  => ['steps' => [$pageStep], 'hang' => $hang, 'turn' => $ctx['turn'], 'answer' => $answerText, 'incomplete' => $incomplete];
+$answerSpec = static fn(array $ctx, string $hang, bool $incomplete = false, string $reason = ''): array
+  => ['steps' => [$pageStep], 'hang' => $hang, 'turn' => $ctx['turn'], 'answer' => $answerText, 'incomplete' => $incomplete,
+    'reason' => $reason];
 {
   // 10. The worker dies inside the answer's own insert transaction: neither the answer nor its binding is saved,
   //     and the run resumes from its confirmed step like any lost run.
@@ -876,6 +879,23 @@ $answerSpec = static fn(array $ctx, string $hang, bool $incomplete = false): arr
     && ($history[$saved[0]]['task']['last_verified_step'] ?? 0) === 1,
     'the run is interrupted as an open task, so the answer offers to continue from step 1');
   crash_test(coreui_agent_run_active_snapshot($pdo, $o['uid'], $o['session']) === null, 'the answered turn is not offered for a resume');
+  // 12b. 0.9.25 (#374): the notice explains a failed Core call (HTTP 429). The receipt keeps its class, and the
+  //      settlement ends the run as interrupted with that class as its code, never as completed.
+  $o2 = $setup();
+  $w = $spawn($o2, $answerSpec($o2, 'answer_saved', true, 'provider_rate_limited'));
+  $kill($w, $ready($w));
+  crash_test($runRow($o2)['error_code'] === 'provider_rate_limited' && $runRow($o2)['status'] === 'running',
+    'the receipt of a failed Core call names its class');
+  $ageRun($o2, 600);
+  crash_test(coreui_agent_run_reap_stale($pdo, $o2['uid'], $o2['session']) === 1, 'the reaper settles it from the receipt');
+  $saved = $answers($o2);
+  $history = coreui_agent_run_map_for_responses($pdo, $o2['uid'], $o2['session'], [$saved[0]]);
+  crash_test($runRow($o2)['status'] === 'interrupted' && $runRow($o2)['error_code'] === 'provider_rate_limited'
+    && ($history[$saved[0]]['error_code'] ?? '') === 'provider_rate_limited' && ($history[$saved[0]]['task']['last_verified_step'] ?? 0) === 1,
+    'the run is interrupted with the class of the failed call, the task open from step 1: ' . json_encode($runRow($o2)));
+  crash_test(coreui_agent_run_finish_answer($pdo, $o2['uid'], $o2['session'], $o2['run'], $saved[0], true, 'provider_rate_limited')
+    && $runRow($o2)['status'] === 'interrupted' && $runRow($o2)['error_code'] === 'provider_rate_limited',
+    'a slow worker accepts this end and leaves it as it is');
 
   // 13. A reconnect that holds the turn lock ends the run of the saved answer at once, and only that one.
   $p = $setup();

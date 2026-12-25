@@ -174,6 +174,21 @@ function coreui_ai_external_via(array $capability): array {
 }
 
 /** 0.8.15: whether this account may chat with the external Core $model right now. */
+/**
+ * #374 (0.9.25): why an account's chosen external Core is not used this turn (pure): its API key is missing or
+ * unreadable, the adapter is off or incomplete, the provider no longer offers that Core, or the account may not
+ * use it. The work view names it; the turn answers with the default Core as before.
+ */
+function coreui_ai_external_unavailable_reason(array $capability, string $model, bool $usable): string {
+  $missing = (array)($capability['missing'] ?? []);
+  if (!empty($capability['enabled']) && (in_array('key', $missing, true) || in_array('key_unreadable', $missing, true))) {
+    return 'provider_credentials_missing';
+  }
+  if (empty($capability['configured'])) return 'provider_not_ready';
+  if (!coreui_provider_offered($capability, $model)) return 'core_not_offered';
+  return $usable ? '' : 'core_not_released';
+}
+
 function coreui_ai_external_usable(PDO $pdo, int $uid, string $model, ?array $capability = null): bool {
   $capability = $capability ?? coreui_ai_external_capability($pdo);
   return $model !== '' && !empty($capability['configured']) && coreui_provider_offered($capability, $model)
@@ -441,11 +456,14 @@ function coreui_ai_runtime_apply(PDO $pdo, int $uid): array {
   // the default Core. Context facts and budgets follow the actual selected provider.
   $settings['external'] = null;
   $settings['provider'] = 'local';
+  $settings['external_unavailable'] = '';
   if ($externalChoice !== '') {
     $capability = coreui_ai_external_capability($pdo);
-    $settings['external'] = coreui_provider_account_external($capability, $externalChoice,
-      coreui_ai_external_usable($pdo, $uid, $externalChoice, $capability));
+    $usable = coreui_ai_external_usable($pdo, $uid, $externalChoice, $capability);
+    $settings['external'] = coreui_provider_account_external($capability, $externalChoice, $usable);
     if ($settings['external'] !== null) $settings['provider'] = 'external';
+    // #374 (0.9.25): why the chosen external Core cannot answer this turn (the default Core answers instead).
+    else $settings['external_unavailable'] = coreui_ai_external_unavailable_reason($capability, $externalChoice, $usable);
   }
   if (is_array($fixed) && (int)($fixed['uid'] ?? 0) === $uid && isset($fixed['identity'])) {
     foreach ($fixed['identity'] as $key => $value) $settings[$key] = $value;

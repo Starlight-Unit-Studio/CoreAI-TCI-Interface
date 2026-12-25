@@ -314,17 +314,44 @@ function coreui_agent_run_transition_commit(
 const COREUI_AGENT_RUN_ANSWER_RECEIPTS = [
   'answer_saved' => ['completed', null],
   'task_incomplete' => ['interrupted', 'task_incomplete'],
+  // #374 (0.9.25): an answer that explains a failed Core call keeps that call's class (api/core_call_outcome.php)
+  // as the run's error code, so a run stopped by HTTP 429 or a refused key never reads as a generic interruption.
+  'model_queue_timeout' => ['interrupted', 'model_queue_timeout'],
+  'provider_credentials_missing' => ['interrupted', 'provider_credentials_missing'],
+  'provider_rate_limited' => ['interrupted', 'provider_rate_limited'],
+  'provider_auth_refused' => ['interrupted', 'provider_auth_refused'],
+  'provider_context_exceeded' => ['interrupted', 'provider_context_exceeded'],
+  'provider_http_error' => ['interrupted', 'provider_http_error'],
+  'provider_error' => ['interrupted', 'provider_error'],
+  'core_timeout' => ['interrupted', 'core_timeout'],
+  'transport_error' => ['interrupted', 'transport_error'],
+  'output_incomplete' => ['interrupted', 'output_incomplete'],
+  'output_filtered' => ['interrupted', 'output_filtered'],
+  'output_limit_reached' => ['interrupted', 'output_limit_reached'],
+  'reasoning_only' => ['interrupted', 'reasoning_only'],
+  'empty_output' => ['interrupted', 'empty_output'],
 ];
 
 /**
+ * #374 (0.9.25): the receipt of an answer: 'answer_saved' for a completed run, otherwise the interruption's own
+ * reason when it has a receipt (a failed Core call's class), else 'task_incomplete'.
+ */
+function coreui_agent_run_receipt_code(bool $taskIncomplete, string $reason = ''): string {
+  if (!$taskIncomplete) return 'answer_saved';
+  return $reason !== 'answer_saved' && isset(COREUI_AGENT_RUN_ANSWER_RECEIPTS[$reason]) ? $reason : 'task_incomplete';
+}
+
+/**
  * Only a real, owned assistant response to this turn can complete a run. With $taskIncomplete (0.9.23) the
- * binding is also the answer's receipt: how the worker ends the run (COREUI_AGENT_RUN_ANSWER_RECEIPTS).
+ * binding is also the answer's receipt: how the worker ends the run (COREUI_AGENT_RUN_ANSWER_RECEIPTS), with
+ * $reason (0.9.25) naming why an interrupted one stopped.
  */
 function coreui_agent_run_bind_response(
-  PDO $pdo, int $uid, string $sessionId, string $runId, int $responseId, ?bool $taskIncomplete = null
+  PDO $pdo, int $uid, string $sessionId, string $runId, int $responseId, ?bool $taskIncomplete = null,
+  string $reason = ''
 ): bool {
   if ($uid <= 0 || $responseId <= 0) return false;
-  $receipt = $taskIncomplete === null ? [] : [$taskIncomplete ? 'task_incomplete' : 'answer_saved'];
+  $receipt = $taskIncomplete === null ? [] : [coreui_agent_run_receipt_code($taskIncomplete, $reason)];
   $stmt = $pdo->prepare(
     "UPDATE stu_console_agent_runs r SET r.response_message_id=?," . ($receipt !== [] ? 'r.error_code=?,' : '')
     . "r.updated_at=NOW(3) "
@@ -347,12 +374,12 @@ function coreui_agent_run_bind_response(
  * save as failed, as for any other statement of the save, and never the id of an answer that was not saved.
  */
 function coreui_agent_run_answer_receipt(
-  PDO $pdo, int $uid, string $sessionId, string $runId, int $responseId, bool $taskIncomplete
+  PDO $pdo, int $uid, string $sessionId, string $runId, int $responseId, bool $taskIncomplete, string $reason = ''
 ): bool {
   $savepoint = $pdo->inTransaction();
   try {
     if ($savepoint) $pdo->exec('SAVEPOINT coreui_answer_receipt');
-    $bound = coreui_agent_run_bind_response($pdo, $uid, $sessionId, $runId, $responseId, $taskIncomplete);
+    $bound = coreui_agent_run_bind_response($pdo, $uid, $sessionId, $runId, $responseId, $taskIncomplete, $reason);
     if ($savepoint) $pdo->exec('RELEASE SAVEPOINT coreui_answer_receipt');
     return $bound;
   } catch (Throwable $e) {
@@ -375,10 +402,11 @@ function coreui_agent_run_answer_receipt(
  * run has its end and the answer is not an error. Returns false only for a run that did not end with it.
  */
 function coreui_agent_run_finish_answer(
-  PDO $pdo, int $uid, string $sessionId, string $runId, int $responseId, bool $taskIncomplete
+  PDO $pdo, int $uid, string $sessionId, string $runId, int $responseId, bool $taskIncomplete, string $reason = ''
 ): bool {
   if (coreui_agent_run_transition($pdo, $uid, $sessionId, $runId, 'running',
-      $taskIncomplete ? 'interrupted' : 'completed', $taskIncomplete ? 'task_incomplete' : null)) return true;
+      $taskIncomplete ? 'interrupted' : 'completed',
+      $taskIncomplete ? coreui_agent_run_receipt_code(true, $reason) : null)) return true;
   $run = coreui_agent_run_get($pdo, $uid, $sessionId, $runId);
   return is_array($run) && $responseId > 0 && (int)($run['response_message_id'] ?? 0) === $responseId
     && in_array((string)$run['status'], ['completed','interrupted','failed','cancelled'], true);

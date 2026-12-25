@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/console_task_control.php';
 require_once __DIR__ . '/console_task_goals.php';
+// #374 (0.9.25): the class of a Core call without answer text and the one retry policy (api/core_call_outcome.php).
+require_once __DIR__ . '/core_call_outcome.php';
 require_once __DIR__ . '/console_document_tools.php';
 
 /*
@@ -879,16 +881,12 @@ function coreui_agent_done_reason_meta(array $report): array {
 /** 0.8.17: tools that only read; three identical results end the TOOL, not the whole project run. */
 const COREUI_AGENT_READ_ONLY_TOOLS = ['web', 'archive', 'skill'];
 
-/** Only a completed, blank external response is eligible for one lean retry. */
+/**
+ * Only a completed, blank external response is eligible for one lean retry. #374 (0.9.25): the policy itself is
+ * COREUI_CORE_CALL_RETRY (api/core_call_outcome.php); an error envelope or a filtered answer never qualifies.
+ */
 function coreui_agent_empty_followup_retryable(array $status): bool {
-  $code = (int)($status['http_code'] ?? 0);
-  $reason = (string)($status['done_reason'] ?? '');
-  return ($status['provider'] ?? '') === 'external'
-    && $code >= 200 && $code < 300
-    && !empty($status['transport_ok'])
-    && !empty($status['done_seen']) && !empty($status['done'])
-    && (int)($status['curl_errno'] ?? 0) === 0
-    && in_array($reason, ['', 'stop', 'length'], true);
+  return coreui_core_call_retry_allowed($status);
 }
 
 /**
@@ -930,8 +928,11 @@ function coreui_agent_document_decision(string $reply, array $allowed, array $re
 function coreui_agent_empty_followup_meta(array $report, int $step): array {
   $provider = (string)($report['provider'] ?? '');
   $reason = (string)($report['done_reason'] ?? '');
+  // #374 (0.9.25): which kind of blank answer it was (empty, reasoning only, output limit), a fixed word.
+  $blank = coreui_core_call_failure($report);
   return [
     'reason'=>'empty_followup_after_tool', 'step'=>$step,
+    'error_type'=>in_array($blank, COREUI_CORE_CALL_BLANK, true) ? $blank : '',
     'provider'=>in_array($provider, ['external','ollama'], true) ? $provider : 'unknown',
     'http_code'=>max(0, min(599, (int)($report['http_code'] ?? 0))),
     'done_reason'=>preg_match('~^[a-zA-Z0-9_ -]{0,48}$~D', $reason) ? $reason : '',
@@ -984,6 +985,32 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
   $documentSteps = 0;
   $documentFailures = 0;
   $prompt = null;
+  // #374 (0.9.25): a Core call that failed (HTTP 429, a refused or missing key, a context overflow, a timeout, a
+  // lost connection, a filtered answer) ends the run with its class at once. No call follows it, not even a
+  // repair: the wrapped $callModel answers null from then on, and every call site below checks $coreStop.
+  // A blank answer (empty, reasoning only, output limit) keeps its own path with the one lean retry.
+  $coreStop = '';
+  $coreStopCall = [];
+  $coreBlank = '';
+  $callModel = static function (string $prompt) use ($callModel, $modelReport, $record, &$coreStop, &$coreStopCall,
+      &$coreBlank, &$used): ?string {
+    if ($coreStop !== '') return null;
+    $reply = $callModel($prompt);
+    if (is_string($reply) && trim($reply) !== '') { $coreBlank = ''; return $reply; }
+    $report = $modelReport !== null ? $modelReport() : [];
+    $report = is_array($report) ? $report : [];
+    $failure = coreui_core_call_failure($report);
+    if (coreui_core_call_failure_stops($failure)) {
+      $coreStop = $failure;
+      $coreStopCall = $report;
+      if ($failure !== 'cancelled') {
+        $record('model', 'error', 'Anfrage an den Core fehlgeschlagen', coreui_core_call_failure_meta($failure, $report, $used));
+      }
+    } elseif ($failure !== '') {
+      $coreBlank = $failure;
+    }
+    return $reply;
+  };
   // 0.6.22: $route(array $tool): array may send a step another way (a weather question about
   // a place in NRW goes to the WDR place search in the browser, api/weather_live.php).
   if ($tool !== null && $route !== null) $tool = $route($tool);
@@ -1394,6 +1421,7 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
     }
     $next = $callModel($prompt);
     $out = (is_string($next) && trim($next) !== '') ? $next : '';
+    if ($coreStop !== '') { $stopReason = $coreStop; break; }
     if (!$projectWorkflow && $documentSteps > 0) {
       $report = $modelReport !== null ? $modelReport() : [];
       if (!is_array($report)) $report = [];
@@ -1410,6 +1438,7 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
             . "Sonst gib die wirkliche Antwort oder einen konkreten Hinderungsgrund aus. "
             . "Keine Platzhalter, Formatueberlegungen oder internen Planungen. Wiederhole keinen bereits gelesenen Bereich.";
           $repair = $callModel($repairPrompt);
+          if ($coreStop !== '') { $stopReason = $coreStop; break; }
           $out = is_string($repair) ? trim($repair) : '';
           $report = $modelReport !== null ? $modelReport() : [];
           $decision = coreui_agent_document_decision($out,$allowed,is_array($report)?$report:[],$publicReply);
@@ -1456,6 +1485,7 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
           ['reason'=>'empty_followup_recovery','step'=>$used]);
         $prompt = coreui_agent_compact_project_prompt($base, $steps, $used, $allowed);
         $next = $callModel($prompt);
+        if ($coreStop !== '') { $stopReason = $coreStop; break; }
         $out = is_string($next) ? trim($next) : '';
         if ($out !== '') {
           $record('model', 'success', 'Projekt-Folgeantwort nach Kompaktfortsetzung erhalten',
@@ -1483,6 +1513,7 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
         $record('model', 'info', 'Leere Folgeantwort nach Werkzeugschritt: Antwort erneut angefordert',
           ['reason'=>'empty_followup_recovery','step'=>$used]);
         $next = $callModel($prompt . coreui_agent_empty_answer_hint());
+        if ($coreStop !== '') { $stopReason = $coreStop; break; }
         $out = is_string($next) ? trim($next) : '';
         if ($out !== '') {
           $record('model', 'success', 'Folgeantwort nach erneuter Anfrage erhalten',
@@ -1544,6 +1575,7 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
         $repairPrompt = coreui_task_decision_repair_prompt($prompt, $decision['shape'],
           match ($decision['shape']) { 'prose_only' => $proseAnswer, 'empty' => '', default => $out });
         $repair = $callModel($repairPrompt);
+        if ($coreStop !== '') { $stopReason = $coreStop; break; }
         $decision = is_string($repair) ? $cutShape($parseDecision($repair), $callReport())
           : ['kind'=>'invalid','text'=>'','tool'=>null,'shape'=>'empty'];
         if ($decision['kind'] !== 'invalid') {
@@ -1557,6 +1589,7 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
         $record('model','info','Verfuegbares Projektwerkzeug erneut angeboten',
           ['reason'=>'project_execution_available','step'=>$used]);
         $repair = $callModel($prompt . $executionRepair);
+        if ($coreStop !== '') { $stopReason = $coreStop; break; }
         if (is_string($repair) && !coreui_task_output_cut($callReport())) {
           $candidate = $parseDecision($repair);
           if ($candidate['kind'] === 'action'
@@ -1593,6 +1626,7 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
         $record('model','info','Offene Pruefung vor dem Abschluss',
           ['reason'=>'task_open_checks','step'=>$used,'count'=>count($openChecks)]);
         $repair = $callModel($prompt . coreui_task_open_checks_repair($openChecks));
+        if ($coreStop !== '') { $stopReason = $coreStop; break; }
         if (is_string($repair) && !coreui_task_output_cut($callReport())) {
           $candidate = $parseDecision($repair);
           if ($candidate['kind'] === 'action' && $candidate['tool'] !== null) {
@@ -1674,8 +1708,20 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
     }
     if ($tool !== null && $route !== null) $tool = $route($tool);
   }
-  // Never show a requested but unexecuted tool as proof of success.
-  if (!$projectWorkflow && $stopReason === 'cancelled' && ($documentSteps > 0 || ($tool['tool'] ?? '') === 'document')) {
+  // #374 (0.9.25): a failed Core call ends any run, project or not, as interrupted with Mara's explanation of
+  // its class; never as completed, as "no evaluable answer", or as an invalid work decision.
+  $coreFailed = $coreStop !== '' && $coreStop !== 'cancelled' && $stopReason === $coreStop;
+  if ($coreFailed) {
+    $taskOutcome = 'interrupted';
+    $record('run', 'info', $projectWorkflow ? 'Projektauftrag unterbrochen, Dateien bleiben erhalten'
+      : 'Auftrag nach fehlgeschlagener Anfrage an den Core unterbrochen', ['reason'=>$stopReason, 'steps'=>$used]);
+    $hint = function_exists('coreui_ollama_error_hint') && ($coreStopCall['provider'] ?? '') !== 'external'
+      ? coreui_ollama_error_hint((string)($coreStopCall['error_type'] ?? '')) : '';
+    $out = coreui_core_call_failure_text($stopReason, $coreStopCall, $hint) . ' ' . ($projectWorkflow
+      ? 'Der Projektauftrag ist deshalb unterbrochen; bereits gespeicherte Dateien bleiben erhalten. '
+        . 'Die technischen Details stehen im Arbeitsweg.'
+      : 'Die Aufgabe ist deshalb noch nicht abgeschlossen; die bisherigen Arbeitsschritte stehen im Arbeitsweg.');
+  } elseif (!$projectWorkflow && $stopReason === 'cancelled' && ($documentSteps > 0 || ($tool['tool'] ?? '') === 'document')) {
     $taskOutcome = 'cancelled';
     $out = 'Das Weiterlesen wurde abgebrochen. Die Dokumentlektuere ist noch nicht abgeschlossen.';
   } elseif ($projectWorkflow && $stopReason !== '') {
@@ -1717,10 +1763,12 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
     $framed = coreui_task_decision($out, static fn(string $reply): ?array => null);
     if (in_array($framed['kind'], ['done', 'blocked'], true) && trim($framed['text']) !== '') $out = $framed['text'];
   }
-  if ($out !== '') $out .= coreui_documents_coverage($steps);
+  if ($out !== '' && !$coreFailed) $out .= coreui_documents_coverage($steps);
   $documentTerminal = str_starts_with($stopReason,'document_')
     || ($stopReason === 'cancelled' && ($documentSteps > 0 || ($tool['tool'] ?? '') === 'document'));
   if (str_starts_with($stopReason,'document_')) $taskOutcome='interrupted';
+  // 'core_call': the class of the Core call that ended the run (a failure, or a blank answer after a tool step).
   return ['out'=>$out !== '' ? $out : null, 'browse'=>null, 'steps'=>count($steps), 'prompt'=>$prompt,
-    'outcome'=>$taskOutcome, 'reason'=>$stopReason, 'terminal'=>$documentTerminal];
+    'outcome'=>$taskOutcome, 'reason'=>$stopReason, 'terminal'=>$documentTerminal || $coreFailed,
+    'core_call'=>$coreFailed ? $stopReason : ($stopReason === 'model_empty_after_tool' ? $coreBlank : '')];
 }

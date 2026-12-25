@@ -83,6 +83,30 @@ Every Core call waits in one global FIFO queue (`api/console_model_queue.php`): 
 
 The crash test runs the real Core call of `api/chat.php` (queue, transfer, cancel check, heartbeat) against a fake Core of the test, with a lock namespace and a cache folder of its own. It kills a worker during its call while another call waits, a waiting worker at the head of the queue, and a worker during its call with no call after it, and cancels a call during its transfer.
 
+### Provider transport (0.9.25)
+
+A Core call that brings no answer text has exactly one class (`api/core_call_outcome.php`), for local Ollama and an external OpenAI-compatible API alike. Only HTTP status codes, curl error numbers, the provider's end reason, counts and fixed words are read; no provider text is kept or shown.
+
+| Class | Cause | Automatic repeat |
+| --- | --- | --- |
+| `provider_rate_limited` | HTTP 429; the wait of `Retry-After` (seconds or an HTTP date) or `retry-after-ms` is kept | never |
+| `provider_auth_refused` | HTTP 401 or 403 | never |
+| `provider_credentials_missing` | the turn is fixed to an external Core whose key was removed or became unreadable; nothing is sent, not to the provider and not to local Ollama | never |
+| `provider_context_exceeded` | HTTP 4xx whose message says the request exceeds the context window; the limit it names is kept next to the window CoreAI planned with | never |
+| `provider_http_error`, `provider_error` | another HTTP error; an error message instead of an answer (also with HTTP 200) | never |
+| `core_timeout`, `transport_error` | no answer in time; no connection | never inside the work loop |
+| `model_queue_timeout` | the serial model queue stayed busy for the whole wait | never |
+| `output_incomplete`, `output_filtered` | the answer did not arrive completely; a content filter held it back | never |
+| `output_limit_reached`, `reasoning_only`, `empty_output` | a completed answer without text | once, for an external Core after a tool step |
+| `cancelled` | CoreAI's own cancel check | never |
+
+- The work loop wraps its Core call: a call that fails with a class other than a blank answer ends the run at once, project or not, as `interrupted`. No further call follows, not even a repair. Mara's answer explains the class (HTTP status, the provider's wait, both context windows) and says that nothing was sent again; a project keeps its saved files. The work view records `Anfrage an den Core fehlgeschlagen` with the class and its numbers; a blank answer after a tool step keeps `Core-Folgeantwort nach Werkzeugschritt fehlt` and now names its kind.
+- The first streamed answer and the repair of a resumed decision use the same classes and words. A stream whose connection was lost before any text is still answered once through the reply path; a provider refusal or a timeout is not.
+- The run keeps the class as its error code: every class except `cancelled` is an answer receipt (`COREUI_AGENT_RUN_ANSWER_RECEIPTS`) that settles to `interrupted` with that code, and a turn that saved no answer ends with the class of its last call instead of the generic `empty_response`. A failed call never ends a run as `completed`.
+- An account whose chosen external Core cannot answer a turn (key missing, adapter off or incomplete, Core no longer offered or not released) is answered by the default Core as before; the work view now says why at the start of the turn.
+
+The test (`scripts/provider-transport-selftest.php`) runs the real synchronous call, the stream and the work loop against a stand-in server of its own, with the key stored as in Admin Core so that it can go away during a turn.
+
 ### User interface
 
 Both live response and chat history can include the server-owned task status, latest verified step and checkpoint revision. Existing chat messages and work-event logs stay intact; one stalled worker is never converted into a fake successful answer.
@@ -99,7 +123,7 @@ Both live response and chat history can include the server-owned task status, la
 
 ## Remaining scope of Issue #374
 
-Unify the native plan/build, browser/Playwright, Deep Research, web research, image/media and other asynchronous worker adapters with the same journal, leases, outcome verification and UI state. Build a first-class server-owned goal/dependency manifest with separate verified obligations (open checks since 0.8.49 are the first obligation derived from tool evidence). Live worker crashes are tested at the dangerous points: a tool claim, the checkpoint transaction and the gap between steps since 0.8.50, the project file store's own write since 0.9.22, the answer save before the SSE acknowledgement since 0.9.23 and the Core call itself since 0.9.24. The provider's transport errors (rate limits, token limits, empty or reasoning-only answers and their retries) still need the same treatment. The issue remains open until the entire system meets these contracts.
+Unify the native plan/build, browser/Playwright, Deep Research, web research, image/media and other asynchronous worker adapters with the same journal, leases, outcome verification and UI state. Build a first-class server-owned goal/dependency manifest with separate verified obligations (open checks since 0.8.49 are the first obligation derived from tool evidence). Live worker crashes are tested at the dangerous points: a tool claim, the checkpoint transaction and the gap between steps since 0.8.50, the project file store's own write since 0.9.22, the answer save before the SSE acknowledgement since 0.9.23 and the Core call itself since 0.9.24. Since 0.9.25 the provider's transport errors (rate limits, refused or missing keys, context overflows, timeouts, filtered, empty or reasoning-only answers and their retries) have one class each and end a run as interrupted with that class. The issue remains open until the entire system meets these contracts.
 
 
 ## Native verification goals (0.8.72)
