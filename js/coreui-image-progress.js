@@ -46,7 +46,8 @@
     var title = String(event.title || '');
     var meta = event.meta && typeof event.meta === 'object' ? event.meta : {};
     if (/^Schritt [0-9]+ von [0-9]+: Bild$/.test(title) && event.state === 'running') return { stage: 'start' };
-    if (title === 'Bild erzeugt') {
+    // #374 (0.9.27): a resumed run shows the image it had already made for the same request.
+    if (title === 'Bild erzeugt' || title === 'Bild bereits erstellt') {
       return { stage: 'done', uuid: /^[a-f0-9]{32}$/.test(String(meta.image_uuid || '')) ? String(meta.image_uuid) : '',
         px: Number(meta.image_px) || 0 };
     }

@@ -107,6 +107,18 @@ A Core call that brings no answer text has exactly one class (`api/core_call_out
 
 The test (`scripts/provider-transport-selftest.php`) runs the real synchronous call, the stream and the work loop against a stand-in server of its own, with the key stored as in Admin Core so that it can go away during a turn.
 
+### Image step (0.9.27)
+
+The work loop's image step is a journaled artifact adapter:
+
+- The step is a success only when every requested image was kept for the account (`coreui_image_step_result`, `coreui_image_owned` in `api/image_gen.php`); otherwise it is an error that still names the images it made. Mara's text is unchanged.
+- Its receipt is an artifact proof: the kept image ids (at most four), the made and requested counts and one hash over the images (`coreui_task_journal_proof`). The request itself is not stored.
+- A resumed run attaches the images of the lost worker's finished image steps to its answer again (`coreui_task_journal_images`, `api/console_stream.php`), also those of a step that made only some. A run with an open image step is not resumed, so a worker lost inside a series never makes those images twice.
+- The same request in a resumed run reuses a complete, verified step's images instead of making them again (`ember_image_step_reused`, work step `Bild bereits erstellt`); the image service is not asked and no allowance is charged.
+- A question without an answer shows the images its run made before it ended (`coreui_work_kept_images`, `keptImagesFromEvents`), live and after a reload.
+
+`image-step-artifacts-selftest.php` checks this offline and on real MariaDB rows inside a rolled-back transaction, including the work loop's image step itself.
+
 ### User interface
 
 Both live response and chat history can include the server-owned task status, latest verified step and checkpoint revision. Existing chat messages and work-event logs stay intact; one stalled worker is never converted into a fake successful answer.
@@ -125,7 +137,7 @@ Since 0.9.26 the end of a turn without a saved answer is decided by the turn's l
 
 ## Remaining scope of Issue #374
 
-Unify the native plan/build, browser/Playwright, Deep Research, web research, image/media and other asynchronous worker adapters with the same journal, leases, outcome verification and UI state. Build a first-class server-owned goal/dependency manifest with separate verified obligations (open checks since 0.8.49 are the first obligation derived from tool evidence). Live worker crashes are tested at the dangerous points: a tool claim, the checkpoint transaction and the gap between steps since 0.8.50, the project file store's own write since 0.9.22, the answer save before the SSE acknowledgement since 0.9.23 and the Core call itself since 0.9.24. Since 0.9.25 the provider's transport errors (rate limits, refused or missing keys, context overflows, timeouts, filtered, empty or reasoning-only answers and their retries) have one class each and end a run as interrupted with that class. Since 0.9.26 a reload shows the same end of every unanswered turn as the live chat did, from the turn's latest run. The issue remains open until the entire system meets these contracts.
+Unify the native plan/build, browser/Playwright, Deep Research, web research, image/media and other asynchronous worker adapters with the same journal, leases, outcome verification and UI state. Build a first-class server-owned goal/dependency manifest with separate verified obligations (open checks since 0.8.49 are the first obligation derived from tool evidence). Live worker crashes are tested at the dangerous points: a tool claim, the checkpoint transaction and the gap between steps since 0.8.50, the project file store's own write since 0.9.22, the answer save before the SSE acknowledgement since 0.9.23 and the Core call itself since 0.9.24. Since 0.9.25 the provider's transport errors (rate limits, refused or missing keys, context overflows, timeouts, filtered, empty or reasoning-only answers and their retries) have one class each and end a run as interrupted with that class. Since 0.9.26 a reload shows the same end of every unanswered turn as the live chat did, from the turn's latest run. Since 0.9.27 the image step is a journaled artifact adapter: it is verified only with every requested image kept, and a resumed run attaches its images again and never makes them twice. The issue remains open until the entire system meets these contracts.
 
 
 ## Native verification goals (0.8.72)

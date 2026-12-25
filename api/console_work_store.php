@@ -320,9 +320,40 @@ function coreui_work_failed_turns(PDO $pdo, int $uid, string $sessionId, array $
       'error_code'=>preg_match('/^[a-z0-9_]{1,64}$/D', $code) ? $code : null,
       'finished_at'=>$finished > 0 ? gmdate('c', $finished) : null,
       'work_events'=>$steps,
+      'images'=>coreui_work_kept_images($pdo, $uid, $steps),
     ];
   }
   return $map;
+}
+
+/**
+ * #374 (0.9.27): the images a run made before it ended without an answer ("Bild erzeugt" and, after a resume,
+ * "Bild bereits erstellt" in its steps), as attachments of the answer would show them. Only images this account
+ * still keeps in the generated-image store; a deleted image is left out. At most four.
+ */
+function coreui_work_kept_images(PDO $pdo, int $uid, array $steps): array {
+  $uuids = [];
+  foreach ($steps as $step) {
+    $uuid = (string)($step['meta']['image_uuid'] ?? '');
+    if (($step['kind'] ?? '') === 'artifact' && in_array($step['title'] ?? '', ['Bild erzeugt', 'Bild bereits erstellt'], true)
+        && preg_match('/^[a-f0-9]{32}$/D', $uuid) === 1 && !in_array($uuid, $uuids, true)) $uuids[] = $uuid;
+  }
+  if ($uid <= 0 || $uuids === []) return [];
+  $uuids = array_slice($uuids, 0, 4);
+  $rows = $pdo->prepare('SELECT uuid,orig_name,mime_type,file_size FROM stu_console_media WHERE user_id=? AND kind=?'
+    . ' AND rel_path LIKE ? AND uuid IN (' . implode(',', array_fill(0, count($uuids), '?')) . ')');
+  $rows->execute(array_merge([$uid, 'image', 'var/console_media/images/%'], $uuids));
+  $found = [];
+  foreach ($rows->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) $found[(string)$row['uuid']] = $row;
+  $images = [];
+  foreach ($uuids as $uuid) {
+    if (!isset($found[$uuid])) continue;
+    $url = 'api/console_media.php?uuid=' . rawurlencode($uuid);
+    $images[] = ['uuid'=>$uuid, 'kind'=>'image', 'name'=>(string)($found[$uuid]['orig_name'] ?? 'Bild.png'),
+      'mime'=>(string)($found[$uuid]['mime_type'] ?? 'image/png'), 'size'=>(int)($found[$uuid]['file_size'] ?? 0),
+      'url'=>function_exists('stu_public_path') ? stu_public_path($url) : $url, 'image_url'=>null, 'generated'=>true];
+  }
+  return $images;
 }
 
 /** Active-run work steps: safely scoped by account, session, turn and run key. */

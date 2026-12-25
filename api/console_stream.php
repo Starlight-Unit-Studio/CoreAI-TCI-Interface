@@ -444,6 +444,11 @@ try {
           $priorState='running';
           $GLOBALS['COREUI_TASK_RESUME_ACTIVE']=true;
           $GLOBALS['COREUI_TASK_RESUME_STEP']=(int)$takeover['last_step'];
+          // #374 (0.9.27): the images the lost worker's finished image steps kept are attached to the
+          // resumed run's answer; they lived only in the lost worker's memory until the answer was saved.
+          foreach (coreui_image_owned($pdo,(int)$uid,
+              coreui_task_journal_images($pdo,(int)$uid,$sessionId,$agentRunId)) as $keptImage)
+            coreui_image_pending_add($keptImage);
           $promptMessage .= "\n\n" . $receiptContext . coreui_task_protocol_prompt();
         }
       }

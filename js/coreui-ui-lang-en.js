@@ -499,6 +499,8 @@
     // #374 (0.9.26): a cancelled or never started turn, live and after a reload.
     'Der Lauf wurde unterbrochen, bevor Mara eine Antwort speichern konnte.': 'The run was interrupted before Mara could save an answer.',
     'Mara konnte keine Antwort speichern.': 'Mara could not save an answer.',
+    'Das fertige Bild bleibt erhalten.': 'The finished image is kept.',
+    'Die fertigen Bilder bleiben erhalten.': 'The finished images are kept.',
     'Dieser Auftrag wurde nicht gestartet; Mara hat noch nicht daran gearbeitet. Du kannst die Frage erneut senden.': 'This task was not started; Mara has not worked on it yet. You can send the question again.',
     'Auftrag abgebrochen: Mara hat auf deinen Wunsch aufgehört, bevor sie eine Antwort gespeichert hat.': 'Task cancelled: Mara stopped at your request before she saved an answer.',
     'Auftrag abgebrochen: Mara hat auf deinen Wunsch aufgehört, bevor sie eine Antwort gespeichert hat. Bereits gesicherte Dateien bleiben erhalten.': 'Task cancelled: Mara stopped at your request before she saved an answer. Files saved already are kept.',
@@ -1317,6 +1319,8 @@
     'Ein fertiges Bild wurde nicht bestätigt.': 'A finished image was not confirmed.',
     'Ich bearbeite das Bild.': 'I am working on the image.',
     'Das Bild ist fertig und hängt an meiner Antwort.': 'The image is finished and attached to my answer.',
+    'Dieses Bild hatte ich in diesem Auftrag schon erstellt. Ich erzeuge es nicht noch einmal; es hängt an meiner Antwort.':
+      'I had already made this image in this task. I am not making it again; it is attached to my answer.',
     // Web search.
     'Der Websuchdienst ist gerade nicht erreichbar.': 'The web search service cannot be reached right now.',
     'Ich habe direkt in Wikipedia nachgeschlagen und prüfe die Artikel.': 'I looked it up directly in Wikipedia and am checking the articles.',
@@ -1489,6 +1493,7 @@
     'Auftrag auf Wunsch abgebrochen': 'Task cancelled on request',
     'Bild angesehen': 'Image looked at',
     'Bild erzeugt': 'Image created',
+    'Bild bereits erstellt': 'Image already made',
     'Bild nicht erzeugt': 'Image not created',
     'Bild wird erzeugt': 'Creating the image',
     'Bild: Gewichte werden geladen': 'Image: loading the weights',
