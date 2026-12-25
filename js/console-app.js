@@ -1477,16 +1477,28 @@
     // Stale snapshot: this run already finished here, already produced a saved
     // reply, or is the base run of a turn that already has its first reply.
     // Resurrecting it re-rendered the whole chat right after an answer.
+    // #374 (0.9.29): the server offers to continue a run after the reports of its own browser tasks once per
+    // verified checkpoint; this tab takes that offer once. Those reports are no answer of the run.
+    var continuation = run.continuation === true && String(run.status) === 'queued' && runKey === 'base'
+      && Number(run.resume_checkpoint) > 0;
+    var finishedKey = continuation ? runId + '@' + Number(run.resume_checkpoint) : runId;
     var finished = state.finishedRunsBySession && state.finishedRunsBySession[sessionId];
-    if (finished && finished[runId]) return false;
+    if (finished && finished[finishedKey]) return false;
+    var ownResults = asyncResultIds(run, turnId);
     if (records.some(function (row) {
       return isEmberMsg(row) && ((row.agent_run && String(row.agent_run.id) === runId)
-        || (runKey === 'base' && Number(row.reply_to_id) === turnId && !row.generation));
+        || (runKey === 'base' && Number(row.reply_to_id) === turnId && !row.generation
+          && ownResults.indexOf(Number(row.id)) < 0));
     })) return false;
     var oldTurn = Number(state.pendingBySession[sessionId]) || 0;
     if (oldTurn > 0 && oldTurn !== turnId) return false;
     if (state.pendingBySession[sessionId] === true) return false; // initial POST in flight
     var wasPending = !!state.pendingBySession[sessionId];
+    if (continuation) {
+      if (!state.finishedRunsBySession) state.finishedRunsBySession = {};
+      if (!state.finishedRunsBySession[sessionId]) state.finishedRunsBySession[sessionId] = {};
+      state.finishedRunsBySession[sessionId][finishedKey] = true;
+    }
     if (!wasPending) state.pendingBySession[sessionId] = turnId;
     state.activeAgentRunsBySession[sessionId] = {
       id:runId,cancel_requested:run.cancel_requested === true
@@ -1508,7 +1520,7 @@
         });
       }
     }
-    return !wasPending;
+    return !wasPending || continuation;
   }
 
   function restoreLiveBrowse(ses, run) {
@@ -1545,6 +1557,12 @@
     } else if (runKey === 'base' && (status === 'running' || status === 'waiting_tool')) {
       startFastPoll(ses,turnId);
     }
+  }
+
+  // #374 (0.9.29): the reports of the run's own browser tasks the server names for the run of this turn.
+  function asyncResultIds(run, turnId) {
+    if (!run || Number(run.turn_id) !== Number(turnId) || !Array.isArray(run.async_results)) return [];
+    return run.async_results.map(Number).filter(function (id) { return Number.isSafeInteger(id) && id > 0; });
   }
 
   // Build an authenticated history off-screen and commit its DOM in one
@@ -5776,11 +5794,20 @@
       }
       state.pollFailuresBySession[sessionId] = 0;
       var found = null;
+      // #374 (0.9.29): a report of the run's own browser task is no answer while the run continues after it.
+      var ownResults = asyncResultIds(d.active_run, userMsgId);
       d.messages.forEach(function(m) {
-        if (isEmberMsg(m) && Number(m.reply_to_id) === Number(userMsgId)) found = m;
+        if (isEmberMsg(m) && Number(m.reply_to_id) === Number(userMsgId)
+            && ownResults.indexOf(Number(m.id)) < 0) found = m;
       });
       ingestNewMessages(ses, d.messages);
-      recoverActiveRun(ses, d);
+      if (recoverActiveRun(ses, d) && d.active_run.continuation === true) {
+        // The run continues after its browser task's report: the continuation takes over from this poll.
+        delete state.pollTimers[sessionId];
+        if (isActiveSession(sessionId)) renderHistory(ses);
+        reconnectRecoveredRun(ses, d.active_run);
+        return;
+      }
       var waitingTool = d.active_run && d.active_run.status === 'waiting_tool'
         && Number(d.active_run.turn_id) === Number(userMsgId);
       if (isActiveSession(sessionId) && window.CoreAIPets) {
@@ -5859,9 +5886,10 @@
       }
       var pendingTurnId = Number(state.pendingBySession[sessionId]) || 0;
       var receivedReply = false;
+      var ownResults = asyncResultIds(d.active_run, pendingTurnId);
       d.messages.forEach(function(m) {
         if (pendingTurnId > 0 && isEmberMsg(m)
-            && Number(m.reply_to_id) === pendingTurnId) receivedReply = true;
+            && Number(m.reply_to_id) === pendingTurnId && ownResults.indexOf(Number(m.id)) < 0) receivedReply = true;
       });
       ingestNewMessages(ses, d.messages);
       var resumed = isActiveSession(sessionId) && recoverActiveRun(ses, d);

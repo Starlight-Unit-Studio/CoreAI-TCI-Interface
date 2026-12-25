@@ -233,10 +233,30 @@ function coreui_agent_run_active_snapshot(PDO $pdo, int $uid, string $sessionId)
         'resume_checkpoint'=>(int)$safe['checkpoint_version'],
       ];
     }
+    // #374 (0.9.29): a run whose only replies are the reports of its own browser tasks and whose goals are still
+    // open continues after them in the same way, once per verified checkpoint (coreui_task_jobs_continuation).
+    // 'async_results' names those reports: they are no answer of the run.
+    if (coreui_task_jobs_ready($pdo)) {
+      $continued=$pdo->prepare("SELECT r.turn_id FROM stu_console_agent_runs r WHERE r.user_id=? AND r.session_id=? "
+        . "AND r.status='interrupted' AND r.response_message_id IS NULL AND r.cancel_requested_at IS NULL "
+        . "AND r.run_key='base' AND EXISTS (SELECT 1 FROM stu_console_task_jobs b WHERE b.run_id=r.run_id "
+        . "AND b.user_id=r.user_id AND b.session_id=r.session_id) ORDER BY r.updated_at DESC LIMIT 3");
+      $continued->execute([$uid,$sessionId]);
+      foreach (($continued->fetchAll(PDO::FETCH_COLUMN) ?: []) as $turnId) {
+        $offer=coreui_task_jobs_continuation($pdo,$uid,$sessionId,(int)$turnId);
+        if ($offer===null) continue;
+        return [
+          'id'=>$offer['run_id'],'turn_id'=>(int)$offer['turn_id'],
+          'run_key'=>'base','status'=>'queued','cancel_requested'=>false,
+          'resume_checkpoint'=>$offer['checkpoint'],'continuation'=>true,
+          'async_results'=>$offer['results'],
+        ];
+      }
+    }
   }
   if (!is_array($row)) return null;
   $browseJobId = $row['status'] === 'waiting_tool' ? (int)($row['browse_job_id'] ?? 0) : 0;
-  return [
+  $active = [
     'id'=>(string)$row['run_id'],
     'turn_id'=>(int)$row['turn_id'],
     'run_key'=>(string)$row['run_key'],
@@ -245,6 +265,15 @@ function coreui_agent_run_active_snapshot(PDO $pdo, int $uid, string $sessionId)
     'browse_job_id'=>$browseJobId,
     'browse_show_live'=>$browseJobId > 0 && coreui_agent_run_live_browser_selected($pdo,$uid,$sessionId,(int)$row['turn_id']),
   ];
+  // #374 (0.9.29): a base run that continues after the reports of its own browser tasks names them, so the chat
+  // does not take one of them for the run's answer while it still works.
+  if ($active['run_key'] === 'base' && coreui_task_jobs_has_binding($pdo,$uid,$sessionId,$active['id'])) {
+    $own = [];
+    foreach (coreui_task_jobs_results($pdo,$uid,$sessionId,$active['id']) as $result)
+      if ($result['message_id'] > 0) $own[] = $result['message_id'];
+    if ($own !== []) $active['async_results'] = $own;
+  }
+  return $active;
 }
 
 /** Compare-and-swap transition: a second worker cannot claim an active run. */

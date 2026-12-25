@@ -1,3 +1,36 @@
+COREAI: TCI INTERFACE // CONTINUATION AFTER A BROWSER REPORT // 25.12.2026
+Source version: 0.9.29; base main 0.9.28 / PR #503. The operator asked for the next #374 stage; this is the continuation of open goals after asynchronous results.
+
+What was wrong before (read in the code):
+- A browser task from the agent loop ([BROWSE:]) ends the loop with waiting_tool. The Python browse worker saves its report as a Mara reply to the trigger turn, sets result_message_id and notifies tools/coreai_task_jobs.php (CLI only), which reconciles the run (coreui_task_jobs_collect, coreui_task_jobs_status).
+- When the run's goals were still open, coreui_task_jobs_status set the run to interrupted with async_obligations_open. Nothing continued it: the crash resume in console_stream.php was never reached, because the idempotency check returned the report as the turn's answer; the client's recoverActiveRun refused a run whose turn had a base reply without generation; both polls took the report for the answer. The Core never saw the report.
+- A Deep Research run started from the composer (coreui_dr_reply) is research-only and completes, so in practice the case is a browser task of the agent loop.
+
+What changed:
+- api/console_task_jobs.php: coreui_task_jobs_results (verified bindings whose proof says completed, with matching kind, id and artifact SHA-256; a browse result needs its response_message_id), coreui_task_jobs_continuation (interrupted base run without an answer and without a cancel, every reply to the turn is one of its own reports, no newer message with the turn's character_id, reconcile_store first, resume_check safe; returns run, turn, checkpoint, results, source_response_id), coreui_task_jobs_is_result_reply (base run running or interrupted, no answer, the reply is one of its reports), coreui_task_jobs_handoff_text and coreui_task_jobs_handoff (latest COREUI_TASK_JOBS_HANDOFF_RESULTS = 4, each COREUI_TASK_JOBS_HANDOFF_CHARS = 12000 characters, '[COREAI_' and '[/COREAI_' defused, hash-checked against the receipt, a missing or changed text named as no longer available unchanged), coreui_task_jobs_continued_map (a base run's bound answer after its own report on the same turn, in chunks of 100 ids).
+- api/console_agent_runs.php: coreui_agent_run_active_snapshot offers the continuation after the crash-resume candidates (interrupted base runs with a binding, newest 3) as status queued with continuation true, resume_checkpoint and async_results; an active base run with a binding names its reports in async_results.
+- api/console_stream.php: the idempotency check drops the existing reply under the turn lock when it is a result reply of the run. The takeover appends the hand-off between the receipts and the task protocol and remembers the newest report ($asyncContinuedFrom). The work event reads 'Arbeit mit dem bestaetigten Browser-Ergebnis wird fortgesetzt' (reason async_result_continued). The done payload carries generation_mode continue and the report as source_response_id; an idempotent resend of a continued answer carries the same.
+- api/console_messages.php: the history's generation map includes coreui_task_jobs_continued_map.
+- js/console-app.js: recoverActiveRun accepts a queued base continuation once per runId@checkpoint and ignores the run's own reports (asyncResultIds); it returns true for a continuation while the turn is pending. doPoll opens the continuation and ends its poll; doPoll and the background poll do not take the run's own reports for the answer.
+- js/coreui-ui-lang-en.js: 'Continuing the work with the confirmed browser result'.
+- scripts/task-journal-crash-selftest.php: the literal prompt line of the takeover includes $asyncHandoff.
+- New scripts/async-continuation-selftest.php and scripts/async-continuation-ui-selftest.cjs, registered in scripts/preflight.sh, scripts/preflight-native.sh, .github/workflows/preflight-sync-gate.yml (database job, PHP syntax list, offline job, node step) and scripts/preflight-sync-selftest.py.
+- Version 0.9.29 in VERSION, the HTML pages, js/console-gate.js, scripts/branding-license-selftest.py, README and line 2 of both preflights; cache-bust run.
+
+Tests (run here):
+- scripts/async-continuation-selftest.php passed offline and against MariaDB 10.11.14 (every migration, rolled back). scripts/async-continuation-ui-selftest.cjs passed.
+- Mutations: 43 of 45 deliberate faults failed one of the two tests. The two that passed cannot change a result (coreui_task_jobs_continued_map reads its results through coreui_task_jobs_results, which is scoped by account; a source of 0 matches no message). The sync gate caught all 11 registration faults.
+- scripts/task-journal-crash-selftest.php passed against MariaDB 10.11.14 (isolated database).
+- Against MariaDB 10.11.14, reporting their database part: async-continuation, plan-step-journal, image-step-artifacts, run-state-history, agent-run-liveness, artifact-lifecycle and project-runs; task-jobs-mariadb-selftest.py on a throwaway *_selftest database. Offline: task-jobs, task-journal, agent-runs, frontend-regression, chat-navigation-recovery, failed-turn-history-ui and work-events-ui.
+- @@FULLSUITE@@
+- Not run here: MariaDB 11.4 and 11.8 (the CI job runs the new test there), a live browser task end to end through api/console_stream.php (the takeover is the crash resume's, tested since 0.9.22) and both preflights on the real target system.
+- Gates: php -l on every changed PHP file; node --check on every changed script; bash -n on both preflights and task-journal-crash-preflight.sh; py_compile; workflow YAML; preflight-sync-selftest plain and --ci; terminal-language, tci-language, terran-terminology; version-merge-check --base-version 0.9.28; branding-license; mara-handbook; api-allowlist; cache-bust --verify; preflight-package (new files added first); vision-management-removal, preflight-summary, preflight-update-guard; no long dash in the added lines.
+
+Known limits: a continuation that breaks off again without a newer checkpoint shows as broken off live, while after a reload its report stays the last message of the turn, as before this version. A Deep Research run from the composer completes on its own; its report is handed over only to a resumed run that bound it.
+Open in #374: the end-to-end website acceptance in a normal and a project chat.
+Next steps for the operator: merge after CI; run both preflights on the target system (the new test runs there as www-data and in the php container, on real rows inside a rolled-back transaction); try a task in the chat that reads a page with "Do it in the browser" and then has a check to run, and see that the answer after the report says that it continues the report.
+
+
 COREAI: TCI INTERFACE // PLAN AND BUILD STEPS // 25.12.2026
 Source version: 0.9.28; base main 0.9.27 / PR #502. The operator asked for the next #374 stage; this is the plan and build adapter (Mara's native plan and build tools with the journal, outcome check and UI state of the other adapters).
 

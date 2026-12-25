@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.28: Mara's plan and build tools are journaled steps: a plan that stays a draft and a build without all its files end the run as open work, a lost worker's plan versions are settled from the plan store's own marker, a resumed run attaches its verified build again instead of building it twice, and a question without an answer still offers its plan versions.
+# CoreAI: TCI Interface 0.9.29: a run whose browser task reported while its goals were still open continues after that report once per verified checkpoint, with the verified results handed to the Core, and its answer shows as the report's continuation; before, the report counted as the answer and the run stayed interrupted.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -390,6 +390,8 @@ UI_FILES=(
   scripts/run-state-history-selftest.php
   scripts/image-step-artifacts-selftest.php
   scripts/plan-step-journal-selftest.php
+  scripts/async-continuation-selftest.php
+  scripts/async-continuation-ui-selftest.cjs
   scripts/sandbox-image-selftest.py
   database/migrations/049_project_versions.sql
   api/project_vcs_store.php
@@ -2262,6 +2264,21 @@ if command -v php >/dev/null 2>&1; then
     fail "Plan step journal self-test (exit ${plan_step_exit}): ${plan_step_test:-No PHP output; inspect the PHP service logs}"
   fi
 
+  # 0.9.29 (#374): a run whose browser task reported while its goals were still open continues after that report once
+  # per verified checkpoint, with the verified results handed to the Core and its answer shown as the report's
+  # continuation; a cancelled run, another answer, a newer question or an unconfirmed step leave it where it is.
+  # With a configured database the snapshot's offer is checked on real rows (rolled back).
+  async_continuation_test=''
+  if async_continuation_test="$(runuser -u www-data -- php -d display_errors=stderr -d log_errors=1 "$PROJECT_ROOT/scripts/async-continuation-selftest.php" 2>&1)"; then
+    case "$async_continuation_test" in
+      *'OK (database)'*) ok 'Async continuation self-test passed on real database rows (rolled back).' ;;
+      *) ok 'Async continuation self-test passed (no database configured for its database part).' ;;
+    esac
+  else
+    async_continuation_exit=$?
+    fail "Async continuation self-test (exit ${async_continuation_exit}): ${async_continuation_test:-No PHP output; inspect the PHP service logs}"
+  fi
+
   # 0.7.80 (P11 A): versions and working states; the Git export is checked with git where it exists.
   project_vcs_test=''
   if project_vcs_test="$(runuser -u www-data -- php -d display_errors=stderr -d log_errors=1 "$PROJECT_ROOT/scripts/project-vcs-selftest.php" 2>&1)"; then
@@ -2627,6 +2644,12 @@ if command -v php >/dev/null 2>&1; then
       ok 'Chat navigation: ongoing model request restored without regenerating.'
     else
       fail 'Chat navigation: recovery self-test failed.'
+    fi
+    # 0.9.29 (#374): the chat page takes the server's continuation offer once and keeps the run's own reports open.
+    if node "$PROJECT_ROOT/scripts/async-continuation-ui-selftest.cjs" >/dev/null 2>&1; then
+      ok 'Chat page: a run continues once after its browser report, which is no answer while it works.'
+    else
+      fail 'Chat page: async continuation self-test failed.'
     fi
     if node "$PROJECT_ROOT/scripts/insights-ui-selftest.cjs" >/dev/null 2>&1; then
       ok 'Info panels: right column, phone buttons and live context verified.'

@@ -130,6 +130,9 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     "scripts/image-step-artifacts-selftest.php",
     # 0.9.28 (#374): the plan and build steps in the task journal, their receipts, the reuse and the restore.
     "scripts/plan-step-journal-selftest.php",
+    # 0.9.29 (#374): a run continues after the verified report of its own browser task, server and chat page.
+    "scripts/async-continuation-selftest.php",
+    "scripts/async-continuation-ui-selftest.cjs",
 )
 # Run by the offline CI job as well (no database, no Docker image there).
 CI_ERASURE_TESTS = ("php scripts/env-erasure-selftest.php", "python3 scripts/env-erasure-worker-selftest.py")
@@ -284,6 +287,11 @@ def verify_ci(root: Path) -> list[str]:
     # 0.9.28 (#374): the plan and build steps, offline and on the database job's real MariaDB.
     if not re.search(r"(?m)^\s+COREUI_SELFTEST_DB=0 php scripts/plan-step-journal-selftest\.php\s*$", ci):
         failures.append("CI: offline plan step journal regression is not executed")
+    # 0.9.29 (#374): the continuation after a browser report, offline, in the chat page and on the real MariaDB.
+    if not re.search(r"(?m)^\s+COREUI_SELFTEST_DB=0 php scripts/async-continuation-selftest\.php\s*$", ci):
+        failures.append("CI: offline async continuation regression is not executed")
+    if not re.search(r"(?m)^\s+- run: node scripts/async-continuation-ui-selftest\.cjs\s*$", ci):
+        failures.append("CI: async continuation chat page regression is not executed")
     for line in CI_SETTINGS_TESTS:
         if not re.search(r"(?m)^\s+(?:- run: )?" + re.escape(line) + r"\s*$", ci):
             failures.append(f"CI: Admin Core settings regression is not executed: {line}")
@@ -309,6 +317,10 @@ def verify_ci(root: Path) -> list[str]:
             or not re.search(r"(?m)^\s+grep -q 'OK \(database\)\$' plan-step\.out\s*$", job) \
             or not re.search(r"(?m)^\s+set -euo pipefail\n\s+php scripts/plan-step-journal-selftest\.php", job):
         failures.append("CI: the plan step journal test does not run against the job's real MariaDB")
+    if not re.search(r"(?m)^\s+php scripts/async-continuation-selftest\.php \| tee async-continuation\.out\s*$", job) \
+            or not re.search(r"(?m)^\s+grep -q 'OK \(database\)\$' async-continuation\.out\s*$", job) \
+            or not re.search(r"(?m)^\s+set -euo pipefail\n\s+php scripts/async-continuation-selftest\.php", job):
+        failures.append("CI: the async continuation test does not run against the job's real MariaDB")
     failures.extend(verify_ci_mariadb(root, job))
     return failures
 
