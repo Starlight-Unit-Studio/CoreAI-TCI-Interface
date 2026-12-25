@@ -234,8 +234,9 @@ function streamHarness() {
     isEmberMsg: row => String(row.character_id || '') === 'ember', runEndReason: code => code === 'model_queue_timeout' ? 'x' : '',
     appendFailedTurnEl: rec => { log.failedRows.push([rec.id, rec.failed_run.status, rec.failed_run.error_code]); return {}; },
   };
+  // 0.9.27: the images a live end keeps come from the real helper.
   load(APP, ctx, ['openStreamForReply', 'resetGenerationUi', 'clearAgentRun', 'rememberFinishedRun', 'requestActiveRunCancel',
-    'endTurnWithoutAnswer']);
+    'endTurnWithoutAnswer', 'keptImagesFromEvents']);
   return { ctx, log, listeners };
 }
 

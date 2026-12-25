@@ -686,7 +686,8 @@ function coreui_image_store(PDO $pdo, int $uid, string $characterId, string $png
     @unlink($dir . '/' . $uuid . '.json');
     return coreui_image_store_failed('media_insert_failed', $dir, $e->getMessage());
   }
-  return ['ok' => true, 'uuid' => $uuid] + $meta;
+  // #374 (0.9.27): the SHA-256 of the exact bytes kept, for the work step's proof (not part of the JSON next to it).
+  return ['ok' => true, 'uuid' => $uuid, 'sha256' => hash('sha256', $png)] + $meta;
 }
 
 /**
@@ -755,23 +756,80 @@ function coreui_image_count(mixed $count): int {
 
 /** One serial, finite batch. Stop on the first failure or cancellation, retain prior images. */
 function coreui_image_batch_run(mixed $count, callable $generate, callable $cancelled): string {
+  return coreui_image_batch($count, $generate, $cancelled)['text'];
+}
+
+/**
+ * #374 (0.9.27): the same batch with what it left behind: the requested count, the results of the images
+ * made (uuid and sha256 from coreui_image_store) and the code of the first failure ('' when none).
+ */
+function coreui_image_batch(mixed $count, callable $generate, callable $cancelled): array {
   $requested = coreui_image_count($count);
-  $done = 0;
+  $made = [];
   $failure = '';
+  $code = '';
   for ($i = 0; $i < $requested; $i++) {
-    if ($cancelled()) { $failure = 'Die Bildgenerierung wurde abgebrochen.'; break; }
+    if ($cancelled()) { $failure = 'Die Bildgenerierung wurde abgebrochen.'; $code = 'cancelled'; break; }
     $result = $generate();
     if (empty($result['ok'])) {
       $failure = coreui_image_error_text($result);
+      $code = (string)($result['error'] ?? '');
+      if (preg_match('/^[a-z0-9_]{1,48}$/D', $code) !== 1) $code = 'image_failed';
       break;
     }
-    $done++;
+    $made[] = $result;
   }
+  $done = count($made);
   $summary = $done === 1 ? 'Ich habe ein Bild erstellt.' : 'Ich habe ' . $done . ' Bilder erstellt.';
   if ($done === 0) $summary = 'Ich konnte kein Bild erstellen.';
   if ($done > 0 && $done < $requested) $summary .= ' Fertig sind ' . $done . ' von ' . $requested . '.';
   // A failed later image must not deny the successfully attached earlier images.
-  return $summary . ($failure !== '' ? ' ' . $failure : '');
+  return ['text' => $summary . ($failure !== '' ? ' ' . $failure : ''), 'requested' => $requested,
+    'made' => $made, 'error' => $code];
+}
+
+/**
+ * #374 (0.9.27): the generated images of this account among $uuids that are still kept (an owned media entry
+ * in the generated-image store), in the given order. A deleted or foreign image is not returned.
+ */
+function coreui_image_owned(PDO $pdo, int $uid, array $uuids): array {
+  $uuids = array_values(array_unique(array_filter($uuids,
+    static fn($u): bool => is_string($u) && preg_match('~^[a-f0-9]{32}$~D', $u) === 1)));
+  if ($uid <= 0 || $uuids === []) return [];
+  $uuids = array_slice($uuids, 0, 16);
+  $s = $pdo->prepare('SELECT uuid FROM stu_console_media WHERE user_id=? AND kind=? AND rel_path LIKE ? '
+    . 'AND uuid IN (' . implode(',', array_fill(0, count($uuids), '?')) . ')');
+  $s->execute(array_merge([$uid, 'image', 'var/console_media/images/%'], $uuids));
+  $found = array_flip(array_map('strval', $s->fetchAll(PDO::FETCH_COLUMN) ?: []));
+  return array_values(array_filter($uuids, static fn(string $u): bool => isset($found[$u])));
+}
+
+/**
+ * #374 (0.9.27): the work loop's result of an image step (pure). Only the images the store kept count
+ * ($owned, from coreui_image_owned): the step is a success when every requested image is kept, and an error
+ * otherwise, with the loop's usual reason (the image's own cause stands in its "Bild nicht erzeugt" step).
+ * Its proof names the kept images by their server UUID and the SHA-256 of their file; it holds no prompt and
+ * no path. The text stays the batch's.
+ */
+function coreui_image_step_result(array $batch, array $owned): array {
+  $requested = max(1, (int)($batch['requested'] ?? 1));
+  $owned = array_flip(array_map('strval', $owned));
+  $kept = [];
+  foreach ((array)($batch['made'] ?? []) as $made) {
+    $uuid = is_array($made) ? (string)($made['uuid'] ?? '') : '';
+    $sha = is_array($made) ? (string)($made['sha256'] ?? '') : '';
+    if (isset($owned[$uuid]) && preg_match('/^[a-f0-9]{64}$/D', $sha) === 1 && !isset($kept[$uuid])) $kept[$uuid] = $sha;
+  }
+  $count = count($kept);
+  $success = $count === $requested && $count > 0;
+  $reason = $success ? 'verified_tool_result' : 'tool_result_error';
+  $lines = [];
+  foreach ($kept as $uuid => $sha) $lines[] = $uuid . ':' . $sha;
+  $proof = ['artifact_kind' => 'image', 'image_count' => $count, 'requested_count' => $requested,
+    'image_uuids' => array_keys($kept)];
+  if ($lines !== []) $proof['artifact_sha256'] = hash('sha256', implode("\n", $lines));
+  return ['text' => (string)($batch['text'] ?? ''), 'state' => $success ? 'success' : 'error',
+    'reason' => $reason, 'proof' => $proof];
 }
 
 /** Images made in this turn, attached to the answer when it is saved. */

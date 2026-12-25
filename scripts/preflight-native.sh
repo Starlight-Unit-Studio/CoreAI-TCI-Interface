@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.26: after a reload every question without an answer says how its latest run ended (cancelled, never started, broken off or failed, also without recorded steps), the message details name the run's state and reason, and the chat list and the opened chat share one waiting window.
+# CoreAI: TCI Interface 0.9.27: an image step of the work loop says what it really left behind: it is a success only when every requested image is kept, its receipt names those images, a resumed run attaches them again instead of making them twice, and a question without an answer still shows the images made for it.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -388,6 +388,7 @@ UI_FILES=(
   api/core_call_outcome.php
   scripts/provider-transport-selftest.php
   scripts/run-state-history-selftest.php
+  scripts/image-step-artifacts-selftest.php
   scripts/sandbox-image-selftest.py
   database/migrations/049_project_versions.sql
   api/project_vcs_store.php
@@ -2228,6 +2229,21 @@ if command -v php >/dev/null 2>&1; then
   else
     run_state_exit=$?
     fail "Run state after a reload self-test (exit ${run_state_exit}): ${run_state_test:-No PHP output; inspect the PHP service logs}"
+  fi
+
+  # 0.9.27 (#374): an image step says what it really left behind. It is a success only when every requested
+  # image is kept for the account, its journal receipt names those images, a resumed run attaches them again
+  # instead of making them twice, and a turn without an answer still shows them. With a configured database the
+  # owned images, the receipts and the turn without an answer run on real rows inside a rolled-back transaction.
+  image_step_test=''
+  if image_step_test="$(runuser -u www-data -- php -d display_errors=stderr -d log_errors=1 "$PROJECT_ROOT/scripts/image-step-artifacts-selftest.php" 2>&1)"; then
+    case "$image_step_test" in
+      *'OK (database)'*) ok 'Image step artifacts self-test passed on real database rows (rolled back).' ;;
+      *) ok 'Image step artifacts self-test passed (wiring only; no database configured for it).' ;;
+    esac
+  else
+    image_step_exit=$?
+    fail "Image step artifacts self-test (exit ${image_step_exit}): ${image_step_test:-No PHP output; inspect the PHP service logs}"
   fi
 
   # 0.7.80 (P11 A): versions and working states; the Git export is checked with git where it exists.

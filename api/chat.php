@@ -6126,9 +6126,18 @@ function ember_agent_run_tool(PDO $pdo, array $tool, string $channel, int $uid, 
   // 0.6.39 (P20.5): an image, made while this step holds Mara's model queue.
   if ($tool['tool'] === 'image') {
     if ($channel !== 'console' || !ember_image_allowed($uid)) return 'Bilder sind fuer diesen Chat nicht freigegeben.';
-    return coreui_image_batch_run($imageCount,
+    // #374 (0.9.27): a resumed run does not make an image again that a verified step of the same run already
+    // made for exactly this request; it reuses the images still kept, and they are attached to the answer.
+    $run = (string)($GLOBALS['COREUI_WORK_CONTEXT']['agent_run_id'] ?? '');
+    $earlier = $run !== '' ? coreui_image_owned($pdo, $uid,
+      coreui_task_journal_images($pdo, $uid, $sessionId, $run, coreui_task_journal_tool_sha($tool))) : [];
+    if ($earlier !== []) return ember_image_step_reused($pdo, $earlier);
+    $batch = coreui_image_batch($imageCount,
       static fn(): array => ember_image_run_tool($pdo, $uid, (string)$tool['input']),
       static fn(): bool => ember_agent_cancel_requested(true));
+    // The step is a success only for images the store kept for this account (coreui_image_step_result).
+    return coreui_image_step_result($batch, coreui_image_owned($pdo, $uid,
+      array_map(static fn($made): string => is_array($made) ? (string)($made['uuid'] ?? '') : '', $batch['made'])));
   }
   if ($tool['tool'] === 'python') {
     $code = (string)$tool['input'];
@@ -6245,6 +6254,31 @@ function ember_image_run_tool(PDO $pdo, int $uid, string $input): array {
   } finally {
     if (!$saved) coreui_guest_image_release($pdo, $reservation);
   }
+}
+
+/**
+ * #374 (0.9.27): the result of an image step whose images an earlier verified step of the same run already made
+ * (after a resume). Nothing is generated and no quota is used; the kept images are attached to the answer again
+ * and the proof names them with the SHA-256 of their files as they are kept now.
+ */
+function ember_image_step_reused(PDO $pdo, array $uuids): array {
+  $made = [];
+  foreach (array_slice($uuids, 0, 4) as $uuid) {
+    $png = @file_get_contents(coreui_image_dir() . '/' . $uuid . '.png');
+    if (!is_string($png) || $png === '') continue;
+    $made[] = ['uuid' => $uuid, 'sha256' => hash('sha256', $png)];
+    coreui_image_pending_add($uuid);
+    coreui_work_record($pdo, 'artifact', 'info', 'Bild bereits erstellt',
+      ['source' => 'image', 'reason' => 'image_reused', 'image_uuid' => $uuid]);
+  }
+  $count = count($made);
+  $text = $count === 1
+    ? 'Ich hatte dieses Bild in diesem Auftrag schon erstellt; es haengt an meiner Antwort und wurde nicht noch einmal erzeugt.'
+    : 'Ich hatte diese ' . $count . ' Bilder in diesem Auftrag schon erstellt; sie haengen an meiner Antwort und wurden nicht noch einmal erzeugt.';
+  if ($count === 0) return coreui_image_step_result(['text' => 'Ich konnte kein Bild erstellen. '
+    . coreui_image_error_text(['error' => 'image_failed']), 'requested' => 1, 'made' => [], 'error' => 'image_failed'], []);
+  return coreui_image_step_result(['text' => $text, 'requested' => $count, 'made' => $made, 'error' => ''],
+    array_column($made, 'uuid'));
 }
 
 /** The image worker is called only after the per-image quota has been reserved. */

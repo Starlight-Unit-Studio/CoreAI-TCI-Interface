@@ -423,6 +423,9 @@
         return 'Das Bild ist fertig und hängt an meiner Antwort.';
       case 'Bild nicht erzeugt':
         return imageFailureNote(event);
+      // #374 (0.9.27): a resumed run does not make an image again that it already made for the same request.
+      case 'Bild bereits erstellt':
+        return 'Dieses Bild hatte ich in diesem Auftrag schon erstellt. Ich erzeuge es nicht noch einmal; es hängt an meiner Antwort.';
       default:
         // Future and plugin-defined work events also get a truthful note,
         // without shipping one dedicated model-specific UI workaround.
@@ -637,7 +640,8 @@
       if (imagePx === 512 || imagePx === 1024) meta.image_px = String(imagePx);
       if (Number.isInteger(imageSteps) && imageSteps >= 1 && imageSteps <= 64)
         meta.steps = String(imageSteps);
-      if (raw.kind === 'artifact' && raw.state === 'success' && title === 'Bild erzeugt') {
+      // #374 (0.9.27): also an image a resumed run reused instead of making it again.
+      if (raw.kind === 'artifact' && (raw.state === 'success' && title === 'Bild erzeugt' || title === 'Bild bereits erstellt')) {
         var imageUuid = String(raw.meta.image_uuid || '');
         if (/^[a-f0-9]{32}$/.test(imageUuid)) meta.image_uuid = imageUuid;
       }

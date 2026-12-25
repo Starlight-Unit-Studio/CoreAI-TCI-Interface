@@ -370,8 +370,9 @@
     if (question && rows.some(function (row) { return isEmberMsg(row) && Number(row.reply_to_id) === id; })) question = null;
     var bucket = state.liveWorkEventsBySession[sessionId];
     if (question) {
+      var liveEvents = bucket && Number(bucket.turnId) === id && Array.isArray(bucket.events) ? bucket.events.slice() : [];
       question.failed_run = {status: status, error_code: errorCode || null, finished_at: new Date().toISOString(),
-        work_events: bucket && Number(bucket.turnId) === id && Array.isArray(bucket.events) ? bucket.events.slice() : []};
+        work_events: liveEvents, images: keptImagesFromEvents(liveEvents)};
     }
     // The row is drawn before the reset, so a question queued meanwhile is sent and shown below it.
     delete state.pendingBySession[sessionId];
@@ -384,6 +385,20 @@
       appendMessageEl('system', status === 'cancelled' ? 'Auftrag abgebrochen.' : 'Der Auftrag wurde unterbrochen.');
     }
     scrollToBottom();
+  }
+
+  // #374 (0.9.27): the images a run made before it ended without an answer, from its "Bild erzeugt" (and, after
+  // a resume, "Bild bereits erstellt") steps, in the shape of an answer's attachments (pure). At most four.
+  function keptImagesFromEvents(events) {
+    var images = [];
+    (events || []).forEach(function (event) {
+      var uuid = String(event && event.meta && event.meta.image_uuid || '');
+      if (!event || event.kind !== 'artifact' || !/^[a-f0-9]{32}$/.test(uuid) || images.length >= 4
+          || (event.title !== 'Bild erzeugt' && event.title !== 'Bild bereits erstellt')) return;
+      if (images.some(function (image) { return image.uuid === uuid; })) return;
+      images.push({uuid: uuid, kind: 'image', generated: true, mime: 'image/png'});
+    });
+    return images;
   }
 
   function pollCancelledRun(ses, runId, attempt) {
@@ -1310,6 +1325,19 @@
     content.appendChild(bubble);
     var reasonEl = failedReasonEl(events, run.status, run.error_code);
     if (reasonEl) content.appendChild(reasonEl);
+    // #374 (0.9.27): images the run had already made stay visible below its end (and stay in the account).
+    var images = (Array.isArray(run.images) ? run.images : []).filter(function (image) {
+      return image && image.kind === 'image' && /^[a-f0-9]{32}$/.test(String(image.uuid || ''));
+    }).slice(0, 4);
+    images.forEach(function (image) {
+      content.appendChild(buildAttachmentEl(Object.assign({}, image, {generated: true})));
+    });
+    if (images.length) {
+      var kept = document.createElement('div');
+      kept.className = 'msg-failed-kept';
+      kept.textContent = images.length === 1 ? 'Das fertige Bild bleibt erhalten.' : 'Die fertigen Bilder bleiben erhalten.';
+      content.appendChild(kept);
+    }
     var timeEl = document.createElement('div');
     timeEl.className = 'msg-time';
     var when = new Date(run.finished_at || record.created_at || Date.now());

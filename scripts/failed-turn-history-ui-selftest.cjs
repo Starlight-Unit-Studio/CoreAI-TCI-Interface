@@ -4,6 +4,7 @@
 // and the failure text below the question again; checked in a real browser with the real work timeline.
 // #374 (0.9.26): also a run the person cancelled, one that was never started and one without any recorded
 // step; and a run that ends live without an answer is drawn by the same renderer as after a reload.
+// #374 (0.9.27): the images a run made before it ended stay visible below its end, live and after a reload.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -20,6 +21,10 @@ function slice(from, to) {
 const renderers = slice('  // 0.8.80: the text of a turn that ended without a saved answer', '\n  function isContinuationRecord(');
 const reasons = slice('  // #374 (0.9.26): the reasons a run ends without finishing', '\n  // 0.8.31: did this answer');
 const endTurn = slice('  // #374 (0.9.26): a turn that ends live without a saved answer', '\n  function pollCancelledRun(');
+// The real attachment renderer draws the kept images, as below an answer.
+const attachment = slice('  function buildAttachmentEl(att) {', '\n  function ');
+assert(endTurn.includes('function keptImagesFromEvents(events) {') && endTurn.includes('images: keptImagesFromEvents(liveEvents)}'),
+  'a live end keeps the images of its steps');
 // Every live end of a turn without an answer goes through the helper; turn_deleted keeps its short line.
 const cancelPoll = slice('  function pollCancelledRun(', '\n  function requestActiveRunCancel(');
 const cancelAsk = slice('  function requestActiveRunCancel(', '\n  function ');
@@ -68,6 +73,8 @@ const failedEvents = [
       function sessionById(id) { return sessions[String(id)] || null; }
       function applyMessageAvatar(el) { el.textContent = 'M'; }
       function buildTciMessageHeading() { var h = document.createElement('div'); h.className = 'msg-heading'; h.textContent = 'TCI CORE: MARA'; return h; }
+      var API_BASE = './api';
+      ${attachment}
       ${reasons}
       ${renderers}
       window.draw = function (rec) { var row = appendFailedTurnEl(rec); return row ? row.getAttribute('data-failed-turn') : null; };
@@ -138,6 +145,25 @@ const failedEvents = [
       'Dieser Auftrag wurde nicht gestartet; Mara hat noch nicht daran gearbeitet. Du kannst die Frage erneut senden.');
     assert.equal(await page.locator('[data-failed-turn="50"] .msg-failed-reason').count(), 0);
     assert.equal(await page.locator('.msg-row').count(), 7, 'the failed, stepless and cancelled runs were drawn, nothing else');
+    assert.equal(await page.locator('.msg-failed-kept, .msg-generated').count(), 0, 'no image line without images');
+
+    // 0.9.27: a run that made an image before it ended shows the image below its end, as an answer would,
+    // with a line that it stays. Only image entries with a valid id, at most four.
+    const img = n => ({uuid: String(n).repeat(32), kind: 'image', name: 'Mara-Bild.png', mime: 'image/png', size: 1234,
+      url: './api/console_media.php?uuid=' + String(n).repeat(32), generated: true});
+    assert.equal(await page.evaluate(i => window.draw({id: 51, session_id: 's1', failed_run: {status: 'interrupted', error_code: 'worker_lost',
+      work_events: [], images: i}}), [img(1), {uuid: '../x', kind: 'image'}, {uuid: 'b'.repeat(32), kind: 'document'}]), '51');
+    const kept = page.locator('[data-failed-turn="51"]');
+    assert.equal(await kept.locator('figure.msg-generated img.msg-image').count(), 1, 'one valid image is drawn');
+    assert.equal(await kept.locator('figure.msg-generated img').getAttribute('src'), './api/console_media.php?uuid=' + '1'.repeat(32));
+    assert.equal(await kept.locator('.msg-failed-kept').textContent(), 'Das fertige Bild bleibt erhalten.');
+    const keptOrder = await kept.locator('.msg-content > *').evaluateAll(nodes => nodes.map(n => n.className));
+    assert.deepEqual(keptOrder, ['msg-heading', 'msg-bubble', 'msg-failed-reason', 'msg-generated', 'msg-failed-kept', 'msg-time'],
+      'the end, its reason, the image, the line that it stays, the time');
+    assert.equal(await page.evaluate(i => window.draw({id: 52, session_id: 's1', failed_run: {status: 'failed', work_events: [], images: i}}),
+      [img(1), img(2), img(3), img(4), img(5)]), '52');
+    assert.equal(await page.locator('[data-failed-turn="52"] figure.msg-generated').count(), 4, 'at most four images');
+    assert.equal(await page.locator('[data-failed-turn="52"] .msg-failed-kept').textContent(), 'Die fertigen Bilder bleiben erhalten.');
 
     // 0.9.26: the live end. The chat had the question and its live steps; the run was cancelled. The question
     // keeps the run (a redraw shows it as a reload does) and the row stands below the question, before a
@@ -153,6 +179,8 @@ const failedEvents = [
       function sessionById(id) { return sessions[String(id)] || null; }
       function applyMessageAvatar(el) { el.textContent = 'M'; }
       function buildTciMessageHeading() { var h = document.createElement('div'); h.className = 'msg-heading'; return h; }
+      var API_BASE = './api';
+      ${attachment}
       function isEmberMsg(row) { return row.character_id === 'ember'; }
       function isActiveSession(id) { return String(id) === 's1'; }
       function resetGenerationUi(ses) { calls.push('reset:' + JSON.stringify(state.pendingBySession)); delete state.liveWorkEventsBySession[String(ses.id)];
@@ -202,6 +230,25 @@ const failedEvents = [
       return [appendFailedTurnEl(state.messageCacheBySession.s1[0]), messagesInner.children.length];
     });
     assert.deepEqual(redraw, [null, 0], 'an answered question draws no old failure');
+    // 0.9.27: the live end keeps the images its steps made (and, after a resume, reused), once each, in order.
+    const imageSteps = [
+      {id: 71, kind: 'tool', state: 'running', title: 'Schritt 1 von 8: Bild', meta: {}},
+      {id: 72, kind: 'artifact', state: 'success', title: 'Bild erzeugt', meta: {source: 'image', image_uuid: 'c'.repeat(32), image_px: 512}},
+      {id: 73, kind: 'artifact', state: 'success', title: 'Bild erzeugt', meta: {source: 'image', image_uuid: 'c'.repeat(32), image_px: 512}},
+      {id: 74, kind: 'tool', state: 'info', title: 'Bild erzeugt', meta: {source: 'image', image_uuid: 'e'.repeat(32)}},
+      {id: 75, kind: 'artifact', state: 'info', title: 'Bild bereits erstellt', meta: {source: 'image', reason: 'image_reused', image_uuid: 'd'.repeat(32)}},
+      {id: 76, kind: 'artifact', state: 'success', title: 'Bild erzeugt', meta: {source: 'image', image_uuid: 'not-an-id'}},
+    ];
+    out = await page.evaluate(e => window.live(68, 'interrupted', 'worker_lost', false, [{id: 68, character_id: 'user'}], e), imageSteps);
+    assert.deepEqual(out.failedRun.images.map(i => i.uuid), ['c'.repeat(32), 'd'.repeat(32)], 'the made and the reused image, once each');
+    const liveRow = await page.evaluate(() => {
+      const row = messagesInner.querySelector('[data-failed-turn="68"]');
+      return {figures: row.querySelectorAll('figure.msg-generated').length, line: row.querySelector('.msg-failed-kept').textContent,
+        content: row.querySelector('.msg-content').textContent};
+    });
+    assert.equal(liveRow.figures, 2);
+    assert.equal(liveRow.line, 'Die fertigen Bilder bleiben erhalten.');
+    assert(liveRow.content.includes('Ich erzeuge es nicht noch einmal'), 'the reuse step says so: ' + liveRow.content);
     // The question's id is not known yet (the pending mark is just true): the short line, never question 1.
     out = await page.evaluate(() => window.live(true, 'interrupted', null, false, [{id: 1, character_id: 'user'}], []));
     assert.deepEqual(out.calls, ['reset:{}', 'system:Der Auftrag wurde unterbrochen.']);
@@ -209,5 +256,5 @@ const failedEvents = [
   } finally {
     await browser.close();
   }
-  console.log('CoreAI turns without an answer after a reload and live: failed, broken off, cancelled, never started and stepless runs, with steps, reason and an honest text below the question OK');
+  console.log('CoreAI turns without an answer after a reload and live: failed, broken off, cancelled, never started and stepless runs, with steps, reason, an honest text and the images they kept below the question OK');
 })().catch(error => { console.error(error); process.exit(1); });

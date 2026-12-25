@@ -271,6 +271,21 @@ function coreui_task_journal_proof(string $result, string $state,
     if (in_array($actual['job_outcome']??null,['completed','interrupted','failed','cancelled'],true))
       $proof['job_outcome']=$actual['job_outcome'];
   }
+  // #374 (0.9.27): an image step names the images the store kept (coreui_image_step_result): server UUIDs,
+  // their count against the requested one and one SHA-256 over UUID and file hash. No prompt, no path.
+  if ($kind==='image' && ($actual['artifact_kind']??null)==='image') {
+    $proof['kind']='artifact';
+    $proof['artifact_kind']='image';
+    $uuids=[];
+    foreach ((array)($actual['image_uuids']??[]) as $uuid)
+      if (is_string($uuid) && preg_match('/^[a-f0-9]{32}$/D',$uuid) && !in_array($uuid,$uuids,true) && count($uuids)<4) $uuids[]=$uuid;
+    $proof['image_uuids']=$uuids;
+    $proof['image_count']=count($uuids);
+    if (is_int($actual['requested_count']??null) && $actual['requested_count']>=1 && $actual['requested_count']<=4)
+      $proof['requested_count']=$actual['requested_count'];
+    if (is_string($actual['artifact_sha256']??null) && preg_match('/^[a-f0-9]{64}$/D',$actual['artifact_sha256']))
+      $proof['artifact_sha256']=$actual['artifact_sha256'];
+  }
   if (isset($actual['file_path']) && is_string($actual['file_path']) && function_exists('coreui_pfiles_path')) {
     try { $proof['file_path'] = coreui_pfiles_path($actual['file_path']); } catch (Throwable $e) {}
   }
@@ -696,6 +711,35 @@ function coreui_task_journal_open_checks(PDO $pdo, int $uid, string $session, st
   } catch (Throwable $e) {
     error_log('[CoreAI] task open checks: '.get_class($e));
     return null;
+  }
+}
+
+/**
+ * #374 (0.9.27): the images the finished image steps of a run kept, in step order (from their proofs). A step
+ * that made only some of its images ended as an error and keeps those. With $inputSha only the complete,
+ * verified steps of exactly that image request: what a resumed run reuses instead of making it again. An open
+ * claim names no image (a run with one is not resumed). The caller checks they are still kept
+ * (coreui_image_owned). Empty when there are none or the receipts cannot be read.
+ */
+function coreui_task_journal_images(PDO $pdo, int $uid, string $session, string $run, ?string $inputSha = null): array {
+  if (!coreui_task_journal_valid_ref($uid,$session,$run)
+      || ($inputSha!==null && preg_match('/^[a-f0-9]{64}$/D',$inputSha)!==1)) return [];
+  try {
+    $s=$pdo->prepare('SELECT proof_json FROM stu_console_task_actions '
+      . "WHERE run_id=? AND user_id=? AND session_id=? AND tool_name='image' AND proof_kind='artifact' "
+      . ($inputSha!==null ? "AND state='verified' AND input_sha256=?" : "AND state IN ('verified','error')")
+      . ' ORDER BY step_no');
+    $s->execute($inputSha!==null ? [$run,$uid,$session,$inputSha] : [$run,$uid,$session]);
+    $uuids=[];
+    while (is_string($raw=$s->fetchColumn())) {
+      $proof=json_decode($raw,true);
+      foreach ((array)(is_array($proof) ? ($proof['image_uuids']??[]) : []) as $uuid)
+        if (is_string($uuid) && preg_match('/^[a-f0-9]{32}$/D',$uuid) && !in_array($uuid,$uuids,true)) $uuids[]=$uuid;
+    }
+    return $uuids;
+  } catch (Throwable $e) {
+    error_log('[CoreAI] task images: '.get_class($e));
+    return [];
   }
 }
 

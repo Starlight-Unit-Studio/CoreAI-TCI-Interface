@@ -144,6 +144,8 @@ const dots = page => page.evaluate(() => {
         sampling: P._read({kind: 'tool', state: 'info', title: 'Bild: Schritt 2 von 4', meta: {source: 'image', reason: 'image_sampling', step: 1, steps: 4, image_px: 1024}}),
         done: P._read({kind: 'artifact', state: 'success', title: 'Bild erzeugt', meta: {source: 'image', image_uuid: 'ab'.repeat(16), image_px: 512}}),
         badDone: P._read({kind: 'artifact', state: 'success', title: 'Bild erzeugt', meta: {image_uuid: '../x'}}),
+        // #374 (0.9.27): a resumed run shows the image it had already made for the same request.
+        reused: P._read({kind: 'artifact', state: 'info', title: 'Bild bereits erstellt', meta: {source: 'image', reason: 'image_reused', image_uuid: 'cd'.repeat(16)}}),
         failed: P._read({kind: 'tool', state: 'error', title: 'Bild nicht erzeugt', meta: {reason: 'image_timeout'}}),
         texts: [0, 1, 2, 3].map(s => P._band({stage: 'sampling', step: s, steps: 4}).text),
         bands: ['start', 'load', 'text', 'decode', 'done'].map(s => [P._band({stage: s}).text, P._band({stage: s}).low, P._band({stage: s}).high]),
@@ -157,6 +159,7 @@ const dots = page => page.evaluate(() => {
     assert.deepEqual(pure.sampling, {stage: 'sampling', step: 1, steps: 4, px: 1024});
     assert.deepEqual(pure.done, {stage: 'done', uuid: 'ab'.repeat(16), px: 512});
     assert.equal(pure.badDone.uuid, '', 'a bad image id is never used');
+    assert.deepEqual(pure.reused, {stage: 'done', uuid: 'cd'.repeat(16), px: 0}, 'a reused image finishes the card');
     assert.deepEqual(pure.failed, {stage: 'failed'});
     assert.deepEqual(pure.texts, ['Erste Skizze entsteht', 'Die Szene nimmt Gestalt an', 'Details werden verfeinert', 'Letzter Feinschliff']);
     assert.deepEqual(pure.bands, [['Bild wird vorbereitet', 0, 4], ['Bild wird vorbereitet', 4, 9], ['Beschreibung wird gelesen', 9, 15],
