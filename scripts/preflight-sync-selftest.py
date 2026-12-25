@@ -321,6 +321,21 @@ def verify_ci(root: Path) -> list[str]:
             or not re.search(r"(?m)^\s+grep -q 'OK \(database\)\$' async-continuation\.out\s*$", job) \
             or not re.search(r"(?m)^\s+set -euo pipefail\n\s+php scripts/async-continuation-selftest\.php", job):
         failures.append("CI: the async continuation test does not run against the job's real MariaDB")
+    # 0.9.30 (#374): the website acceptance, offline and with the sandbox worker on the job's real MariaDB.
+    if not re.search(r"(?m)^\s+COREUI_SELFTEST_DB=0 php scripts/website-acceptance-selftest\.php\s*$", ci):
+        failures.append("CI: offline website acceptance wiring is not executed")
+    if not re.search(r"(?m)^\s+COREUI_SELFTEST_DB_NAME=coreai_crash_ci_selftest COREUI_SELFTEST_DB_USER=\S+ "
+                     r"COREUI_SELFTEST_DB_PASS=\S+ php scripts/website-acceptance-selftest\.php \| tee website\.out\s*$", job) \
+            or not re.search(r"(?m)^\s+grep -q 'lost worker during the sandbox check \(settled from the run record, resumed without "
+                             r"running it again\) OK \(MariaDB \.\*, isolated database\)\$' website\.out\s*$", job) \
+            or not re.search(r"(?m)^\s+set -euo pipefail\n\s+COREUI_SELFTEST_DB_NAME=coreai_crash_ci_selftest \S+ \S+ "
+                             r"php scripts/website-acceptance-selftest\.php", job):
+        failures.append("CI: the website acceptance does not run with the sandbox worker against the job's real MariaDB")
+    lint = re.search(r"(?ms)^      - name: PHP syntax of plan build and workflow regression contracts\n(.*?)(?=^      - )", ci)
+    for file in ("api/console_task_journal.php", "api/project_runs_store.php", "api/project_file_tools.php",
+                 "scripts/task-journal-crash-selftest.php", "scripts/website-acceptance-selftest.php"):
+        if not lint or not re.search(r"(?<![\w/.-])" + re.escape(file) + r"(?![\w/.-])", lint.group(1)):
+            failures.append(f"CI: PHP syntax step does not check {file}")
     failures.extend(verify_ci_mariadb(root, job))
     return failures
 
@@ -599,6 +614,22 @@ def verify(root: Path, *, check_ci: bool = False) -> list[str]:
         # 0.9.19: with the browser worker installed, its own Python SQL runs in the same throwaway database.
         if "task_journal_worker='worker'" not in body or "*'Browser worker SQL verified in the throwaway database.'*" not in body:
             failures.append(f"{rel}: browser worker SQL test not requested from the crash helper in {mode} mode")
+        # 0.9.30: the website acceptance runs in the same throwaway database; natively with the browser worker it
+        # must have used the sandbox worker.
+        website = "scripts/website-acceptance-selftest.php"
+        if website not in body or "*'Website acceptance verified in the throwaway database with the sandbox worker.'*" not in body \
+                or "*'Website acceptance verified in the throwaway database without the sandbox worker.'*" not in body:
+            failures.append(f"{rel}: website acceptance result not read from the crash helper in {mode} mode")
+        if mode == "native" and ('elif [[ -z "$task_journal_worker" && "$task_journal_crash" == '
+                                 "*'Website acceptance verified in the throwaway database without the sandbox worker.'* ]]; then") not in body:
+            failures.append(f"{rel}: with the browser worker the website acceptance must use the sandbox worker")
+        missing = ("fail 'Website acceptance test did not report a result.'" if mode == "compose" else
+                   "fail 'Website acceptance test did not report a result (with the browser worker it must use the sandbox worker).'")
+        if missing not in body:
+            failures.append(f"{rel}: a missing website acceptance result must fail in {mode} mode")
+        files = re.search(r"(?ms)^UI_FILES=\(\n(.*?)^\)", body)
+        if not files or not re.search(r"(?m)^  " + re.escape(website) + r"$", files.group(1)):
+            failures.append(f"{rel}: {website} is not in the required file list")
     helper = (root / crash_helper).read_text(encoding="utf-8") if (root / crash_helper).is_file() else ""
     for token in ('DB_NAME="coreai_crash_${SUFFIX}_selftest"', "trap cleanup EXIT", "DROP DATABASE IF EXISTS",
                   "DROP USER IF EXISTS", "COREUI_SELFTEST_DB_PASS_STDIN=1", "database/migrations/*.sql",
@@ -606,7 +637,15 @@ def verify(root: Path, *, check_ci: bool = False) -> list[str]:
                   "WORKER_TEST='scripts/task-jobs-mariadb-selftest.py'", "compose exec -T browse env COREUI_SELFTEST_DB=1",
                   '"$PROJECT_ROOT/var/venv/bin/python" "$PROJECT_ROOT/$WORKER_TEST"',
                   "printf '%s\\n' \"$DB_PASS\" | run_worker_test", "*'CoreAI worker SQL: '*'(isolated database)'*",
-                  "printf 'Browser worker SQL verified in the throwaway database.\\n'"):
+                  "printf 'Browser worker SQL verified in the throwaway database.\\n'",
+                  # 0.9.30: the website acceptance in the same throwaway database.
+                  "WEBSITE_TEST='scripts/website-acceptance-selftest.php'", "printf '%s\\n' \"$DB_PASS\" | run_website_test",
+                  'COREUI_SELFTEST_WORKER_PYTHON="$python"', '[[ "$WORKER" == \'worker\' ]] && python="$PROJECT_ROOT/var/venv/bin/python"',
+                  "*'CoreAI website acceptance: '*' OK (MariaDB '*', isolated database'*",
+                  "if [[ \"$website_output\" == *'lost worker during the sandbox check'*', isolated database)'* ]]; then",
+                  "if (( website_sandbox == 1 )); then",
+                  "printf 'Website acceptance verified in the throwaway database with the sandbox worker.\\n'",
+                  "printf 'Website acceptance verified in the throwaway database without the sandbox worker.\\n'"):
         if token not in helper:
             failures.append(f"{crash_helper}: throwaway database contract missing: {token}")
     worker_sql = "scripts/task-jobs-mariadb-selftest.py"
@@ -618,6 +657,15 @@ def verify(root: Path, *, check_ci: bool = False) -> list[str]:
             failures.append(f"{worker_sql}: isolated database contract missing: {token}")
     if "COREUI_DB_NAME" in helper or "STU_DB_NAME" in helper or "MARIADB_DATABASE" in helper:
         failures.append(f"{crash_helper}: must never address the CoreAI database")
+    website_test = "scripts/website-acceptance-selftest.php"
+    website = (root / website_test).read_text(encoding="utf-8") if (root / website_test).is_file() else ""
+    for token in ("strcasecmp($dbName, (string)STU_DB_NAME) !== 0", "_selftest$/D", "register_shutdown_function(",
+                  "unset($serverEnv['COREUI_SELFTEST_DB_PASS']);", "array_merge($serverEnv, ['PATH' => $dir . '/bin:'",
+                  "chmod($dir . '/db.php', 0600);", "'action' => 'cancel_run'", "proc_terminate($killServer, 9);",
+                  "proc_terminate($lostServer, 9);", "coreui_task_goals_progress($pdo, $uid, $a, (string)$runA[0]['run_id'])",
+                  "web_test(count($sandboxRun()) === 1, 'lost check: the check ran once; the resume did not run it again');"):
+        if token not in website:
+            failures.append(f"{website_test}: website acceptance contract missing: {token}")
     crash = (root / crash_test).read_text(encoding="utf-8") if (root / crash_test).is_file() else ""
     for token in ("strcasecmp($dbName, (string)STU_DB_NAME) !== 0", "_selftest$/D", "proc_terminate($workers[$w]['proc'], 9);",
                   "information_schema.PROCESSLIST", "register_shutdown_function(",
@@ -635,7 +683,11 @@ def verify(root: Path, *, check_ci: bool = False) -> list[str]:
                   "ember_lock_name('global_ollama') !== $spec['namespace'] . ':global_ollama'",
                   "!coreui_account_delete_busy($pdo, $t['uid']) && coreui_account_delete_busy($pdo, $u['uid'])",
                   "coreui_agent_run_request_cancel($pdo, $c['uid'], $c['session'], $c['run'])",
-                  "coreui_model_queue_settle($pdo, $z['uid']) === 1"):
+                  "coreui_model_queue_settle($pdo, $z['uid']) === 1",
+                  # 0.9.30: a sandbox command settled from its run's own record, never run again.
+                  "$w = $spawn($n, ['steps' => [$pageStep, $test + ['n' => 2]], 'hang' => 'claim']);",
+                  "coreui_pruns_enqueue($pdo, $r['uid'], $rp, 'npm test', $r['session'], $fence)",
+                  "'one claim never queues a second run'", "'the dead worker\\'s fence queues nothing after the settlement'"):
         if token not in crash:
             failures.append(f"{crash_test}: crash test contract missing: {token}")
 

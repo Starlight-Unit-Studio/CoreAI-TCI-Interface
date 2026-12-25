@@ -10,6 +10,10 @@
 # 0.9.19: with "worker" (the browser worker is installed), scripts/task-jobs-mariadb-selftest.py also runs
 # in the same throwaway database with the browser worker's own Python runtime: every fixed SQL statement
 # of the Python workers and the task binding of browser and Deep Research jobs, on this MariaDB.
+# 0.9.30: scripts/website-acceptance-selftest.php also runs in the same throwaway database: website tasks through
+# the real chat endpoints on PHP's own server, with a stand-in Core, including a cancel and lost workers. With
+# "worker" natively, its commands and preview go through the real sandbox worker with the browser worker's Python
+# runtime (a stand-in container runtime, never Docker); without it, the parts that need the sandbox are skipped.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -18,6 +22,7 @@ MODE="${1:-}"
 WORKER="${2:-}"
 CRASH_TEST='scripts/task-journal-crash-selftest.php'
 WORKER_TEST='scripts/task-jobs-mariadb-selftest.py'
+WEBSITE_TEST='scripts/website-acceptance-selftest.php'
 COMPOSE_PROJECT='ember-coreui'
 
 say() {
@@ -53,6 +58,12 @@ case "$MODE" in
         COREUI_SELFTEST_DB_USER="$DB_USER" COREUI_SELFTEST_DB_PASS_STDIN=1 \
         python3 "/var/www/coreui/$WORKER_TEST"
     }
+    # The PHP container has no PyMySQL, so the sandbox parts of the website test are skipped there.
+    run_website_test() {
+      compose exec -T php env COREUI_SELFTEST_DB=1 COREUI_SELFTEST_DB_NAME="$DB_NAME" \
+        COREUI_SELFTEST_DB_USER="$DB_USER" COREUI_SELFTEST_DB_PASS_STDIN=1 \
+        php -d display_errors=stderr "$WEBSITE_TEST"
+    }
     ;;
   native)
     root_sql() {
@@ -67,6 +78,14 @@ case "$MODE" in
       runuser -u www-data -- env COREUI_SELFTEST_DB=1 COREUI_SELFTEST_DB_NAME="$DB_NAME" \
         COREUI_SELFTEST_DB_USER="$DB_USER" COREUI_SELFTEST_DB_PASS_STDIN=1 \
         "$PROJECT_ROOT/var/venv/bin/python" "$PROJECT_ROOT/$WORKER_TEST"
+    }
+    # With the browser worker, its Python runtime (with PyMySQL) runs the real sandbox worker for the website test.
+    run_website_test() {
+      local python=''
+      [[ "$WORKER" == 'worker' ]] && python="$PROJECT_ROOT/var/venv/bin/python"
+      runuser -u www-data -- env COREUI_SELFTEST_DB=1 COREUI_SELFTEST_DB_NAME="$DB_NAME" \
+        COREUI_SELFTEST_DB_USER="$DB_USER" COREUI_SELFTEST_DB_PASS_STDIN=1 COREUI_SELFTEST_WORKER_PYTHON="$python" \
+        php -d display_errors=stderr "$PROJECT_ROOT/$WEBSITE_TEST"
     }
     ;;
   *)
@@ -154,6 +173,23 @@ if [[ "$test_output" != *'isolated database)'* ]]; then
   exit 1
 fi
 
+website_output=''
+website_status=0
+website_output="$(printf '%s\n' "$DB_PASS" | run_website_test 2>&1)" || website_status=$?
+if (( website_status != 0 )); then
+  say "The website acceptance test failed (exit $website_status):"
+  printf '%s\n' "$website_output" | tail -n 12 >&2
+  exit 1
+fi
+if [[ "$website_output" != *'CoreAI website acceptance: '*' OK (MariaDB '*', isolated database'* ]]; then
+  say 'The website acceptance test did not run against the isolated database.'
+  exit 1
+fi
+website_sandbox=0
+if [[ "$website_output" == *'lost worker during the sandbox check'*', isolated database)'* ]]; then
+  website_sandbox=1
+fi
+
 if [[ "$WORKER" == 'worker' ]]; then
   worker_output=''
   worker_status=0
@@ -178,5 +214,10 @@ if [[ "$left" != '0' ]]; then
 fi
 if [[ "$WORKER" == 'worker' ]]; then
   printf 'Browser worker SQL verified in the throwaway database.\n'
+fi
+if (( website_sandbox == 1 )); then
+  printf 'Website acceptance verified in the throwaway database with the sandbox worker.\n'
+else
+  printf 'Website acceptance verified in the throwaway database without the sandbox worker.\n'
 fi
 exit 0

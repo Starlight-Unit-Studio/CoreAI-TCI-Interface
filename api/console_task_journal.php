@@ -211,6 +211,13 @@ const COREUI_TASK_JOURNAL_PLAN_TOOL = 'plan';
 const COREUI_TASK_JOURNAL_BUILD_TOOL = 'plan_build';
 
 /**
+ * #374 (0.9.30): a command in the project's sandbox (api/project_runs_store.php). Its run outlives a lost worker in
+ * the sandbox worker, so the claim is fenced: the run store queues the run and records its id on the claim in one
+ * transaction, and a lost worker's step is settled later from the run's own record (exit code), never run again.
+ */
+const COREUI_TASK_JOURNAL_RUN_TOOL = 'prun';
+
+/**
  * Atomic insert/compare. A duplicate step is never executed twice, even
  * when the original worker died before recording its result.
  * `claimed` means this worker acquired a NEW claim, not a prior claim.
@@ -229,11 +236,14 @@ function coreui_task_journal_claim(PDO $pdo, int $uid, string $session, string $
   $fenced=in_array($tool['tool'],COREUI_TASK_JOURNAL_STORE_TOOLS,true);
   // #374 (0.9.28): a plan step is fenced the same way; the plan store commits each version with a marker on it.
   $planFenced=$tool['tool']===COREUI_TASK_JOURNAL_PLAN_TOOL;
+  // #374 (0.9.30): a sandbox command too; the run store records its run on the claim (coreui_task_journal_run_commit).
+  $runFenced=$tool['tool']===COREUI_TASK_JOURNAL_RUN_TOOL;
   try {
     $insert=$pdo->prepare(
       'INSERT IGNORE INTO stu_console_task_actions '
       . '(run_id,user_id,session_id,step_no,tool_name,input_sha256,state,proof_kind) '
-      . "SELECT j.run_id,j.user_id,j.session_id,?,?,?,'claimed'," . ($fenced ? "'store_fence'" : ($planFenced ? "'plan_fence'" : 'NULL')) . ' '
+      . "SELECT j.run_id,j.user_id,j.session_id,?,?,?,'claimed',"
+      . ($fenced ? "'store_fence'" : ($planFenced ? "'plan_fence'" : ($runFenced ? "'run_fence'" : 'NULL'))) . ' '
       . 'FROM stu_console_task_journal j '
       . 'JOIN stu_console_agent_runs r ON r.run_id=j.run_id '
       . 'WHERE j.run_id=? AND j.user_id=? AND j.session_id=? '
@@ -245,6 +255,9 @@ function coreui_task_journal_claim(PDO $pdo, int $uid, string $session, string $
         'step'=>$step,'tool'=>$tool['tool'],'sha256'=>$hash];
       // The plan versions of exactly this step in this request carry the claim (coreui_task_journal_plan_fence).
       if ($planFenced) $GLOBALS['COREUI_TASK_PLAN_FENCE']=['uid'=>$uid,'session'=>$session,'run'=>$run,
+        'step'=>$step,'sha256'=>$hash];
+      // The sandbox run of exactly this command in this request carries the claim (coreui_task_journal_run_fence).
+      if ($runFenced) $GLOBALS['COREUI_TASK_RUN_FENCE']=['uid'=>$uid,'session'=>$session,'run'=>$run,
         'step'=>$step,'sha256'=>$hash];
       return ['status'=>'claimed','sha256'=>$hash];
     }
@@ -416,6 +429,9 @@ function coreui_task_journal_finish(PDO $pdo, int $uid, string $session, string 
     $fence=$GLOBALS['COREUI_TASK_PLAN_FENCE'] ?? null;
     if (is_array($fence) && ($fence['run'] ?? '')===$run && ($fence['step'] ?? 0)===$step)
       unset($GLOBALS['COREUI_TASK_PLAN_FENCE']);
+    $fence=$GLOBALS['COREUI_TASK_RUN_FENCE'] ?? null;
+    if (is_array($fence) && ($fence['run'] ?? '')===$run && ($fence['step'] ?? 0)===$step)
+      unset($GLOBALS['COREUI_TASK_RUN_FENCE']);
     return true;
   } catch (Throwable $e) {
     if ($outer) $pdo->exec('ROLLBACK TO SAVEPOINT coreui_task_journal_step');
@@ -590,6 +606,79 @@ function coreui_task_journal_plan_receipt(PDO $pdo, int $uid, string $session, s
 }
 
 /**
+ * #374 (0.9.30): the open command claim of this request for exactly this command, or null. Only the prun step that
+ * claimed it gets it (same account, chat and SHA-256 of tool and input), so no other run goes under it.
+ */
+function coreui_task_journal_run_fence(int $uid, string $session, array $tool): ?array {
+  $fence=$GLOBALS['COREUI_TASK_RUN_FENCE'] ?? null;
+  if (!is_array($fence) || ($fence['uid'] ?? null)!==$uid || ($fence['session'] ?? null)!==$session
+      || ($tool['tool'] ?? null)!==COREUI_TASK_JOURNAL_RUN_TOOL || !is_string($fence['run'] ?? null)
+      || !is_int($fence['step'] ?? null) || $fence['step']<=0 || !is_string($fence['sha256'] ?? null)
+      || !hash_equals($fence['sha256'],coreui_task_journal_tool_sha($tool))) return null;
+  return $fence;
+}
+
+/**
+ * #374 (0.9.30): inside the run store's queue transaction, before the run is queued. Locks the open command claim;
+ * a claim that is no longer open (settled after a lost worker, finished) or already has its run refuses the queue,
+ * so one claim never starts a second run. A settlement that holds the lock first makes this wait.
+ */
+function coreui_task_journal_run_lock(PDO $pdo, array $fence): void {
+  if (!$pdo->inTransaction() || !coreui_task_journal_valid_ref((int)($fence['uid'] ?? 0),
+      (string)($fence['session'] ?? ''),(string)($fence['run'] ?? ''))) throw new RuntimeException('task_step_closed');
+  $q=$pdo->prepare('SELECT id FROM stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? '
+    . "AND step_no=? AND tool_name=? AND input_sha256=? AND state='claimed' AND proof_kind='run_fence' FOR UPDATE");
+  $q->execute([(string)$fence['run'],(int)$fence['uid'],(string)$fence['session'],(int)$fence['step'],
+    COREUI_TASK_JOURNAL_RUN_TOOL,(string)$fence['sha256']]);
+  if ($q->fetchColumn()===false) throw new RuntimeException('task_step_closed');
+}
+
+/**
+ * #374 (0.9.30): the run store's own receipt, written in the same transaction as the queued run: the project and the
+ * run's id. The claim stays 'claimed' (the worker's receipt follows with coreui_task_journal_finish); a claim with
+ * this marker but no receipt names the run whose record settles it.
+ */
+function coreui_task_journal_run_commit(PDO $pdo, array $fence, string $projectId, int $projectRunId): void {
+  $json=json_encode(['run'=>['project_id'=>$projectId,'project_run_id'=>$projectRunId]],
+    JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+  if (coreui_task_journal_run_marker($json)===null) throw new RuntimeException('task_step_closed');
+  $q=$pdo->prepare("UPDATE stu_console_task_actions SET proof_kind='run_commit',proof_json=?,updated_at=NOW(3) "
+    . "WHERE run_id=? AND user_id=? AND session_id=? AND step_no=? AND input_sha256=? AND state='claimed' "
+    . "AND proof_kind='run_fence'");
+  $q->execute([$json,(string)$fence['run'],(int)$fence['uid'],(string)$fence['session'],(int)$fence['step'],
+    (string)$fence['sha256']]);
+  if ($q->rowCount()!==1) throw new RuntimeException('task_step_closed');
+}
+
+/** #374 (0.9.30): the run store's receipt on a command claim, or null when it is not a valid one. */
+function coreui_task_journal_run_marker(?string $proofJson): ?array {
+  $meta=json_decode((string)$proofJson,true);
+  $run=is_array($meta) ? ($meta['run'] ?? null) : null;
+  if (!is_array($run) || !is_string($run['project_id'] ?? null) || preg_match('/^[A-Za-z0-9_-]{1,64}$/D',$run['project_id'])!==1
+      || !is_int($run['project_run_id'] ?? null) || $run['project_run_id']<=0) return null;
+  return ['project_id'=>$run['project_id'],'project_run_id'=>$run['project_run_id']];
+}
+
+/**
+ * #374 (0.9.30): what the sandbox's own record says about the run of a command claim: null while it is queued or
+ * running (the claim stays open), else the receipt it settles to. A run whose record is gone has an unknown outcome.
+ */
+function coreui_task_journal_run_outcome(PDO $pdo, int $uid, array $marker): ?array {
+  $q=$pdo->prepare('SELECT status,exit_code FROM stu_console_project_runs WHERE id=? AND user_id=? AND project_id=?');
+  $q->execute([$marker['project_run_id'],$uid,$marker['project_id']]);
+  $row=$q->fetch(PDO::FETCH_ASSOC);
+  $base=['kind'=>'process','reconciled'=>'run_record','project_run_id'=>$marker['project_run_id']];
+  if (!is_array($row)) return ['state'=>'uncertain','proof'=>['reconciled'=>'run_record_missing']+$base+['verified'=>false]];
+  $status=(string)$row['status'];
+  if ($status==='queued' || $status==='running') return null;
+  $exit=$status==='done' && $row['exit_code']!==null && is_numeric($row['exit_code']) ? (int)$row['exit_code'] : null;
+  $proof=$base+['run_status'=>preg_match('/^[a-z_]{1,24}$/D',$status)===1 ? $status : 'error'];
+  if ($exit!==null) $proof['exit_code']=$exit;
+  $proof['verified']=$exit===0;
+  return ['state'=>$exit===0 ? 'verified' : 'error','proof'=>$proof];
+}
+
+/**
  * #374 (0.9.28): the next free step number of a run, for a native step outside the work loop (a plan or a build
  * of the stream's first reply). 0 when the receipts cannot be read.
  */
@@ -646,20 +735,24 @@ function coreui_task_journal_builds(PDO $pdo, int $uid, string $session, string 
  * #374 (0.9.28): the plan store's plan steps the same way: a plan claim with the store's marker keeps the versions
  * it committed (confirmed when the last one is complete, else an error receipt of the kept draft, counted in
  * 'drafts'); one without it saved nothing. A build claim is never settled here.
+ * #374 (0.9.30): a sandbox command from its run's own record: exit code 0 confirms it, another exit code or an end
+ * without one is an error receipt (counted in 'failed'), a claim the run store never marked queued nothing
+ * ('not_saved'), and a run still queued or running keeps its claim open until a later call. A run whose record is
+ * gone stays uncertain and blocks the resume. The command is never run again here.
  * Returns the counts, or null when nothing could be settled.
  */
 function coreui_task_journal_reconcile_store(PDO $pdo, int $uid, string $session, string $run): ?array {
   if (!coreui_task_journal_valid_ref($uid,$session,$run) || $pdo->inTransaction()) return null;
-  $none=['verified'=>0,'not_saved'=>0,'drafts'=>0];
+  $none=['verified'=>0,'not_saved'=>0,'drafts'=>0,'failed'=>0];
   try {
     $probe=$pdo->prepare('SELECT 1 FROM stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? '
-      . "AND state='claimed' AND proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit') LIMIT 1");
+      . "AND state='claimed' AND proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit','run_fence','run_commit') LIMIT 1");
     $probe->execute([$run,$uid,$session]);
     if ($probe->fetchColumn()===false) return $none;
     $pdo->beginTransaction();
     $q=$pdo->prepare('SELECT step_no,tool_name,proof_kind,proof_json FROM stu_console_task_actions '
       . "WHERE run_id=? AND user_id=? AND session_id=? AND state='claimed' "
-      . "AND proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit') ORDER BY step_no FOR UPDATE");
+      . "AND proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit','run_fence','run_commit') ORDER BY step_no FOR UPDATE");
     $q->execute([$run,$uid,$session]);
     $open=$q->fetchAll(PDO::FETCH_ASSOC) ?: [];
     $q=$pdo->prepare('SELECT status FROM stu_console_task_journal WHERE run_id=? AND user_id=? AND session_id=? FOR UPDATE');
@@ -677,7 +770,21 @@ function coreui_task_journal_reconcile_store(PDO $pdo, int $uid, string $session
     foreach ($open as $row) {
       $step=(int)$row['step_no'];
       $kind=(string)$row['proof_kind'];
-      if ($kind==='plan_fence' || $kind==='plan_commit') {
+      $state=null;
+      if ($kind==='run_fence' || $kind==='run_commit') {
+        // #374 (0.9.30): a command is settled from its sandbox run, never run again. Without the run store's marker
+        // nothing was queued; a run still queued or running keeps the claim open until its record is final.
+        $marker=$kind==='run_commit' ? coreui_task_journal_run_marker($row['proof_json']) : null;
+        if ($kind==='run_commit' && $marker===null) throw new RuntimeException('task_run_marker_invalid');
+        $outcome=$marker!==null ? coreui_task_journal_run_outcome($pdo,$uid,$marker)
+          : ['state'=>'error','proof'=>['kind'=>'process','reconciled'=>'run_not_started','verified'=>false]];
+        if ($outcome===null) continue;
+        $state=$outcome['state'];
+        $proof=$outcome['proof'];
+        $proofKind='process';
+        $ok=$state==='verified';
+        $counter=$ok ? 'verified' : ($marker===null ? 'not_saved' : 'failed');
+      } elseif ($kind==='plan_fence' || $kind==='plan_commit') {
         $plan=$kind==='plan_commit' ? coreui_task_journal_plan_marker($row['proof_json']) : null;
         if ($kind==='plan_commit' && $plan===null) throw new RuntimeException('task_plan_marker_invalid');
         $ok=$plan!==null && $plan['plan_complete'];
@@ -697,7 +804,7 @@ function coreui_task_journal_reconcile_store(PDO $pdo, int $uid, string $session
         $counter=$ok ? 'verified' : 'not_saved';
       }
       $json=json_encode($proof,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
-      $settle->execute([$ok ? 'verified' : 'error',$proofKind,hash('sha256',$json),$json,$run,$uid,$session,$step]);
+      $settle->execute([$state ?? ($ok ? 'verified' : 'error'),$proofKind,hash('sha256',$json),$json,$run,$uid,$session,$step]);
       if ($settle->rowCount()!==1) throw new RuntimeException('task_step_already_finalized');
       $counts[$counter]++;
       $lastStep=max($lastStep,$step);
@@ -826,11 +933,14 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
   if (!coreui_task_journal_valid_ref($uid,$session,$run)) return '';
   // #374 (0.9.22): with the file steps a lost worker left unsaved (coreui_task_journal_reconcile_store).
   // #374 (0.9.28): and the plan steps that ended as a draft or saved nothing.
+  // #374 (0.9.30): and the commands settled from their sandbox run after a lost worker, with their exit code.
   $q=$pdo->prepare("SELECT step_no,tool_name,state,proof_kind,proof_json FROM "
     . "stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? "
     . "AND (state='verified' OR (state='error' AND proof_kind='file' "
     . "AND proof_json LIKE '%\"reconciled\":\"store_not_committed\"%') "
-    . "OR (state='error' AND tool_name='plan' AND proof_kind='artifact')) ORDER BY step_no DESC LIMIT 64");
+    . "OR (state='error' AND tool_name='plan' AND proof_kind='artifact') "
+    . "OR (state='error' AND tool_name='prun' AND proof_kind='process' AND proof_json LIKE '%\"reconciled\":\"run_%')) "
+    . "ORDER BY step_no DESC LIMIT 64");
   $q->execute([$run,$uid,$session]);
   $receipts=array_reverse($q->fetchAll(PDO::FETCH_ASSOC) ?: []);
   $lines=[];
@@ -848,6 +958,13 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
           . $meta['plan_version'].', nicht vollstaendig; den Entwurf fortsetzen statt neu schreiben)';
       elseif ($type===COREUI_TASK_JOURNAL_PLAN_TOOL)
         $lines[]='Schritt '.(int)$receipt['step_no'].': plan nicht gespeichert';
+      elseif ($type===COREUI_TASK_JOURNAL_RUN_TOOL && ($meta['reconciled']??'')==='run_not_started')
+        $lines[]='Schritt '.(int)$receipt['step_no'].': prun nicht gestartet (Abbruch vor dem Start; '
+          . 'bei Bedarf als neuen Schritt ausfuehren)';
+      elseif ($type===COREUI_TASK_JOURNAL_RUN_TOOL && ($meta['reconciled']??'')==='run_record')
+        $lines[]='Schritt '.(int)$receipt['step_no'].': prun beendet '.(is_int($meta['exit_code']??null)
+          ? 'mit Exitcode '.$meta['exit_code'] : 'ohne bestaetigten Exitcode')
+          . ' (Ergebnis aus dem Sandbox-Lauf; nach einer Korrektur als neuen Schritt ausfuehren)';
       continue;
     }
     $line='Schritt '.(int)$receipt['step_no'].': '.$type.' bestaetigt';
@@ -859,6 +976,8 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
       $line.=', Planversion v'.$meta['plan_version'].(($meta['plan_complete']??null)===true ? ' (vollstaendig)' : '');
     if ($type===COREUI_TASK_JOURNAL_BUILD_TOOL && is_int($meta['file_count']??null) && $meta['file_count']>0)
       $line.=', '.$meta['file_count'].' Projektdateien zum Download vorgemerkt (nicht erneut bauen)';
+    if ($type===COREUI_TASK_JOURNAL_RUN_TOOL && ($meta['reconciled']??'')==='run_record' && ($meta['exit_code']??null)===0)
+      $line.=', Exitcode 0 aus dem Sandbox-Lauf (nicht erneut ausfuehren)';
     $lines[]=$line;
   }
   try {
