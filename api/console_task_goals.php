@@ -151,11 +151,16 @@ function coreui_task_goals_extract(string $reply): ?string {
 }
 
 function coreui_task_goals_menu(): string {
+  // 0.9.31 (#374): the example's check was "npm test". A live run copied it for a static page without a
+  // package.json, so its check could only fail. The example now checks its own files with a small test of its own.
   return '[AUFTRAGSZIELE]{"version":1,"goals":[{"id":"datei","kind":"file","path":"index.html","label":"Seite gespeichert"},'
+    . '{"id":"testdatei","kind":"file","path":"test_seite.py","label":"Abnahmetest gespeichert"},'
     . '{"id":"lesen","kind":"readback","path":"index.html","depends_on":["datei"]},'
-    . '{"id":"test","kind":"check","input":"npm test","depends_on":["lesen"]},'
+    . '{"id":"test","kind":"check","input":"python -m unittest -v","depends_on":["lesen","testdatei"]},'
     . '{"id":"vorschau","kind":"http","input":"/","depends_on":["test"]}]}[/AUFTRAGSZIELE] '
     . 'legt vor der Ausfuehrung die pruefbaren Ziele dieses Nutzerauftrags fest (Beispiel anpassen). '
+    . 'Der Pruefbefehl muss zu den Dateien des Projekts passen: npm test nur mit einer package.json, die ein test-Skript hat; '
+    . 'eine statische Seite pruefst du mit einem eigenen kleinen Test, der ihre Dateien einliest (wie test_seite.py oben). '
     . 'Nur erforderliche Ziele, alle benoetigten Abhaengigkeiten; neue Ziele erteilen keine Werkzeugfreigabe. '
     . 'Dateien brauchen ihren aktuellen Stand, Tests einen echten Exitcode 0 und die Vorschau eine erfolgreiche Serverantwort. '
     . 'Eine spaetere Dateiaenderung macht Nachweise des alten Stands ungueltig.';

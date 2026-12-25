@@ -162,4 +162,17 @@ if (!function_exists('ember_strip_stray_tool_markers')) {
 goals_test(trim(ember_strip_stray_tool_markers($marker))===''
   && ember_strip_stray_tool_markers("```json\n".$marker."\n```") === "```json\n".$marker."\n```",
   'unexecuted goal data never leaks into a public reply; quoted examples stay inert');
+// 0.9.31 (#374): the example the Core sees is a valid plan whose check fits its own files. A live run copied the old
+// example's "npm test" for a static page without a package.json, so the check could only fail.
+$menu=coreui_task_goals_menu();
+$example=coreui_task_goals_extract(substr($menu,0,strpos($menu,'[/AUFTRAGSZIELE]')+strlen('[/AUFTRAGSZIELE]')));
+$exampleGoals=is_string($example) ? json_decode($example,true) : null;
+$exampleManifest=is_array($exampleGoals) ? coreui_task_goals_normalise($exampleGoals,$allowed) : null;
+$exampleById=is_array($exampleManifest) ? array_column($exampleManifest['goals'],null,'id') : [];
+goals_test(($exampleById['test']['input_sha256'] ?? '')===hash('sha256',"prun\npython -m unittest -v")
+  && ($exampleById['testdatei']['path'] ?? '')==='test_seite.py' && in_array('testdatei',$exampleById['test']['depends_on'] ?? [],true)
+  && !str_contains($example,'npm test')
+  && str_contains($menu,'npm test nur mit einer package.json, die ein test-Skript hat')
+  && str_contains($menu,'eine statische Seite pruefst du mit einem eigenen kleinen Test, der ihre Dateien einliest'),
+  'the example plan is valid, checks its own test file and names when npm test fits: ' . $menu);
 echo "CoreAI task goals: typed dependencies, current file revisions, check identity, stale-proof rejection, grants and receipt isolation OK\n";

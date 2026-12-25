@@ -391,6 +391,39 @@ loop_test(count($recoveryPrompts)===3
     ($e['meta']['reason']??'')==='recovered_empty_followup'))===1,
   'external completed blank response is retried once without replaying files or requiring Continue');
 
+// 0.9.31 (#374): a live run checked a static page with "npm test", which failed (no package.json); the external
+// Core then answered HTTP 200 "stop" with 336 output tokens and no text, and the run ended without the one lean
+// retry, because that retry followed only a successful step. A failed step is where the Core has to correct its
+// work: the same one retry follows it, with the failure in full, and the failed command is not run again.
+$failedCheck = "Befehl: npm test\nBeendet mit Exitcode 254 in 1 s.\n--- Ausgabe (stderr) ---\nnpm error enoent Could not read package.json";
+foreach ([['error', '[AUSFUEHREN: npm test]', ['tool'=>'prun','input'=>'npm test'], $failedCheck],
+    ['info', '[SERVER_STARTEN: 8080 python3 -m http.server 8080]', ['tool'=>'pserver_start','input'=>'8080 python3 -m http.server 8080'],
+      "Wartet auf den Sandbox-Dienst (Server 8080)."]] as [$expected, $first, $firstTool, $firstResult]) {
+  $retryReplies = [null, '[DATEI: index.html]', $taskDone('Die Seite wurde gelesen; die Pruefung folgt.')];
+  $retryPrompts = []; $retryTools = []; $retryEvents = [];
+  $afterFailure = coreui_agent_loop_run($first, $firstTool, 'BASIS', ['pfile_read','pfile_edit','pfile_write','prun','pserver_start'], 0,
+    static function (string $prompt) use (&$retryReplies, &$retryPrompts): ?string { $retryPrompts[] = $prompt; return array_shift($retryReplies); },
+    static function (array $tool) use (&$retryTools, $firstResult): string {
+      $retryTools[] = $tool;
+      return $tool['tool'] === 'pfile_read' ? "Datei index.html (Stand 1):\n1 | <!doctype html>" : $firstResult;
+    },
+    static function (string $kind, string $state, string $title, array $meta) use (&$retryEvents): void {
+      $retryEvents[] = ['kind'=>$kind, 'state'=>$state, 'meta'=>$meta];
+    },
+    static fn(): bool => false, null, null,
+    static fn(): array => ['provider'=>'external','http_code'=>200,'transport_ok'=>true,'curl_errno'=>0,'done_seen'=>true,
+      'done'=>true,'done_reason'=>'stop','eval_count'=>336,'prompt_eval_count'=>8496]);
+  $toolEvent = array_values(array_filter($retryEvents, static fn(array $e): bool => $e['kind'] === 'tool' && $e['state'] !== 'running'));
+  loop_test(count($retryPrompts) === 3 && array_column($retryTools, 'tool') === [$firstTool['tool'], 'pfile_read']
+    && ($toolEvent[0]['state'] ?? '') === $expected && str_contains($retryPrompts[1], $firstResult)
+    && str_contains((string)$afterFailure['out'], 'Die Seite wurde gelesen')
+    && count(array_filter($retryEvents, static fn(array $e): bool => ($e['meta']['reason'] ?? '') === 'empty_followup_recovery')) === 1
+    && count(array_filter($retryEvents, static fn(array $e): bool => ($e['meta']['reason'] ?? '') === 'recovered_empty_followup')) === 1
+    && !in_array('empty_followup_after_tool', array_map(static fn(array $e): string => (string)($e['meta']['reason'] ?? ''), $retryEvents), true),
+    "a blank external answer after a step that ended as {$expected} is asked for once more with that result; the step is not run again: "
+      . json_encode([$afterFailure, $retryEvents]));
+}
+
 // Old verified results are receipts, the latest remains complete for accurate changes.
 $olderSource = 'PRIVATE_OLD_SOURCE_' . str_repeat('a',1500);
 $lean = coreui_agent_compact_project_prompt('BASIS', [

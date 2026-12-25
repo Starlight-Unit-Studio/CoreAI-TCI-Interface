@@ -533,3 +533,4 @@ Jede Version liegt als eigenstaendige UTF-8-TXT-Datei vor.
 * CHANGELOG_0_9_28.txt
 * CHANGELOG_0_9_29.txt
 * CHANGELOG_0_9_30.txt
+* CHANGELOG_0_9_31.txt

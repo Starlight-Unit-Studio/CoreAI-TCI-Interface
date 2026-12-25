@@ -1,3 +1,38 @@
+COREAI: TCI INTERFACE // A BLANK ANSWER AFTER A FAILED CHECK IS ASKED FOR AGAIN // 25.12.2026
+Source version: 0.9.31; base main 0.9.30 / PR #505. The operator sent screenshots of a live website task on coreui.starlight-unit.de (external Core, thinking Normal): a landing page for a fictional café with a start section, menu and opening hours, an acceptance check, a preview and a short report. The run ended after the check with "Core-Folgeantwort nach Werkzeugschritt fehlt" and Retry.
+
+What was wrong before (read in the code):
+- The run: goals set, an early read of index.html before it existed (error, corrected), index.html written and read back, then [AUSFUEHREN: npm test] failed ("Schritt 7: Projekt ausfuehren", process_result). The next Core call came back HTTP 200, transport error 0, end reason stop, 336 output tokens, 8496 input tokens and no text (error type empty_output).
+- api/console_agent_loop.php: a blank answer in a project run is asked for once more with the compact project context only when coreui_agent_empty_followup_retryable($report) holds AND $state === 'success'. The live call met every condition of coreui_core_call_retry_allowed (external, HTTP 2xx, transport ok, done, stop); only the failed step blocked the re-request, so the run ended with model_empty_after_tool. The ordinary-chat branch has no such condition. The 0.8.12 retry was written for a blank answer after a file read; after a failed step the answer is the one in which the Core corrects its work.
+- api/console_task_goals.php: coreui_task_goals_menu() shows the Core an example plan whose check is "npm test". For a static page without a package.json that check can only fail (npm cannot read package.json). The project tool guidance already says that a static page without a test suite is checked with a command of its own, but the goals example contradicted it, and the Core copied the example.
+
+What changed:
+- api/console_agent_loop.php: the project branch re-requests after a step whose state is success, error or info (in_array). The failed result stays complete in coreui_agent_compact_project_prompt (coreui_agent_budget_steps keeps the newest and every failed result); the tool is not run again. The other conditions are unchanged.
+- api/console_task_goals.php: the example plan saves index.html and test_seite.py, reads index.html back, checks with "python -m unittest -v" (depending on the read-back and the test file) and then the preview. A new sentence: the check command must fit the project's files; npm test only with a package.json that has a test script; a static page is checked with a small test of its own that reads its files.
+- scripts/agent-loop-selftest.php: two cases with the live call data (external, HTTP 200, stop, 336 and 8496 tokens): a failed npm test (exit 254, npm error enoent) and a waiting server start. Each gets one re-request whose prompt holds the failed result, the step is not run again, the run continues to its report, and empty_followup_after_tool is not recorded.
+- scripts/task-goals-selftest.php: the example plan passes coreui_task_goals_normalise, its check identity is "prun\npython -m unittest -v", it depends on testdatei (test_seite.py), it holds no npm test, and the rule sentence is in the menu.
+- README.md (external Cores, What changes): the one re-request after an empty reply also follows a failed tool step. docs/architecture/AGENT_TASK_CONTROL.md: new section "A blank answer after a failed step (0.9.31)" and one sentence in the remaining scope of #374.
+- Version 0.9.31 in VERSION, the HTML pages, js/console-gate.js, scripts/branding-license-selftest.py, README.md and line 2 of both preflights; cache-bust run.
+
+Tests (run here):
+- scripts/agent-loop-selftest.php and scripts/task-goals-selftest.php passed; before the fix the new work loop case failed with the live closing text ("Der Core hat nach einem ausgefuehrten Werkzeugschritt keine auswertbare Folgeantwort geliefert ...").
+- Mutations: 6 of 6 deliberate faults caught: the re-request again only after success, none after an info step, no re-request at all, the example back to npm test, the example without test_seite.py (the plan then fails coreui_task_goals_normalise), the example without the rule sentence.
+- Offline: stabilize-loop, stabilize-loop-journal, provider-transport, task-journal, project-file-tools, project-runs, run-multiline, mara-handbook, plan-autocontinue, native-tools, contextual-project, website-acceptance (wiring), work-events-ui, tci-language, terran-terminology.
+- MariaDB 10.11.14, throwaway databases: website-acceptance-selftest.php with the sandbox worker (all five scenarios), task-journal-crash-selftest.php, the database parts of async-continuation, plan-step-journal, image-step-artifacts, run-state-history, agent-run-liveness, artifact-lifecycle and project-runs, task-jobs-mariadb-selftest.py.
+- Gates: php -l on the changed PHP files; bash -n on both preflights and task-journal-crash-preflight.sh; py_compile; workflow YAML; preflight-sync-selftest.py plain and --ci; terminal-language; version-merge-check --base-version 0.9.30; branding-license; api-allowlist; cache-bust --verify; preflight-package; no long dash and no forbidden UI term in the added lines.
+- Full local suite: 322 of 330 passed; the 8 failures are the known environment ones of this container (browse-image, content-origin-deployment, content-origin-runtime-check, content-origin-selftest.py, image-service, python-worker-selftest.php, voice-hear-check, voice-live-check).
+- Not run here: MariaDB 11.4 and 11.8 (CI), a real external Core, both preflights on the real target system.
+
+Known limits:
+- The website acceptance test uses a local stand-in Core; the re-request applies only to external Cores, so the new path is tested in the work loop test with the real loop and the live call data, not through api/console_stream.php.
+- A Core that answers blank again after the one re-request still ends the run as before (the work view then shows the second request's details).
+- Whether the live Core now repairs a failed check (for example with a package.json test script or a test of its own) depends on the Core; CoreAI only makes sure it is asked.
+
+Open in #374: fenced process steps (pserver_start, process input and output) and the lasting work environment (STU_EMBER_ENV_ENABLED) in the acceptance.
+
+Next steps for the operator: after the merge, update the server, run both preflights and repeat the café task with the same external Core. Expected: no npm test for the static page; if a check fails and the Core answers blank, the work view shows "Leere externe Folgeantwort: Projektkontext kompakt erneut gesendet" and the run continues instead of ending.
+
+
 COREAI: TCI INTERFACE // WEBSITE TASKS ACCEPTED END TO END // 25.12.2026
 Source version: 0.9.30; base main 0.9.29 / PR #504. The operator asked for the next #374 stage; this is the end-to-end website acceptance in a normal and a project chat.
 
