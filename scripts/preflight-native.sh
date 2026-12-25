@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.29: a run whose browser task reported while its goals were still open continues after that report once per verified checkpoint, with the verified results handed to the Core, and its answer shows as the report's continuation; before, the report counted as the answer and the run stayed interrupted.
+# CoreAI: TCI Interface 0.9.30: website tasks are accepted end to end through the real chat endpoints (normal and project chat, a cancel, lost workers during a Core call and during a sandbox check), and a sandbox command whose worker was lost is settled from its run record instead of blocking the resume.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -492,6 +492,7 @@ UI_FILES=(
   api/tool_receipts.php
   scripts/task-journal-crash-selftest.php
   scripts/task-journal-crash-preflight.sh
+  scripts/website-acceptance-selftest.php
   api/console_work_events.php
   api/console_work_store.php
   api/console_agent_runs.php
@@ -3644,19 +3645,28 @@ if command -v php >/dev/null 2>&1; then
     # browser and Deep Research jobs) runs in the same throwaway database with the worker's Python runtime.
     # 0.9.22: also workers killed inside and right after a project file write, a write still in flight while the
     # lost run is settled from the file store's receipt, and a late write of a settled step.
+    # 0.9.30: also workers killed during a sandbox command, settled from the run's own record, and the website
+    # acceptance through the real chat endpoints in the same throwaway database (scripts/website-acceptance-selftest.php).
     task_journal_crash=''
     task_journal_worker=''
     if [[ "$(read_constant STU_EMBER_BROWSE_ENABLED || printf '0')" == '1' && -x "$PROJECT_ROOT/var/venv/bin/python" ]]; then
       task_journal_worker='worker'
     fi
     if task_journal_crash="$(bash "$PROJECT_ROOT/scripts/task-journal-crash-preflight.sh" native ${task_journal_worker:+"$task_journal_worker"} 2>&1)"; then
-      ok 'Task journal crash test: killed workers (also inside and after a project file write, the answer save and during a Core call), reaper, file store, answer receipt and model queue settlement, single takeover and finish rule verified on this MariaDB (throwaway database removed).'
+      ok 'Task journal crash test: killed workers (also inside and after a project file write, the answer save, during a Core call and during a sandbox command), reaper, file store, command, answer receipt and model queue settlement, single takeover and finish rule verified on this MariaDB (throwaway database removed).'
       if [[ -n "$task_journal_worker" ]]; then
         if [[ "$task_journal_crash" == *'Browser worker SQL verified in the throwaway database.'* ]]; then
           ok 'Browser worker SQL: every fixed statement of the Python workers and the task binding of browser and Deep Research jobs ran on this MariaDB (throwaway database removed).'
         else
           fail 'Browser worker SQL test did not report a result.'
         fi
+      fi
+      if [[ "$task_journal_crash" == *'Website acceptance verified in the throwaway database with the sandbox worker.'* ]]; then
+        ok 'Website acceptance: in a normal chat and a project chat Mara sets the goals, writes and reads back the pages, runs the check and fetches the preview in one turn; a cancel ends the turn at once and keeps the saved files; workers lost during a Core call and during the check resume from the saved checkpoint without a repeated step, verified through the real chat endpoints and the sandbox worker on this MariaDB (throwaway database removed).'
+      elif [[ -z "$task_journal_worker" && "$task_journal_crash" == *'Website acceptance verified in the throwaway database without the sandbox worker.'* ]]; then
+        ok 'Website acceptance: in a normal chat and a project chat Mara sets the goals, writes and reads back the pages in one turn; a cancel ends the turn at once and keeps the saved files; a worker lost during a Core call resumes from the saved checkpoint without a repeated step, verified through the real chat endpoints on this MariaDB (throwaway database removed; the sandbox check and preview run in the native preflight with the browser worker).'
+      else
+        fail 'Website acceptance test did not report a result (with the browser worker it must use the sandbox worker).'
       fi
     else
       fail "Task journal crash test failed on this MariaDB. Details: $(printf '%s\n' "$task_journal_crash" | tail -n 12)"

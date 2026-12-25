@@ -139,7 +139,12 @@ function coreui_pruns_reap(PDO $pdo, int $uid, string $projectId): void {
   }
 }
 
-function coreui_pruns_enqueue(PDO $pdo, int $uid, string $projectId, $command, ?string $sessionId = null): array {
+/**
+ * #374 (0.9.30): $fence is the open command claim of a task step (coreui_task_journal_run_fence). With it the run is
+ * queued and recorded on the claim in one transaction, and a claim that is no longer open queues nothing.
+ */
+function coreui_pruns_enqueue(PDO $pdo, int $uid, string $projectId, $command, ?string $sessionId = null,
+    ?array $fence = null): array {
   if (!coreui_pruns_ready($pdo)) throw new RuntimeException('project_runs_migration_required');
   $project = coreui_pfiles_require($pdo, $uid, $projectId);
   $command = coreui_pruns_command($command);
@@ -159,9 +164,24 @@ function coreui_pruns_enqueue(PDO $pdo, int $uid, string $projectId, $command, ?
   if (count($times) >= COREUI_PRUNS_PER_HOUR && coreui_pruns_now($pdo) - (int)strtotime((string)end($times)) < 3600) {
     throw new RuntimeException('run_limit');
   }
-  $pdo->prepare("INSERT INTO stu_console_project_runs (user_id, project_id, session_id, command, status, created_at)
-    VALUES (?, ?, ?, ?, 'queued', NOW())")->execute([$uid, $project['id'], $sessionId !== '' ? $sessionId : null, $command]);
-  $id = (int)$pdo->lastInsertId();
+  if ($fence !== null && (!function_exists('coreui_task_journal_run_lock') || (int)($fence['uid'] ?? 0) !== $uid
+      || $pdo->inTransaction())) {
+    throw new RuntimeException('task_step_closed');
+  }
+  if ($fence !== null) $pdo->beginTransaction();
+  try {
+    if ($fence !== null) coreui_task_journal_run_lock($pdo, $fence);
+    $pdo->prepare("INSERT INTO stu_console_project_runs (user_id, project_id, session_id, command, status, created_at)
+      VALUES (?, ?, ?, ?, 'queued', NOW())")->execute([$uid, $project['id'], $sessionId !== '' ? $sessionId : null, $command]);
+    $id = (int)$pdo->lastInsertId();
+    if ($fence !== null) {
+      coreui_task_journal_run_commit($pdo, $fence, (string)$project['id'], $id);
+      $pdo->commit();
+    }
+  } catch (Throwable $e) {
+    if ($fence !== null && $pdo->inTransaction()) $pdo->rollBack();
+    throw $e;
+  }
   // Only the latest runs of a project stay.
   $st = $pdo->prepare('SELECT id FROM stu_console_project_runs WHERE user_id=? AND project_id=? ORDER BY id DESC LIMIT 1000 OFFSET ' . COREUI_PRUNS_KEEP);
   $st->execute([$uid, $project['id']]);

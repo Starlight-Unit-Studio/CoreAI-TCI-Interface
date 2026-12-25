@@ -825,7 +825,9 @@ function coreui_pftools_run(PDO $pdo, int $uid, string $sessionId, array $tool, 
       return coreui_pftools_proc($pdo, $uid, $projectId, $kind, trim((string)$tool['input']), $sleep);
     }
     if ($kind === 'prun') {
-      $run = coreui_pruns_enqueue($pdo, $uid, $projectId, (string)$tool['input'], $sessionId);
+      // #374 (0.9.30): the run is recorded on the step's claim, so a lost worker's step is settled from it later.
+      $fence = function_exists('coreui_task_journal_run_fence') ? coreui_task_journal_run_fence($uid, $sessionId, $tool) : null;
+      $run = coreui_pruns_enqueue($pdo, $uid, $projectId, (string)$tool['input'], $sessionId, $fence);
       $run = coreui_pruns_wait($pdo, $uid, $projectId, (int)$run['id'], COREUI_PFTOOLS_RUN_WAIT);
       $receipt=coreui_tool_process_receipt($run);
       $ok=$receipt['state']==='success';

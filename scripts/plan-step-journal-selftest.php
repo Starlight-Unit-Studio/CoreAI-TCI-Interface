@@ -184,9 +184,11 @@ psj_test(str_contains($chat, "?? coreui_console_artifact_resumed(\$uid, (string)
   && str_contains($chat, "  // work-loop tool it chose. The loop starts from it; the same first call is not made again.\n  unset(\$GLOBALS['COREUI_PENDING_ARTIFACTS']);\n"),
   'the answer takes kept files only without files of its own; each reply starts without pending files');
 $journal = $read('api/console_task_journal.php');
-psj_test(str_contains($journal, "AND state='claimed' AND proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit') LIMIT 1")
-  && str_contains($journal, "OR (state='error' AND tool_name='plan' AND proof_kind='artifact')) ORDER BY step_no DESC LIMIT 64")
-  && str_contains($journal, "'claimed',\" . (\$fenced ? \"'store_fence'\" : (\$planFenced ? \"'plan_fence'\" : 'NULL')) . ' '"),
+// 0.9.30: the same lines also carry the sandbox command's fence (scripts/task-journal-crash-selftest.php).
+psj_test(str_contains($journal, "AND state='claimed' AND proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit','run_fence','run_commit') LIMIT 1")
+  && str_contains($journal, "OR (state='error' AND tool_name='plan' AND proof_kind='artifact') \"\n")
+  && str_contains($journal, "\"ORDER BY step_no DESC LIMIT 64\");")
+  && str_contains($journal, "'claimed',\"\n      . (\$fenced ? \"'store_fence'\" : (\$planFenced ? \"'plan_fence'\" : (\$runFenced ? \"'run_fence'\" : 'NULL'))) . ' '"),
   'the journal fences plan claims, settles them and names them at a resume');
 psj_test(str_contains($read('api/console_work_store.php'), "'plans'=>coreui_work_kept_plans(\$pdo, \$uid, \$sessionId, (int)\$turnId),"),
   'a turn without an answer returns its kept plan versions');

@@ -108,6 +108,11 @@ jobs:
           done
           COREUI_SELFTEST_DB_NAME=coreai_crash_ci_selftest COREUI_SELFTEST_DB_USER=coreai_test COREUI_SELFTEST_DB_PASS=fixture_password php scripts/task-journal-crash-selftest.php | tee crash.out
           grep -q 'isolated database)' crash.out
+      - name: Website acceptance through the real chat endpoints and the sandbox worker in the same throwaway database
+        run: |
+          set -euo pipefail
+          COREUI_SELFTEST_DB_NAME=coreai_crash_ci_selftest COREUI_SELFTEST_DB_USER=coreai_test COREUI_SELFTEST_DB_PASS=fixture_password php scripts/website-acceptance-selftest.php | tee website.out
+          grep -q 'lost worker during the sandbox check (settled from the run record, resumed without running it again) OK (MariaDB .*, isolated database)$' website.out
   content-origin-runtime:
     name: content-origin-runtime
     runs-on: ubuntu-24.04
@@ -213,6 +218,7 @@ jobs:
             api/image_gen.php scripts/image-step-artifacts-selftest.php \
             api/console_artifact_store.php scripts/plan-step-journal-selftest.php \
             api/console_task_jobs.php scripts/async-continuation-selftest.php \
+            api/project_runs_store.php api/project_file_tools.php scripts/website-acceptance-selftest.php \
             api/memory_origin.php scripts/memory-origin-selftest.php api/memories.php \
             api/console_session_store.php api/console_sessions.php \
             api/context_time.php scripts/context-time-selftest.php api/console_compaction.php \
@@ -344,6 +350,7 @@ jobs:
           php scripts/agent-loop-selftest.php
           php scripts/task-journal-selftest.php
           php scripts/task-journal-crash-selftest.php
+          COREUI_SELFTEST_DB=0 php scripts/website-acceptance-selftest.php
           php scripts/memory-reflection-selftest.php
           COREUI_SELFTEST_DB=0 php scripts/memory-origin-selftest.php
           COREUI_SELFTEST_DB=0 php scripts/context-time-selftest.php
