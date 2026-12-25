@@ -1661,6 +1661,7 @@
     'Zusammenfuehren mit Konflikten': 'Merging with conflicts',
     'Auftrag gestartet': 'Task started',
     'Bestaetigter Projektstand wird fortgesetzt': 'Continuing the confirmed project state',
+    'Arbeit mit dem bestaetigten Browser-Ergebnis wird fortgesetzt': 'Continuing the work with the confirmed browser result',
     'Antwort gespeichert': 'Answer saved',
     'Browser meldet ein Hindernis': 'The browser reports an obstacle',
     'Element auf der Website geöffnet': 'Element on the website opened',

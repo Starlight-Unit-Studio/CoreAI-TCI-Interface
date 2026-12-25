@@ -172,6 +172,9 @@ $generationMap = [];
 try {
   $feedbackMap = coreui_console_feedback_map($pdo, (int)$uid, $messageIds);
   $generationMap = coreui_console_generation_metadata_map($pdo, (int)$uid, $messageIds);
+  // #374 (0.9.29): an answer that continued its run after the report of its own browser task shows as that
+  // report's continuation, not as a second variant of the turn's answer.
+  $generationMap += coreui_task_jobs_continued_map($pdo, (int)$uid, $sessionId, $messageIds);
 } catch (Throwable $e) {
   // Rollendes Update: Nachrichten bleiben lesbar, auch wenn Migration 008
   // gerade erst durch den Installer eingespielt wird.

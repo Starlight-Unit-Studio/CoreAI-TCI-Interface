@@ -305,7 +305,8 @@ crash_test(str_contains($runs, "UPDATE stu_console_task_journal j '\n        . '
   && str_contains($runs, "AND j.status IN ('running','queued')"), 'the reaper carries a lost run into its journal');
 $check = strpos($stream, '$safe=coreui_task_journal_resume_check($pdo,(int)$uid,$sessionId,$agentRunId);');
 $claim = strpos($stream, '$takeover=coreui_task_journal_resume_claim($pdo,(int)$uid,$sessionId,$agentRunId);');
-$prompt = strpos($stream, '$promptMessage .= "\n\n" . $receiptContext . coreui_task_protocol_prompt();');
+// 0.9.29: with the verified results of the run's browser and research jobs between the receipts and the protocol.
+$prompt = strpos($stream, '$promptMessage .= "\n\n" . $receiptContext . $asyncHandoff . coreui_task_protocol_prompt();');
 crash_test($check !== false && $claim !== false && $prompt !== false && $check < $claim && $claim < $prompt,
   'a reconnect checks, then takes the run over, and only then asks the Core');
 // 0.9.22: the project store's own write.

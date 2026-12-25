@@ -347,6 +347,8 @@ $thinkingPublic = '';
 $browseJobId = 0;
 $agentRunId = '';
 $preselectedBuildHandled = false;
+// #374 (0.9.29): the report of its own browser task a resumed run continues after (0 = none).
+$asyncContinuedFrom = 0;
 
 try {
   // Idempotenz: Hat ein frueherer Request fuer GENAU diesen Turn schon geantwortet?
@@ -364,6 +366,12 @@ try {
       );
       $stExist->execute([(int)$uid, $emberCid, $sessionId, $afterId]);
       $existing = $stExist->fetch(PDO::FETCH_ASSOC);
+      // #374 (0.9.29): the report of this turn's own browser task is no answer while its run has none and has not
+      // ended for good; the takeover below decides whether the run continues after it (one verified checkpoint).
+      if ($existing && isset($existing['id']) && is_resource($turnLock)
+          && coreui_task_jobs_is_result_reply($pdo, (int)$uid, $sessionId, $afterId, (int)$existing['id'])) {
+        $existing = false;
+      }
       if ($existing && isset($existing['id'])) {
         $existingText = ember_sanitize_public_reply((string)($existing['message'] ?? ''), '');
         if ($existingText === '') {
@@ -380,6 +388,8 @@ try {
             error_log('[CoreAI] answer receipt on reconnect: ' . get_class($eSettle));
           }
         }
+        // #374 (0.9.29): an answer that continued its run after a browser report is sent as that continuation.
+        $continuedAs = coreui_task_jobs_continued_map($pdo, (int)$uid, $sessionId, [(int)$existing['id']])[(int)$existing['id']] ?? null;
         sse_send('done', [
           'work_events' => console_stream_saved_work_events($pdo,(int)$uid,$sessionId,
             $afterId,(int)$existing['id']),
@@ -392,6 +402,8 @@ try {
           'artifacts' => coreui_console_artifact_for_message($pdo, (int)$uid, (int)$existing['id']),
           'session_id' => $sessionId,
           'reply_to_id' => $afterId,
+          'generation_mode' => $continuedAs['mode'] ?? null,
+          'source_response_id' => $continuedAs['source_response_id'] ?? null,
         ]);
         ember_generation_lock_release($turnLock);
         exit;
@@ -451,7 +463,12 @@ try {
             coreui_image_pending_add($keptImage);
           // #374 (0.9.28): and the files of its last verified build (api/console_native_tools.php), never built again.
           coreui_native_build_restore($pdo,(int)$uid,$sessionId,$agentRunId,$afterId);
-          $promptMessage .= "\n\n" . $receiptContext . coreui_task_protocol_prompt();
+          // #374 (0.9.29): and the verified results of its browser and research jobs, read from their own stores.
+          // A run that continues after the report of its own browser task answers as its continuation.
+          $asyncHandoff = coreui_task_jobs_handoff($pdo,(int)$uid,$sessionId,$agentRunId);
+          foreach (coreui_task_jobs_results($pdo,(int)$uid,$sessionId,$agentRunId) as $asyncResult)
+            $asyncContinuedFrom = max($asyncContinuedFrom, (int)$asyncResult['message_id']);
+          $promptMessage .= "\n\n" . $receiptContext . $asyncHandoff . coreui_task_protocol_prompt();
         }
       }
     }
@@ -527,9 +544,11 @@ try {
   $GLOBALS['COREUI_SOURCE_PREVIEW_PUBLISH'] = static function (array $preview): void {
     sse_send('source_preview',$preview);
   };
+  // #374 (0.9.29): a run that continues after the report of its own browser task says so.
   coreui_work_record($pdo, 'run', 'running',
-    $resumedFromCheckpoint ? 'Bestaetigter Projektstand wird fortgesetzt' : 'Auftrag gestartet',
-    $resumedFromCheckpoint ? ['reason'=>'task_checkpoint_resumed',
+    $resumedFromCheckpoint ? ($asyncContinuedFrom > 0 ? 'Arbeit mit dem bestaetigten Browser-Ergebnis wird fortgesetzt'
+      : 'Bestaetigter Projektstand wird fortgesetzt') : 'Auftrag gestartet',
+    $resumedFromCheckpoint ? ['reason'=>$asyncContinuedFrom > 0 ? 'async_result_continued' : 'task_checkpoint_resumed',
       'step'=>(int)($GLOBALS['COREUI_TASK_RESUME_STEP']??0)] : []);
   ember_record_external_unavailable($pdo);
 
@@ -1301,8 +1320,8 @@ try {
     'session_id'    => $sessionId,
     'reply_to_id'   => $afterId,
     'generation_request' => $generationRequestId !== '' ? $generationRequestId : null,
-    'generation_mode' => $generationMode !== '' ? $generationMode : null,
-    'source_response_id' => $sourceResponseId > 0 ? $sourceResponseId : null,
+    'generation_mode' => $generationMode !== '' ? $generationMode : ($asyncContinuedFrom > 0 && $emberMsgId > 0 ? 'continue' : null),
+    'source_response_id' => $sourceResponseId > 0 ? $sourceResponseId : ($asyncContinuedFrom > 0 && $emberMsgId > 0 ? $asyncContinuedFrom : null),
   ]);
   // 0.8.34 (B4): the answer is out; now what Mara keeps from this exchange (memory, reflection,
   // relationship). Nothing of it belongs to the answer's work view any more.
