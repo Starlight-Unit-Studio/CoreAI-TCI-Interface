@@ -212,7 +212,7 @@ test('M4', 'a confirmed send stays sent; a queued send goes back to the queue on
 
 // ---------------------------------------------------------------- C2: SSE error and Stop
 function streamHarness() {
-  const listeners = {}; const log = { polls: [], genPolls: [], system: [], actionErrors: [], history: 0, closed: 0, drained: 0 };
+  const listeners = {}; const log = { polls: [], genPolls: [], system: [], actionErrors: [], failedRows: [], history: 0, closed: 0, drained: 0 };
   class FakeES { constructor(url) { this.url = url; } addEventListener(t, f) { listeners[t] = f; } close() { log.closed++; } }
   const ctx = {
     API_BASE: '/api', EventSource: FakeES, encodeURIComponent, String, Number, JSON, STREAM_IDLE_MS: 780000,
@@ -230,8 +230,12 @@ function streamHarness() {
     appendMessageEl: (role, text) => { if (role === 'system') log.system.push(text); }, scrollToBottom() {},
     loadChatHistory: () => { log.history++; return Promise.resolve(); }, pollCancelledRun() {},
     rememberLiveWorkEvent() {}, finalizeStream() {},
+    // 0.9.26: a turn that ends without an answer is drawn below its question, as after a reload.
+    isEmberMsg: row => String(row.character_id || '') === 'ember', runEndReason: code => code === 'model_queue_timeout' ? 'x' : '',
+    appendFailedTurnEl: rec => { log.failedRows.push([rec.id, rec.failed_run.status, rec.failed_run.error_code]); return {}; },
   };
-  load(APP, ctx, ['openStreamForReply', 'resetGenerationUi', 'clearAgentRun', 'rememberFinishedRun', 'requestActiveRunCancel']);
+  load(APP, ctx, ['openStreamForReply', 'resetGenerationUi', 'clearAgentRun', 'rememberFinishedRun', 'requestActiveRunCancel',
+    'endTurnWithoutAnswer']);
   return { ctx, log, listeners };
 }
 
@@ -242,11 +246,29 @@ test('C2', 'a named SSE error ends the turn instead of a 17 min fast poll', asyn
     h.listeners.error({ data: JSON.stringify({ error: code }) });
     assert.deepEqual(h.log.polls, [], code + ': no fast poll for a reply that will not come');
     assert.equal(h.ctx.state.pendingBySession.s1, undefined, code + ': the chat is no longer busy');
-    assert.deepEqual(h.log.system, ['Der Auftrag wurde unterbrochen.'], code + ': the failure is shown');
+    // 0.9.26: the end is drawn below the question (not a passing system line), as a reload draws it.
+    assert.deepEqual(h.log.failedRows, [[41, 'interrupted', code === 'model_queue_timeout' ? code : null]], code + ': the failure is shown');
+    assert.deepEqual(h.log.system, [], code + ': no passing system line');
     assert.equal(h.log.closed, 1, code + ': the stream is closed');
-    assert.deepEqual(h.ctx.state.messageCacheBySession.s1, [{ id: 41, message: 'Frage' }], code + ': the user turn stays');
+    const question = h.ctx.state.messageCacheBySession.s1;
+    assert.equal(question.length, 1, code + ': the user turn stays');
+    assert.equal(question[0].message, 'Frage');
+    assert.equal(question[0].failed_run.status, 'interrupted', code + ': the question keeps how its run ended');
     assert.equal(h.log.drained, 1, code + ': queued turns continue');
   }
+  // The question is not in the chat's cache: the short line still says that the turn ended.
+  const lone = streamHarness();
+  lone.ctx.state.messageCacheBySession.s1 = [];
+  lone.ctx.openStreamForReply({ id: 's1' }, 41);
+  lone.listeners.error({ data: JSON.stringify({ error: 'exception' }) });
+  assert.deepEqual(lone.log.system, ['Der Auftrag wurde unterbrochen.']);
+  assert.equal(lone.ctx.state.pendingBySession.s1, undefined);
+  // A changed question (turn_deleted) is no end of the turn the chat shows: the short line, no row.
+  const changed = streamHarness();
+  changed.ctx.openStreamForReply({ id: 's1' }, 41);
+  changed.listeners.error({ data: JSON.stringify({ error: 'turn_deleted' }) });
+  assert.deepEqual(changed.log.failedRows, []);
+  assert.deepEqual(changed.log.system, ['Der Auftrag wurde unterbrochen.']);
 });
 
 test('C2', 'a bare connection error still falls back to the poll; regenerate errors are named', async () => {
@@ -285,7 +307,9 @@ test('C2', 'Stop on a run that already ended frees the chat (no endless "Stopp a
       assert.equal(h.log.history, 1, 'completed: the saved reply comes from the history');
       assert.deepEqual(h.log.system, []);
     } else {
-      assert.deepEqual(h.log.system, ['Der Auftrag wurde unterbrochen.'], status + ': the end is shown');
+      // 0.9.26: drawn below the question, as after a reload.
+      assert.deepEqual(h.log.failedRows, [[41, status, null]], status + ': the end is shown');
+      assert.deepEqual(h.log.system, [], status + ': no passing system line');
     }
   }
 });

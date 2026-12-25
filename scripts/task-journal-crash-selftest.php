@@ -619,7 +619,9 @@ $test = ['tool' => 'prun', 'input' => 'npm test'];
   $w = $spawn($d, ['steps' => [$pageStep]]);
   $connection = $ready($w);
   $cancel = coreui_agent_run_request_cancel($pdo, $d['uid'], $d['session'], $d['run']);
-  crash_test($cancel === ['status' => 'running', 'cancel_requested' => true], 'the cancel request reaches the running run');
+  // 0.9.26: the result also says why the run ended (nothing yet) and whether it saved an answer (no).
+  crash_test($cancel === ['status' => 'running', 'cancel_requested' => true, 'error_code' => null, 'answered' => false],
+    'the cancel request reaches the running run');
   $kill($w, $connection);
   $age($d, 60);
   crash_test(coreui_agent_run_reap_stale($pdo, $d['uid'], $d['session']) === 1 && $runRow($d)['status'] === 'cancelled'

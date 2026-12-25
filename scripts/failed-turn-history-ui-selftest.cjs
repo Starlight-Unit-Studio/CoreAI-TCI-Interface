@@ -2,6 +2,8 @@
 // CoreAI 0.8.80: a question whose run failed before an answer was saved showed nothing of that run after a
 // reload (operator report 07.12.2026). The production renderer of console-app.js draws the run's work steps
 // and the failure text below the question again; checked in a real browser with the real work timeline.
+// #374 (0.9.26): also a run the person cancelled, one that was never started and one without any recorded
+// step; and a run that ends live without an answer is drawn by the same renderer as after a reload.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -16,6 +18,21 @@ function slice(from, to) {
   return app.slice(start, end);
 }
 const renderers = slice('  // 0.8.80: the text of a turn that ended without a saved answer', '\n  function isContinuationRecord(');
+const reasons = slice('  // #374 (0.9.26): the reasons a run ends without finishing', '\n  // 0.8.31: did this answer');
+const endTurn = slice('  // #374 (0.9.26): a turn that ends live without a saved answer', '\n  function pollCancelledRun(');
+// Every live end of a turn without an answer goes through the helper; turn_deleted keeps its short line.
+const cancelPoll = slice('  function pollCancelledRun(', '\n  function requestActiveRunCancel(');
+const cancelAsk = slice('  function requestActiveRunCancel(', '\n  function ');
+const stream = slice('  function openStreamForReply(', '\n  function resetGenerationUi(');
+assert(cancelPoll.includes('endTurnWithoutAnswer(ses, state.pendingBySession[sessionId], data.status, data.error_code,')
+  && !cancelPoll.includes("appendMessageEl('system'"), 'a polled end is drawn below the question');
+assert(cancelAsk.includes('endTurnWithoutAnswer(ses, state.pendingBySession[sessionId], data.status, data.error_code,')
+  && !cancelAsk.includes("'Auftrag abgebrochen.'"), 'a confirmed stop is drawn below the question');
+assert(stream.includes("endTurnWithoutAnswer(ses, userMsgId, 'cancelled', null, false);")
+  && stream.includes("endTurnWithoutAnswer(ses, userMsgId, 'interrupted', runEndReason(code) ? code : null, false);")
+  && !stream.includes("appendMessageEl('system','Auftrag abgebrochen.')")
+  && stream.split("appendMessageEl('system', 'Der Auftrag wurde unterbrochen.')").length === 2
+  && stream.includes("if (code === 'turn_deleted') {"), 'the stream ends are drawn below the question, a changed question keeps its line');
 const record = slice('  function renderMessageRecord(m) {', '\n  // 0.8.80: the text of a turn that ended');
 assert(record.includes("appendMessageEl('user'") && record.includes('appendFailedTurnEl(m);'),
   'a question is followed by its failed run');
@@ -51,6 +68,7 @@ const failedEvents = [
       function sessionById(id) { return sessions[String(id)] || null; }
       function applyMessageAvatar(el) { el.textContent = 'M'; }
       function buildTciMessageHeading() { var h = document.createElement('div'); h.className = 'msg-heading'; h.textContent = 'TCI CORE: MARA'; return h; }
+      ${reasons}
       ${renderers}
       window.draw = function (rec) { var row = appendFailedTurnEl(rec); return row ? row.getAttribute('data-failed-turn') : null; };
       window.text = failedReplyText;
@@ -64,6 +82,7 @@ const failedEvents = [
     const timeline = await row.locator('.msg-content').textContent();
     assert(timeline.includes('Keine auswertbare Core-Antwort') && timeline.includes('Kein Antwortdatensatz gespeichert'),
       'the failed steps are shown again: ' + timeline);
+    assert.equal(await row.locator('.msg-failed-reason').count(), 0, 'with steps the reason is in the steps, not a second line');
     // The diagnostics stay behind the (i) of the failed step.
     const details = await row.locator('.work-info').evaluateAll(nodes => nodes.map(n => n.textContent).join(' | '));
     assert(details.includes('Core-Endgrund') && details.includes('Antworttext (Zeichen)') && details.includes('Denkstatus (Zeichen)')
@@ -77,15 +96,118 @@ const failedEvents = [
       '⚠ Mara konnte keine Antwort speichern. Der Projektauftrag ist nicht abgeschlossen. Bereits gesicherte Dateien bleiben erhalten.');
     assert.equal(await page.evaluate(() => window.text('s1', [{title: 'Projektauftrag unterbrochen, Dateien bleiben erhalten'}], 'failed')),
       '⚠ Mara konnte keine Antwort speichern. Der Projektauftrag ist nicht abgeschlossen. Bereits gesicherte Dateien bleiben erhalten.');
-    assert.equal(await page.evaluate(() => window.text('s1', [], 'interrupted')),
+    assert.equal(await page.evaluate(() => window.text('s1', [{title: 'Websuche ausgefuehrt'}], 'interrupted')),
       '⚠ Der Lauf wurde unterbrochen, bevor Mara eine Antwort speichern konnte. Der Grund steht im Arbeitsweg darüber.');
     assert.equal(await page.evaluate(r => { state.pendingBySession.s1 = 43; return window.draw({id: 43, session_id: 's1', failed_run: r}); }, run), null,
       'a question that is running again shows its live row instead');
-    assert.equal(await page.evaluate(() => window.draw({id: 44, session_id: 's1', failed_run: {status: 'failed', work_events: []}})), null);
     assert.equal(await page.evaluate(() => window.draw({id: 45, session_id: 's1'})), null);
-    assert.equal(await page.locator('.msg-row').count(), 2, 'only the two failed runs were drawn');
+    assert.equal(await page.evaluate(() => window.draw({id: 46, session_id: 's1', failed_run: {status: 'running', work_events: []}})), null,
+      'a run that is still at work is no end of the turn');
+
+    // 0.9.26: a run without any recorded step is drawn too, without a timeline; its text does not point to
+    // steps that are not there, and a known reason stands below it.
+    assert.equal(await page.evaluate(() => window.draw({id: 44, session_id: 's1', failed_run: {status: 'failed', work_events: []}})), '44');
+    const stepless = page.locator('[data-failed-turn="44"]');
+    assert.equal(await stepless.locator('.msg-bubble').textContent(), '⚠ Mara konnte keine Antwort speichern.');
+    assert.equal(await stepless.locator('.work-events, .msg-failed-reason').count(), 0, 'no timeline and no reason without a code');
+    assert.equal(await page.evaluate(() => window.draw({id: 47, session_id: 's1',
+      failed_run: {status: 'interrupted', error_code: 'worker_lost', finished_at: '2026-12-25T09:00:00+00:00', work_events: []}})), '47');
+    const lost = page.locator('[data-failed-turn="47"]');
+    assert.equal(await lost.locator('.msg-bubble').textContent(), '⚠ Der Lauf wurde unterbrochen, bevor Mara eine Antwort speichern konnte.');
+    assert.equal(await lost.locator('.msg-failed-reason').textContent(), 'GRUNDDer Serverprozess der Antwort ging verloren');
+    assert.equal(await page.evaluate(() => window.text('s1', [], 'failed', 'transport_error')), '⚠ Mara konnte keine Antwort speichern.');
+    assert.equal(await page.evaluate(() => window.text('p1', [], 'interrupted', 'worker_lost')),
+      '⚠ Der Lauf wurde unterbrochen, bevor Mara eine Antwort speichern konnte. Bereits gesicherte Dateien bleiben erhalten.');
+    assert.equal(await page.evaluate(() => window.draw({id: 48, session_id: 's1',
+      failed_run: {status: 'failed', error_code: 'some_future_code', work_events: []}})), '48');
+    assert.equal(await page.locator('[data-failed-turn="48"] .msg-failed-reason').count(), 0, 'an unknown code shows no reason');
+
+    // 0.9.26: a run the person cancelled says so after a reload, with its steps; neutral, not a warning.
+    const cancelSteps = [{id: 21, kind: 'run', state: 'info', title: 'Auftrag auf Wunsch abgebrochen', meta: {}, time: '2026-12-25T09:01:00+00:00'}];
+    assert.equal(await page.evaluate(e => window.draw({id: 49, session_id: 's1', failed_run: {status: 'cancelled', error_code: null, work_events: e}}), cancelSteps), '49');
+    const cancelled = page.locator('[data-failed-turn="49"]');
+    assert.equal(await cancelled.getAttribute('class'), 'msg-row ember is-failed is-cancelled');
+    assert.equal(await cancelled.locator('.msg-bubble').textContent(),
+      'Auftrag abgebrochen: Mara hat auf deinen Wunsch aufgehört, bevor sie eine Antwort gespeichert hat.');
+    assert((await cancelled.locator('.msg-content').textContent()).includes('Auftrag auf Wunsch abgebrochen'), 'the cancelled steps are shown');
+    assert.equal(await cancelled.locator('.msg-failed-reason').count(), 0);
+    assert.equal(await page.evaluate(() => window.text('p1', [], 'cancelled', null)),
+      'Auftrag abgebrochen: Mara hat auf deinen Wunsch aufgehört, bevor sie eine Antwort gespeichert hat. Bereits gesicherte Dateien bleiben erhalten.');
+    assert.equal(await page.evaluate(() => window.draw({id: 50, session_id: 's1', failed_run: {status: 'cancelled', error_code: 'never_started', work_events: []}})), '50');
+    assert.equal(await page.locator('[data-failed-turn="50"] .msg-bubble').textContent(),
+      'Dieser Auftrag wurde nicht gestartet; Mara hat noch nicht daran gearbeitet. Du kannst die Frage erneut senden.');
+    assert.equal(await page.locator('[data-failed-turn="50"] .msg-failed-reason').count(), 0);
+    assert.equal(await page.locator('.msg-row').count(), 7, 'the failed, stepless and cancelled runs were drawn, nothing else');
+
+    // 0.9.26: the live end. The chat had the question and its live steps; the run was cancelled. The question
+    // keeps the run (a redraw shows it as a reload does) and the row stands below the question, before a
+    // question queued meanwhile is sent.
+    await page.setContent('<!doctype html><html><body><div id="host"></div></body></html>');
+    await page.addScriptTag({content: fs.readFileSync(path.join(root, 'js/coreui-work-events.js'), 'utf8')});
+    await page.addScriptTag({content: `
+      var messagesInner = document.getElementById('host');
+      var calls = [];
+      var state = {activeSessionId: 's1', assistantName: 'Mara', pendingBySession: {}, liveWorkEventsBySession: {},
+        messageCacheBySession: {}};
+      var sessions = {s1: {id: 's1', project_id: ''}};
+      function sessionById(id) { return sessions[String(id)] || null; }
+      function applyMessageAvatar(el) { el.textContent = 'M'; }
+      function buildTciMessageHeading() { var h = document.createElement('div'); h.className = 'msg-heading'; return h; }
+      function isEmberMsg(row) { return row.character_id === 'ember'; }
+      function isActiveSession(id) { return String(id) === 's1'; }
+      function resetGenerationUi(ses) { calls.push('reset:' + JSON.stringify(state.pendingBySession)); delete state.liveWorkEventsBySession[String(ses.id)];
+        var next = document.createElement('div'); next.className = 'queued-question'; messagesInner.appendChild(next); }
+      function loadChatHistory() { calls.push('history'); }
+      function appendMessageEl(role, text) { calls.push(role + ':' + text); }
+      function scrollToBottom() {}
+      ${reasons}
+      ${renderers}
+      ${endTurn}
+      window.live = function (turnId, status, code, answered, rows, events) {
+        messagesInner.innerHTML = ''; calls = [];
+        state.messageCacheBySession.s1 = rows;
+        state.pendingBySession.s1 = turnId;
+        state.liveWorkEventsBySession.s1 = {turnId: Number(turnId), runKey: 'base', events: events};
+        endTurnWithoutAnswer(sessions.s1, turnId, status, code, answered);
+        return {calls: calls, failedRun: (rows[0] || {}).failed_run || null,
+          order: Array.from(messagesInner.children).map(el => el.getAttribute('data-failed-turn') || el.className),
+          text: (messagesInner.querySelector('.msg-bubble') || {}).textContent || ''};
+      };
+    `});
+    const liveSteps = [{id: 31, kind: 'run', state: 'info', title: 'Auftrag gestartet', meta: {}, time: '2026-12-25T09:02:00+00:00'}];
+    let out = await page.evaluate(e => window.live(61, 'cancelled', null, false, [{id: 61, character_id: 'user'}], e), liveSteps);
+    assert.deepEqual(out.order, ['61', 'queued-question'], 'the row stands below the question, a queued question after it');
+    assert.equal(out.text, 'Auftrag abgebrochen: Mara hat auf deinen Wunsch aufgehört, bevor sie eine Antwort gespeichert hat.');
+    assert.deepEqual(out.calls, ['reset:{}'], 'no passing system line; the pending mark was gone before the row was drawn');
+    assert.equal(out.failedRun.status, 'cancelled');
+    assert.deepEqual(out.failedRun.work_events.map(e => e.title), ['Auftrag gestartet'], 'the live steps stay with the question');
+    out = await page.evaluate(() => window.live(62, 'interrupted', 'worker_lost', false, [{id: 62, character_id: 'user'}], []));
+    assert.deepEqual(out.order, ['62', 'queued-question']);
+    assert.equal(out.text, '⚠ Der Lauf wurde unterbrochen, bevor Mara eine Antwort speichern konnte.');
+    // A run that saved an answer: the history shows the answer (and how its run ended), no failure row.
+    out = await page.evaluate(() => window.live(63, 'interrupted', 'provider_rate_limited', true, [{id: 63, character_id: 'user'}], []));
+    assert.deepEqual(out.calls, ['reset:{}', 'history']);
+    assert.equal(out.failedRun, null);
+    // A new variant of an answered question was cancelled: the question keeps its answer, a short line says it.
+    out = await page.evaluate(() => window.live(64, 'cancelled', null, false,
+      [{id: 64, character_id: 'user'}, {id: 65, character_id: 'ember', reply_to_id: 64}], []));
+    assert.deepEqual(out.calls, ['reset:{}', 'system:Auftrag abgebrochen.']);
+    assert.equal(out.failedRun, null);
+    // A question that got an answer since (a new run, an edit) shows no older end kept in the cache.
+    const redraw = await page.evaluate(() => {
+      messagesInner.innerHTML = '';
+      state.pendingBySession = {};
+      state.messageCacheBySession.s1 = [{id: 66, character_id: 'user', failed_run: {status: 'failed', work_events: []}},
+        {id: 67, character_id: 'ember', reply_to_id: 66}];
+      return [appendFailedTurnEl(state.messageCacheBySession.s1[0]), messagesInner.children.length];
+    });
+    assert.deepEqual(redraw, [null, 0], 'an answered question draws no old failure');
+    // The question's id is not known yet (the pending mark is just true): the short line, never question 1.
+    out = await page.evaluate(() => window.live(true, 'interrupted', null, false, [{id: 1, character_id: 'user'}], []));
+    assert.deepEqual(out.calls, ['reset:{}', 'system:Der Auftrag wurde unterbrochen.']);
+    assert.equal(out.failedRun, null);
   } finally {
     await browser.close();
   }
-  console.log('CoreAI failed turns after a reload: steps, diagnostics and an honest text below the question OK');
+  console.log('CoreAI turns without an answer after a reload and live: failed, broken off, cancelled, never started and stepless runs, with steps, reason and an honest text below the question OK');
 })().catch(error => { console.error(error); process.exit(1); });

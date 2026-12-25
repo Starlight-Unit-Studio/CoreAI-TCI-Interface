@@ -50,9 +50,11 @@ try {
       if ((string)$run['status'] === 'waiting_tool') {
         $run = coreui_agent_run_reconcile_waiting_tool($pdo,(int)$uid,$sessionId,$runId);
       }
+      // #374 (0.9.26): whether the run saved an answer, so an ended run without one is shown as the history shows it.
       stu_json(['ok'=>true,'run_id'=>$runId,'status'=>(string)$run['status'],
         'cancel_requested'=>!empty($run['cancel_requested_at']),
-        'error_code'=>$run['error_code'] ?? null]);
+        'error_code'=>$run['error_code'] ?? null,
+        'answered'=>!empty($run['response_message_id'])]);
     }
     if (!coreui_console_actions_schema_ready($pdo)) {
       stu_json(['ok'=>false, 'error'=>'message_actions_migration_required'], 503);

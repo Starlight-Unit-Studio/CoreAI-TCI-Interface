@@ -353,6 +353,39 @@
     updateAgentCancelControl();
   }
 
+  // #374 (0.9.26): a turn that ends live without a saved answer (cancelled, broken off, failed) is drawn by the
+  // same element a reload draws from the history: its steps and the text of how it ended, below the question.
+  // Before, a passing system line said "Auftrag abgebrochen." and a reload showed the question with nothing
+  // below it. A run that did save an answer, a turn that already has an answer (a new variant was cancelled)
+  // and a question not in the cache keep the history load or the short line.
+  function endTurnWithoutAnswer(ses, turnId, status, errorCode, answered) {
+    if (!ses) return;
+    var sessionId = String(ses.id);
+    // Before the question's id is known the pending mark is just true (and Number(true) would be 1).
+    var id = typeof turnId === 'number' || /^[1-9][0-9]*$/.test(String(turnId)) ? Number(turnId) : 0;
+    var rows = state.messageCacheBySession[sessionId] || [];
+    var question = id > 0 && !answered ? rows.find(function (row) {
+      return Number(row.id) === id && !isEmberMsg(row);
+    }) : null;
+    if (question && rows.some(function (row) { return isEmberMsg(row) && Number(row.reply_to_id) === id; })) question = null;
+    var bucket = state.liveWorkEventsBySession[sessionId];
+    if (question) {
+      question.failed_run = {status: status, error_code: errorCode || null, finished_at: new Date().toISOString(),
+        work_events: bucket && Number(bucket.turnId) === id && Array.isArray(bucket.events) ? bucket.events.slice() : []};
+    }
+    // The row is drawn before the reset, so a question queued meanwhile is sent and shown below it.
+    delete state.pendingBySession[sessionId];
+    var drawn = question && isActiveSession(sessionId) ? appendFailedTurnEl(question) : null;
+    resetGenerationUi(ses, null);
+    if (!isActiveSession(sessionId)) return;
+    if (answered) {
+      loadChatHistory(ses); // The history shows the saved answer and how its run ended.
+    } else if (!drawn) {
+      appendMessageEl('system', status === 'cancelled' ? 'Auftrag abgebrochen.' : 'Der Auftrag wurde unterbrochen.');
+    }
+    scrollToBottom();
+  }
+
   function pollCancelledRun(ses, runId, attempt) {
     if (!ses || attempt > 90) return;
     var sessionId = String(ses.id);
@@ -368,13 +401,8 @@
         if (!latest || latest.id !== runId || !data || !data.ok) return;
         if (data.status === 'cancelled' || data.status === 'failed'
             || data.status === 'interrupted') {
-          clearAgentRun(sessionId);
-          resetGenerationUi(ses, null);
-          if (isActiveSession(sessionId)) {
-            appendMessageEl('system', data.status === 'cancelled'
-              ? 'Auftrag abgebrochen.' : 'Der Auftrag wurde unterbrochen.');
-            scrollToBottom();
-          }
+          endTurnWithoutAnswer(ses, state.pendingBySession[sessionId], data.status, data.error_code,
+            data.answered === true);
           return;
         }
         if (data.status === 'completed') {
@@ -410,20 +438,12 @@
       if (!current || current.id !== runId) return;
       current.cancel_requested = !!data.cancel_requested;
       updateAgentCancelControl();
-      if (data.status === 'cancelled') {
-        clearAgentRun(sessionId);
-        resetGenerationUi(ses,null);
-        if (isActiveSession(sessionId)) appendMessageEl('system','Auftrag abgebrochen.');
+      if (data.status === 'cancelled' || data.status === 'interrupted' || data.status === 'failed') {
+        // The run ended (cancelled now, or it had already ended): the chat must not stay busy.
+        endTurnWithoutAnswer(ses, state.pendingBySession[sessionId], data.status, data.error_code,
+          data.answered === true);
       } else if (data.status === 'running' || data.status === 'waiting_tool') {
         pollCancelledRun(ses,runId,0);
-      } else if (data.status === 'interrupted' || data.status === 'failed') {
-        // The run had already ended: the chat must not stay busy.
-        clearAgentRun(sessionId);
-        resetGenerationUi(ses,null);
-        if (isActiveSession(sessionId)) {
-          appendMessageEl('system','Der Auftrag wurde unterbrochen.');
-          scrollToBottom();
-        }
       } else if (data.status === 'completed') {
         // Finished before the Stop arrived: the history load shows the saved reply.
         clearAgentRun(sessionId);
@@ -1207,29 +1227,71 @@
 
   // 0.8.80: the text of a turn that ended without a saved answer, live and after a reload. A plain chat has
   // no project order; the old text named one in every chat.
-  function failedReplyText(sessionId, events, status) {
+  // #374 (0.9.26): also a cancelled run and one that was never started (the page that sent the question was
+  // gone before the run began, and nobody opened the chat within ten minutes).
+  function failedReplyText(sessionId, events, status, errorCode) {
     var failedSession = sessionById(sessionId);
     var projectRun = !!(failedSession && failedSession.project_id) || (events || []).some(function (event) {
       return /^Projekt/.test(String(event && event.title || ''));
     });
+    if (status === 'cancelled' && errorCode === 'never_started') {
+      return 'Dieser Auftrag wurde nicht gestartet; Mara hat noch nicht daran gearbeitet. Du kannst die Frage erneut senden.';
+    }
+    if (status === 'cancelled') {
+      return 'Auftrag abgebrochen: Mara hat auf deinen Wunsch aufgehört, bevor sie eine Antwort gespeichert hat.'
+        + (projectRun ? ' Bereits gesicherte Dateien bleiben erhalten.' : '');
+    }
+    // 0.9.26: a run without any recorded step has no work steps above to point to; its reason stands below.
+    var stepless = !(events || []).length;
     if (status === 'interrupted') {
+      if (stepless && !projectRun) return '⚠ Der Lauf wurde unterbrochen, bevor Mara eine Antwort speichern konnte.';
       return '⚠ Der Lauf wurde unterbrochen, bevor Mara eine Antwort speichern konnte. '
         + (projectRun ? 'Bereits gesicherte Dateien bleiben erhalten.' : 'Der Grund steht im Arbeitsweg darüber.');
     }
+    if (stepless && !projectRun) return '⚠ Mara konnte keine Antwort speichern.';
     return projectRun
       ? '⚠ Mara konnte keine Antwort speichern. Der Projektauftrag ist nicht abgeschlossen. Bereits gesicherte Dateien bleiben erhalten.'
       : '⚠ Mara konnte keine Antwort speichern. Der Grund steht im Arbeitsweg darüber.';
   }
 
+  // #374 (0.9.26): the reason of a run that ended without a recorded step (a lost server process, a Core that
+  // never answered), as the message details name it. Nothing when there are steps (they hold the reason), for
+  // a cancelled run (its text says what happened) and for an unknown code.
+  function failedReasonEl(events, status, errorCode) {
+    if ((events || []).length || status === 'cancelled') return null;
+    var reason = runEndReason(errorCode);
+    if (!reason) return null;
+    var line = document.createElement('div');
+    line.className = 'msg-failed-reason';
+    var label = document.createElement('span');
+    label.className = 'msg-failed-reason-label';
+    label.textContent = 'GRUND';
+    var value = document.createElement('span');
+    value.textContent = reason;
+    line.appendChild(label);
+    line.appendChild(value);
+    return line;
+  }
+
   // 0.8.80: a question whose run failed before an answer was saved showed nothing after a reload; its
   // work steps (with the diagnostics behind the (i)) and the failure text come back below it.
+  // #374 (0.9.26): a cancelled run and one without any recorded step are drawn too (the latter without a
+  // timeline), so a question without an answer always says how its run ended.
+  var TURN_END_STATES = ['failed', 'interrupted', 'cancelled'];
   function appendFailedTurnEl(record) {
     var run = record && record.failed_run;
-    if (!run || !Array.isArray(run.work_events) || run.work_events.length === 0) return null;
+    if (!run || TURN_END_STATES.indexOf(String(run.status || '')) < 0) return null;
+    var events = Array.isArray(run.work_events) ? run.work_events : [];
     var sessionId = String(record.session_id || state.activeSessionId || '');
     if (Number(state.pendingBySession[sessionId]) === Number(record.id)) return null;
+    // 0.9.26: a question that got an answer since (a new run, an edit) does not show an older end from the cache.
+    var cached = state.messageCacheBySession && state.messageCacheBySession[sessionId];
+    if (Array.isArray(cached) && cached.some(function (row) {
+      return isEmberMsg(row) && Number(row.reply_to_id) === Number(record.id);
+    })) return null;
     var row = document.createElement('div');
-    row.className = 'msg-row ember is-failed';
+    // The language switch translates the text of an is-failed row (it is CoreAI's, not Mara's words).
+    row.className = run.status === 'cancelled' ? 'msg-row ember is-failed is-cancelled' : 'msg-row ember is-failed';
     row.setAttribute('data-failed-turn', String(Number(record.id) || 0));
     var avatar = document.createElement('div');
     avatar.className = 'msg-avatar';
@@ -1238,14 +1300,16 @@
     var content = document.createElement('div');
     content.className = 'msg-content';
     content.appendChild(buildTciMessageHeading());
-    if (window.CoreUIWorkEvents) {
-      var timeline = window.CoreUIWorkEvents.create({events: run.work_events});
+    if (window.CoreUIWorkEvents && events.length) {
+      var timeline = window.CoreUIWorkEvents.create({events: events});
       if (timeline) content.appendChild(timeline);
     }
     var bubble = document.createElement('div');
     bubble.className = 'msg-bubble';
-    bubble.textContent = failedReplyText(sessionId, run.work_events, run.status);
+    bubble.textContent = failedReplyText(sessionId, events, run.status, run.error_code);
     content.appendChild(bubble);
+    var reasonEl = failedReasonEl(events, run.status, run.error_code);
+    if (reasonEl) content.appendChild(reasonEl);
     var timeEl = document.createElement('div');
     timeEl.className = 'msg-time';
     var when = new Date(run.finished_at || record.created_at || Date.now());
@@ -2397,18 +2461,25 @@
       : (mode === 'continue' ? 'FORTSETZUNG' : 'NORMALE ANTWORT'));
     var timings = responseTimings(record);
     var values = [['TYP', modeLabel]];
-    var task = record && record.agent_run && record.agent_run.task;
-    if (task && typeof task === 'object') {
-      var states = {
-        queued:'Eingereiht', running:'In Bearbeitung',
-        waiting_tool:'Wartet auf Werkzeug', completed:'Abgeschlossen',
-        interrupted:'Unterbrochen', blocked:'Blockiert',
-        failed:'Fehlgeschlagen', cancelled:'Abgebrochen'
-      };
-      var taskStatus = String(task.status || '');
-      if (Object.prototype.hasOwnProperty.call(states,taskStatus)) {
-        values.push(['AUFTRAG',states[taskStatus]]);
-      }
+    var agentRun = record && record.agent_run && typeof record.agent_run === 'object' ? record.agent_run : null;
+    var task = agentRun && agentRun.task;
+    var states = {
+      queued:'Eingereiht', running:'In Bearbeitung',
+      waiting_tool:'Wartet auf Werkzeug', completed:'Abgeschlossen',
+      interrupted:'Unterbrochen', blocked:'Blockiert',
+      failed:'Fehlgeschlagen', cancelled:'Abgebrochen'
+    };
+    // #374 (0.9.26): every answer with a run says how the run ended, also without a task journal (an
+    // ordinary chat), and why when it did not finish: the run's error code, else the task's.
+    var hasTask = !!(task && typeof task === 'object');
+    var endStatus = String(hasTask ? task.status || '' : agentRun ? agentRun.status || '' : '');
+    if (Object.prototype.hasOwnProperty.call(states,endStatus)) {
+      values.push(['AUFTRAG',states[endStatus]]);
+      var reason = runEndReason(agentRun && agentRun.error_code)
+        || (hasTask ? runEndReason(task.error_code) : '');
+      if (endStatus !== 'completed' && reason) values.push(['GRUND',reason]);
+    }
+    if (hasTask) {
       var checkpoint = Number(task.checkpoint_version);
       var verifiedStep = Number(task.last_verified_step);
       if (Number.isSafeInteger(checkpoint) && checkpoint > 0) {
@@ -2437,6 +2508,47 @@
       details.appendChild(line);
     });
     return details;
+  }
+
+  // #374 (0.9.26): the reasons a run ends without finishing, as its error code names them (api/console_agent_runs.php,
+  // api/core_call_outcome.php, api/console_task_jobs.php). An unknown code shows no reason rather than a code.
+  var RUN_END_REASONS = {
+    worker_lost:'Der Serverprozess der Antwort ging verloren',
+    worker_exit:'Der Serverprozess endete vor dem Abschluss',
+    unconfirmed_restart:'Der Serverprozess endete vor dem Abschluss',
+    background_exception:'Fehler bei der Verarbeitung auf dem Server',
+    request_interrupted:'Fehler bei der Verarbeitung auf dem Server',
+    never_started:'Nicht gestartet',
+    task_incomplete:'Die Aufgabe ist nicht vollständig erledigt',
+    empty_response:'Keine auswertbare Antwort des Cores',
+    model_queue_timeout:'Die Warteschlange des Cores blieb belegt',
+    provider_credentials_missing:'Der Schlüssel des externen Adapters fehlt',
+    provider_rate_limited:'Anfragelimit des Anbieters erreicht (HTTP 429)',
+    provider_auth_refused:'Der Anbieter hat den Schlüssel abgelehnt',
+    provider_context_exceeded:'Kontextfenster des Anbieters überschritten',
+    provider_http_error:'HTTP-Fehler des Anbieters',
+    provider_error:'Fehlermeldung des Anbieters',
+    core_timeout:'Der Core hat nicht rechtzeitig geantwortet',
+    transport_error:'Keine Verbindung zum Core',
+    output_incomplete:'Die Antwort kam nicht vollständig an',
+    output_filtered:'Ein Inhaltsfilter hat die Antwort zurückgehalten',
+    output_limit_reached:'Die Ausgabegrenze war erreicht',
+    reasoning_only:'Nur Denkstatus, kein Antworttext',
+    empty_output:'Leere Antwort',
+    browse_failed:'Die Browser-Aufgabe ist fehlgeschlagen',
+    browse_result_missing:'Das Ergebnis der Browser-Aufgabe fehlt',
+    async_source_missing:'Die Frage des Auftrags ist nicht mehr vorhanden',
+    async_obligations_open:'Offene Prüfungen nach dem Werkzeugergebnis',
+    async_worker_failed:'Die Hintergrundaufgabe ist fehlgeschlagen',
+    async_cancelled:'Die Hintergrundaufgabe wurde abgebrochen',
+    async_artifact_missing:'Das Ergebnis der Hintergrundaufgabe fehlt',
+    async_citations_missing:'Die Quellen der Recherche fehlen',
+    async_read_evidence_missing:'Die gelesenen Seiten sind nicht belegt',
+    async_outcome_unknown:'Das Ergebnis der Hintergrundaufgabe ist unklar'
+  };
+  function runEndReason(code) {
+    var key = String(code || '');
+    return Object.prototype.hasOwnProperty.call(RUN_END_REASONS, key) ? RUN_END_REASONS[key] : '';
   }
 
   // 0.8.31: did this answer's run end without a confirmed finish? Run and task status from the
@@ -3300,7 +3412,10 @@
       state.messageCacheBySession[ses.id] = rows.filter(function (record) {
         return Number(record.id) <= editedId;
       }).map(function (record) {
-        if (Number(record.id) === editedId) record.message = String(data.message || revisedText);
+        if (Number(record.id) === editedId) {
+          record.message = String(data.message || revisedText);
+          delete record.failed_run; // 0.9.26: the edited question starts a new run; its old end is gone.
+        }
         return record;
       });
       ses.client_cursor = editedId;
@@ -3782,12 +3897,7 @@
       if (current && info.agent_run_id && current.id !== String(info.agent_run_id)) return;
       // The POST handler or status poll may have already completed the UI.
       if (!state.pendingBySession[sessionId]) return;
-      clearAgentRun(sessionId);
-      resetGenerationUi(ses,null);
-      if (isActiveSession(sessionId)) {
-        appendMessageEl('system','Auftrag abgebrochen.');
-        scrollToBottom();
-      }
+      endTurnWithoutAnswer(ses, userMsgId, 'cancelled', null, false);
     });
     es.addEventListener('heartbeat', function() {
       armWatchdog();
@@ -3843,11 +3953,17 @@
         resetGenerationUi(ses, code);
         return;
       }
-      resetGenerationUi(ses, null);
-      if (isActiveSession(sessionId)) {
-        appendMessageEl('system', 'Der Auftrag wurde unterbrochen.');
-        scrollToBottom();
+      if (code === 'turn_deleted') {
+        // The question was changed: its old run is no end of the turn the chat shows.
+        resetGenerationUi(ses, null);
+        if (isActiveSession(sessionId)) {
+          appendMessageEl('system', 'Der Auftrag wurde unterbrochen.');
+          scrollToBottom();
+        }
+        return;
       }
+      // A code the details know (model_queue_timeout, provider_rate_limited ...) is the reason below it.
+      endTurnWithoutAnswer(ses, userMsgId, 'interrupted', runEndReason(code) ? code : null, false);
     });
   }
 
@@ -4030,7 +4146,7 @@
       var failedQuestion = (state.messageCacheBySession[sessionId] || []).find(function (row) {
         return Number(row.id) === Number(userMsgId) && !isEmberMsg(row);
       });
-      if (failedQuestion && savedWork.length) {
+      if (failedQuestion) { // 0.9.26: also without steps, as the history now sends it
         failedQuestion.failed_run = {status: 'failed', error_code: 'empty_response',
           finished_at: new Date().toISOString(), work_events: savedWork};
       }
@@ -4048,6 +4164,8 @@
         var failedBubble = failedRow.querySelector('.msg-bubble');
         if (failedBubble) {
           failedBubble.textContent = failedReplyText(sessionId, savedWork, 'failed');
+          var liveReason = failedReasonEl(savedWork, 'failed', 'empty_response');
+          if (liveReason) failedBubble.parentNode.insertBefore(liveReason, failedBubble.nextSibling);
         }
         failedRow.classList.add('is-failed');
         state.typingEl = null;
