@@ -68,9 +68,22 @@ $mcp = $read('tools/coreai_research_mcp.py');
 dr_test(str_contains($mcp, 'method not in ("' . implode('", "', COREUI_DEEP_RESEARCH_MCP_FIELDS) . '")')
   && str_contains($mcp, 'cfg.get("STU_DEEP_RESEARCH_MCP_QUERY_FIELD") or "query"')
   && $spec['STU_DEEP_RESEARCH_MCP_QUERY_FIELD']['default'] === 'query', 'the MCP field names and default are the adapter\'s');
-dr_test(str_contains($mcp, '^(?:search|find|list|get|read)_[a-z0-9_]{1,70}$", re.I')
-  && str_contains($read('api/deep_research_settings.php'), '^(?:search|find|list|get|read)_[a-z0-9_]{1,70}\z~i'),
+// 0.9.32: one pattern for a read-only tool name, the adapter's READ_TOOL_PATTERN (raw string pieces) and PHP's
+// COREUI_MCP_READ_TOOL, used by the settings and by the + menu's data-flow line.
+$pyPattern = preg_match('~READ_TOOL_PATTERN = \((.*?)\)\nREAD_NAMES = re\.compile\(READ_TOOL_PATTERN, re\.I\)~s', $mcp, $m) === 1
+  && preg_match_all('~r"([^"]*)"~', $m[1], $parts) > 0 ? implode('', $parts[1]) : '';
+dr_test($pyPattern !== '' && str_ends_with($pyPattern, '$') && COREUI_MCP_READ_TOOL === '~' . substr($pyPattern, 0, -1) . '\z~i'
+  && str_contains($mcp, 'not READ_NAMES.fullmatch(tool)')
+  && str_contains($read('api/deep_research_settings.php'), 'return coreui_mcp_read_tool($tool);')
+  && str_contains($read('api/console_composer_intent.php'), "|| !coreui_mcp_read_tool(\$tool)"),
   'a read-only MCP tool is the adapter\'s rule');
+foreach (['web_search_exa' => true, 'microsoft_docs_search' => true, 'aws___search_documentation' => true, 'query-docs' => true,
+          'search' => true, 'Find_Docs' => true, 'search_articles' => true, 'search_' . str_repeat('a', 73) => true,
+          'search_' . str_repeat('a', 74) => false, 'delete_user' => false, 'get_and_delete' => false, 'execute_query' => false,
+          'deep_researcher_start' => false, 'web_search-send' => false, '_search' => false, '1search' => false, 'searchengine' => false,
+          'search x' => false, "search_x\nread_y" => false, '' => false] as $name => $ok) {
+  dr_test(coreui_deep_research_mcp_tool((string)$name) === $ok, 'MCP tool name ' . json_encode((string)$name) . ($ok ? ' is read-only' : ' is refused'));
+}
 dr_test(str_contains($worker, 'LOCAL_CORE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}")')
   && str_contains($read('tools/coreai_context.py'), '(?:^|[:._-])cloud(?:$|[:._-])'), 'a local Core name is the worker\'s rule');
 
@@ -81,7 +94,7 @@ foreach (['qwen3:32b' => true, 'library/qwen3:8b' => true, 'cloudy:1b' => true, 
   dr_test(coreui_deep_research_local_core((string)$name) === $ok, "local Core rule for '{$name}'");
 }
 foreach (['search_web' => true, 'SEARCH_WEB' => true, 'read_page_2' => true, 'search_' => false, 'delete_all' => false,
-          'search web' => false, 'search_' . str_repeat('a', 71) => false] as $tool => $ok) {
+          'search web' => false, 'search-' => false, 'search_' . str_repeat('a', 74) => false] as $tool => $ok) {
   dr_test(coreui_deep_research_mcp_tool((string)$tool) === $ok, "read-only tool rule for '{$tool}'");
 }
 foreach ([['https://mcp.example.com/mcp', false, ''], ['http://mcp.example.com/mcp', false, 'https'],
@@ -315,7 +328,15 @@ dr_test(str_contains($post, "'fields' => (object)\$errors") && str_contains($pos
 $js = $read('js/coreui-admin-deep-research.js');
 dr_test(str_contains($js, "'X-CoreUI-CSRF'") && str_contains($js, "'deep_research_settings'") && str_contains($js, "'deep_research_save'")
   && str_contains($js, "'deep_research_reset'"), 'the card uses these actions with the CSRF header');
+// 0.9.32: the card names the rule it checks, takes a name of up to 80 characters and says why a name is refused.
+$admin = $read('admin/index.html');
+dr_test(preg_match('~<small>Nur lesend: ein Teil des Namens ist search, find, list, get, read, fetch, query, lookup oder retrieve, keiner ein '
+    . 'schreibendes Wort wie delete, create oder send\.</small></span><input data-setting="STU_DEEP_RESEARCH_MCP_READ_TOOL" type="text" '
+    . 'maxlength="80" ~', $admin) === 1
+  && str_contains($js, "tool: 'Nur ein lesendes Werkzeug: ein Teil des Namens (getrennt mit _ oder -) ist search, find, list, get, read, fetch, "
+    . "query, lookup oder retrieve, und keiner ist ein schreibendes Wort wie delete, create, update oder send.',")
+  && !str_contains($admin . $js, 'beginnt mit search_'), 'the card states the read-only rule of 0.9.32 and takes 80 characters');
 
-echo "CoreAI Deep Research settings 0.9.16: the worker's bounds and rules, local role Cores only, MCP checks, search and browser settings, "
+echo "CoreAI Deep Research settings 0.9.16: the worker's bounds and rules, local role Cores only, MCP checks (tool names as of 0.9.32), search and browser settings, "
   . "only values other than the default stored, api/config.local.php first and never stored, Inhaber only behind CSRF, "
   . "audit without values OK\n";

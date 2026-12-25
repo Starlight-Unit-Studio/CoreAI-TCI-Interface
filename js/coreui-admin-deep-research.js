@@ -35,7 +35,7 @@
     cores_unavailable: 'Ollama ist gerade nicht erreichbar; eine neue Wahl geht erst wieder, wenn die installierten Cores geladen werden können.',
     https: 'Bitte eine https://-Adresse mit Servernamen eingeben.',
     private: 'Diese Adresse liegt im Netz dieser Installation; der Worker lehnt sie ab, solange STU_EMBER_BROWSE_ALLOW_PRIVATE aus ist.',
-    tool: 'Nur ein lesendes Werkzeug: der Name beginnt mit search_, find_, list_, get_ oder read_.',
+    tool: 'Nur ein lesendes Werkzeug: ein Teil des Namens (getrennt mit _ oder -) ist search, find, list, get, read, fetch, query, lookup oder retrieve, und keiner ist ein schreibendes Wort wie delete, create, update oder send.',
     field: 'Bitte einen der angebotenen Feldnamen wählen.',
     required: 'Für die MCP-Suche nötig.'
   };

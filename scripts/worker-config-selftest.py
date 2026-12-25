@@ -317,13 +317,18 @@ def fake_post(url, json=None, **_kw):
         return Answer('{"jsonrpc":"2.0","id":1,"result":{}}')
     if json["method"] == "notifications/initialized":
         return Answer("", 202)
+    if json["method"] == "tools/list":
+        # 0.9.32: the adapter calls only a tool its server lists, with the fields of its input schema.
+        return Answer('{"jsonrpc":"2.0","id":10,"result":{"tools":[{"name":"search_articles","inputSchema":'
+                      '{"type":"object","properties":{"q":{"type":"string"}},"required":["q"]}}]}}')
     return Answer('{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":'
                   '"[{\\"url\\": \\"https://public.example/a\\", \\"title\\": \\"A\\"}]"}]}}')
 
 
 found = research_mcp.search_public_mcp(tuned, "Mira Solberg", lambda url, cfg: None, post=fake_post)
 check([f["url"] for f in found] == ["https://public.example/a"], "the configured MCP tool answers")
-check(sent[-1] == ("https://mcp.example/rpc", "tools/call", {"q": "Mira Solberg"}),
+check(sent[-1] == ("https://mcp.example/rpc", "tools/call", {"q": "Mira Solberg"})
+      and [entry[1] for entry in sent] == ["initialize", "notifications/initialized", "tools/list", "tools/call"],
       "the configured address, tool argument name and search words are used")
 
 asked = []

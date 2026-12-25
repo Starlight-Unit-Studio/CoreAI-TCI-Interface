@@ -5,7 +5,7 @@
   <meta http-equiv="Content-Language" content="de-DE" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#f0f4fa" />
-  <meta name="application-version" content="0.9.31" />
+  <meta name="application-version" content="0.9.32" />
   <meta name="application-name" content="CoreAI: TCI Interface" />
   <meta name="robots" content="noindex,nofollow" />
   <title>CoreAI: TCI Interface - Admin Core</title>
@@ -13,9 +13,9 @@
   <link rel="stylesheet" href="../css/settings.css?v=1037850162789951864498427" />
   <link rel="stylesheet" href="../css/coreui-theme.css?v=0811414017836201231739959" />
   <link rel="stylesheet" href="../css/coreui-settings-theme.css?v=1142906450847234350551167" />
-  <script src="../js/console-gate.js?v=0523647585091346993326681"></script>
+  <script src="../js/console-gate.js?v=1056676634708469951692317"></script>
   <script src="../js/coreui-preferences.js?v=0640482205043228853645977"></script>
-  <script src="../js/coreui-ui-lang-en.js?v=0688402035007953332632952"></script>
+  <script src="../js/coreui-ui-lang-en.js?v=0451394056040363507278267"></script>
   <script src="../js/coreui-ui-language.js?v=0809143000417607672201611"></script>
   <link rel="stylesheet" href="../css/coreui-softglass.css?v=0153004357286450490722998" />
   <link rel="stylesheet" href="../css/coreui-shell.css?v=0509962867709226412469373" />
@@ -66,7 +66,7 @@
       <div class="settings-title-block"><span class="settings-rune" aria-hidden="true">⌬</span>
         <div><div class="settings-kicker">TERRANISCHE SYSTEMKONFIGURATION</div><h1>ADMIN CORE</h1></div>
       </div>
-      <div class="settings-version">COREAI: TCI INTERFACE // v0.9.31</div>
+      <div class="settings-version">COREAI: TCI INTERFACE // v0.9.32</div>
     </header>
     <section class="cfg-admin-auth-gate settings-panel" id="adminAccessGate" role="status" aria-live="polite">
       <h2 id="adminAccessMessage">Berechtigung wird geprüft ...</h2>
@@ -460,7 +460,7 @@
                   <span class="settings-switch"><input data-setting="STU_DEEP_RESEARCH_MCP_ENABLED" type="checkbox" /><i aria-hidden="true"></i></span>
                 </label>
                 <label class="settings-field deep-research-wide"><span><strong>MCP-SERVER</strong><small>Eine https://-Adresse (Streamable HTTP), ohne Benutzername und Passwort.</small></span><input data-setting="STU_DEEP_RESEARCH_MCP_URL" type="url" maxlength="500" spellcheck="false" autocapitalize="off" placeholder="https://mcp.example.com/mcp" /></label>
-                <label class="settings-field"><span><strong>WERKZEUG</strong><small>Nur lesend: beginnt mit search_, find_, list_, get_ oder read_.</small></span><input data-setting="STU_DEEP_RESEARCH_MCP_READ_TOOL" type="text" maxlength="76" spellcheck="false" autocapitalize="off" placeholder="search_web" /></label>
+                <label class="settings-field"><span><strong>WERKZEUG</strong><small>Nur lesend: ein Teil des Namens ist search, find, list, get, read, fetch, query, lookup oder retrieve, keiner ein schreibendes Wort wie delete, create oder send.</small></span><input data-setting="STU_DEEP_RESEARCH_MCP_READ_TOOL" type="text" maxlength="80" spellcheck="false" autocapitalize="off" placeholder="search_web" /></label>
                 <label class="settings-field"><span><strong>FELD FÜR DIE SUCHWÖRTER</strong><small>Der Name des Arguments, das die Suchwörter bekommt.</small></span><select data-setting="STU_DEEP_RESEARCH_MCP_QUERY_FIELD"><option value="query">query</option><option value="q">q</option><option value="text">text</option><option value="search_query">search_query</option></select></label>
                 <div class="form-actions wide">
                   <button class="settings-action" id="deepResearchSave" type="submit">SPEICHERN</button>
@@ -742,7 +742,7 @@
   <script src="../js/coreui-image-ab.js?v=0824271967402670437164877"></script>
   <script src="../js/coreui-admin-mail.js?v=0629149284541751668734734"></script>
   <script src="../js/coreui-admin-websearch.js?v=0736083165482633375874533"></script>
-  <script src="../js/coreui-admin-deep-research.js?v=0182200897061162264772256"></script>
+  <script src="../js/coreui-admin-deep-research.js?v=0003081804342333794645270"></script>
   <script src="../js/coreui-admin-browser-tasks.js?v=0224444871983511562602818"></script>
   <script src="../js/coreui-voice-samples.js?v=0278037950254427350622906"></script>
 </body>
