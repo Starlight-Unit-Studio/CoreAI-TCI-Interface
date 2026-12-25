@@ -1473,13 +1473,17 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
     }
     if ($out === '' && $projectWorkflow) {
       // Do not replay a real file/command. Only the MODEL follow-up may be
-      // retried, once, after the verified result and only for a completed,
+      // retried, once, after the recorded result and only for a completed,
       // blank external API response. Rate limits, HTTP errors and transport
       // failures stop here without extra paid calls.
+      // 0.9.31 (#374): also after a step that failed or is still waiting. A live run's "npm test" failed and
+      // the blank answer after it ended the run, although that is the answer in which the Core corrects its
+      // work. The failed result stays in full in the compact prompt; the step itself is not run again.
       $report = $modelReport !== null ? $modelReport() : [];
       if (!is_array($report)) $report = [];
       $meta = coreui_agent_empty_followup_meta($report, $used);
-      if (!$cancelled() && $state === 'success' && coreui_agent_empty_followup_retryable($report)) {
+      if (!$cancelled() && in_array($state, ['success', 'error', 'info'], true)
+          && coreui_agent_empty_followup_retryable($report)) {
         $projectCompact = true;
         $record('model', 'info', 'Leere externe Folgeantwort: Projektkontext kompakt erneut gesendet',
           ['reason'=>'empty_followup_recovery','step'=>$used]);

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.30: website tasks are accepted end to end through the real chat endpoints (normal and project chat, a cancel, lost workers during a Core call and during a sandbox check), and a sandbox command whose worker was lost is settled from its run record instead of blocking the resume.
+# CoreAI: TCI Interface 0.9.31: a blank answer of an external Core after a failed or waiting work step is asked for once more with the failure in full instead of ending the project run, and the task goals example checks a static page with its own test instead of npm test.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
