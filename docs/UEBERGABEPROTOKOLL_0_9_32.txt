@@ -22,11 +22,13 @@ Tests (run here):
 - Passed gates: preflight-sync-selftest.py plain and --ci, terminal-language-selftest.py, tci-language-selftest.cjs, terran-terminology-selftest.cjs, version-merge-check.py --base-version 0.9.31, branding-license-selftest.py, mara-handbook-selftest.php, api-allowlist-selftest.cjs, cache-bust.py --verify, preflight-package-selftest.py; added lines checked for long dashes and no forbidden UI term.
 - 23 mutations of the adapter, the PHP rule, the card and the English text, all caught by the tests (one gap found first: an unfillable required field next to a query field; a case was added).
 - Live, through the changed adapter with a neutral client name: Exa web_search_exa 10 hits, Microsoft Learn microsoft_docs_search 8, AWS aws___search_documentation 4, Cloudflare search_cloudflare_documentation 10; web_fetch_exa refused (mcp_tool_needs_other_arguments), Jina search_web refused (mcp_tool_reported_error). The old adapter, with only its name rule bypassed: 0, 0, 0 and 10.
-@@SUITE@@
+- Full local suite (330 self-tests): 322 passed. The 8 that fail here need parts this container lacks (image service, content-origin setup, voice database, Python worker host): browse-image, content-origin-deployment, content-origin-runtime-check, content-origin-selftest, image-service, python-worker-selftest.php, voice-hear-check, voice-live-check; the same 8 as in the 0.9.31 run.
 
 Known limits:
 - No credentials: servers that need an API key (Jina, Parallel Search, Brave, Tavily and others) stay unusable through this adapter.
 - A tool with a required field that is not a query (addresses, a repository name, a library id) is refused, for example web_fetch_exa, DeepWiki and Context7's query-docs.
+- Names in camelCase (for example searchDocs) are not split into parts and are refused.
+- A server can fail for a moment: in a repeated live probe Exa answered one step with an HTTP error and the next run with 10 hits. The worker then logs mcp_server_unavailable and the search goes on with SearXNG.
 - The read-only hints come from the server; the name rule stays the operator's guard.
 - The live hit counts are from 25.12.2026; the servers can change their tools.
 

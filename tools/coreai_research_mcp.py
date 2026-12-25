@@ -11,9 +11,10 @@ import re
 
 PROTOCOL = "2025-06-18"
 # 0.9.32: a read-only tool name. One of its parts (split at "_" or "-") is a reading word and none is a
-# writing word, up to 80 characters, ending with a letter or digit. Until 0.9.32 the name had to start with search_, find_, list_, get_
-# or read_, so free public servers (web_search_exa, microsoft_docs_search, aws___search_documentation)
-# could not be used. The same pattern stands in api/console_composer_intent.php (COREUI_MCP_READ_TOOL).
+# writing word, up to 80 characters, ending with a letter or digit. Until 0.9.32 the name had to start
+# with search_, find_, list_, get_ or read_, so free public servers (web_search_exa,
+# microsoft_docs_search, aws___search_documentation) could not be used. The same pattern stands in
+# api/console_composer_intent.php (COREUI_MCP_READ_TOOL).
 READ_TOOL_PATTERN = (
     r"^(?=(?:.*[_-])?(?:search|find|list|get|read|fetch|query|lookup|retrieve)(?:[_-]|$))"
     r"(?!(?:.*[_-])?(?:add|apply|approve|buy|cancel|clear|commit|create|delete|deploy|destroy|disable|drop|edit"
