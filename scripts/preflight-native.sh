@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.33: a server start, a program start, process input and a stop that a lost worker left open are settled from the process's own record (never started, sent or stopped twice), and an unfinished read no longer blocks the resume of a website task.
+# CoreAI: TCI Interface 0.9.34: a saved version, a new or switched working state and a merge that a lost worker left open are settled from the version history's own record (never made twice, or reported as not done).
 set -Eeuo pipefail
 IFS=$'\n\t'
 

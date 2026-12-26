@@ -219,7 +219,7 @@ jobs:
             api/console_artifact_store.php scripts/plan-step-journal-selftest.php \
             api/console_task_jobs.php scripts/async-continuation-selftest.php \
             api/project_runs_store.php api/project_file_tools.php scripts/website-acceptance-selftest.php \
-            api/project_procs_store.php scripts/stabilize-loop-journal-selftest.php \
+            api/project_procs_store.php scripts/stabilize-loop-journal-selftest.php api/project_vcs_store.php \
             api/memory_origin.php scripts/memory-origin-selftest.php api/memories.php \
             api/console_session_store.php api/console_sessions.php \
             api/context_time.php scripts/context-time-selftest.php api/console_compaction.php \
