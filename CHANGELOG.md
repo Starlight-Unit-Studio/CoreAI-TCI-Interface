@@ -1,5 +1,43 @@
 # CoreAI: TCI Interface
 
+## 0.9.32 - Free public MCP servers in the Deep Research search
+
+- The operator reported that most free MCP servers could not be used for the Deep Research MCP search. Before this version the tool name had to start with `search_`, `find_`, `list_`, `get_` or `read_`. A probe of free public servers without a key on 25.12.2026 showed that the name was only one of three hurdles. Exa answers with `web_search_exa`, which requires `query` and `objective`, and returns its hits as plain `Title:`/`URL:` text. Microsoft Learn (`microsoft_docs_search`) puts the link in `contentUrl`. AWS documentation (`aws___search_documentation`) takes `search_phrase` and nests its hits under `content.result`. The adapter sent only one field and read only JSON hits with `url` or `uri` at the top. Run against the live servers with only its name rule bypassed, it found 0 hits at Exa, Microsoft Learn and AWS; only Cloudflare documentation (`search_cloudflare_documentation`) worked before.
+- **The name rule** (`tools/coreai_research_mcp.py` `READ_TOOL_PATTERN`, the same pattern in `api/console_composer_intent.php` `COREUI_MCP_READ_TOOL`, used by the Admin Core settings and the + menu's data-flow line):
+  - one part of the name, split at `_` or `-`, is a reading word: `search`, `find`, `list`, `get`, `read`, `fetch`, `query`, `lookup` or `retrieve`;
+  - no part is a writing word, such as `delete`, `create`, `update`, `send`, `run`, `start` or `write`;
+  - a name has at most 80 characters and ends with a letter or digit.
+- **The call** (`tools/coreai_research_mcp.py`): before each search the adapter reads the server's `tools/list` (up to five pages). It calls the tool only under these conditions:
+  - the server lists it;
+  - the server does not mark it as writing (`readOnlyHint` false or `destructiveHint` true);
+  - every required field takes the search words: the operator's field, or the schema's own query field (`search_phrase`, `objective`, `question`), every required query field, and a required list of queries as one entry.
+
+  Otherwise the worker log names the reason (`mcp_tool_not_listed`, `mcp_tool_not_read_only`, `mcp_tool_needs_other_arguments`). A tool result marked `isError` (for example a server that wants an API key) is `mcp_tool_reported_error`.
+- **The results**: hits are read from structured content and text parts, as JSON (also nested under `results`, `items`, `result`, `data`, `documents`, `hits` or `content`, with the link in `url`, `uri`, `link` or `contentUrl`) or as plain `Title:`/`URL:` blocks and `<url>` tags. The same link counts once. The reply is decoded as UTF-8, because an event-stream reply without a charset was read as Latin-1, which garbled the titles. Every link is still only a candidate, read and checked like any other hit.
+- **Admin Core > Operations > Deep Research**: the tool field names the new rule and takes 80 characters (was 76), and the refusal names the rule, in German and English.
+- Run here against the live servers through the changed adapter, with a neutral client name:
+  - Exa (`web_search_exa`): 10 hits;
+  - Microsoft Learn (`microsoft_docs_search`): 8 hits;
+  - AWS documentation (`aws___search_documentation`): 4 hits;
+  - Cloudflare documentation (`search_cloudflare_documentation`): 10 hits;
+  - `web_fetch_exa`: refused, because it needs a list of addresses;
+  - Jina (`search_web`): refused, because the server asks for an API key.
+
+  Parallel Search answers 401 without a key. Servers that need a key are not supported, because the adapter sends no credentials.
+- **Tests:**
+  - `scripts/deep-research-hybrid-selftest.py`: the name table (free server names accepted; writing words, a separator at the end, 81 characters, spaces and line breaks refused) and the shapes of Exa, Microsoft Learn and AWS. Also: a tool on the second page of the list, a required list of queries, a UTF-8 event-stream reply, and refusals with their reasons, in which no tool call is sent. The handshake check now expects `tools/list` before `tools/call`.
+  - `scripts/deep-research-settings-selftest.php`: the PHP pattern is the adapter's (built from its raw string pieces) and has the same name table. The old table's limit of 77 characters is replaced by the new limit of 80 and 81. The card's hint, its refusal text and `maxlength="80"` are checked.
+  - `scripts/composer-intent-selftest.php`: the + menu names a switched-on MCP server for the free servers' tool names. The old refusals of `search` alone and of a 78-character name are replaced by the new limit and writing words.
+  - `scripts/worker-config-selftest.py`: its stand-in server answers `tools/list`, and the check expects the list before the call.
+- Tests run here:
+  - `php -l` on the 4 changed PHP files; `py_compile` on the adapter and the changed Python tests; `node --check` on the 2 changed scripts; `bash -n` on both preflights; workflow YAML parsed.
+  - Passed: `deep-research-hybrid-selftest.py`, `deep-research-settings-selftest.php`, `composer-intent-selftest.php`, `worker-config-selftest.py`, `deep-research-worker-selftest.py`, `deep-research-zero-source-selftest.py`, `admin-deep-research-ui-selftest.cjs`, `ui-language-admin-selftest.cjs`, `ui-language-admin-ui-selftest.cjs`, `ui-language-selftest.cjs`.
+  - Passed gates: `preflight-sync-selftest.py` (plain and `--ci`), `terminal-language-selftest.py`, `tci-language-selftest.cjs`, `terran-terminology-selftest.cjs`, `version-merge-check.py --base-version 0.9.31`, `branding-license-selftest.py`, `mara-handbook-selftest.php`, `api-allowlist-selftest.cjs`, `cache-bust.py --verify`, `preflight-package-selftest.py`.
+  - 23 mutations, all caught: the writing-word check removed, any end character, longer names, `fetch` removed from the reading words, the PHP pattern different from the adapter's, the old rule kept in the + menu or in the settings, no tool list, only the first page of the list, no `readOnlyHint` or `destructiveHint` check, required fields left empty, an unfillable field ignored, a list field sent as text, `search_phrase` not a query field, plain text not read, no `contentUrl`, no nested `content` list, the body read as text, `isError` ignored, duplicates kept, the field kept at 76 characters, the English text missing.
+  - Full local suite (330 self-tests): 322 passed. The 8 that fail here need parts this container lacks (image service, content-origin setup, voice database, Python worker host): `browse-image`, `content-origin-deployment`, `content-origin-runtime-check`, `content-origin-selftest`, `image-service`, `python-worker-selftest.php`, `voice-hear-check`, `voice-live-check`; the same 8 as in the 0.9.31 run.
+- Known limits: the adapter still sends one search per Deep Research search and no credentials. Servers that need a key, tools that need other required fields (addresses, repository names, library ids) and servers on stdio only are not reachable this way. Names in camelCase (for example `searchDocs`) are not split into parts and are refused. The read-only hints come from the server itself, and the name rule stays the operator's guard.
+- No migration, installer, updater or Modelfile change.
+
 ## 0.9.31 - A blank answer after a failed check is asked for again
 
 - Issue #374, found in a live website task on the operator's server with an external Core. Mara wrote the café landing page and read it back. Her check `npm test` then failed, because the static page had no `package.json`, and the external Core answered HTTP 200 with end reason `stop`, 336 output tokens and no text. The run ended with "Core-Folgeantwort nach Werkzeugschritt fehlt", and the person had to press Retry. Since 0.8.12 a completed blank external answer gets one lean re-request, but only after a successful step, although after a failed step the Core has to correct its work. The Core had copied `npm test` from the example plan that CoreAI shows it for task goals.

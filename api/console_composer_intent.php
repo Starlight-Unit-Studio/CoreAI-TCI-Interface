@@ -267,6 +267,19 @@ function coreui_composer_host_surely_local(string $host): bool {
 }
 
 /**
+ * 0.9.32: a read-only MCP tool name (pure), as tools/coreai_research_mcp.py accepts it (READ_TOOL_PATTERN, the same
+ * pattern): one of its parts, split at "_" or "-", is a reading word (search, find, list, get, read, fetch, query,
+ * lookup, retrieve) and none is a writing word (delete, create, send, update and others), up to 80 characters,
+ * ending with a letter or digit.
+ * Until 0.9.32 the name had to start with search_, find_, list_, get_ or read_.
+ */
+const COREUI_MCP_READ_TOOL = '~^(?=(?:.*[_-])?(?:search|find|list|get|read|fetch|query|lookup|retrieve)(?:[_-]|$))(?!(?:.*[_-])?(?:add|apply|approve|buy|cancel|clear|commit|create|delete|deploy|destroy|disable|drop|edit|enable|exec|execute|grant|insert|install|invite|kill|merge|modify|move|pay|publish|purge|push|put|reject|remove|rename|replace|reset|restart|revoke|run|save|schedule|send|set|share|start|stop|submit|subscribe|sync|transfer|trigger|uninstall|unsubscribe|update|upload|upsert|write)(?:[_-]|$))[a-z](?:[a-z0-9_-]{0,78}[a-z0-9])?\z~i';
+
+function coreui_mcp_read_tool(string $tool): bool {
+  return preg_match(COREUI_MCP_READ_TOOL, $tool) === 1;
+}
+
+/**
  * 0.9.13: the MCP endpoint Deep Research asks with every search, or '' (pure). Mirrors the worker
  * (tools/coreai_research_mcp.py and its navigation guard): STU_DEEP_RESEARCH_MCP_ENABLED on, an
  * https:// address with a host, a read-only tool name and an allowed argument name. Without
@@ -279,7 +292,7 @@ function coreui_composer_mcp_endpoint(mixed $enabled, mixed $url, mixed $tool, m
   $url = trim((string)$url);
   $tool = trim((string)$tool);
   $field = (string)$field === '' ? 'query' : (string)$field;
-  if (!str_starts_with($url, 'https://') || preg_match('~^(?:search|find|list|get|read)_[a-z0-9_]{1,70}\z~i', $tool) !== 1
+  if (!str_starts_with($url, 'https://') || !coreui_mcp_read_tool($tool)
     || !in_array($field, ['query', 'q', 'text', 'search_query'], true)) return '';
   $host = (string)parse_url($url, PHP_URL_HOST);
   if (trim($host, '[]') === '') return '';

@@ -1,0 +1,37 @@
+COREAI: TCI INTERFACE // FREE PUBLIC MCP SERVERS IN THE DEEP RESEARCH SEARCH // 25.12.2026
+Source version: 0.9.32; base main 0.9.31 / PR #506. The operator sent a screenshot of a search answer about the MCP tool name rule and wrote that a few keywords were needed, because most free MCP servers could not be used with the current rule.
+
+What was wrong before (read in the code and probed live):
+- tools/coreai_research_mcp.py READ_NAMES, api/deep_research_settings.php coreui_deep_research_mcp_tool and api/console_composer_intent.php coreui_composer_mcp_endpoint each held '^(?:search|find|list|get|read)_[a-z0-9_]{1,70}'. Free public tools such as web_search_exa, microsoft_docs_search and aws___search_documentation were refused in Admin Core and in the worker.
+- The adapter sent only {field: words} to tools/call, without reading the tool's schema. Exa's web_search_exa requires query and objective; AWS takes search_phrase.
+- The adapter read hits only from JSON (a list, or results/items at the top) with url or uri. Exa answers with plain "Title: / URL:" text, Microsoft Learn puts the link in contentUrl, AWS nests hits under content.result. Run against the live servers with only the name rule bypassed, the old adapter found 0 hits at Exa, Microsoft Learn and AWS; Cloudflare documentation worked.
+- response.text decoded an event-stream reply without a charset as Latin-1, so titles were garbled.
+- Probed on 25.12.2026 (initialize and tools/list, a neutral client name, generic queries, no data of the operator): Exa, Microsoft Learn, AWS knowledge, Cloudflare docs, DeepWiki, Context7 and Hugging Face answer without a key; Jina answers tool calls with "Please set your API key"; Parallel Search answers 401.
+
+What changed:
+- tools/coreai_research_mcp.py: READ_TOOL_PATTERN (reading word as one part, split at _ or -, no writing word as a part, at most 80 characters, letter or digit at the end), READ_NAMES compiled from it. _listed_tool reads tools/list with nextCursor (up to five pages). search_public_mcp raises ValueError mcp_tool_not_listed, mcp_tool_not_read_only (readOnlyHint false or destructiveHint true), mcp_tool_needs_other_arguments and mcp_tool_reported_error (isError); the worker already logs such an exception ("research: optional public MCP discovery unavailable: ..."). _arguments fills the configured field or the schema's own query field (QUERY_TEXT_FIELDS: query, q, text, search_query, search_phrase, objective, question), every required query field, and a required list (search_queries, queries) as [words]. _entries and _text_entries read JSON (nested up to three deep, LIST_KEYS) and Title/URL blocks or <url> tags; URL_KEYS url, uri, link, contentUrl; the same link counts once. _body decodes the reply as UTF-8. The configured query field setting and its four values are unchanged.
+- api/console_composer_intent.php: const COREUI_MCP_READ_TOOL (the Python pattern with \z) and coreui_mcp_read_tool(); coreui_composer_mcp_endpoint uses it. api/deep_research_settings.php: coreui_deep_research_mcp_tool returns coreui_mcp_read_tool.
+- admin/index.html (hint, maxlength 80), js/coreui-admin-deep-research.js (refusal text) and js/coreui-ui-lang-en.js (both English texts).
+- scripts/deep-research-hybrid-selftest.py, scripts/deep-research-settings-selftest.php and scripts/composer-intent-selftest.php: see Tests. Old assertions that pinned the previous limit (a 78-character name refused, "search" alone refused) were replaced by the new limit (80 accepted, 81 refused) and writing-word refusals; "search_" with a separator at the end stays refused.
+- README.md (MCP search paragraph) and docs/DEEP_RESEARCH_HYBRID_ARCHITECTURE.md (MCP discovery).
+- Version 0.9.32 in VERSION, the HTML pages, js/console-gate.js, scripts/branding-license-selftest.py, README.md and line 2 of both preflights; cache-bust run.
+
+Tests (run here):
+- php -l on api/console_composer_intent.php, api/deep_research_settings.php, scripts/composer-intent-selftest.php, scripts/deep-research-settings-selftest.php: no syntax errors. py_compile on tools/coreai_research_mcp.py and the changed Python tests, node --check on js/coreui-admin-deep-research.js and js/coreui-ui-lang-en.js, bash -n on both preflights, workflow YAML parsed: OK.
+- Passed: deep-research-hybrid-selftest.py, deep-research-settings-selftest.php, composer-intent-selftest.php, worker-config-selftest.py (its stand-in server now answers tools/list), deep-research-worker-selftest.py, deep-research-zero-source-selftest.py, admin-deep-research-ui-selftest.cjs, ui-language-admin-selftest.cjs, ui-language-admin-ui-selftest.cjs, ui-language-selftest.cjs.
+- Passed gates: preflight-sync-selftest.py plain and --ci, terminal-language-selftest.py, tci-language-selftest.cjs, terran-terminology-selftest.cjs, version-merge-check.py --base-version 0.9.31, branding-license-selftest.py, mara-handbook-selftest.php, api-allowlist-selftest.cjs, cache-bust.py --verify, preflight-package-selftest.py; added lines checked for long dashes and no forbidden UI term.
+- 23 mutations of the adapter, the PHP rule, the card and the English text, all caught by the tests (one gap found first: an unfillable required field next to a query field; a case was added).
+- Live, through the changed adapter with a neutral client name: Exa web_search_exa 10 hits, Microsoft Learn microsoft_docs_search 8, AWS aws___search_documentation 4, Cloudflare search_cloudflare_documentation 10; web_fetch_exa refused (mcp_tool_needs_other_arguments), Jina search_web refused (mcp_tool_reported_error). The old adapter, with only its name rule bypassed: 0, 0, 0 and 10.
+- Full local suite (330 self-tests): 322 passed. The 8 that fail here need parts this container lacks (image service, content-origin setup, voice database, Python worker host): browse-image, content-origin-deployment, content-origin-runtime-check, content-origin-selftest, image-service, python-worker-selftest.php, voice-hear-check, voice-live-check; the same 8 as in the 0.9.31 run.
+
+Known limits:
+- No credentials: servers that need an API key (Jina, Parallel Search, Brave, Tavily and others) stay unusable through this adapter.
+- A tool with a required field that is not a query (addresses, a repository name, a library id) is refused, for example web_fetch_exa, DeepWiki and Context7's query-docs.
+- Names in camelCase (for example searchDocs) are not split into parts and are refused.
+- A server can fail for a moment: in a repeated live probe Exa answered one step with an HTTP error and the next run with 10 hits. The worker then logs mcp_server_unavailable and the search goes on with SearXNG.
+- The read-only hints come from the server; the name rule stays the operator's guard.
+- The live hit counts are from 25.12.2026; the servers can change their tools.
+
+Open in #374: fenced process steps (pserver_start, process input and output) and the lasting work environment in the acceptance.
+
+Next steps for the operator: after the merge, update the server, run both preflights, then under Admin Core > Operations > Deep Research switch on the MCP search with https://mcp.exa.ai/mcp and the tool web_search_exa (field query), and run a Deep Research task. The browser worker's log shows "research: optional public MCP discovery unavailable: <reason>" if a server or tool does not fit.

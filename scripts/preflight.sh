@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.31: a blank answer of an external Core after a failed or waiting work step is asked for once more with the failure in full instead of ending the project run, and the task goals example checks a static page with its own test instead of npm test.
+# CoreAI: TCI Interface 0.9.32: the MCP search of Deep Research takes the read-only tools of free public servers (a reading word as one part of the name, no writing word), calls a tool only as its server lists and marks it, fills its required query fields and reads its results as JSON or plain Title/URL text.
 set -Eeuo pipefail
 IFS=$'\n\t'
 

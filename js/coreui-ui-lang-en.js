@@ -4248,7 +4248,8 @@
       'Also sends the words of every search to the read-only tool of this public MCP server. The + menu then names the server under Deep Research. No credentials, cookies or files.',
     'MCP-SERVER': 'MCP SERVER',
     'Eine https://-Adresse (Streamable HTTP), ohne Benutzername und Passwort.': 'An https:// address (Streamable HTTP), without a user name or password.',
-    'Nur lesend: beginnt mit search_, find_, list_, get_ oder read_.': 'Read-only: starts with search_, find_, list_, get_ or read_.',
+    'Nur lesend: ein Teil des Namens ist search, find, list, get, read, fetch, query, lookup oder retrieve, keiner ein schreibendes Wort wie delete, create oder send.':
+      'Read-only: one part of the name is search, find, list, get, read, fetch, query, lookup or retrieve, none a writing word such as delete, create or send.',
     'FELD FÜR DIE SUCHWÖRTER': 'FIELD FOR THE SEARCH WORDS',
     'Der Name des Arguments, das die Suchwörter bekommt.': 'The name of the argument that receives the search words.',
     'STANDARD WIEDERHERSTELLEN': 'RESTORE DEFAULTS',
@@ -4264,8 +4265,8 @@
     'Bitte eine https://-Adresse mit Servernamen eingeben.': 'Please enter an https:// address with a server name.',
     'Diese Adresse liegt im Netz dieser Installation; der Worker lehnt sie ab, solange STU_EMBER_BROWSE_ALLOW_PRIVATE aus ist.':
       'This address is inside this installation\'s network; the worker refuses it while STU_EMBER_BROWSE_ALLOW_PRIVATE is off.',
-    'Nur ein lesendes Werkzeug: der Name beginnt mit search_, find_, list_, get_ oder read_.':
-      'Only a read-only tool: the name starts with search_, find_, list_, get_ or read_.',
+    'Nur ein lesendes Werkzeug: ein Teil des Namens (getrennt mit _ oder -) ist search, find, list, get, read, fetch, query, lookup oder retrieve, und keiner ist ein schreibendes Wort wie delete, create, update oder send.':
+      'Only a read-only tool: one part of the name (split at _ or -) is search, find, list, get, read, fetch, query, lookup or retrieve, and none is a writing word such as delete, create, update or send.',
     'Bitte einen der angebotenen Feldnamen wählen.': 'Please choose one of the field names offered.',
     'Für die MCP-Suche nötig.': 'Needed for the MCP search.',
     'Festgelegt in api/config.local.php; ändern nur dort.': 'Set in api/config.local.php; change it only there.',

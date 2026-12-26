@@ -69,9 +69,9 @@ function coreui_deep_research_local_core(string $name): bool {
     && preg_match('~(?:^|[:._-])cloud(?:$|[:._-])~i', $name) !== 1;
 }
 
-/** A read-only MCP tool name, as tools/coreai_research_mcp.py accepts it (pure). */
+/** A read-only MCP tool name, as tools/coreai_research_mcp.py accepts it (pure); 0.9.32: coreui_mcp_read_tool. */
 function coreui_deep_research_mcp_tool(string $tool): bool {
-  return preg_match('~^(?:search|find|list|get|read)_[a-z0-9_]{1,70}\z~i', $tool) === 1;
+  return coreui_mcp_read_tool($tool);
 }
 
 /**

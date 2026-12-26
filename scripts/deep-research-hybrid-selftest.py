@@ -245,13 +245,22 @@ import coreai_research_mcp as mcp
 
 
 class MCPResponse:
-    def __init__(self, text, status=200, headers=None):
+    def __init__(self, text, status=200, headers=None, content=None):
         self.text = text
         self.status_code = status
         self.headers = headers or {}
+        if content is not None:
+            self.content = content
 
 
-mcp_calls = []
+SEARCH_SCHEMA = {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}
+DEFAULT_RESULT = {"content": [{"type": "text", "text": json.dumps([
+    {"url": "https://research.example/mira", "title": "Mira Solberg's site", "snippet": "Biographical sources"},
+    {"url": "http://127.0.0.1/admin", "title": "Local address"}])}]}
+mcp_calls, mcp_args = [], []
+mcp_server = {"pages": [[{"name": "search_articles", "inputSchema": SEARCH_SCHEMA}]], "result": DEFAULT_RESULT, "raw": None}
+
+
 def fake_post(endpoint, **kwargs):
     request = kwargs["json"]
     mcp_calls.append(request["method"])
@@ -261,13 +270,17 @@ def fake_post(endpoint, **kwargs):
             headers={"Mcp-Session-Id": "public-session"})
     if request["method"] == "notifications/initialized":
         return MCPResponse("", status=202)
-    return MCPResponse(json.dumps({"jsonrpc": "2.0", "id": 2, "result": {"content": [
-        {"type": "text", "text": json.dumps([
-            {"url": "https://research.example/mira", "title": "Mira Solberg's site",
-             "snippet": "Biographical sources"},
-            {"url": "http://127.0.0.1/admin", "title": "Local address"}
-        ])}
-    ]}}))
+    if request["method"] == "tools/list":
+        cursor = (request.get("params") or {}).get("cursor") or "0"
+        page = int(cursor)
+        result = {"tools": mcp_server["pages"][page]}
+        if page + 1 < len(mcp_server["pages"]):
+            result["nextCursor"] = str(page + 1)
+        return MCPResponse(json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result}))
+    mcp_args.append(request["params"]["arguments"])
+    if mcp_server["raw"] is not None:
+        return mcp_server["raw"]
+    return MCPResponse(json.dumps({"jsonrpc": "2.0", "id": 2, "result": mcp_server["result"]}))
 
 
 config = {"STU_DEEP_RESEARCH_MCP_URL": "https://mcp.example/rpc",
@@ -275,14 +288,91 @@ config = {"STU_DEEP_RESEARCH_MCP_URL": "https://mcp.example/rpc",
 data = mcp.search_public_mcp(config, "Mira Solberg", public_guard, post=fake_post)
 check(len(data) == 1 and data[0]["url"] == "https://research.example/mira",
       "MCP output is discovery-only and must reject non-public URLs")
-check(mcp_calls == ["initialize", "notifications/initialized", "tools/call"],
-      "real MCP handshake includes initialized notification before tool use")
+check(mcp_calls == ["initialize", "notifications/initialized", "tools/list", "tools/call"],
+      "real MCP handshake includes initialized notification, then the tool list, before tool use")
 check(mcp.search_public_mcp({**config, "STU_DEEP_RESEARCH_MCP_READ_TOOL": "delete_user"},
                             "Mira Solberg", public_guard, post=fake_post) == [],
       "write-like MCP tools are never invoked")
 check(mcp.search_public_mcp({**config, "STU_DEEP_RESEARCH_MCP_URL": "http://127.0.0.1/mcp"},
                             "Mira Solberg", public_guard, post=fake_post) == [],
       "private/internal MCP URLs are off by default")
+
+# 0.9.32: free public MCP servers, in the shapes they answer with (probed on 25.12.2026). Their tool names
+# hold a reading word as one part; each server's required fields and result format must be understood.
+for name, ok in [("web_search_exa", True), ("microsoft_docs_search", True), ("aws___search_documentation", True),
+                 ("search_cloudflare_documentation", True), ("query-docs", True), ("search", True),
+                 ("Find_Docs", True), ("search_" + "a" * 73, True), ("search_" + "a" * 74, False),
+                 ("get_and_delete", False), ("execute_query", False), ("deep_researcher_start", False),
+                 ("web_search-send", False), ("search_", False), ("_search", False), ("searchengine", False),
+                 ("search x", False), ("search_x\nread_y", False)]:
+    check(bool(mcp.READ_NAMES.fullmatch(name)) is ok, "MCP tool name rule: " + repr(name))
+
+
+def mcp_case(tool, pages, result=None, raw=None, query="lifecycle rules"):
+    mcp_calls.clear()
+    mcp_args.clear()
+    mcp_server.update({"pages": pages, "result": result or {}, "raw": raw})
+    try:
+        return mcp.search_public_mcp({**config, "STU_DEEP_RESEARCH_MCP_READ_TOOL": tool}, query, public_guard,
+                                     post=fake_post), ""
+    except ValueError as exc:
+        return None, str(exc)
+
+
+exa_tool = {"name": "web_search_exa", "annotations": {"readOnlyHint": True, "destructiveHint": False},
+            "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "numResults": {"type": "number"},
+                            "objective": {"type": "string"}}, "required": ["query", "objective"]}}
+exa_text = ("Title: Lifecycle rules guide\nURL: https://docs.example/lifecycle\nPublished: 2026-12-25\nAuthor: N/A\n"
+            "Highlights:\nHow lifecycle rules work.\n\nTitle: Local copy\nURL: http://127.0.0.1/copy\nHighlights:\nprivate")
+found, why = mcp_case("web_search_exa", [[exa_tool]], {"content": [{"type": "text", "text": exa_text}]})
+check(why == "" and [h["url"] for h in found] == ["https://docs.example/lifecycle"] and found[0]["title"] == "Lifecycle rules guide"
+      and "How lifecycle rules work." in found[0]["content"]
+      and mcp_args == [{"query": "lifecycle rules", "objective": "lifecycle rules"}],
+      "Exa: the required objective gets the search words and the plain-text Title/URL blocks are read")
+ms_entry = {"title": "Lifecycle management overview", "content": "# Overview", "contentUrl": "https://learn.example/lifecycle"}
+found, why = mcp_case("microsoft_docs_search", [[{"name": "microsoft_docs_search", "annotations": {"readOnlyHint": True},
+                      "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}}}]],
+                      {"structuredContent": {"results": [ms_entry]},
+                       "content": [{"type": "text", "text": json.dumps({"results": [ms_entry]})}]})
+check(why == "" and [h["url"] for h in found] == ["https://learn.example/lifecycle"] and found[0]["content"] == "# Overview",
+      "Microsoft Learn: the link in contentUrl counts once, from the structured and the text result")
+aws_tool = {"name": "aws___search_documentation", "annotations": {"readOnlyHint": True, "destructiveHint": False},
+            "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer"}, "search_phrase": {"type": "string"},
+                            "topics": {"type": "array"}}, "required": ["search_phrase"]}}
+aws_text = json.dumps({"content": {"result": [{"rank_order": 1, "title": "Create lifecycle rule",
+                                               "context": "An S3 Lifecycle rule", "url": "https://aws.example/rule"}]}})
+found, why = mcp_case("aws___search_documentation", [[{"name": "other_tool"}], [aws_tool]],
+                      {"content": [{"type": "text", "text": aws_text}]})
+check(why == "" and [h["url"] for h in found] == ["https://aws.example/rule"] and found[0]["content"] == "An S3 Lifecycle rule"
+      and mcp_args == [{"search_phrase": "lifecycle rules"}] and mcp_calls.count("tools/list") == 2,
+      "AWS: the tool on the second page of the list, its own query field and the nested result list")
+found, why = mcp_case("search_web", [[{"name": "search_web", "inputSchema": {"type": "object", "properties": {
+                      "objective": {"type": "string"}, "search_queries": {"type": "array", "items": {"type": "string"}}},
+                      "required": ["objective", "search_queries"]}}]],
+                      {"structuredContent": {"results": [{"url": "https://site.example/a", "title": "A"}]}})
+check(why == "" and mcp_args == [{"objective": "lifecycle rules", "search_queries": ["lifecycle rules"]}] and len(found) == 1,
+      "a list of search queries gets the search words as its one entry")
+sse = ('event: message\ndata: ' + json.dumps({"jsonrpc": "2.0", "id": 2, "result": {"content": [{"type": "text", "text":
+       "Title: Caf\u00e9 Rheingold \u2013 Karte\nURL: https://cafe.example/karte"}]}}, ensure_ascii=False) + '\n\n')
+found, why = mcp_case("search_articles", [[{"name": "search_articles", "inputSchema": SEARCH_SCHEMA}]],
+                      raw=MCPResponse(sse.encode("utf-8").decode("latin-1"), content=sse.encode("utf-8")))
+check(why == "" and found and found[0]["title"] == "Caf\u00e9 Rheingold \u2013 Karte",
+      "an event-stream reply without a charset is read as UTF-8")
+for tool, pages, result, reason in [
+        ("web_search_exa", [[{**exa_tool, "annotations": {"readOnlyHint": False}}]], {}, "mcp_tool_not_read_only"),
+        ("web_search_exa", [[{**exa_tool, "annotations": {"destructiveHint": True}}]], {}, "mcp_tool_not_read_only"),
+        ("web_fetch_exa", [[{"name": "web_fetch_exa", "inputSchema": {"type": "object", "properties": {"urls": {"type": "array"}},
+                            "required": ["urls"]}}]], {}, "mcp_tool_needs_other_arguments"),
+        ("read_wiki_contents", [[{"name": "read_wiki_contents", "inputSchema": {"type": "object", "properties": {
+                                 "repoName": {"type": "string"}}, "required": ["repoName"]}}]], {}, "mcp_tool_needs_other_arguments"),
+        ("search_wiki", [[{"name": "search_wiki", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"},
+                          "repoName": {"type": "string"}}, "required": ["query", "repoName"]}}]], {}, "mcp_tool_needs_other_arguments"),
+        ("search_articles", [[{"name": "search_other", "inputSchema": SEARCH_SCHEMA}]], {}, "mcp_tool_not_listed"),
+        ("search_articles", [[{"name": "search_articles", "inputSchema": SEARCH_SCHEMA}]],
+         {"isError": True, "content": [{"type": "text", "text": "Please set your API key."}]}, "mcp_tool_reported_error")]:
+    found, why = mcp_case(tool, pages, result)
+    check(found is None and why == reason and (reason == "mcp_tool_reported_error" or "tools/call" not in mcp_calls),
+          "a tool that cannot be called safely is refused with its reason: " + tool + " " + reason)
 
 # Fresh reports and a crash-after-final-checkpoint both complete idempotently.
 finished_state = copy.deepcopy(io.saved)

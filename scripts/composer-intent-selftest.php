@@ -202,10 +202,17 @@ $mcpOn = fn(array $over = []) => coreui_composer_mcp_endpoint(...array_values(ar
   ['enabled' => true, 'url' => 'https://mcp.example.org/rpc', 'tool' => 'search_articles', 'field' => 'query', 'private' => false], $over)));
 intent_test($mcpOn() === 'https://mcp.example.org/rpc' && $mcpOn(['enabled' => '1']) !== '' && $mcpOn(['tool' => ' Find_Docs '])
   !== '' && $mcpOn(['field' => '']) !== '' && $mcpOn(['field' => 'search_query']) !== '', 'a switched-on, valid MCP tool is named');
+// 0.9.32: the tool names of free public MCP servers count too (a reading word as one part of the name), up to 80
+// characters; until 0.9.32 "search" alone and names up to 77 characters with another start were refused.
+foreach (['web_search_exa', 'microsoft_docs_search', 'aws___search_documentation', 'search_cloudflare_documentation', 'query-docs',
+    'search', 'search_' . str_repeat('a', 73)] as $tool) {
+  intent_test($mcpOn(['tool' => $tool]) === 'https://mcp.example.org/rpc', 'a read-only MCP tool of a public server is named: ' . $tool);
+}
 foreach ([['enabled' => false], ['enabled' => '0'], ['enabled' => null], ['url' => 'http://mcp.example.org/rpc'], ['url' => ''],
-    ['url' => 'HTTPS://mcp.example.org/rpc'], ['tool' => 'delete_user'], ['tool' => 'search'], ['tool' => 'search x'], ['tool' => "search_x\nread_y"],
-    ['tool' => 'search_' . str_repeat('a', 71)], ['field' => 'prompt'], ['url' => 'https://10.0.0.5/rpc'], ['url' => 'https://mcp.lan/rpc'],
-    ['url' => 'https://localhost/rpc']] as $over) {
+    ['url' => 'HTTPS://mcp.example.org/rpc'], ['tool' => 'delete_user'], ['tool' => 'get_and_delete'], ['tool' => 'execute_query'],
+    ['tool' => 'deep_researcher_start'], ['tool' => 'web_search-send'], ['tool' => '_search'], ['tool' => 'searchengine'], ['tool' => 'search x'],
+    ['tool' => "search_x\nread_y"], ['tool' => 'search_' . str_repeat('a', 74)], ['field' => 'prompt'], ['url' => 'https://10.0.0.5/rpc'],
+    ['url' => 'https://mcp.lan/rpc'], ['url' => 'https://localhost/rpc']] as $over) {
   intent_test($mcpOn($over) === '', 'no MCP line when the worker would not ask it: ' . json_encode($over));
 }
 intent_test($mcpOn(['url' => 'https://10.0.0.5/rpc', 'private' => true]) === 'https://10.0.0.5/rpc'

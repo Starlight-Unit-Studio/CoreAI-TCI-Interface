@@ -144,9 +144,26 @@ Lead/Worker mode (`STU_DEEP_RESEARCH_HYBRID`); with it off, the run's own Core
 does every step.
 
 **MCP discovery** stays off unless `STU_DEEP_RESEARCH_MCP_ENABLED` is on and the
-URL starts with `https://`, the tool name matches
-`(search|find|list|get|read)_[a-z0-9_]{1,70}` and the query field is `query`, `q`,
-`text` or `search_query`. A server address inside the installation's network is
+URL starts with `https://`, the tool name is read-only and the query field is
+`query`, `q`, `text` or `search_query`. Since 0.9.32 a read-only name has a reading
+word as one of its parts (split at `_` or `-`: search, find, list, get, read, fetch,
+query, lookup, retrieve), no writing word as a part (delete, create, update, send
+and others), at most 80 characters and a letter or digit at the end; the pattern is
+`READ_TOOL_PATTERN` in `tools/coreai_research_mcp.py` and `COREUI_MCP_READ_TOOL` in
+`api/console_composer_intent.php`. Until 0.9.32 the name had to match
+`(search|find|list|get|read)_[a-z0-9_]{1,70}`, which refused the tools of free
+public servers such as `web_search_exa`, `microsoft_docs_search` and
+`aws___search_documentation`. Before every call the adapter reads `tools/list` (up
+to five pages): an unlisted tool, a tool marked `readOnlyHint: false` or
+`destructiveHint: true`, and a tool with a required field that cannot take the
+search words are refused with a reason in the worker log (`mcp_tool_not_listed`,
+`mcp_tool_not_read_only`, `mcp_tool_needs_other_arguments`); a tool result marked
+`isError` is `mcp_tool_reported_error`. The search words go to the configured
+field, or to the schema's own query field (`search_phrase`, `objective`,
+`question`), to every required query field and, as one entry, to a required list
+of queries. Results are read from structured content or text parts, as JSON (also
+nested, with the link in `url`, `uri`, `link` or `contentUrl`) or as plain
+`Title:`/`URL:` blocks, and the reply is decoded as UTF-8. A server address inside the installation's network is
 refused unless `STU_EMBER_BROWSE_ALLOW_PRIVATE` is on. When it is on, every
 search also goes to the MCP tool; at most 10 checked public `https://` addresses
 per answer become candidates and are read like any other hit. The + menu's Deep
