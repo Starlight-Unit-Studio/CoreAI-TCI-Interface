@@ -702,7 +702,13 @@ def verify(root: Path, *, check_ci: bool = False) -> list[str]:
                   "'hang' => 'vcs_open'", "'hang' => 'vcs_done'", "'hang' => 'vcs_hold'",
                   "'the dead worker\\'s claim saves nothing after the settlement'",
                   "'a working-state claim can never record a version, and the refused version is rolled back'",
-                  "'a marker that does not fit its tool settles nothing and blocks the resume'"):
+                  "'a marker that does not fit its tool settles nothing and blocks the resume'",
+                  # 0.9.35: the task's goals settled from the goals store's marker, and reads outside the project.
+                  "'hang' => 'goals_open'", "'hang' => 'goals_done'", "'hang' => 'goals_hold'",
+                  "'the dead worker\\'s claim saves no goals after the settlement'",
+                  "'the reaper waits for the goals in flight'",
+                  "'a marker that does not match the saved goals settles nothing and blocks the resume'",
+                  "['tool' => 'web', 'input' => 'Oeffnungszeiten Cafe']"):
         if token not in crash:
             failures.append(f"{crash_test}: crash test contract missing: {token}")
 

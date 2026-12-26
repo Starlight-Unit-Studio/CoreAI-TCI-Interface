@@ -1,3 +1,36 @@
+COREAI: TCI INTERFACE // TASK GOALS AND OUTSIDE READS SURVIVE A LOST WORKER // 26.12.2026
+Source version: 0.9.35; base main 0.9.34 / PR #509. The operator asked to continue with the next stage of #374: making the task goals and the reads outside the project crash-proof.
+
+What was wrong before (read in the code):
+- api/console_task_journal.php coreui_task_journal_claim inserted task_goals with proof_kind NULL. The task goals are the first step of a website task and switch on the project workflow, so every website task had this open step at its start. coreui_task_journal_reconcile_store skipped such a claim, so it stayed 'claimed' after a lost worker, coreui_task_journal_resume_check refused the resume and the turn ended as broken off.
+- api/console_task_goals_store.php coreui_task_goals_save saved the goals without a transaction and without any tie to the claim. A dead worker's late tool call could still save goals after the run was settled.
+- web, archive, skill and document were claimed with proof_kind NULL in a project workflow and blocked the resume the same way, although they only read.
+
+What changed:
+- api/console_task_journal.php: COREUI_TASK_JOURNAL_GOALS_TOOL; the claim's kind goals_fence; COREUI_TASK_GOALS_FENCE for the exact claimed step, unset by finish; coreui_task_journal_goals_fence, _goals_lock, _goals_commit (SHA-256, number of goals, saved flag; never a goal's text) and _goals_marker; reconcile_store settles goals_fence/goals_commit from the marker (verified with a marker that matches the saved goals, not_saved 'goals_not_saved' without it, a marker that does not match refused); COREUI_TASK_JOURNAL_SETTLED_READS adds web, archive, skill and document; resume_context names them in German.
+- api/console_task_goals_store.php: coreui_task_goals_save takes the fence and writes in coreui_task_goals_atomic (own transaction, or a savepoint inside the caller's): lock first, run check, save, marker.
+- api/chat.php: the goals tool passes the fence of the claimed step.
+- scripts/task-journal-crash-selftest.php (worker hangs goals_open, goals_done and goals_hold, a reaper worker mode; cases 33 to 37 and a wiring check), scripts/plan-step-journal-selftest.php (wiring check).
+- scripts/preflight.sh and scripts/preflight-native.sh: comment and result lines name the task goals; scripts/preflight-sync-selftest.py: new contract tokens.
+- README.md (lost workers and the preflight crash test, current state), docs/architecture/AGENT_TASK_CONTROL.md (new section "Task goals and reads outside the project (0.9.35)", remaining scope).
+- Version 0.9.35 in VERSION, the HTML pages, js/console-gate.js, scripts/branding-license-selftest.py, README.md and line 2 of both preflights; cache-bust run.
+
+Tests (run here):
+- php -l on the 5 changed PHP files and on the CI syntax list; bash -n on both preflights; py_compile on the sync gate; workflow YAML parsed.
+- Against MariaDB 10.11.14 in throwaway databases: scripts/task-journal-crash-selftest.php (all cases, about 9 seconds), scripts/website-acceptance-selftest.php with the sandbox worker (all six scenarios, unchanged), the database parts of run-state-history and async-continuation, and scripts/task-jobs-mariadb-selftest.py.
+- Offline: task-goals, task-jobs, async-continuation, task-journal, plan-step-journal, stabilize-loop-journal, agent-loop, task-journal-crash and website-acceptance (wiring).
+- Mutations: 27 deliberate faults in the server code, all caught by the crash test or the wiring checks (among them a goals claim without its fence, the tool saving without the fence, a fence for another input or account, a lock that takes any claim, does not refuse or works outside a transaction, the store saving without the lock, letting another account in or writing no marker, the marker outside the transaction, the saved flag always set, no transaction of its own, the settlement or its probe skipping goals claims, unsaved goals counted as done, the saved goals not compared, the resume missing its lines, a finished step keeping its fence, and web, archive, skill or document not settled). One fault was missed first, because the lock was tested on a settled claim only; a direct case on an open claim was added.
+- Passed gates: GATESLINE
+- FULLSUITE
+
+Known limits:
+- The image step, the Python tool and the browser and research hand-off are still claimed without a fence of their own.
+- The acceptance test runs with a stand-in Core and with STU_EMBER_ENV_ENABLED switched off; MariaDB 11.4 and 11.8 run in CI only.
+
+Open in #374: the lasting work environment in the acceptance and the remaining unfenced tools.
+
+Next steps for the operator: after the merge, update the server and run both preflights. The result line "Task journal crash test" names the task goals and the goals settlement. In a website task whose worker was lost while Mara fixed the task goals, reopening the chat then continues the task instead of ending it as broken off: saved goals are kept and not fixed a second time, unsaved ones are fixed again.
+
 COREAI: TCI INTERFACE // VERSION STEPS SURVIVE A LOST WORKER // 26.12.2026
 Source version: 0.9.34; base main 0.9.33 / PR #508. The operator asked to continue with the next stage of #374: making the version steps of a project task crash-proof.
 
