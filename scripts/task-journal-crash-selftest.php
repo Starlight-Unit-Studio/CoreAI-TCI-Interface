@@ -147,12 +147,16 @@ if (($argv[1] ?? '') === '--crash-worker') {
   $session = (string)$spec['session'];
   $run = (string)$spec['run'];
   $connection = (int)$pdo->query('SELECT CONNECTION_ID()')->fetchColumn();
-  if (in_array($spec['mode'] ?? '', ['race', 'reconcile'], true)) {
+  if (in_array($spec['mode'] ?? '', ['race', 'reconcile', 'reap'], true)) {
     echo "READY {$connection}\n";
     fflush(STDOUT);
     if (trim((string)fgets(STDIN)) !== 'GO') exit(3);
-    echo json_encode($spec['mode'] === 'race' ? coreui_task_journal_resume_claim($pdo, $uid, $session, $run)
-      : coreui_task_journal_reconcile_store($pdo, $uid, $session, $run)) . "\n";
+    // 0.9.35: 'reap' is the lost-run reaper of a reopened chat, in a connection of its own.
+    echo json_encode(match ($spec['mode']) {
+      'race' => coreui_task_journal_resume_claim($pdo, $uid, $session, $run),
+      'reap' => coreui_agent_run_reap_stale($pdo, $uid, $session),
+      default => coreui_task_journal_reconcile_store($pdo, $uid, $session, $run),
+    }) . "\n";
     exit(0);
   }
   $steps = (array)($spec['steps'] ?? []);
@@ -224,6 +228,24 @@ if (($argv[1] ?? '') === '--crash-worker') {
         exit(4);
       }
       if ($last && in_array($hang, ['vcs_open', 'vcs_done'], true)) break; // dies before the step's receipt
+    }
+    if (!empty($step['goals'])) {
+      // 0.9.35: the real goals store (api/console_task_goals_store.php) saves the run's goals under the claim's fence,
+      // in its own transaction (a savepoint of the worker's open transaction for goals_open and goals_hold).
+      if ($last && in_array($hang, ['goals_open', 'goals_hold'], true)) $pdo->beginTransaction(); // the goals are not committed
+      coreui_task_goals_save($pdo, $uid, $session, $run, (array)json_decode((string)$step['input'], true),
+        ['pfile_read', 'prun', 'pserver_fetch'], coreui_task_journal_goals_fence($uid, $session, $tool));
+      if ($last && $hang === 'goals_hold') {
+        echo "READY {$connection}\n";
+        fflush(STDOUT);
+        if (trim((string)fgets(STDIN)) !== 'COMMIT') exit(3);
+        $pdo->commit();
+        echo "COMMITTED\n";
+        fflush(STDOUT);
+        fgets(STDIN);
+        exit(4);
+      }
+      if ($last && in_array($hang, ['goals_open', 'goals_done'], true)) break; // dies before the step's receipt
     }
     if (!empty($step['proc'])) {
       // 0.9.33: the real process tool (api/project_file_tools.php) starts its process under the claim; the worker dies
@@ -346,14 +368,16 @@ $chat = $read('api/chat.php');
 crash_test(str_contains($journalSource, "const COREUI_TASK_JOURNAL_STORE_TOOLS = ['pfile_write','pfile_edit'];")
   && str_contains($journalSource, "\"SELECT j.run_id,j.user_id,j.session_id,?,?,?,'claimed',? \"")
   && str_contains($journalSource, "\$claimKind=\$fenced ? 'store_fence' : (\$planFenced ? 'plan_fence' : (\$runFenced ? 'run_fence'\n"
-    . "    : (\$procFenced ? 'proc_fence' : (\$vcsFenced ? 'vcs_fence' : (\$readClaim ? 'read_claim' : null)))));")
+    . "    : (\$procFenced ? 'proc_fence' : (\$vcsFenced ? 'vcs_fence' : (\$goalsFenced ? 'goals_fence'\n"
+    . "    : (\$readClaim ? 'read_claim' : null))))));")
   && str_contains($journalSource, '$insert->execute([$step,$tool[\'tool\'],$hash,$claimKind,$run,$uid,$session]);'),
   'a file step is claimed as fenced (0.9.28: a plan step too; 0.9.30: a sandbox command too; 0.9.33: a process step '
-  . 'too, and a reading step is marked; 0.9.34: a version step too)');
+  . 'too, and a reading step is marked; 0.9.34: a version step too; 0.9.35: the goals step too)');
 // 0.9.33: the process store starts, sends and stops under the claim of exactly that step.
 $procs = $read('api/project_procs_store.php');
 crash_test(str_contains($journalSource, "const COREUI_TASK_JOURNAL_PROC_TOOLS = ['pproc_start','pserver_start','pproc_input','pproc_stop'];")
-  && str_contains($journalSource, "const COREUI_TASK_JOURNAL_SETTLED_READS = ['pfile_read','pproc_output','pserver_fetch'];")
+  // 0.9.35: the reads outside the project are settled reads too.
+  && str_contains($journalSource, "const COREUI_TASK_JOURNAL_SETTLED_READS = ['pfile_read','pproc_output','pserver_fetch','web','archive','skill','document'];")
   && str_contains($journalSource, "AND step_no=? AND tool_name=? AND input_sha256=? AND state='claimed' AND proof_kind='proc_fence' FOR UPDATE\");")
   && str_contains($journalSource, "\"AND state='claimed' AND proof_kind='proc_fence'\");"),
   'only an open process claim takes a start, an input line or a stop, and only once');
@@ -388,6 +412,15 @@ crash_test(str_contains($tools, '$fence = function_exists(\'coreui_task_journal_
   && str_contains($tools, "coreui_pvcs_branch_create(\$pdo, \$uid, \$projectId, \$name, true, \$fence);")
   && str_contains($tools, "'theirs_head'=>\$preview['theirs_head']], 'mara', \$fence);"),
   'the version tools save, create, switch and merge under the claim of their own step');
+// 0.9.35: the goals store locks the claim first in its own transaction and records the manifest there.
+$goalsStore = $read('api/console_task_goals_store.php');
+crash_test(str_contains($journalSource, "const COREUI_TASK_JOURNAL_GOALS_TOOL = 'task_goals';")
+  && str_contains($journalSource, "AND step_no=? AND tool_name=? AND input_sha256=? AND state='claimed' AND proof_kind='goals_fence' FOR UPDATE\");")
+  && str_contains($goalsStore, "      coreui_task_journal_goals_lock(\$pdo, \$fence);\n    }\n    \$source = coreui_task_goals_source(\$pdo,\$uid,\$session,\$run);")
+  && str_contains($goalsStore, "    if (\$fence !== null) coreui_task_journal_goals_commit(\$pdo, \$fence, \$sha, count(\$manifest['goals']), \$saved);\n  });")
+  && str_contains($chat, "\$fence = function_exists('coreui_task_journal_goals_fence') ? coreui_task_journal_goals_fence(\$uid,\$sessionId,\$tool) : null;\n"
+    . "      \$manifest = coreui_task_goals_save(\$pdo,\$uid,\$sessionId,\$run,\$input,\$allowed,\$fence);"),
+  'the goals tool saves the task\'s goals under the claim of its own step, locked first and recorded in one transaction');
 $lock = strpos($store, 'if ($fence !== null) coreui_task_journal_store_lock($pdo, $fence);');
 $row = strpos($store, '$row = coreui_pfiles_row($pdo, $uid, $project[\'id\'], $path, true);', (int)$lock);
 $unchanged = strpos($store, 'if ($fence !== null) coreui_task_journal_store_commit($pdo, $fence, $row, false);');
@@ -2025,10 +2058,193 @@ $lockFree = static function (array $contexts) use ($pdo, $modelLock, $ticketOf):
     'a marker that does not fit its tool settles nothing and blocks the resume');
 }
 
+// --- 0.9.35: the goals step and the reads outside the project -------------------------------------------------
+{
+  $goalsInput = ['version' => 1, 'goals' => [['id' => 'page', 'kind' => 'file', 'path' => 'index.html']]];
+  $goalsTool = ['tool' => 'task_goals', 'input' => json_encode($goalsInput)];
+  $goalsStep = static fn(int $n): array => $goalsTool + ['n' => $n, 'goals' => true, 'state' => 'success', 'result' => 'Auftragsziele gespeichert.'];
+  $manifestOf = static fn(array $ctx): ?array => coreui_task_goals_load($pdo, $ctx['uid'], $ctx['session'], $ctx['run']);
+  $goalsFence = static fn(array $ctx, int $step): array => ['uid' => $ctx['uid'], 'session' => $ctx['session'], 'run' => $ctx['run'],
+    'step' => $step, 'sha256' => coreui_task_journal_tool_sha($goalsTool)];
+  $saveGoals = static function (array $ctx, ?array $fence) use ($pdo, $goalsInput): string {
+    try {
+      coreui_task_goals_save($pdo, $ctx['uid'], $ctx['session'], $ctx['run'], $goalsInput, ['pfile_read', 'prun', 'pserver_fetch'], $fence);
+      return 'saved';
+    } catch (Throwable $e) {
+      return $e->getMessage();
+    }
+  };
+
+  // 33. The worker dies inside the goals store's transaction: MariaDB rolls the manifest back with its marker, the
+  //     step is settled as not saved, the run resumes from step 1, and the dead claim can never save goals later.
+  $o1 = $setup();
+  $project($o1);
+  $w = $spawn($o1, ['steps' => [$storeStep($page, 1), $goalsStep(2)], 'hang' => 'goals_open']);
+  $kill($w, $ready($w));
+  crash_test(($actions($o1)[1]['state'] ?? '') === 'verified' && ($actions($o1)[2]['state'] ?? '') === 'claimed'
+    && $kindOf($o1, 2) === 'goals_fence' && ($actions($o1)[2]['proof_json'] ?? null) === null && $manifestOf($o1) === null,
+    'crash inside the goals store: step 1 confirmed, step 2 open, no goals and no marker');
+  crash_test($journal($o1, 'reconcile_store') === $zero && ($actions($o1)[2]['state'] ?? '') === 'claimed',
+    'a goals step of a live run stays open');
+  $lost($o1);
+  crash_test($journal($o1, 'reconcile_store') === ['verified' => 0, 'not_saved' => 1, 'drafts' => 0, 'failed' => 0]
+    && ($actions($o1)[2]['state'] ?? '') === 'error' && $kindOf($o1, 2) === 'tool'
+    && ($proofOf($o1, 2)['reconciled'] ?? '') === 'goals_not_saved' && ($proofOf($o1, 2)['verified'] ?? null) === false,
+    'the lost worker\'s goals step is settled as not saved: ' . json_encode($actions($o1)[2] ?? null));
+  crash_test(($journal($o1, 'resume_check')['safe'] ?? false) === true
+    && str_contains($journal($o1, 'resume_context'), 'Schritt 2: task_goals nicht gespeichert (Abbruch vor dem Speichern, '
+      . 'mit diesem Schritt keine Auftragsziele festgelegt; bei Bedarf als neuen Schritt festlegen)'),
+    'the run resumes from step 1, and the resumed Core learns the goals were not saved');
+  crash_test($saveGoals($o1, $goalsFence($o1, 2)) === 'task_step_closed' && $manifestOf($o1) === null,
+    'the dead worker\'s claim saves no goals after the settlement');
+  // The refusal comes from the claim's own lock, before the goals store reads or writes anything.
+  $pdo->beginTransaction();
+  try {
+    coreui_task_journal_goals_lock($pdo, $goalsFence($o1, 2));
+    $first = 'locked';
+  } catch (RuntimeException $e) {
+    $first = $e->getMessage();
+  } finally {
+    $pdo->rollBack();
+  }
+  $outside = '';
+  try {
+    coreui_task_journal_goals_lock($pdo, $goalsFence($o1, 2));
+  } catch (RuntimeException $e) {
+    $outside = $e->getMessage();
+  }
+  crash_test($first === 'task_step_closed' && $outside === 'task_step_closed',
+    'the lock of a settled goals claim refuses at once, and never outside a transaction');
+  crash_test(($journal($o1, 'resume_claim')['ok'] ?? false) === true && ($journal($o1, 'claim', [3, $goalsTool])['status'] ?? '') === 'claimed'
+    && $saveGoals($o1, coreui_task_journal_goals_fence($o1['uid'], $o1['session'], $goalsTool)) === 'saved'
+    && $kindOf($o1, 3) === 'goals_commit' && $manifestOf($o1) !== null
+    && $journal($o1, 'finish', [3, $goalsTool, 'success', 'Auftragsziele gespeichert.']) === true
+    && coreui_task_journal_goals_fence($o1['uid'], $o1['session'], $goalsTool) === null,
+    'the resumed worker fixes the goals as a new step, and its receipt closes the claim');
+
+  // 34. The goals are the task's first step and the worker dies after the goals store committed, before its own
+  //     receipt: the marker confirms the step, so the task has a checkpoint to resume from.
+  $o2 = $setup();
+  $w = $spawn($o2, ['steps' => [$goalsStep(1)], 'hang' => 'goals_done']);
+  $kill($w, $ready($w));
+  $stored = $manifestOf($o2);
+  $marker = coreui_task_journal_goals_marker($actions($o2)[1]['proof_json'] ?? null);
+  crash_test(is_array($stored) && ($actions($o2)[1]['state'] ?? '') === 'claimed' && $kindOf($o2, 1) === 'goals_commit'
+    && $marker === ['manifest_sha256' => (string)$stored['manifest_sha256'], 'goal_count' => 1, 'saved' => true],
+    'crash after the goals: the goals store recorded them on the claim in its own transaction: ' . json_encode($marker));
+  crash_test(!str_contains((string)($actions($o2)[1]['proof_json'] ?? ''), 'index.html'), 'the marker names a hash and a count, never a goal');
+  $lost($o2);
+  crash_test($journal($o2, 'reconcile_store') === ['verified' => 1, 'not_saved' => 0, 'drafts' => 0, 'failed' => 0]
+    && ($actions($o2)[1]['state'] ?? '') === 'verified' && ($proofOf($o2, 1)['reconciled'] ?? '') === 'goals_commit'
+    && ($proofOf($o2, 1)['manifest_sha256'] ?? '') === (string)$stored['manifest_sha256'],
+    'the marker settles the goals step as done');
+  $safe = $journal($o2, 'resume_check');
+  $context = $journal($o2, 'resume_context');
+  crash_test($safe === ['safe' => true, 'last_step' => 1, 'last_verified_step' => 1, 'checkpoint_version' => 1],
+    'the saved goals are the first checkpoint to resume from: ' . json_encode($safe));
+  crash_test(str_contains($context, 'Schritt 1: task_goals bestaetigt, Auftragsziele gespeichert (Anzahl: 1; aus dem Zielspeicher; '
+    . 'nicht erneut festlegen)') && str_contains($context, '[COREAI_VERIFICATION_GOALS]'),
+    'the resumed Core learns the goals are saved and gets them with their progress');
+  crash_test(($journal($o2, 'claim', [1, $goalsTool])['status'] ?? '') === 'existing', 'the saved goals are never fixed again by that step');
+
+  // 35. Goals still in flight when the reopened chat ends the lost run: the goals reference the task's journal row,
+  //     so the reaper waits for their transaction; the settlement then records the committed goals.
+  $o3 = $setup();
+  $w = $spawn($o3, ['steps' => [$goalsStep(1)], 'hang' => 'goals_hold']);
+  $connection = $ready($w);
+  $age($o3, 600);
+  $r = $spawn($o3, ['mode' => 'reap']);
+  $reaper = $ready($r);
+  fwrite($workers[$r]['pipes'][0], "GO\n");
+  fflush($workers[$r]['pipes'][0]);
+  $waiting = $pdo->prepare("SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE ID=? AND COMMAND IN ('Query','Execute') "
+    . "AND INFO LIKE '%stu_console_task_journal%' AND TIME_MS>=1000");
+  $deadline = microtime(true) + 20;
+  do {
+    $waiting->execute([$reaper]);
+    $blocked = (int)$waiting->fetchColumn() === 1;
+    if (!$blocked) usleep(100000);
+  } while (!$blocked && microtime(true) < $deadline);
+  crash_test($blocked && proc_get_status($workers[$r]['proc'])['running'] && $workers[$r]['out'] === '',
+    'the reaper waits for the goals in flight');
+  fwrite($workers[$w]['pipes'][0], "COMMIT\n");
+  fflush($workers[$w]['pipes'][0]);
+  crash_test($line($w) === 'COMMITTED', 'the slow worker commits its goals');
+  crash_test(json_decode($line($r), true) === 1 && $runRow($o3)['status'] === 'interrupted', 'the reaper then ends the lost run');
+  crash_test($journal($o3, 'reconcile_store') === ['verified' => 1, 'not_saved' => 0, 'drafts' => 0, 'failed' => 0]
+    && ($proofOf($o3, 1)['reconciled'] ?? '') === 'goals_commit' && $manifestOf($o3) !== null,
+    'the settlement records the committed goals');
+  $kill($w, $connection);
+
+  // 36. The fence only for exactly the claimed goals step of that account; the same goals of an earlier step are
+  //     recorded as not saved again; a marker that does not match the saved goals blocks the resume.
+  $o4 = $setup();
+  $journal($o4, 'claim', [1, $goalsTool]);
+  $other = ['tool' => 'task_goals', 'input' => json_encode(['version' => 1, 'goals' => [['id' => 'about', 'kind' => 'file', 'path' => 'about.html']]])];
+  crash_test($kindOf($o4, 1) === 'goals_fence' && is_array(coreui_task_journal_goals_fence($o4['uid'], $o4['session'], $goalsTool))
+    && coreui_task_journal_goals_fence($o4['uid'], $o4['session'], $other) === null
+    && coreui_task_journal_goals_fence($o4['uid'] + 1, $o4['session'], $goalsTool) === null
+    && coreui_task_journal_goals_fence($o4['uid'], $o4['session'], $image) === null,
+    'only exactly the claimed goals step gets the fence');
+  // The lock takes an open goals claim inside a transaction only.
+  $pdo->beginTransaction();
+  try {
+    coreui_task_journal_goals_lock($pdo, $goalsFence($o4, 1));
+    $inside = 'locked';
+  } catch (RuntimeException $e) {
+    $inside = $e->getMessage();
+  } finally {
+    $pdo->rollBack();
+  }
+  $outside = '';
+  try {
+    coreui_task_journal_goals_lock($pdo, $goalsFence($o4, 1));
+    $outside = 'locked';
+  } catch (RuntimeException $e) {
+    $outside = $e->getMessage();
+  }
+  crash_test($inside === 'locked' && $outside === 'task_step_closed',
+    'the lock takes an open goals claim inside a transaction, and never outside one: ' . $inside . ' / ' . $outside);
+  $o5 = $setup();
+  crash_test($saveGoals($o5, $goalsFence($o4, 1)) === 'task_step_closed' && $manifestOf($o5) === null && $manifestOf($o4) === null
+    && $kindOf($o4, 1) === 'goals_fence' && ($actions($o4)[1]['proof_json'] ?? null) === null,
+    'another account\'s goals are refused under the open claim and leave it open');
+  crash_test($saveGoals($o4, null) === 'saved' && $kindOf($o4, 1) === 'goals_fence', 'goals saved without a fence leave the claim untouched');
+  crash_test($saveGoals($o4, coreui_task_journal_goals_fence($o4['uid'], $o4['session'], $goalsTool)) === 'saved'
+    && (coreui_task_journal_goals_marker($actions($o4)[1]['proof_json'] ?? null)['saved'] ?? null) === false,
+    'the same goals already saved for the run are recorded as not saved again');
+  $o6 = $setup();
+  $journal($o6, 'claim', [1, $goalsTool]);
+  crash_test($saveGoals($o6, coreui_task_journal_goals_fence($o6['uid'], $o6['session'], $goalsTool)) === 'saved', 'setup: the goals are saved under the claim');
+  $pdo->prepare("UPDATE stu_console_task_actions SET proof_json=? WHERE run_id=? AND step_no=1")
+    ->execute([json_encode(['goals' => ['manifest_sha256' => str_repeat('a', 64), 'goal_count' => 1, 'saved' => true]]), $o6['run']]);
+  $lost($o6);
+  crash_test($journal($o6, 'reconcile_store') === null && ($actions($o6)[1]['state'] ?? '') === 'claimed'
+    && ($journal($o6, 'resume_check')['reason'] ?? '') === 'unconfirmed_side_effect',
+    'a marker that does not match the saved goals settles nothing and blocks the resume');
+
+  // 37. A web search, an archive look-up, a skill and an attached document change nothing: a lost worker's read of
+  //     them is settled as not finished instead of blocking the resume.
+  foreach ([['tool' => 'web', 'input' => 'Oeffnungszeiten Cafe'], ['tool' => 'archive', 'input' => 'Speisekarte'],
+      ['tool' => 'skill', 'input' => 'webdesign'], ['tool' => 'document', 'input' => '{"action":"list"}']] as $read) {
+    $o7 = $withPage();
+    $journal($o7, 'claim', [2, $read]);
+    crash_test($kindOf($o7, 2) === 'read_claim' && $journal($o7, 'reconcile_store') === $zero,
+      'a ' . $read['tool'] . ' step is marked when it is claimed, and a live run leaves it open');
+    $lost($o7);
+    crash_test($journal($o7, 'reconcile_store') === ['verified' => 0, 'not_saved' => 1, 'drafts' => 0, 'failed' => 0]
+      && ($actions($o7)[2]['state'] ?? '') === 'error' && ($proofOf($o7, 2)['reconciled'] ?? '') === 'read_not_finished'
+      && ($journal($o7, 'resume_check')['safe'] ?? false) === true
+      && str_contains($journal($o7, 'resume_context'), 'Schritt 2: ' . $read['tool'] . ' nicht abgeschlossen (nur gelesen, '
+        . 'nichts veraendert; bei Bedarf erneut ausfuehren)'),
+      'the lost worker\'s ' . $read['tool'] . ' step is settled as not finished and the run resumes');
+  }
+}
+
 echo "CoreAI task journal crash: worker killed during a tool, inside the checkpoint, between steps, inside and after a "
   . "project file write, inside and after a plan version, during a project build, inside and after the answer save and "
-  . "during its Core call, during a sandbox command, during a server start and inside and after a version step; reaper, store, "
-  . "plan, command, process, version and read settlement, answer receipt settlement, "
+  . "during its Core call, during a sandbox command, during a server start and inside and after a version step and the task's "
+  . "goals; reaper, store, plan, command, process, version, goals and read settlement, answer receipt settlement, "
   . "model queue settlement, resume, "
   . "racing reconnects, one-use checkpoint, cancel and finish rule OK "
   . "(MariaDB {$version}, isolated database)\n";

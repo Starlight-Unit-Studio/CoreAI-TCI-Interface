@@ -230,8 +230,9 @@ const COREUI_TASK_JOURNAL_PROC_TOOLS = ['pproc_start','pserver_start','pproc_inp
  * #374 (0.9.33): the reading steps of the project tools. They run inside the request and change nothing (a file read,
  * a look at the process output, a GET to the development server), so a lost worker's claim of one is settled as not
  * finished instead of blocking every resume; the resumed Core reads again when it needs the result.
+ * 0.9.35: also the reads outside the project (a web search, the chat archive, a skill, an attached document).
  */
-const COREUI_TASK_JOURNAL_SETTLED_READS = ['pfile_read','pproc_output','pserver_fetch'];
+const COREUI_TASK_JOURNAL_SETTLED_READS = ['pfile_read','pproc_output','pserver_fetch','web','archive','skill','document'];
 
 /**
  * #374 (0.9.34): the version tools of a project (save a version, create or switch a working state, merge one). The
@@ -239,6 +240,12 @@ const COREUI_TASK_JOURNAL_SETTLED_READS = ['pfile_read','pproc_output','pserver_
  * lost worker's step is settled from that marker: with it the step was done, without it nothing changed.
  */
 const COREUI_TASK_JOURNAL_VCS_TOOLS = ['pvcs_commit','pvcs_branch','pvcs_merge'];
+
+/**
+ * #374 (0.9.35): the step that fixes a task's goals. The goals store saves the run's manifest and writes its marker on
+ * the claim in one transaction (coreui_task_journal_goals_lock/_commit), so a lost worker's step is settled from it.
+ */
+const COREUI_TASK_JOURNAL_GOALS_TOOL = 'task_goals';
 
 /**
  * Atomic insert/compare. A duplicate step is never executed twice, even
@@ -267,8 +274,11 @@ function coreui_task_journal_claim(PDO $pdo, int $uid, string $session, string $
   $readClaim=in_array($tool['tool'],COREUI_TASK_JOURNAL_SETTLED_READS,true);
   // #374 (0.9.34): a version step too; the version store writes its marker in its own transaction.
   $vcsFenced=in_array($tool['tool'],COREUI_TASK_JOURNAL_VCS_TOOLS,true);
+  // #374 (0.9.35): the goals step too; the goals store writes its marker in its own transaction.
+  $goalsFenced=$tool['tool']===COREUI_TASK_JOURNAL_GOALS_TOOL;
   $claimKind=$fenced ? 'store_fence' : ($planFenced ? 'plan_fence' : ($runFenced ? 'run_fence'
-    : ($procFenced ? 'proc_fence' : ($vcsFenced ? 'vcs_fence' : ($readClaim ? 'read_claim' : null)))));
+    : ($procFenced ? 'proc_fence' : ($vcsFenced ? 'vcs_fence' : ($goalsFenced ? 'goals_fence'
+    : ($readClaim ? 'read_claim' : null))))));
   try {
     $insert=$pdo->prepare(
       'INSERT IGNORE INTO stu_console_task_actions '
@@ -295,6 +305,9 @@ function coreui_task_journal_claim(PDO $pdo, int $uid, string $session, string $
       // The version store's change of exactly this step in this request carries the claim (coreui_task_journal_vcs_fence).
       if ($vcsFenced) $GLOBALS['COREUI_TASK_VCS_FENCE']=['uid'=>$uid,'session'=>$session,'run'=>$run,
         'step'=>$step,'tool'=>$tool['tool'],'sha256'=>$hash];
+      // The goals store's manifest of exactly this step in this request carries the claim (coreui_task_journal_goals_fence).
+      if ($goalsFenced) $GLOBALS['COREUI_TASK_GOALS_FENCE']=['uid'=>$uid,'session'=>$session,'run'=>$run,
+        'step'=>$step,'sha256'=>$hash];
       return ['status'=>'claimed','sha256'=>$hash];
     }
     $read=$pdo->prepare('SELECT tool_name,input_sha256,state,proof_kind,proof_sha256 '
@@ -479,6 +492,9 @@ function coreui_task_journal_finish(PDO $pdo, int $uid, string $session, string 
     $fence=$GLOBALS['COREUI_TASK_VCS_FENCE'] ?? null;
     if (is_array($fence) && ($fence['run'] ?? '')===$run && ($fence['step'] ?? 0)===$step)
       unset($GLOBALS['COREUI_TASK_VCS_FENCE']);
+    $fence=$GLOBALS['COREUI_TASK_GOALS_FENCE'] ?? null;
+    if (is_array($fence) && ($fence['run'] ?? '')===$run && ($fence['step'] ?? 0)===$step)
+      unset($GLOBALS['COREUI_TASK_GOALS_FENCE']);
     return true;
   } catch (Throwable $e) {
     if ($outer) $pdo->exec('ROLLBACK TO SAVEPOINT coreui_task_journal_step');
@@ -914,6 +930,62 @@ function coreui_task_journal_vcs_marker(?string $proofJson): ?array {
 }
 
 /**
+ * #374 (0.9.35): the open goals claim of this request for exactly this step, or null. Only the goals step that
+ * claimed it gets it (same account, chat and SHA-256 of tool and input), so no other manifest goes under it.
+ */
+function coreui_task_journal_goals_fence(int $uid, string $session, array $tool): ?array {
+  $fence=$GLOBALS['COREUI_TASK_GOALS_FENCE'] ?? null;
+  if (!is_array($fence) || ($fence['uid'] ?? null)!==$uid || ($fence['session'] ?? null)!==$session
+      || ($tool['tool'] ?? null)!==COREUI_TASK_JOURNAL_GOALS_TOOL || !is_string($fence['run'] ?? null)
+      || !is_int($fence['step'] ?? null) || $fence['step']<=0 || !is_string($fence['sha256'] ?? null)
+      || !hash_equals($fence['sha256'],coreui_task_journal_tool_sha($tool))) return null;
+  return $fence;
+}
+
+/**
+ * #374 (0.9.35): first inside the goals store's transaction, before the manifest is saved. Locks the open goals
+ * claim; a claim that is no longer open (settled after a lost worker, finished) or already has its manifest refuses
+ * it. A settlement that holds the lock first makes this wait.
+ */
+function coreui_task_journal_goals_lock(PDO $pdo, array $fence): void {
+  if (!$pdo->inTransaction() || !coreui_task_journal_valid_ref((int)($fence['uid'] ?? 0),
+      (string)($fence['session'] ?? ''),(string)($fence['run'] ?? ''))) throw new RuntimeException('task_step_closed');
+  $q=$pdo->prepare('SELECT id FROM stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? '
+    . "AND step_no=? AND tool_name=? AND input_sha256=? AND state='claimed' AND proof_kind='goals_fence' FOR UPDATE");
+  $q->execute([(string)$fence['run'],(int)$fence['uid'],(string)$fence['session'],(int)$fence['step'],
+    COREUI_TASK_JOURNAL_GOALS_TOOL,(string)$fence['sha256']]);
+  if ($q->fetchColumn()===false) throw new RuntimeException('task_step_closed');
+}
+
+/**
+ * #374 (0.9.35): the goals store's own receipt, written in the same transaction as the manifest: its SHA-256, the
+ * number of goals and whether this step saved it (false: the same manifest was already the run's). Never a goal's
+ * text. The claim stays 'claimed' (the worker's receipt follows with coreui_task_journal_finish).
+ */
+function coreui_task_journal_goals_commit(PDO $pdo, array $fence, string $manifestSha, int $goalCount, bool $saved): void {
+  $json=json_encode(['goals'=>['manifest_sha256'=>$manifestSha,'goal_count'=>$goalCount,'saved'=>$saved]],
+    JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+  if (coreui_task_journal_goals_marker($json)===null) throw new RuntimeException('task_step_closed');
+  $q=$pdo->prepare("UPDATE stu_console_task_actions SET proof_kind='goals_commit',proof_json=?,updated_at=NOW(3) "
+    . "WHERE run_id=? AND user_id=? AND session_id=? AND step_no=? AND tool_name=? AND input_sha256=? "
+    . "AND state='claimed' AND proof_kind='goals_fence'");
+  $q->execute([$json,(string)$fence['run'],(int)$fence['uid'],(string)$fence['session'],(int)$fence['step'],
+    COREUI_TASK_JOURNAL_GOALS_TOOL,(string)$fence['sha256']]);
+  if ($q->rowCount()!==1) throw new RuntimeException('task_step_closed');
+}
+
+/** #374 (0.9.35): the goals store's receipt on a goals claim, or null when it is not a valid one. */
+function coreui_task_journal_goals_marker(?string $proofJson): ?array {
+  $meta=json_decode((string)$proofJson,true);
+  $goals=is_array($meta) ? ($meta['goals'] ?? null) : null;
+  if (!is_array($goals) || !is_string($goals['manifest_sha256'] ?? null)
+      || preg_match('/^[a-f0-9]{64}$/D',$goals['manifest_sha256'])!==1
+      || !is_int($goals['goal_count'] ?? null) || $goals['goal_count']<1 || $goals['goal_count']>100000
+      || !is_bool($goals['saved'] ?? null)) return null;
+  return ['manifest_sha256'=>$goals['manifest_sha256'],'goal_count'=>$goals['goal_count'],'saved'=>$goals['saved']];
+}
+
+/**
  * #374 (0.9.28): the next free step number of a run, for a native step outside the work loop (a plan or a build
  * of the stream's first reply). 0 when the receipts cannot be read.
  */
@@ -987,14 +1059,14 @@ function coreui_task_journal_reconcile_store(PDO $pdo, int $uid, string $session
   try {
     $probe=$pdo->prepare('SELECT 1 FROM stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? '
       . "AND state='claimed' AND proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit','run_fence','run_commit',"
-      . "'proc_fence','proc_commit','vcs_fence','vcs_commit','read_claim') LIMIT 1");
+      . "'proc_fence','proc_commit','vcs_fence','vcs_commit','goals_fence','goals_commit','read_claim') LIMIT 1");
     $probe->execute([$run,$uid,$session]);
     if ($probe->fetchColumn()===false) return $none;
     $pdo->beginTransaction();
     $q=$pdo->prepare('SELECT step_no,tool_name,proof_kind,proof_json FROM stu_console_task_actions '
       . "WHERE run_id=? AND user_id=? AND session_id=? AND state='claimed' "
       . "AND proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit','run_fence','run_commit',"
-      . "'proc_fence','proc_commit','vcs_fence','vcs_commit','read_claim') ORDER BY step_no FOR UPDATE");
+      . "'proc_fence','proc_commit','vcs_fence','vcs_commit','goals_fence','goals_commit','read_claim') ORDER BY step_no FOR UPDATE");
     $q->execute([$run,$uid,$session]);
     $open=$q->fetchAll(PDO::FETCH_ASSOC) ?: [];
     $q=$pdo->prepare('SELECT status FROM stu_console_task_journal WHERE run_id=? AND user_id=? AND session_id=? FOR UPDATE');
@@ -1054,6 +1126,20 @@ function coreui_task_journal_reconcile_store(PDO $pdo, int $uid, string $session
           ? ['kind'=>'version','reconciled'=>'vcs_commit']+$marker+['verified'=>true]
           : ['kind'=>'version','reconciled'=>'vcs_not_done','verified'=>false];
         $proofKind='version';
+        $counter=$ok ? 'verified' : 'not_saved';
+      } elseif ($kind==='goals_fence' || $kind==='goals_commit') {
+        // #374 (0.9.35): the goals store saves the manifest and writes its marker in one transaction: with the marker
+        // the run's goals are the ones it names, without it this step fixed none. Never saved again here.
+        $marker=$kind==='goals_commit' ? coreui_task_journal_goals_marker($row['proof_json']) : null;
+        $stored=$marker!==null && function_exists('coreui_task_goals_load') ? coreui_task_goals_load($pdo,$uid,$session,$run) : null;
+        if ($kind==='goals_commit' && ($marker===null || $stored===null
+            || !hash_equals((string)$stored['manifest_sha256'],$marker['manifest_sha256'])))
+          throw new RuntimeException('task_goals_marker_invalid');
+        $ok=$marker!==null;
+        $proof=$marker!==null
+          ? ['kind'=>'tool','reconciled'=>'goals_commit']+$marker+['verified'=>true]
+          : ['kind'=>'tool','reconciled'=>'goals_not_saved','verified'=>false];
+        $proofKind='tool';
         $counter=$ok ? 'verified' : 'not_saved';
       } elseif ($kind==='read_claim') {
         // #374 (0.9.33): a read that did not finish changed nothing; the resumed Core reads again if it needs it.
@@ -1214,6 +1300,7 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
   // #374 (0.9.30): and the commands settled from their sandbox run after a lost worker, with their exit code.
   // #374 (0.9.33): and the process steps settled from their process's record, and the reads that did not finish.
   // #374 (0.9.34): and the version steps settled from the version store's marker.
+  // #374 (0.9.35): and the goals step settled from the goals store's marker, and the reads outside the project.
   $q=$pdo->prepare("SELECT step_no,tool_name,state,proof_kind,proof_json FROM "
     . "stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? "
     . "AND (state='verified' OR (state='error' AND proof_kind='file' "
@@ -1222,10 +1309,11 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
     . "OR (state='error' AND tool_name='prun' AND proof_kind='process' AND proof_json LIKE '%\"reconciled\":\"run_%') "
     . "OR (state='error' AND tool_name IN ('pproc_start','pserver_start','pproc_input','pproc_stop') "
     . "AND proof_json LIKE '%\"reconciled\":\"proc_%') "
-    . "OR (state='error' AND tool_name IN ('pfile_read','pproc_output','pserver_fetch') "
+    . "OR (state='error' AND tool_name IN ('" . implode("','",COREUI_TASK_JOURNAL_SETTLED_READS) . "') "
     . "AND proof_json LIKE '%\"reconciled\":\"read_not_finished\"%') "
     . "OR (state='error' AND tool_name IN ('pvcs_commit','pvcs_branch','pvcs_merge') "
-    . "AND proof_json LIKE '%\"reconciled\":\"vcs_not_done\"%')) "
+    . "AND proof_json LIKE '%\"reconciled\":\"vcs_not_done\"%') "
+    . "OR (state='error' AND tool_name='task_goals' AND proof_json LIKE '%\"reconciled\":\"goals_not_saved\"%')) "
     . "ORDER BY step_no DESC LIMIT 64");
   $q->execute([$run,$uid,$session]);
   $receipts=array_reverse($q->fetchAll(PDO::FETCH_ASSOC) ?: []);
@@ -1278,6 +1366,9 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
       elseif (($meta['reconciled']??'')==='vcs_not_done')
         $lines[]='Schritt '.(int)$receipt['step_no'].': '.$type.' nicht ausgefuehrt (Abbruch vor der Aenderung, '
           . 'Versionen und Arbeitsstaende unveraendert; bei Bedarf als neuen Schritt ausfuehren)';
+      elseif (($meta['reconciled']??'')==='goals_not_saved')
+        $lines[]='Schritt '.(int)$receipt['step_no'].': task_goals nicht gespeichert (Abbruch vor dem Speichern, '
+          . 'mit diesem Schritt keine Auftragsziele festgelegt; bei Bedarf als neuen Schritt festlegen)';
       continue;
     }
     $line='Schritt '.(int)$receipt['step_no'].': '.$type.' bestaetigt';
@@ -1311,6 +1402,9 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
       elseif (($meta['action']??'')==='switch')
         $line.=', Arbeitsstand gewechselt (aus der Versionsgeschichte; die Projektdateien sind jetzt seine)';
     }
+    // #374 (0.9.35): the goals step confirmed by the goals store's marker after a lost worker.
+    if (($meta['reconciled']??'')==='goals_commit' && is_int($meta['goal_count']??null))
+      $line.=', Auftragsziele gespeichert (Anzahl: '.$meta['goal_count'].'; aus dem Zielspeicher; nicht erneut festlegen)';
     $lines[]=$line;
   }
   try {

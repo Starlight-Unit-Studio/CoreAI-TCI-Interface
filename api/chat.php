@@ -6080,7 +6080,9 @@ function ember_agent_run_tool(PDO $pdo, array $tool, string $channel, int $uid, 
       if (!is_array($input)) throw new InvalidArgumentException('task_goals_invalid');
       $run = (string)($GLOBALS['COREUI_WORK_CONTEXT']['agent_run_id'] ?? '');
       $allowed = ember_agent_allowed_tools($uid,$sessionId,false);
-      $manifest = coreui_task_goals_save($pdo,$uid,$sessionId,$run,$input,$allowed);
+      // #374 (0.9.35): under the open claim of this step, so a lost worker's goals are settled from the store.
+      $fence = function_exists('coreui_task_journal_goals_fence') ? coreui_task_journal_goals_fence($uid,$sessionId,$tool) : null;
+      $manifest = coreui_task_goals_save($pdo,$uid,$sessionId,$run,$input,$allowed,$fence);
       return ['text'=>'Auftragsziele gespeichert. Der Server verlangt die aktuellen Nachweise fuer alle Ziele: '
         . json_encode($manifest,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),
         'state'=>'success','reason'=>'task_goals_saved','proof'=>[]];
