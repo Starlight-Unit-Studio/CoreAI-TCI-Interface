@@ -708,7 +708,13 @@ def verify(root: Path, *, check_ci: bool = False) -> list[str]:
                   "'the dead worker\\'s claim saves no goals after the settlement'",
                   "'the reaper waits for the goals in flight'",
                   "'a marker that does not match the saved goals settles nothing and blocks the resume'",
-                  "['tool' => 'web', 'input' => 'Oeffnungszeiten Cafe']"):
+                  "['tool' => 'web', 'input' => 'Oeffnungszeiten Cafe']",
+                  # 0.9.36: a Python step settled from its job's own record, never queued twice.
+                  "'hang' => 'py_open'", "'hang' => 'py_done'", "'hang' => 'py_hold'",
+                  "'the dead worker\\'s claim queues no job after the settlement'",
+                  "'the queued job of the lost worker is withdrawn and the step settled as not run'",
+                  "'a job running past the limit ends without a result and settles the step as failed'",
+                  "'the settlement waits for the job in flight'"):
         if token not in crash:
             failures.append(f"{crash_test}: crash test contract missing: {token}")
 
