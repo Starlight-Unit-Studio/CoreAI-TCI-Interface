@@ -17,24 +17,56 @@ function coreui_task_goals_source(PDO $pdo, int $uid, string $session, string $r
   return is_array($row) ? $row : null;
 }
 
-/** A run's obligations are immutable; a model cannot remove an inconvenient failed goal. */
-function coreui_task_goals_save(PDO $pdo, int $uid, string $session, string $run, array $input, array $allowed): array {
+/**
+ * A run's obligations are immutable; a model cannot remove an inconvenient failed goal.
+ * #374 (0.9.35): $fence is the open goals claim of the task step (coreui_task_journal_goals_fence). The manifest and
+ * the step's marker on the claim are written in one transaction, after the claim is locked first; a claim that is no
+ * longer open saves nothing. Without a fence nothing is checked.
+ */
+function coreui_task_goals_save(PDO $pdo, int $uid, string $session, string $run, array $input, array $allowed,
+    ?array $fence = null): array {
   if (!coreui_task_journal_valid_ref($uid,$session,$run)) throw new RuntimeException('task_goals_scope_invalid');
   if (!coreui_task_goals_schema_ready($pdo)) throw new RuntimeException('missing_schema_064');
   $manifest = coreui_task_goals_normalise($input, $allowed);
-  $source = coreui_task_goals_source($pdo,$uid,$session,$run);
-  if ($source === null || $source['status'] !== 'running' || $source['cancel_requested_at'] !== null) {
-    throw new RuntimeException('task_goals_run_inactive');
-  }
   $json = json_encode($manifest, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
-  $sha = hash('sha256',$json); $sourceSha = hash('sha256',(string)$source['message']);
-  $q = $pdo->prepare('INSERT IGNORE INTO stu_console_task_goals '
-    . '(run_id,user_id,session_id,turn_id,source_sha256,manifest_sha256,manifest_json) VALUES (?,?,?,?,?,?,?)');
-  $q->execute([$run,$uid,$session,(int)$source['turn_id'],$sourceSha,$sha,$json]);
-  $stored = coreui_task_goals_load($pdo,$uid,$session,$run);
-  if ($stored === null || !hash_equals((string)$stored['manifest_sha256'],$sha)
-      || !hash_equals((string)$stored['source_sha256'],$sourceSha)) throw new RuntimeException('task_goals_locked');
+  $sha = hash('sha256',$json);
+  coreui_task_goals_atomic($pdo, static function () use ($pdo, $uid, $session, $run, $manifest, $json, $sha, $fence): void {
+    if ($fence !== null) {
+      if (!function_exists('coreui_task_journal_goals_lock') || ($fence['uid'] ?? null) !== $uid
+          || ($fence['session'] ?? null) !== $session || ($fence['run'] ?? null) !== $run) throw new RuntimeException('task_step_closed');
+      coreui_task_journal_goals_lock($pdo, $fence);
+    }
+    $source = coreui_task_goals_source($pdo,$uid,$session,$run);
+    if ($source === null || $source['status'] !== 'running' || $source['cancel_requested_at'] !== null) {
+      throw new RuntimeException('task_goals_run_inactive');
+    }
+    $sourceSha = hash('sha256',(string)$source['message']);
+    $q = $pdo->prepare('INSERT IGNORE INTO stu_console_task_goals '
+      . '(run_id,user_id,session_id,turn_id,source_sha256,manifest_sha256,manifest_json) VALUES (?,?,?,?,?,?,?)');
+    $q->execute([$run,$uid,$session,(int)$source['turn_id'],$sourceSha,$sha,$json]);
+    $saved = $q->rowCount() === 1;
+    $stored = coreui_task_goals_load($pdo,$uid,$session,$run);
+    if ($stored === null || !hash_equals((string)$stored['manifest_sha256'],$sha)
+        || !hash_equals((string)$stored['source_sha256'],$sourceSha)) throw new RuntimeException('task_goals_locked');
+    if ($fence !== null) coreui_task_journal_goals_commit($pdo, $fence, $sha, count($manifest['goals']), $saved);
+  });
   return $manifest;
+}
+
+/** #374 (0.9.35): the goals store's write in its own transaction, or a savepoint of the caller's. */
+function coreui_task_goals_atomic(PDO $pdo, callable $work): void {
+  $outer = $pdo->inTransaction();
+  if ($outer) $pdo->exec('SAVEPOINT coreui_task_goals');
+  else $pdo->beginTransaction();
+  try {
+    $work();
+    if ($outer) $pdo->exec('RELEASE SAVEPOINT coreui_task_goals');
+    else $pdo->commit();
+  } catch (Throwable $e) {
+    if ($outer) $pdo->exec('ROLLBACK TO SAVEPOINT coreui_task_goals');
+    elseif ($pdo->inTransaction()) $pdo->rollBack();
+    throw $e;
+  }
 }
 
 function coreui_task_goals_load(PDO $pdo, int $uid, string $session, string $run): ?array {
