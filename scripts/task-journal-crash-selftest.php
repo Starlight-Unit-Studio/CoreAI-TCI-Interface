@@ -484,6 +484,21 @@ crash_test(str_contains($journalSource, "const COREUI_TASK_JOURNAL_PY_TOOL = 'py
   && str_contains($chat, "    \$fence = function_exists('coreui_task_journal_py_fence') ? coreui_task_journal_py_fence(\$uid, \$sessionId, \$tool) : null;\n"
     . "    return ember_py_result_block(\$code, ember_py_run(\$pdo, \$code, \$channel, \$uid, \$sessionId, \$triggerId, \$triggerRevision, \$fence));"),
   'the python tool queues its job under the claim of its own step, locked first and recorded in one transaction');
+// 0.9.37: the image store locks the image claim first in its own transaction, keeps the image and records it there.
+$gen = $read('api/image_gen.php');
+crash_test(str_contains($journalSource, "const COREUI_TASK_JOURNAL_IMAGE_TOOL = 'image';")
+  && str_contains($journalSource, "AND step_no=? AND tool_name=? AND input_sha256=? AND state='claimed' AND proof_kind IN ('image_fence','image_commit') \"")
+  && str_contains($gen, "      coreui_task_journal_image_lock(\$pdo, \$fence);\n    }\n    \$stage = 'image_write_failed';\n"
+    . "    if (@file_put_contents(\$file, \$png, LOCK_EX) !== strlen(\$png)) throw new RuntimeException('image_write_failed');")
+  && str_contains($gen, "      coreui_task_journal_image_commit(\$pdo, \$fence, \$uuid, \$sha256);\n    }\n"
+    . "    if (\$outer) \$pdo->exec('RELEASE SAVEPOINT coreui_image_store');")
+  && str_contains($gen, "  return coreui_image_store(\$pdo, \$uid, \$characterId, \$export['png'], \$export['meta'], \$fence);")
+  && str_contains($chat, "      ? coreui_task_journal_image_fence(\$uid, \$sessionId, \$tool, coreui_image_count(\$imageCount)) : null;\n"
+    . "    \$batch = coreui_image_batch(\$imageCount,\n"
+    . "      static fn(): array => ember_image_run_tool(\$pdo, \$uid, (string)\$tool['input'], \$fence),")
+  && str_contains($chat, "    return ember_image_run_tool_reserved(\$pdo, \$uid, \$input, \$saved, \$fence);")
+  && str_contains($chat, "    \$imagePolicy['visible_disclosure'], \$imagePolicy['content_kind'], \$fence);"),
+  'the image tool keeps its images under the claim of its own step, locked first and recorded in one transaction');
 $lock = strpos($store, 'if ($fence !== null) coreui_task_journal_store_lock($pdo, $fence);');
 $row = strpos($store, '$row = coreui_pfiles_row($pdo, $uid, $project[\'id\'], $path, true);', (int)$lock);
 $unchanged = strpos($store, 'if ($fence !== null) coreui_task_journal_store_commit($pdo, $fence, $row, false);');
@@ -2620,6 +2635,13 @@ $lockFree = static function (array $contexts) use ($pdo, $modelLock, $ticketOf):
     'the dead worker\'s claim keeps no image after the settlement, and leaves no file behind');
   crash_test(coreui_task_journal_images($pdo, $i1['uid'], $i1['session'], $i1['run']) === [],
     'a step that kept no image attaches none to the resumed answer');
+  $redo = null;
+  crash_test(($journal($i1, 'resume_claim')['ok'] ?? false) === true && ($journal($i1, 'claim', [3, $image])['status'] ?? '') === 'claimed'
+    && is_array($redo = coreui_task_journal_image_fence($i1['uid'], $i1['session'], $image, 1))
+    && ($keep($i1, $redo, 'neu')['ok'] ?? false) === true && $kindOf($i1, 3) === 'image_commit' && count($kept($i1)) === 1
+    && $journal($i1, 'finish', [3, $image, 'success', 'Ich habe ein Bild erstellt.']) === true
+    && coreui_task_journal_image_fence($i1['uid'], $i1['session'], $image, 1) === null,
+    'the resumed worker makes the image as a new step, and its receipt closes the claim');
 
   // 45. The worker dies right after the image was kept: the marker confirms the step, the image is attached to the
   //     resumed answer and reused when the resumed Core asks for it again, never made twice.
@@ -2633,8 +2655,11 @@ $lockFree = static function (array $contexts) use ($pdo, $modelLock, $ticketOf):
     'crash after the image: the store recorded the kept image on the claim in its own transaction');
   crash_test(!str_contains((string)($actions($i2)[2]['proof_json'] ?? ''), 'Logo')
     && !str_contains((string)($actions($i2)[2]['proof_json'] ?? ''), 'console_media'), 'the marker names the image, never its prompt or path');
+  $files = $pngs();
   $second = $keep($i2, $imgFence($i2, 2, 1), 'zweites');
-  crash_test(($second['detail'] ?? '') === 'task_step_closed' && count($kept($i2)) === 1, 'a step never keeps more images than it makes');
+  crash_test(($second['detail'] ?? '') === 'task_step_closed' && count($kept($i2)) === 1 && $pngs() === $files
+    && $locks($imgFence($i2, 2, 1)) === ['task_step_closed', 'task_step_closed'],
+    'a step never keeps more images than it makes, and its lock refuses before a file is written');
   $lost($i2);
   crash_test($journal($i2, 'reconcile_store') === ['verified' => 1, 'not_saved' => 0, 'drafts' => 0, 'failed' => 0]
     && ($actions($i2)[2]['state'] ?? '') === 'verified' && $kindOf($i2, 2) === 'artifact'
