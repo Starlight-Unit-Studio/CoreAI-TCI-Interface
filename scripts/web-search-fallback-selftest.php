@@ -223,7 +223,10 @@ t(microtime(true) - $start < 0.25, 'Wikipedia is not held back by the SearXNG di
 $cfg['STU_EMBER_WEB_MIN_INTERVAL_MS'] = 0;
 
 // 10. Mara's web step records what happened and tells the Core.
-$tool = substr($chat, (int)strpos($chat, 'function ember_agent_run_tool('), 3000);
+// 0.9.35: the whole tool function up to the next one, not a fixed slice (the goals step in front of the web step grew).
+$toolStart = (int)strpos($chat, 'function ember_agent_run_tool(');
+$toolEnd = strpos($chat, "\nfunction ", $toolStart + 10);
+$tool = substr($chat, $toolStart, $toolEnd === false ? null : $toolEnd - $toolStart);
 t(str_contains($tool, "'blocked_engines'=>\$blocked") && str_contains($tool, "'search_provider'=>")
   && str_contains($tool, 'coreui_web_research_reason(') && str_contains($tool, 'coreui_web_research_miss_text('),
   'the web step uses the new reasons and text');
