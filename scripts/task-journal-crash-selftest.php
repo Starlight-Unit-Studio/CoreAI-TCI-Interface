@@ -1632,6 +1632,21 @@ $lockFree = static function (array $contexts) use ($pdo, $modelLock, $ticketOf):
   crash_test(str_contains($journal($s4, 'resume_context'), 'Schritt 2: pproc_start: Prozess-ID ' . (int)$queuedProc['id'] . ' laeuft nicht '
     . '(Status error (no_worker), ohne Exitcode; Ergebnis aus dem Prozessprotokoll; nach einer Korrektur als neuen Schritt ausfuehren)'),
     'the resumed Core learns the program did not run, and why');
+  // The sandbox worker may end a process with the text of an error (paths, a daemon's message): only the store's own
+  // codes reach the receipt and the resumed Core.
+  $s4b = $withPage();
+  $journal($s4b, 'claim', [2, $prog]);
+  $failedProc = coreui_pprocs_start($pdo, $s4b['uid'], $s4b['project'], 'python3 frage.py', null,
+    coreui_task_journal_proc_fence($s4b['uid'], $s4b['session'], $prog));
+  unset($GLOBALS['COREUI_TASK_PROC_FENCE']);
+  $pdo->prepare("UPDATE stu_console_project_procs SET status='error', error=?, finished_at=NOW() WHERE id=?")
+    ->execute(['Error response from daemon: /var/lib/docker/geheim', (int)$failedProc['id']]);
+  $lost($s4b);
+  crash_test($journal($s4b, 'reconcile_store') === ['verified' => 0, 'not_saved' => 0, 'drafts' => 0, 'failed' => 1]
+    && !array_key_exists('proc_error', $proofOf($s4b, 2)) && !str_contains((string)($actions($s4b)[2]['proof_json'] ?? ''), 'geheim')
+    && !str_contains($journal($s4b, 'resume_context'), 'geheim') && str_contains($journal($s4b, 'resume_context'),
+      'Schritt 2: pproc_start: Prozess-ID ' . (int)$failedProc['id'] . ' laeuft nicht (Status error, ohne Exitcode; '),
+    'the text of a process error never reaches the receipt or the resumed Core, only the store\'s own codes');
   $s5 = $withPage();
   $journal($s5, 'claim', [2, $prog]);
   $goneProc = coreui_pprocs_start($pdo, $s5['uid'], $s5['project'], 'python3 frage.py', null,
