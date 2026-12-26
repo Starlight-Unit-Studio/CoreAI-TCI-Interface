@@ -248,6 +248,14 @@ const COREUI_TASK_JOURNAL_VCS_TOOLS = ['pvcs_commit','pvcs_branch','pvcs_merge']
 const COREUI_TASK_JOURNAL_GOALS_TOOL = 'task_goals';
 
 /**
+ * #374 (0.9.36): the Python step of the work loop. Its job is queued under the claim (coreui_console_py_enqueue), and
+ * the job's own record settles a lost worker's step. A live request gives up on its job after at most 240 seconds
+ * (ember_py_wait_seconds); a job still running this long after it was queued has no one waiting for it any more.
+ */
+const COREUI_TASK_JOURNAL_PY_TOOL = 'python';
+const COREUI_TASK_JOURNAL_PY_SETTLE_SECONDS = 300;
+
+/**
  * Atomic insert/compare. A duplicate step is never executed twice, even
  * when the original worker died before recording its result.
  * `claimed` means this worker acquired a NEW claim, not a prior claim.
@@ -276,9 +284,11 @@ function coreui_task_journal_claim(PDO $pdo, int $uid, string $session, string $
   $vcsFenced=in_array($tool['tool'],COREUI_TASK_JOURNAL_VCS_TOOLS,true);
   // #374 (0.9.35): the goals step too; the goals store writes its marker in its own transaction.
   $goalsFenced=$tool['tool']===COREUI_TASK_JOURNAL_GOALS_TOOL;
+  // #374 (0.9.36): the Python step too; the job queue records its job on the claim.
+  $pyFenced=$tool['tool']===COREUI_TASK_JOURNAL_PY_TOOL;
   $claimKind=$fenced ? 'store_fence' : ($planFenced ? 'plan_fence' : ($runFenced ? 'run_fence'
     : ($procFenced ? 'proc_fence' : ($vcsFenced ? 'vcs_fence' : ($goalsFenced ? 'goals_fence'
-    : ($readClaim ? 'read_claim' : null))))));
+    : ($pyFenced ? 'py_fence' : ($readClaim ? 'read_claim' : null)))))));
   try {
     $insert=$pdo->prepare(
       'INSERT IGNORE INTO stu_console_task_actions '
@@ -307,6 +317,9 @@ function coreui_task_journal_claim(PDO $pdo, int $uid, string $session, string $
         'step'=>$step,'tool'=>$tool['tool'],'sha256'=>$hash];
       // The goals store's manifest of exactly this step in this request carries the claim (coreui_task_journal_goals_fence).
       if ($goalsFenced) $GLOBALS['COREUI_TASK_GOALS_FENCE']=['uid'=>$uid,'session'=>$session,'run'=>$run,
+        'step'=>$step,'sha256'=>$hash];
+      // The Python job of exactly this step in this request carries the claim (coreui_task_journal_py_fence).
+      if ($pyFenced) $GLOBALS['COREUI_TASK_PY_FENCE']=['uid'=>$uid,'session'=>$session,'run'=>$run,
         'step'=>$step,'sha256'=>$hash];
       return ['status'=>'claimed','sha256'=>$hash];
     }
@@ -495,6 +508,9 @@ function coreui_task_journal_finish(PDO $pdo, int $uid, string $session, string 
     $fence=$GLOBALS['COREUI_TASK_GOALS_FENCE'] ?? null;
     if (is_array($fence) && ($fence['run'] ?? '')===$run && ($fence['step'] ?? 0)===$step)
       unset($GLOBALS['COREUI_TASK_GOALS_FENCE']);
+    $fence=$GLOBALS['COREUI_TASK_PY_FENCE'] ?? null;
+    if (is_array($fence) && ($fence['run'] ?? '')===$run && ($fence['step'] ?? 0)===$step)
+      unset($GLOBALS['COREUI_TASK_PY_FENCE']);
     return true;
   } catch (Throwable $e) {
     if ($outer) $pdo->exec('ROLLBACK TO SAVEPOINT coreui_task_journal_step');
@@ -986,6 +1002,113 @@ function coreui_task_journal_goals_marker(?string $proofJson): ?array {
 }
 
 /**
+ * #374 (0.9.36): the open python claim of this request for exactly this step, or null. Only the python step that
+ * claimed it gets it (same account, chat and SHA-256 of tool and input), so no other job goes under it.
+ */
+function coreui_task_journal_py_fence(int $uid, string $session, array $tool): ?array {
+  $fence=$GLOBALS['COREUI_TASK_PY_FENCE'] ?? null;
+  if (!is_array($fence) || ($fence['uid'] ?? null)!==$uid || ($fence['session'] ?? null)!==$session
+      || ($tool['tool'] ?? null)!==COREUI_TASK_JOURNAL_PY_TOOL || !is_string($fence['run'] ?? null)
+      || !is_int($fence['step'] ?? null) || $fence['step']<=0 || !is_string($fence['sha256'] ?? null)
+      || !hash_equals($fence['sha256'],coreui_task_journal_tool_sha($tool))) return null;
+  return $fence;
+}
+
+/**
+ * #374 (0.9.36): first inside the job queue's transaction, before the job is queued. Locks the open python claim; a
+ * claim that is no longer open (settled after a lost worker, finished) or already has its job refuses the queue, so
+ * one claim never queues a second job. A settlement that holds the lock first makes this wait.
+ */
+function coreui_task_journal_py_lock(PDO $pdo, array $fence): void {
+  if (!$pdo->inTransaction() || !coreui_task_journal_valid_ref((int)($fence['uid'] ?? 0),
+      (string)($fence['session'] ?? ''),(string)($fence['run'] ?? ''))) throw new RuntimeException('task_step_closed');
+  $q=$pdo->prepare('SELECT id FROM stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? '
+    . "AND step_no=? AND tool_name=? AND input_sha256=? AND state='claimed' AND proof_kind='py_fence' FOR UPDATE");
+  $q->execute([(string)$fence['run'],(int)$fence['uid'],(string)$fence['session'],(int)$fence['step'],
+    COREUI_TASK_JOURNAL_PY_TOOL,(string)$fence['sha256']]);
+  if ($q->fetchColumn()===false) throw new RuntimeException('task_step_closed');
+}
+
+/**
+ * #374 (0.9.36): the job queue's own receipt, written in the same transaction as the queued job: the job's id, never
+ * its code or output. The claim stays 'claimed' (the worker's receipt follows with coreui_task_journal_finish).
+ */
+function coreui_task_journal_py_commit(PDO $pdo, array $fence, int $jobId): void {
+  $json=json_encode(['python'=>['job_id'=>$jobId]],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+  if (coreui_task_journal_py_marker($json)===null) throw new RuntimeException('task_step_closed');
+  $q=$pdo->prepare("UPDATE stu_console_task_actions SET proof_kind='py_commit',proof_json=?,updated_at=NOW(3) "
+    . "WHERE run_id=? AND user_id=? AND session_id=? AND step_no=? AND tool_name=? AND input_sha256=? "
+    . "AND state='claimed' AND proof_kind='py_fence'");
+  $q->execute([$json,(string)$fence['run'],(int)$fence['uid'],(string)$fence['session'],(int)$fence['step'],
+    COREUI_TASK_JOURNAL_PY_TOOL,(string)$fence['sha256']]);
+  if ($q->rowCount()!==1) throw new RuntimeException('task_step_closed');
+}
+
+/** #374 (0.9.36): the job queue's receipt on a python claim, or null when it is not a valid one. */
+function coreui_task_journal_py_marker(?string $proofJson): ?array {
+  $meta=json_decode((string)$proofJson,true);
+  $py=is_array($meta) ? ($meta['python'] ?? null) : null;
+  if (!is_array($py) || !is_int($py['job_id'] ?? null) || $py['job_id']<=0) return null;
+  return ['job_id'=>$py['job_id']];
+}
+
+/**
+ * #374 (0.9.36): what the job's own record says about a lost worker's python step, inside the settlement's
+ * transaction: null while its job may still run for someone (the claim stays open), else the receipt it settles to.
+ * A job still queued is withdrawn, so it never runs for a request that is gone; a job running past the limit ends
+ * without a result, as a live request that stopped waiting would end it. A job whose record is gone has an unknown
+ * outcome. The job is never queued again here.
+ */
+function coreui_task_journal_py_outcome(PDO $pdo, int $uid, string $session, array $marker): ?array {
+  $base=['kind'=>'tool','reconciled'=>'py_record','py_job_id'=>$marker['job_id']];
+  $end=$pdo->prepare("UPDATE stu_ember_py_jobs SET status='error',error='worker_lost',finished_at=NOW() "
+    . "WHERE id=? AND recipient_uid=? AND session_id=? AND channel='console' AND (status='queued' "
+    . 'OR (status=\'running\' AND created_at < DATE_SUB(NOW(), INTERVAL ? SECOND)))');
+  $q=$pdo->prepare('SELECT status,exit_code,error FROM stu_ember_py_jobs '
+    . "WHERE id=? AND recipient_uid=? AND session_id=? AND channel='console' FOR UPDATE");
+  $q->execute([$marker['job_id'],$uid,$session]);
+  $row=$q->fetch(PDO::FETCH_ASSOC);
+  if (!is_array($row)) return ['state'=>'uncertain','proof'=>['reconciled'=>'py_record_missing']+$base+['verified'=>false]];
+  $status=(string)$row['status'];
+  if ($status==='queued' || $status==='running') {
+    $end->execute([$marker['job_id'],$uid,$session,COREUI_TASK_JOURNAL_PY_SETTLE_SECONDS]);
+    if ($end->rowCount()!==1) return null;
+    // Withdrawn before the Python worker took it: the code never ran.
+    if ($status==='queued') return ['state'=>'error','proof'=>['kind'=>'tool','reconciled'=>'py_not_started',
+      'py_job_id'=>$marker['job_id'],'verified'=>false]];
+    return ['state'=>'error','proof'=>$base+['py_status'=>'error','py_error'=>'worker_lost','verified'=>false]];
+  }
+  $exit=$row['exit_code']!==null && is_numeric($row['exit_code']) ? (int)$row['exit_code'] : null;
+  $error=trim((string)($row['error'] ?? ''));
+  $proof=$base+['py_status'=>$status==='done' ? 'done' : 'error'];
+  if ($exit!==null) $proof['exit_code']=$exit;
+  if ($error!=='' && preg_match('/^[a-z_]{1,40}$/D',$error)===1) $proof['py_error']=$error;
+  $proof['verified']=$status==='done' && $exit===0 && $error==='';
+  return ['state'=>$proof['verified'] ? 'verified' : 'error','proof'=>$proof];
+}
+
+/**
+ * #374 (0.9.36): the end of a confirmed Python job's output for the resumed Core, read from the job's own record at
+ * the resume (the journal keeps no output). Brackets and control characters are replaced, so the output can never
+ * open or close a marker of the context.
+ */
+function coreui_task_journal_py_output(PDO $pdo, int $uid, string $session, int $jobId): string {
+  try {
+    $q=$pdo->prepare("SELECT stdout FROM stu_ember_py_jobs WHERE id=? AND recipient_uid=? AND session_id=? "
+      . "AND channel='console' AND status='done'");
+    $q->execute([$jobId,$uid,$session]);
+    $out=(string)($q->fetchColumn() ?: '');
+  } catch (Throwable $e) {
+    return '';
+  }
+  if (!mb_check_encoding($out,'UTF-8')) $out=mb_convert_encoding($out,'UTF-8','UTF-8');
+  $out=trim((string)preg_replace('/\s+/u',' ',strtr((string)preg_replace('/[\x00-\x1F\x7F]/u',' ',$out),
+    ['['=>'(',']'=>')'])));
+  if (mb_strlen($out,'UTF-8')>400) $out='...'.mb_substr($out,-400,null,'UTF-8');
+  return $out;
+}
+
+/**
  * #374 (0.9.28): the next free step number of a run, for a native step outside the work loop (a plan or a build
  * of the stream's first reply). 0 when the receipts cannot be read.
  */
@@ -1059,14 +1182,15 @@ function coreui_task_journal_reconcile_store(PDO $pdo, int $uid, string $session
   try {
     $probe=$pdo->prepare('SELECT 1 FROM stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? '
       . "AND state='claimed' AND proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit','run_fence','run_commit',"
-      . "'proc_fence','proc_commit','vcs_fence','vcs_commit','goals_fence','goals_commit','read_claim') LIMIT 1");
+      . "'proc_fence','proc_commit','vcs_fence','vcs_commit','goals_fence','goals_commit','py_fence','py_commit','read_claim') LIMIT 1");
     $probe->execute([$run,$uid,$session]);
     if ($probe->fetchColumn()===false) return $none;
     $pdo->beginTransaction();
     $q=$pdo->prepare('SELECT step_no,tool_name,proof_kind,proof_json FROM stu_console_task_actions '
       . "WHERE run_id=? AND user_id=? AND session_id=? AND state='claimed' "
       . "AND proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit','run_fence','run_commit',"
-      . "'proc_fence','proc_commit','vcs_fence','vcs_commit','goals_fence','goals_commit','read_claim') ORDER BY step_no FOR UPDATE");
+      . "'proc_fence','proc_commit','vcs_fence','vcs_commit','goals_fence','goals_commit','py_fence','py_commit','read_claim') "
+      . "ORDER BY step_no FOR UPDATE");
     $q->execute([$run,$uid,$session]);
     $open=$q->fetchAll(PDO::FETCH_ASSOC) ?: [];
     $q=$pdo->prepare('SELECT status FROM stu_console_task_journal WHERE run_id=? AND user_id=? AND session_id=? FOR UPDATE');
@@ -1127,6 +1251,19 @@ function coreui_task_journal_reconcile_store(PDO $pdo, int $uid, string $session
           : ['kind'=>'version','reconciled'=>'vcs_not_done','verified'=>false];
         $proofKind='version';
         $counter=$ok ? 'verified' : 'not_saved';
+      } elseif ($kind==='py_fence' || $kind==='py_commit') {
+        // #374 (0.9.36): a Python step is settled from its job's own record, never queued again. Without the job
+        // queue's marker no job was queued; a job that may still run for someone keeps the claim open.
+        $marker=$kind==='py_commit' ? coreui_task_journal_py_marker($row['proof_json']) : null;
+        if ($kind==='py_commit' && $marker===null) throw new RuntimeException('task_py_marker_invalid');
+        $outcome=$marker!==null ? coreui_task_journal_py_outcome($pdo,$uid,$session,$marker)
+          : ['state'=>'error','proof'=>['kind'=>'tool','reconciled'=>'py_not_started','verified'=>false]];
+        if ($outcome===null) continue;
+        $state=$outcome['state'];
+        $proof=$outcome['proof'];
+        $proofKind='tool';
+        $ok=$state==='verified';
+        $counter=$ok ? 'verified' : (($proof['reconciled'] ?? '')==='py_not_started' ? 'not_saved' : 'failed');
       } elseif ($kind==='goals_fence' || $kind==='goals_commit') {
         // #374 (0.9.35): the goals store saves the manifest and writes its marker in one transaction: with the marker
         // the run's goals are the ones it names, without it this step fixed none. Never saved again here.
@@ -1301,6 +1438,7 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
   // #374 (0.9.33): and the process steps settled from their process's record, and the reads that did not finish.
   // #374 (0.9.34): and the version steps settled from the version store's marker.
   // #374 (0.9.35): and the goals step settled from the goals store's marker, and the reads outside the project.
+  // #374 (0.9.36): and the Python steps settled from their job's record.
   $q=$pdo->prepare("SELECT step_no,tool_name,state,proof_kind,proof_json FROM "
     . "stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? "
     . "AND (state='verified' OR (state='error' AND proof_kind='file' "
@@ -1313,7 +1451,9 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
     . "AND proof_json LIKE '%\"reconciled\":\"read_not_finished\"%') "
     . "OR (state='error' AND tool_name IN ('pvcs_commit','pvcs_branch','pvcs_merge') "
     . "AND proof_json LIKE '%\"reconciled\":\"vcs_not_done\"%') "
-    . "OR (state='error' AND tool_name='task_goals' AND proof_json LIKE '%\"reconciled\":\"goals_not_saved\"%')) "
+    . "OR (state='error' AND tool_name='task_goals' AND proof_json LIKE '%\"reconciled\":\"goals_not_saved\"%') "
+    . "OR (state='error' AND tool_name='python' AND (proof_json LIKE '%\"reconciled\":\"py_not_started\"%' "
+    . "OR proof_json LIKE '%\"reconciled\":\"py_record\"%'))) "
     . "ORDER BY step_no DESC LIMIT 64");
   $q->execute([$run,$uid,$session]);
   $receipts=array_reverse($q->fetchAll(PDO::FETCH_ASSOC) ?: []);
@@ -1369,6 +1509,17 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
       elseif (($meta['reconciled']??'')==='goals_not_saved')
         $lines[]='Schritt '.(int)$receipt['step_no'].': task_goals nicht gespeichert (Abbruch vor dem Speichern, '
           . 'mit diesem Schritt keine Auftragsziele festgelegt; bei Bedarf als neuen Schritt festlegen)';
+      // #374 (0.9.36): a Python step settled from its job's record.
+      elseif ($type===COREUI_TASK_JOURNAL_PY_TOOL && ($meta['reconciled']??'')==='py_not_started')
+        $lines[]='Schritt '.(int)$receipt['step_no'].': python nicht gelaufen (Abbruch vor dem Start der Rechnung; '
+          . 'bei Bedarf als neuen Schritt ausfuehren)';
+      elseif ($type===COREUI_TASK_JOURNAL_PY_TOOL && ($meta['reconciled']??'')==='py_record' && ($meta['py_error']??'')==='worker_lost')
+        $lines[]='Schritt '.(int)$receipt['step_no'].': python ohne Ergebnis beendet (Python-Auftrag '.(int)($meta['py_job_id']??0)
+          . ' ohne Antwort im Zeitlimit, ob die Rechnung teilweise lief, ist unbekannt; bei Bedarf als neuen Schritt ausfuehren)';
+      elseif ($type===COREUI_TASK_JOURNAL_PY_TOOL && ($meta['reconciled']??'')==='py_record')
+        $lines[]='Schritt '.(int)$receipt['step_no'].': python fehlgeschlagen (Python-Auftrag '.(int)($meta['py_job_id']??0)
+          . (is_int($meta['exit_code']??null) ? ', Exitcode '.$meta['exit_code'] : ', ohne Exitcode')
+          . '; Ergebnis aus dem Python-Auftrag; nach einer Korrektur als neuen Schritt ausfuehren)';
       continue;
     }
     $line='Schritt '.(int)$receipt['step_no'].': '.$type.' bestaetigt';
@@ -1401,6 +1552,12 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
         $line.=', neuer Arbeitsstand angelegt und aktiv (aus der Versionsgeschichte; nicht erneut anlegen)';
       elseif (($meta['action']??'')==='switch')
         $line.=', Arbeitsstand gewechselt (aus der Versionsgeschichte; die Projektdateien sind jetzt seine)';
+    }
+    // #374 (0.9.36): a Python step confirmed by its job's record after a lost worker, with the end of its output.
+    if ($type===COREUI_TASK_JOURNAL_PY_TOOL && ($meta['reconciled']??'')==='py_record' && is_int($meta['py_job_id']??null)) {
+      $out=coreui_task_journal_py_output($pdo,$uid,$session,$meta['py_job_id']);
+      $line.=', Exitcode 0 aus dem Python-Auftrag '.$meta['py_job_id'].' (nicht erneut ausfuehren)'
+        . ($out!=='' ? '; Ausgabe (Ende): '.$out : '; ohne Ausgabe');
     }
     // #374 (0.9.35): the goals step confirmed by the goals store's marker after a lost worker.
     if (($meta['reconciled']??'')==='goals_commit' && is_int($meta['goal_count']??null))

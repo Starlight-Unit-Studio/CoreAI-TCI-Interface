@@ -3321,7 +3321,7 @@ function ember_py_ensure_schema(PDO $pdo): void {
 }
 
 // Job einreihen und auf das Ergebnis warten. Rueckgabe: Job-Zeile oder null (Timeout/Fehler).
-function ember_py_run(PDO $pdo, string $code, string $channel = 'global', ?int $uid = null, ?string $sessionId = null, int $triggerId = 0, int $triggerRevision = 0): ?array {
+function ember_py_run(PDO $pdo, string $code, string $channel = 'global', ?int $uid = null, ?string $sessionId = null, int $triggerId = 0, int $triggerRevision = 0, ?array $fence = null): ?array {
   $code = trim($code);
   if ($code === '') return null;
   $ch = ($channel === 'console') ? 'console' : 'global';
@@ -3332,23 +3332,18 @@ function ember_py_run(PDO $pdo, string $code, string $channel = 'global', ?int $
   }
   if ($ch !== 'console') ember_py_ensure_schema($pdo);
   $jobId = 0;
-  $queueTransaction = false;
   try {
     if ($ch === 'console') {
+      // The request waits for the job below, so its row must be committed: never inside a caller's transaction.
       if ($pdo->inTransaction()) throw new LogicException('python_enqueue_nested_transaction');
-      $pdo->beginTransaction();
-      $queueTransaction = true;
-      coreui_console_artifact_require_turn($pdo, (int)$uid, (string)$sessionId, $triggerId, $triggerRevision, true);
-      $st = $pdo->prepare("INSERT INTO stu_ember_py_jobs (status,code,channel,trigger_user_id,recipient_uid,session_id,trigger_message_id,trigger_revision) VALUES ('queued',?,?,?,?,?,?,?)");
-      $st->execute([$code, $ch, $uid, $uid, $sessionId, $triggerId, $triggerRevision]);
+      // #374 (0.9.36): under the open claim of the work loop's python step, when there is one.
+      $jobId = coreui_console_py_enqueue($pdo, $code, (int)$uid, (string)$sessionId, $triggerId, $triggerRevision, $fence);
     } else {
       $st = $pdo->prepare("INSERT INTO stu_ember_py_jobs (status,code,channel,trigger_user_id,recipient_uid) VALUES ('queued',?,?,?,NULL)");
       $st->execute([$code, $ch, $uid]);
+      $jobId = (int)$pdo->lastInsertId();
     }
-    $jobId = (int)$pdo->lastInsertId();
-    if ($queueTransaction) $pdo->commit();
   } catch (Throwable $e) {
-    if ($queueTransaction && $pdo->inTransaction()) $pdo->rollBack();
     ember_debug_log('ember_py_enqueue_fail', ['message' => $e->getMessage()]);
     coreui_work_record($pdo, 'tool', 'error', 'Python-Job konnte nicht starten',
       ['reason'=>'enqueue_failed']);
@@ -6149,7 +6144,9 @@ function ember_agent_run_tool(PDO $pdo, array $tool, string $channel, int $uid, 
     if (ember_py_code_writes_output($code)) {
       return 'In der Arbeitsschleife rechnest du nur; Dateien erzeugst du mit einer neuen Anfrage. Der Code lief nicht.';
     }
-    return ember_py_result_block($code, ember_py_run($pdo, $code, $channel, $uid, $sessionId, $triggerId, $triggerRevision));
+    // #374 (0.9.36): the job is queued under the open claim of this step, so a lost worker's step is settled from it.
+    $fence = function_exists('coreui_task_journal_py_fence') ? coreui_task_journal_py_fence($uid, $sessionId, $tool) : null;
+    return ember_py_result_block($code, ember_py_run($pdo, $code, $channel, $uid, $sessionId, $triggerId, $triggerRevision, $fence));
   }
   return 'Unbekanntes Werkzeug.';
 }
