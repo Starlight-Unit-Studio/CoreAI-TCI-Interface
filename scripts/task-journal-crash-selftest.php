@@ -442,6 +442,18 @@ crash_test(str_contains($journalSource, "const COREUI_TASK_JOURNAL_GOALS_TOOL = 
   && str_contains($chat, "\$fence = function_exists('coreui_task_journal_goals_fence') ? coreui_task_journal_goals_fence(\$uid,\$sessionId,\$tool) : null;\n"
     . "      \$manifest = coreui_task_goals_save(\$pdo,\$uid,\$sessionId,\$run,\$input,\$allowed,\$fence);"),
   'the goals tool saves the task\'s goals under the claim of its own step, locked first and recorded in one transaction');
+// 0.9.36: the job queue locks the python claim first in its own transaction and records the job there.
+$artifacts = $read('api/console_artifact_store.php');
+crash_test(str_contains($journalSource, "const COREUI_TASK_JOURNAL_PY_TOOL = 'python';")
+  && str_contains($journalSource, "AND step_no=? AND tool_name=? AND input_sha256=? AND state='claimed' AND proof_kind='py_fence' FOR UPDATE\");")
+  && str_contains($artifacts, "      coreui_task_journal_py_lock(\$pdo, \$fence);\n    }\n"
+    . "    coreui_console_artifact_require_turn(\$pdo, \$uid, \$sessionId, \$triggerId, \$triggerRevision, true);")
+  && str_contains($artifacts, "    if (\$fence !== null) coreui_task_journal_py_commit(\$pdo, \$fence, \$jobId);\n"
+    . "    if (\$outer) \$pdo->exec('RELEASE SAVEPOINT coreui_py_enqueue');")
+  && str_contains($chat, "\$jobId = coreui_console_py_enqueue(\$pdo, \$code, (int)\$uid, (string)\$sessionId, \$triggerId, \$triggerRevision, \$fence);")
+  && str_contains($chat, "    \$fence = function_exists('coreui_task_journal_py_fence') ? coreui_task_journal_py_fence(\$uid, \$sessionId, \$tool) : null;\n"
+    . "    return ember_py_result_block(\$code, ember_py_run(\$pdo, \$code, \$channel, \$uid, \$sessionId, \$triggerId, \$triggerRevision, \$fence));"),
+  'the python tool queues its job under the claim of its own step, locked first and recorded in one transaction');
 $lock = strpos($store, 'if ($fence !== null) coreui_task_journal_store_lock($pdo, $fence);');
 $row = strpos($store, '$row = coreui_pfiles_row($pdo, $uid, $project[\'id\'], $path, true);', (int)$lock);
 $unchanged = strpos($store, 'if ($fence !== null) coreui_task_journal_store_commit($pdo, $fence, $row, false);');
@@ -2403,6 +2415,11 @@ $lockFree = static function (array $contexts) use ($pdo, $modelLock, $ticketOf):
     && ($jobs($p4)[0]['status'] ?? '') === 'error' && ($jobs($p4)[0]['error'] ?? '') === 'worker_lost',
     'a job running past the limit ends without a result and settles the step as failed');
   crash_test($done($job, 0, '42') === 0 && ($jobs($p4)[0]['status'] ?? '') === 'error', 'a late result of the Python worker changes nothing');
+  $pdo->prepare("UPDATE stu_ember_py_jobs SET stdout='spaete Ausgabe' WHERE id=?")->execute([$job]);
+  crash_test(coreui_task_journal_py_output($pdo, $p4['uid'], $p4['session'], $job) === ''
+    && coreui_task_journal_py_output($pdo, $p3['uid'], $p3['session'], (int)($jobs($p3)[0]['id'] ?? 0)) !== ''
+    && coreui_task_journal_py_output($pdo, $p4['uid'], $p4['session'], (int)($jobs($p3)[0]['id'] ?? 0)) === '',
+    'only a finished job of this account and chat gives its output');
   crash_test(($journal($p4, 'resume_check')['safe'] ?? false) === true
     && str_contains($journal($p4, 'resume_context'), 'Schritt 2: python ohne Ergebnis beendet (Python-Auftrag ' . $job
       . ' ohne Antwort im Zeitlimit, ob die Rechnung teilweise lief, ist unbekannt; bei Bedarf als neuen Schritt ausfuehren)'),
@@ -2457,6 +2474,23 @@ $lockFree = static function (array $contexts) use ($pdo, $modelLock, $ticketOf):
     'another account\'s job is refused under the open claim and leaves it open');
   crash_test(str_starts_with($queue($p8, null), 'job ') && $kindOf($p8, 2) === 'py_fence' && count($jobs($p8)) === 1,
     'a job queued without a fence leaves the claim untouched');
+  // A marker naming another account's job neither reads nor withdraws it: for this account it has no record. Both
+  // the account's own job in another chat and a row of another account under this chat (never made by the queue).
+  $p11 = $withPage();
+  $journal($p11, 'claim', [2, $calc]);
+  $pdo->prepare("INSERT INTO stu_ember_py_jobs (status,code,channel,trigger_user_id,recipient_uid,session_id,trigger_message_id,trigger_revision) "
+    . "VALUES ('queued','print(1)','console',?,?,?,?,0)")->execute([$p8['uid'], $p8['uid'], $p11['session'], $p11['turn']]);
+  $foreign = (int)$pdo->lastInsertId();
+  foreach ([(int)($jobs($p8)[0]['id'] ?? 0), $foreign] as $named) {
+    $pdo->prepare("UPDATE stu_console_task_actions SET state='claimed', proof_kind='py_commit', proof_json=? WHERE run_id=? AND step_no=2")
+      ->execute([json_encode(['python' => ['job_id' => $named]]), $p11['run']]);
+    if ($named !== $foreign) $lost($p11);
+    $q = $pdo->prepare('SELECT status FROM stu_ember_py_jobs WHERE id=?');
+    $q->execute([$named]);
+    crash_test($journal($p11, 'reconcile_store') === ['verified' => 0, 'not_saved' => 0, 'drafts' => 0, 'failed' => 1]
+      && ($actions($p11)[2]['state'] ?? '') === 'uncertain' && $q->fetchColumn() === 'queued',
+      'a marker naming another account\'s job leaves that job alone and blocks the resume');
+  }
   $p10 = $withPage();
   $w = $spawn($p10, ['steps' => [$pyStep(2)], 'hang' => 'py_hold', 'turn' => $p10['turn']]);
   $connection = $ready($w);
