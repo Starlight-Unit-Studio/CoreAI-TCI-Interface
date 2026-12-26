@@ -714,7 +714,13 @@ def verify(root: Path, *, check_ci: bool = False) -> list[str]:
                   "'the dead worker\\'s claim queues no job after the settlement'",
                   "'the queued job of the lost worker is withdrawn and the step settled as not run'",
                   "'a job running past the limit ends without a result and settles the step as failed'",
-                  "'the settlement waits for the job in flight'"):
+                  "'the settlement waits for the job in flight'",
+                  # 0.9.37: an image step settled from the image store's own marker, never made twice.
+                  "'hang' => 'img_open'", "'hang' => 'img_done'", "'hang' => 'img_hold'",
+                  "'the dead worker\\'s claim keeps no image after the settlement, and leaves no file behind'",
+                  "'the marker settles the image step as done, with the proof a finished image step gets'",
+                  "'a step that kept only some of its images failed and keeps those'",
+                  "'the settlement waits for the image in flight'"):
         if token not in crash:
             failures.append(f"{crash_test}: crash test contract missing: {token}")
 
