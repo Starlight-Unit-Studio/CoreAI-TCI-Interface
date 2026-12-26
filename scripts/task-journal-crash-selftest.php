@@ -207,6 +207,24 @@ if (($argv[1] ?? '') === '--crash-worker') {
       if ($receipt === null) { echo 'STEP_FAILED plan ' . (int)$step['n'] . "\n"; exit(2); }
       $actual = ['artifact_kind' => 'plan', 'plan_stop' => 'completed'] + $receipt;
     }
+    if (!empty($step['vcs'])) {
+      // 0.9.34: the real version tool (api/project_file_tools.php) saves, creates, switches or merges under the claim, in
+      // the version store's own transaction (a savepoint of the worker's open transaction for vcs_open and vcs_hold).
+      if ($last && in_array($hang, ['vcs_open', 'vcs_hold'], true)) $pdo->beginTransaction(); // the change is not committed
+      $text = coreui_pftools_run($pdo, $uid, $session, $tool);
+      if (!str_starts_with($text, (string)$step['expect'])) { echo 'STEP_FAILED vcs ' . (int)$step['n'] . ' ' . substr($text, 0, 160) . "\n"; exit(2); }
+      if ($last && $hang === 'vcs_hold') {
+        echo "READY {$connection}\n";
+        fflush(STDOUT);
+        if (trim((string)fgets(STDIN)) !== 'COMMIT') exit(3);
+        $pdo->commit();
+        echo "COMMITTED\n";
+        fflush(STDOUT);
+        fgets(STDIN);
+        exit(4);
+      }
+      if ($last && in_array($hang, ['vcs_open', 'vcs_done'], true)) break; // dies before the step's receipt
+    }
     if (!empty($step['proc'])) {
       // 0.9.33: the real process tool (api/project_file_tools.php) starts its process under the claim; the worker dies
       // while it waits for the sandbox to take the process (its first wait), before the step's receipt.
@@ -328,10 +346,10 @@ $chat = $read('api/chat.php');
 crash_test(str_contains($journalSource, "const COREUI_TASK_JOURNAL_STORE_TOOLS = ['pfile_write','pfile_edit'];")
   && str_contains($journalSource, "\"SELECT j.run_id,j.user_id,j.session_id,?,?,?,'claimed',? \"")
   && str_contains($journalSource, "\$claimKind=\$fenced ? 'store_fence' : (\$planFenced ? 'plan_fence' : (\$runFenced ? 'run_fence'\n"
-    . "    : (\$procFenced ? 'proc_fence' : (\$readClaim ? 'read_claim' : null))));")
+    . "    : (\$procFenced ? 'proc_fence' : (\$vcsFenced ? 'vcs_fence' : (\$readClaim ? 'read_claim' : null)))));")
   && str_contains($journalSource, '$insert->execute([$step,$tool[\'tool\'],$hash,$claimKind,$run,$uid,$session]);'),
   'a file step is claimed as fenced (0.9.28: a plan step too; 0.9.30: a sandbox command too; 0.9.33: a process step '
-  . 'too, and a reading step is marked)');
+  . 'too, and a reading step is marked; 0.9.34: a version step too)');
 // 0.9.33: the process store starts, sends and stops under the claim of exactly that step.
 $procs = $read('api/project_procs_store.php');
 crash_test(str_contains($journalSource, "const COREUI_TASK_JOURNAL_PROC_TOOLS = ['pproc_start','pserver_start','pproc_input','pproc_stop'];")
@@ -353,6 +371,23 @@ crash_test(str_contains($tools, '$fence = function_exists(\'coreui_task_journal_
   && str_contains($tools, "coreui_pprocs_stop(\$pdo, \$uid, \$projectId, (int)\$proc['id'], \$fence);")
   && str_contains($tools, "coreui_pprocs_input(\$pdo, \$uid, \$projectId, (int)\$proc['id'], \$input, true, \$fence);"),
   'the process tools start, send and stop under the claim of their own step');
+// 0.9.34: the version store locks the claim first in its own transaction and records its change there.
+$vcs = $read('api/project_vcs_store.php');
+crash_test(str_contains($journalSource, "const COREUI_TASK_JOURNAL_VCS_TOOLS = ['pvcs_commit','pvcs_branch','pvcs_merge'];")
+  && str_contains($journalSource, "AND step_no=? AND tool_name=? AND input_sha256=? AND state='claimed' AND proof_kind='vcs_fence' FOR UPDATE\");")
+  && str_contains($journalSource, "\"AND state='claimed' AND proof_kind='vcs_fence'\");")
+  && substr_count($vcs, "    coreui_pvcs_fence_lock(\$pdo, \$uid, \$fence);\n    \$vcs = coreui_pvcs_lock(\$pdo, \$project['id']);") === 4
+  && str_contains($vcs, "coreui_pvcs_fence_commit(\$pdo, \$fence, (string)\$project['id'], 'commit', (int)\$branch['id'], \$id);")
+  && str_contains($vcs, "coreui_pvcs_fence_commit(\$pdo, \$fence, (string)\$project['id'], 'branch', (int)\$new['id']);")
+  && str_contains($vcs, "coreui_pvcs_fence_commit(\$pdo, \$fence, (string)\$project['id'], 'switch', (int)\$target['id']);")
+  && str_contains($vcs, "coreui_pvcs_fence_commit(\$pdo, \$fence, (string)\$project['id'], 'merge', (int)\$branch['id'], \$id);"),
+  'the version store locks the claim first and records its version, working state or merge on it, in one transaction');
+crash_test(str_contains($tools, '$fence = function_exists(\'coreui_task_journal_vcs_fence\') ? coreui_task_journal_vcs_fence($uid, $sessionId, $tool) : null;')
+  && str_contains($tools, "\$commit = coreui_pvcs_commit(\$pdo, \$uid, \$projectId, \$input, 'mara', \$fence);")
+  && str_contains($tools, "coreui_pvcs_switch(\$pdo, \$uid, \$projectId, (int)\$target['id'], \$fence);")
+  && str_contains($tools, "coreui_pvcs_branch_create(\$pdo, \$uid, \$projectId, \$name, true, \$fence);")
+  && str_contains($tools, "'theirs_head'=>\$preview['theirs_head']], 'mara', \$fence);"),
+  'the version tools save, create, switch and merge under the claim of their own step');
 $lock = strpos($store, 'if ($fence !== null) coreui_task_journal_store_lock($pdo, $fence);');
 $row = strpos($store, '$row = coreui_pfiles_row($pdo, $uid, $project[\'id\'], $path, true);', (int)$lock);
 $unchanged = strpos($store, 'if ($fence !== null) coreui_task_journal_store_commit($pdo, $fence, $row, false);');
@@ -561,17 +596,19 @@ $pageStep = $page + ['n' => 1, 'state' => 'success', 'result' => 'Datei index.ht
 $style = ['tool' => 'pfile_write', 'input' => "style.css\nbody { color: teal; }"];
 $test = ['tool' => 'prun', 'input' => 'npm test'];
 // 0.9.30: a command in the sandbox is fenced (21. to 23.).
-// 0.9.33: a development server's start and the other process steps are fenced too (24. to 28.); a version is not.
+// 0.9.33: a development server's start and the other process steps are fenced too (24. to 28.).
+// 0.9.34: a version step too (29. to 32.); an image is not.
 $serve = ['tool' => 'pserver_start', 'input' => '8080 npm start'];
-$commit = ['tool' => 'pvcs_commit', 'input' => 'Startseite fertig'];
+$image = ['tool' => 'image', 'input' => 'Logo fuer das Cafe'];
 
 {
   // 1. The worker dies while a tool runs: its claim stays, nothing is replayed, the run cannot resume.
   //    0.9.22: a process is such a tool; a file step is settled from the store instead (7. to 9.).
   //    0.9.30: a server start (npm start) is; a command is settled from its sandbox run instead (21. to 23.).
   //    0.9.33: a version commit is; a process step is settled from its process record instead (24. to 28.).
+  //    0.9.34: an image is; a version step is settled from the version store's marker instead (29. to 32.).
   $a = $setup();
-  $w = $spawn($a, ['steps' => [$pageStep, $commit + ['n' => 2]], 'hang' => 'claim']);
+  $w = $spawn($a, ['steps' => [$pageStep, $image + ['n' => 2]], 'hang' => 'claim']);
   $kill($w, $ready($w));
   $rows = $actions($a);
   crash_test(($rows[1]['state'] ?? '') === 'verified' && ($rows[2]['state'] ?? '') === 'claimed' && ($rows[2]['proof_json'] ?? null) === null,
@@ -587,14 +624,14 @@ $commit = ['tool' => 'pvcs_commit', 'input' => 'Startseite fertig'];
   $task = $taskRow($a);
   crash_test($task['status'] === 'interrupted' && $task['last_error_code'] === 'worker_lost', 'the journal follows the run');
   crash_test($journal($a, 'reconcile_store') === ['verified' => 0, 'not_saved' => 0, 'drafts' => 0, 'failed' => 0] && ($actions($a)[2]['state'] ?? '') === 'claimed',
-    'the store settlement leaves a version commit open');
+    'the store settlement leaves an image step open');
   $safe = $journal($a, 'resume_check');
-  crash_test($safe === ['safe' => false, 'reason' => 'unconfirmed_side_effect', 'step' => 2, 'tool' => 'pvcs_commit'],
+  crash_test($safe === ['safe' => false, 'reason' => 'unconfirmed_side_effect', 'step' => 2, 'tool' => 'image'],
     'resume check: step 2 has an unconfirmed side effect: ' . json_encode($safe));
   crash_test(coreui_agent_run_active_snapshot($pdo, $a['uid'], $a['session']) === null, 'reopening the chat offers no resume');
   crash_test($journal($a, 'resume_claim') === ['ok' => false, 'reason' => 'unconfirmed_side_effect'] && $runRow($a)['status'] === 'interrupted',
     'a reconnect cannot take the run over');
-  $again = $journal($a, 'claim', [2, $commit]);
+  $again = $journal($a, 'claim', [2, $image]);
   crash_test(($again['status'] ?? '') === 'existing' && ($again['state'] ?? '') === 'claimed', 'the uncertain step is never run again');
   crash_test(($journal($a, 'claim', [2, $page])['status'] ?? '') === 'conflict', 'another tool cannot take its step number');
   crash_test(($journal($a, 'claim', [3, $style])['status'] ?? '') === 'unavailable' && !isset($actions($a)[3]), 'an interrupted run starts no new step');
@@ -1750,10 +1787,248 @@ $lockFree = static function (array $contexts) use ($pdo, $modelLock, $ticketOf):
     . 'bei Bedarf erneut ausfuehren)'), 'the resumed Core learns the fetch did not finish and changed nothing');
 }
 
+// --- 0.9.34: version steps (save a version, create or switch a working state, merge one) ------------------------
+{
+  $save = ['tool' => 'pvcs_commit', 'input' => 'Startseite fertig'];
+  $vcsStep = static fn(array $tool, int $n, string $expect): array => $tool + ['n' => $n, 'vcs' => true, 'expect' => $expect,
+    'state' => 'success', 'result' => 'Version gesichert.'];
+  /** A chat project whose version history starts empty, so the page of step 1 is an unsaved change. */
+  $vcsProject = static function (array $ctx) use ($project, $pdo): string {
+    $id = $project($ctx);
+    coreui_pvcs_init($pdo, $ctx['uid'], $id);
+    return $id;
+  };
+  $versions = static function (string $projectId) use ($pdo): array {
+    $q = $pdo->prepare('SELECT id, message, author, merge_parent_id FROM stu_console_project_commits WHERE project_id=? ORDER BY id');
+    $q->execute([$projectId]);
+    return $q->fetchAll() ?: [];
+  };
+  $branches = static function (string $projectId) use ($pdo): array {
+    $q = $pdo->prepare('SELECT b.name FROM stu_console_project_branches b WHERE b.project_id=? ORDER BY b.id');
+    $q->execute([$projectId]);
+    return array_map('strval', $q->fetchAll(PDO::FETCH_COLUMN) ?: []);
+  };
+  $activeName = static function (string $projectId) use ($pdo): string {
+    $q = $pdo->prepare('SELECT b.name FROM stu_console_project_vcs v JOIN stu_console_project_branches b ON b.id=v.active_branch_id '
+      . 'WHERE v.project_id=?');
+    $q->execute([$projectId]);
+    return (string)$q->fetchColumn();
+  };
+  $lateFence = static fn(array $ctx, int $step, array $tool): array => ['uid' => $ctx['uid'], 'session' => $ctx['session'],
+    'run' => $ctx['run'], 'step' => $step, 'tool' => $tool['tool'], 'sha256' => coreui_task_journal_tool_sha($tool)];
+
+  // 29. The worker dies inside the version store's transaction: MariaDB rolls the version back with its marker, the
+  //     step is settled as not done, the run resumes from step 1, and the dead claim can never save it later.
+  $v1 = $setup();
+  $v1p = $vcsProject($v1);
+  $w = $spawn($v1, ['steps' => [$storeStep($page, 1), $vcsStep($save, 2, 'Version gesichert')], 'hang' => 'vcs_open']);
+  $kill($w, $ready($w));
+  crash_test(($actions($v1)[1]['state'] ?? '') === 'verified' && ($actions($v1)[2]['state'] ?? '') === 'claimed'
+    && $kindOf($v1, 2) === 'vcs_fence' && ($actions($v1)[2]['proof_json'] ?? null) === null && $versions($v1p) === [],
+    'crash inside the version store: step 1 confirmed, step 2 open, no version and no marker');
+  crash_test($journal($v1, 'reconcile_store') === $zero && ($actions($v1)[2]['state'] ?? '') === 'claimed',
+    'a version step of a live run stays open');
+  $lost($v1);
+  crash_test($journal($v1, 'reconcile_store') === ['verified' => 0, 'not_saved' => 1, 'drafts' => 0, 'failed' => 0]
+    && ($actions($v1)[2]['state'] ?? '') === 'error' && $kindOf($v1, 2) === 'version'
+    && ($proofOf($v1, 2)['reconciled'] ?? '') === 'vcs_not_done' && ($proofOf($v1, 2)['verified'] ?? null) === false,
+    'the lost worker\'s version step is settled as not done: ' . json_encode($actions($v1)[2] ?? null));
+  $task = $taskRow($v1);
+  crash_test((int)$task['checkpoint_version'] === 1 && (int)$task['last_step'] === 2 && (int)$task['last_verified_step'] === 1
+    && ($journal($v1, 'resume_check')['safe'] ?? false) === true, 'the run resumes from the confirmed step 1');
+  $context = $journal($v1, 'resume_context');
+  crash_test(str_contains($context, 'Schritt 2: pvcs_commit nicht ausgefuehrt (Abbruch vor der Aenderung, Versionen und '
+    . 'Arbeitsstaende unveraendert; bei Bedarf als neuen Schritt ausfuehren)') && !str_contains($context, 'Startseite fertig'),
+    'the resumed Core learns the version was not saved, without its message');
+  $refused = '';
+  try {
+    coreui_pvcs_commit($pdo, $v1['uid'], $v1p, 'Startseite fertig', 'mara', $lateFence($v1, 2, $save));
+  } catch (RuntimeException $e) {
+    $refused = $e->getMessage();
+  }
+  crash_test($refused === 'task_step_closed' && $versions($v1p) === [], 'the dead worker\'s claim saves nothing after the settlement');
+  // The refusal comes first, before the version store changes anything: the claim's own lock refuses it.
+  $first = [];
+  foreach ([static fn() => coreui_task_journal_vcs_lock($pdo, $lateFence($v1, 2, $save)),
+      static fn() => coreui_pvcs_fence_lock($pdo, $v1['uid'], $lateFence($v1, 2, $save))] as $lock) {
+    $pdo->beginTransaction();
+    try {
+      $lock();
+      $first[] = 'locked';
+    } catch (RuntimeException $e) {
+      $first[] = $e->getMessage();
+    } finally {
+      $pdo->rollBack();
+    }
+  }
+  $outside = '';
+  try {
+    coreui_task_journal_vcs_lock($pdo, $lateFence($v1, 2, $save));
+  } catch (RuntimeException $e) {
+    $outside = $e->getMessage();
+  }
+  crash_test($first === ['task_step_closed', 'task_step_closed'] && $outside === 'task_step_closed',
+    'the lock of a settled version claim refuses at once, and never outside a transaction: ' . json_encode($first));
+  crash_test(($journal($v1, 'resume_claim')['ok'] ?? false) === true && ($journal($v1, 'claim', [3, $save])['status'] ?? '') === 'claimed',
+    'the resumed worker saves the version as a new step');
+  $text = coreui_pftools_run($pdo, $v1['uid'], $v1['session'], $save);
+  crash_test(str_starts_with($text, 'Version gesichert: "Startseite fertig"') && $kindOf($v1, 3) === 'vcs_commit'
+    && ($journal($v1, 'finish', [3, $save, 'success', $text]) === true) && count($versions($v1p)) === 1
+    && coreui_task_journal_vcs_fence($v1['uid'], $v1['session'], $save) === null,
+    'the new step saves one version under its own claim, and its receipt closes the claim: ' . $text);
+
+  // 30. The worker dies after the version store committed, before its own receipt: the marker confirms the step.
+  $v2 = $setup();
+  $v2p = $vcsProject($v2);
+  $w = $spawn($v2, ['steps' => [$storeStep($page, 1), $vcsStep($save, 2, 'Version gesichert')], 'hang' => 'vcs_done']);
+  $kill($w, $ready($w));
+  $saved = $versions($v2p);
+  $marker = coreui_task_journal_vcs_marker($actions($v2)[2]['proof_json'] ?? null);
+  crash_test(count($saved) === 1 && $saved[0]['message'] === 'Startseite fertig' && $saved[0]['author'] === 'mara'
+    && ($actions($v2)[2]['state'] ?? '') === 'claimed' && $kindOf($v2, 2) === 'vcs_commit'
+    && ($marker['action'] ?? '') === 'commit' && ($marker['commit_id'] ?? 0) === (int)$saved[0]['id'] && ($marker['project_id'] ?? '') === $v2p,
+    'crash after the version: the version store recorded it on the claim in its own transaction: ' . json_encode($marker));
+  crash_test(!str_contains((string)($actions($v2)[2]['proof_json'] ?? ''), 'Startseite'), 'the marker names ids only, never the message');
+  $lost($v2);
+  crash_test($journal($v2, 'reconcile_store') === ['verified' => 1, 'not_saved' => 0, 'drafts' => 0, 'failed' => 0]
+    && ($actions($v2)[2]['state'] ?? '') === 'verified' && $kindOf($v2, 2) === 'version'
+    && ($proofOf($v2, 2)['reconciled'] ?? '') === 'vcs_commit' && ($proofOf($v2, 2)['commit_id'] ?? 0) === (int)$saved[0]['id'],
+    'the marker settles the version step as done');
+  $safe = $journal($v2, 'resume_check');
+  crash_test($safe === ['safe' => true, 'last_step' => 2, 'last_verified_step' => 2, 'checkpoint_version' => 2],
+    'the saved version is a new checkpoint to resume from: ' . json_encode($safe));
+  crash_test(str_contains($journal($v2, 'resume_context'), 'Schritt 2: pvcs_commit bestaetigt, Version ' . (int)$saved[0]['id']
+    . ' gesichert (aus der Versionsgeschichte; nicht erneut sichern)'), 'the resumed Core learns the version is saved');
+  crash_test(($journal($v2, 'claim', [2, $save])['status'] ?? '') === 'existing' && count($versions($v2p)) === 1,
+    'the saved version is never saved again');
+
+  // 31. A version still in flight while the lost run is settled: the settlement waits for it and records it.
+  $v3 = $setup();
+  $v3p = $vcsProject($v3);
+  $w = $spawn($v3, ['steps' => [$storeStep($page, 1), $vcsStep($save, 2, 'Version gesichert')], 'hang' => 'vcs_hold']);
+  $connection = $ready($w);
+  $lost($v3);
+  $r = $spawn($v3, ['mode' => 'reconcile']);
+  $settler = $ready($r);
+  fwrite($workers[$r]['pipes'][0], "GO\n");
+  fflush($workers[$r]['pipes'][0]);
+  $waiting = $pdo->prepare("SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE ID=? AND COMMAND IN ('Query','Execute') "
+    . "AND INFO LIKE '%stu_console_task_actions%' AND INFO LIKE '%FOR UPDATE%' AND TIME_MS>=1000");
+  $deadline = microtime(true) + 20;
+  do {
+    $waiting->execute([$settler]);
+    $blocked = (int)$waiting->fetchColumn() === 1;
+    if (!$blocked) usleep(100000);
+  } while (!$blocked && microtime(true) < $deadline);
+  crash_test($blocked && proc_get_status($workers[$r]['proc'])['running'] && $workers[$r]['out'] === '',
+    'the settlement waits for the version in flight');
+  fwrite($workers[$w]['pipes'][0], "COMMIT\n");
+  fflush($workers[$w]['pipes'][0]);
+  crash_test($line($w) === 'COMMITTED', 'the slow worker commits its version');
+  crash_test(json_decode($line($r), true) === ['verified' => 1, 'not_saved' => 0, 'drafts' => 0, 'failed' => 0]
+    && ($proofOf($v3, 2)['reconciled'] ?? '') === 'vcs_commit' && count($versions($v3p)) === 1,
+    'the settlement records the committed version');
+  $kill($w, $connection);
+
+  // 32. A new working state, a switch and a merge: each is recorded with its own action, only the claimed step gets
+  //     the fence, a claim never records another action, and a marker that does not fit its tool blocks the resume.
+  $branchTool = ['tool' => 'pvcs_branch', 'input' => 'entwurf'];
+  $v4 = $setup();
+  $v4p = $vcsProject($v4);
+  coreui_pfiles_write($pdo, $v4['uid'], $v4p, 'index.html', '<h1>Hallo Welt</h1>', 'create');
+  coreui_pvcs_commit($pdo, $v4['uid'], $v4p, 'Ausgangsseite', 'person');
+  $journal($v4, 'claim', [1, $branchTool]);
+  $fence = coreui_task_journal_vcs_fence($v4['uid'], $v4['session'], $branchTool);
+  crash_test(is_array($fence) && $kindOf($v4, 1) === 'vcs_fence'
+    && coreui_task_journal_vcs_fence($v4['uid'], $v4['session'], ['tool' => 'pvcs_branch', 'input' => 'anders']) === null
+    && coreui_task_journal_vcs_fence($v4['uid'] + 1, $v4['session'], $branchTool) === null
+    && coreui_task_journal_vcs_fence($v4['uid'], $v4['session'], $save) === null,
+    'only exactly the claimed version step gets the fence');
+  // The person's own version while the claim is open goes on without it and leaves the claim untouched.
+  coreui_pfiles_write($pdo, $v4['uid'], $v4p, 'kontakt.html', '<p>Kontakt</p>', 'create');
+  coreui_pvcs_commit($pdo, $v4['uid'], $v4p, 'Kontaktseite', 'person');
+  crash_test($kindOf($v4, 1) === 'vcs_fence' && ($actions($v4)[1]['proof_json'] ?? null) === null,
+    'a version of the person leaves the open claim untouched');
+  // Another account's version never goes under an open version claim, even with that claim's own fence.
+  $v7 = $setup();
+  $v7p = $vcsProject($v7);
+  coreui_pfiles_write($pdo, $v7['uid'], $v7p, 'index.html', '<h1>Fremd</h1>', 'create');
+  $v8 = $setup();
+  $journal($v8, 'claim', [1, $save]);
+  $foreign = '';
+  try {
+    coreui_pvcs_commit($pdo, $v7['uid'], $v7p, 'Fremd', 'mara', coreui_task_journal_vcs_fence($v8['uid'], $v8['session'], $save));
+  } catch (RuntimeException $e) {
+    $foreign = $e->getMessage();
+  }
+  crash_test($foreign === 'task_step_closed' && $versions($v7p) === [] && $kindOf($v8, 1) === 'vcs_fence'
+    && ($actions($v8)[1]['proof_json'] ?? null) === null, 'another account\'s version is refused under an open claim and leaves it open');
+  $wrong = '';
+  coreui_pfiles_write($pdo, $v4['uid'], $v4p, 'notiz.txt', 'ungesichert', 'create');
+  try {
+    coreui_pvcs_commit($pdo, $v4['uid'], $v4p, 'Falscher Weg', 'mara', $fence);
+  } catch (RuntimeException $e) {
+    $wrong = $e->getMessage();
+  }
+  crash_test($wrong === 'task_step_closed' && count($versions($v4p)) === 2 && $kindOf($v4, 1) === 'vcs_fence',
+    'a working-state claim can never record a version, and the refused version is rolled back');
+  $text = coreui_pftools_vcs($pdo, $v4['uid'], $v4p, 'pvcs_branch', 'entwurf', $fence);
+  $marker = coreui_task_journal_vcs_marker($actions($v4)[1]['proof_json'] ?? null);
+  crash_test(str_starts_with($text, 'Neuer Arbeitsstand entwurf angelegt und aktiv') && $activeName($v4p) === 'entwurf'
+    && ($marker['action'] ?? '') === 'branch' && !isset($marker['commit_id'])
+    && !str_contains((string)($actions($v4)[1]['proof_json'] ?? ''), 'entwurf'),
+    'a new working state is recorded on its claim, by id only: ' . $text);
+  $lost($v4);
+  crash_test($journal($v4, 'reconcile_store') === ['verified' => 1, 'not_saved' => 0, 'drafts' => 0, 'failed' => 0]
+    && str_contains($journal($v4, 'resume_context'), 'Schritt 1: pvcs_branch bestaetigt, neuer Arbeitsstand angelegt und aktiv '
+      . '(aus der Versionsgeschichte; nicht erneut anlegen)'), 'the new working state is settled as done and named at the resume');
+
+  $v5 = $setup();
+  $v5p = $vcsProject($v5);
+  coreui_pfiles_write($pdo, $v5['uid'], $v5p, 'index.html', '<h1>Hallo Welt</h1>', 'create');
+  coreui_pvcs_commit($pdo, $v5['uid'], $v5p, 'Ausgangsseite', 'person');
+  coreui_pvcs_branch_create($pdo, $v5['uid'], $v5p, 'entwurf', true);
+  coreui_pfiles_write($pdo, $v5['uid'], $v5p, 'galerie.html', '<p>Galerie</p>', 'create');
+  coreui_pvcs_commit($pdo, $v5['uid'], $v5p, 'Galerie', 'person');
+  $back = ['tool' => 'pvcs_branch', 'input' => 'main'];
+  $journal($v5, 'claim', [1, $back]);
+  $text = coreui_pftools_vcs($pdo, $v5['uid'], $v5p, 'pvcs_branch', 'main', coreui_task_journal_vcs_fence($v5['uid'], $v5['session'], $back));
+  crash_test(str_starts_with($text, 'Gewechselt auf den Arbeitsstand main') && $activeName($v5p) === 'main'
+    && (coreui_task_journal_vcs_marker($actions($v5)[1]['proof_json'] ?? null)['action'] ?? '') === 'switch',
+    'a switch is recorded as a switch: ' . $text);
+  crash_test($journal($v5, 'finish', [1, $back, 'success', $text]) === true && ($actions($v5)[1]['state'] ?? '') === 'verified'
+    && coreui_task_journal_vcs_fence($v5['uid'], $v5['session'], $back) === null, 'a finished version step leaves no fence behind');
+  $merge = ['tool' => 'pvcs_merge', 'input' => 'entwurf'];
+  $journal($v5, 'claim', [2, $merge]);
+  $text = coreui_pftools_vcs($pdo, $v5['uid'], $v5p, 'pvcs_merge', 'entwurf', coreui_task_journal_vcs_fence($v5['uid'], $v5['session'], $merge));
+  $merged = $versions($v5p);
+  $marker = coreui_task_journal_vcs_marker($actions($v5)[2]['proof_json'] ?? null);
+  crash_test(str_starts_with($text, 'Zusammengefuehrt: entwurf in main') && ($marker['action'] ?? '') === 'merge'
+    && ($marker['commit_id'] ?? 0) === (int)end($merged)['id'] && end($merged)['merge_parent_id'] !== null,
+    'a merge is recorded with the version it made: ' . $text);
+  $lost($v5);
+  crash_test($journal($v5, 'reconcile_store') === ['verified' => 1, 'not_saved' => 0, 'drafts' => 0, 'failed' => 0]
+    && str_contains($journal($v5, 'resume_context'), 'Schritt 2: pvcs_merge bestaetigt, zusammengefuehrt als Version '
+      . (int)end($merged)['id'] . ' (aus der Versionsgeschichte; nicht erneut zusammenfuehren)')
+    && str_contains($journal($v5, 'resume_context'), 'Schritt 1: pvcs_branch bestaetigt'),
+    'the merge is settled as done and named at the resume');
+
+  // A marker whose action does not fit its tool is not a receipt: the settlement refuses it and the step stays open.
+  $v6 = $setup();
+  $v6p = $vcsProject($v6);
+  $journal($v6, 'claim', [1, $save]);
+  $pdo->prepare("UPDATE stu_console_task_actions SET proof_kind='vcs_commit', proof_json=? WHERE run_id=? AND step_no=1")
+    ->execute([json_encode(['vcs' => ['project_id' => $v6p, 'action' => 'merge', 'branch_id' => 1, 'commit_id' => 1]]), $v6['run']]);
+  $lost($v6);
+  crash_test($journal($v6, 'reconcile_store') === null && ($actions($v6)[1]['state'] ?? '') === 'claimed'
+    && ($journal($v6, 'resume_check')['reason'] ?? '') === 'unconfirmed_side_effect',
+    'a marker that does not fit its tool settles nothing and blocks the resume');
+}
+
 echo "CoreAI task journal crash: worker killed during a tool, inside the checkpoint, between steps, inside and after a "
   . "project file write, inside and after a plan version, during a project build, inside and after the answer save and "
-  . "during its Core call, during a sandbox command and during a server start; reaper, store, plan, command, process and read "
-  . "settlement, answer receipt settlement, "
+  . "during its Core call, during a sandbox command, during a server start and inside and after a version step; reaper, store, "
+  . "plan, command, process, version and read settlement, answer receipt settlement, "
   . "model queue settlement, resume, "
   . "racing reconnects, one-use checkpoint, cancel and finish rule OK "
   . "(MariaDB {$version}, isolated database)\n";

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.33: a server start, a program start, process input and a stop that a lost worker left open are settled from the process's own record (never started, sent or stopped twice), and an unfinished read no longer blocks the resume of a website task.
+# CoreAI: TCI Interface 0.9.34: a saved version, a new or switched working state and a merge that a lost worker left open are settled from the version history's own record (never made twice, or reported as not done).
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -1761,13 +1761,14 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
   # 0.9.30: also workers killed during a sandbox command, settled from the run's own record, and the website
   # acceptance through the real chat endpoints in the same throwaway database (scripts/website-acceptance-selftest.php).
   # 0.9.33: also workers killed during a server start and the other process steps, settled from the process record.
+  # 0.9.34: also workers killed inside and right after a version step, settled from the version store's marker.
   task_journal_crash=''
   task_journal_worker=''
   if is_enabled "${COREUI_INSTALL_BROWSE:-0}" && service_running browse; then
     task_journal_worker='worker'
   fi
   if task_journal_crash="$(bash "$PROJECT_ROOT/scripts/task-journal-crash-preflight.sh" compose ${task_journal_worker:+"$task_journal_worker"} 2>&1)"; then
-    ok 'Task journal crash test: killed workers (also inside and after a project file write, the answer save, during a Core call, during a sandbox command and during a server start), reaper, file store, command, process, read, answer receipt and model queue settlement, single takeover and finish rule verified on this MariaDB (throwaway database removed).'
+    ok 'Task journal crash test: killed workers (also inside and after a project file write, the answer save, during a Core call, during a sandbox command, during a server start and inside and after a version step), reaper, file store, command, process, version, read, answer receipt and model queue settlement, single takeover and finish rule verified on this MariaDB (throwaway database removed).'
     if [[ -n "$task_journal_worker" ]]; then
       if [[ "$task_journal_crash" == *'Browser worker SQL verified in the throwaway database.'* ]]; then
         ok 'Browser worker SQL: every fixed statement of the Python workers and the task binding of browser and Deep Research jobs ran on this MariaDB (throwaway database removed).'

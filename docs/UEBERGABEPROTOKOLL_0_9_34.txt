@@ -1,0 +1,32 @@
+COREAI: TCI INTERFACE // VERSION STEPS SURVIVE A LOST WORKER // 26.12.2026
+Source version: 0.9.34; base main 0.9.33 / PR #508. The operator asked to continue with the next stage of #374: making the version steps of a project task crash-proof.
+
+What was wrong before (read in the code):
+- api/console_task_journal.php coreui_task_journal_claim inserted pvcs_commit, pvcs_branch and pvcs_merge with proof_kind NULL. coreui_task_journal_reconcile_store skipped such a claim, so it stayed 'claimed' after a lost worker, coreui_task_journal_resume_check refused the resume and the turn ended as broken off.
+- api/project_vcs_store.php coreui_pvcs_commit, coreui_pvcs_branch_create, coreui_pvcs_switch and coreui_pvcs_merge made their change without any tie to the claim. A dead worker's late tool call could still save, switch or merge after the run was settled.
+
+What changed:
+- api/console_task_journal.php: COREUI_TASK_JOURNAL_VCS_TOOLS; the claim's kind vcs_fence; COREUI_TASK_VCS_FENCE for the exact claimed step, unset by finish; coreui_task_journal_vcs_actions, _vcs_fence, _vcs_lock, _vcs_commit (ids only, the action must fit the tool) and _vcs_marker; reconcile_store settles vcs_fence/vcs_commit from the marker (verified 'version' with it, not_saved 'vcs_not_done' without it, a marker that does not fit its tool refused); resume_context names them in German.
+- api/project_vcs_store.php: coreui_pvcs_fence_lock (first in the store's transaction; refused for another account or a closed claim) and coreui_pvcs_fence_commit (the marker after the change, same transaction); commit, branch_create, switch and merge take the fence.
+- api/project_file_tools.php: coreui_pftools_run passes the fence of the claimed version step to coreui_pftools_vcs, which passes it on to the store.
+- scripts/task-journal-crash-selftest.php (worker hangs vcs_open, vcs_done and vcs_hold; cases 29 to 32 and a wiring check; scenario 1 uses an image step as its unfenced step), scripts/plan-step-journal-selftest.php (wiring check).
+- scripts/preflight.sh and scripts/preflight-native.sh: comment and result lines name the version steps; scripts/preflight-sync-selftest.py: new contract tokens; .github/workflows/preflight-sync-gate.yml: the syntax list includes api/project_vcs_store.php.
+- README.md (lost workers and the preflight crash test, current state), docs/architecture/AGENT_TASK_CONTROL.md (new section "Version steps (0.9.34)", remaining scope).
+- Version 0.9.34 in VERSION, the HTML pages, js/console-gate.js, scripts/branding-license-selftest.py, README.md and line 2 of both preflights; cache-bust run.
+
+Tests (run here):
+- php -l on the 5 changed PHP files and on the CI syntax list; bash -n on both preflights; py_compile on the sync gate; workflow YAML parsed.
+- Against MariaDB 10.11.14 in throwaway databases: scripts/task-journal-crash-selftest.php (all cases, about 8 seconds), scripts/website-acceptance-selftest.php with the sandbox worker (all six scenarios, unchanged), the database parts of run-state-history and async-continuation, and scripts/task-jobs-mariadb-selftest.py.
+- Offline: project-vcs, project-merge, project-file-tools, task-journal, plan-step-journal, stabilize-loop-journal, task-journal-crash and website-acceptance (wiring).
+- Mutations: 27 deliberate faults in the server code, all caught by the crash test or the wiring checks (among them a version claim without its fence, the tool saving or merging without the fence, a fence for another input, a lock that takes any claim or does not refuse, the store committing without the lock or writing no marker, the marker outside the transaction or without the version's id, a new working state recorded as a switch, a switch or a merge not recorded, any action accepted, a version of another account accepted, the settlement skipping version claims, an unfinished version counted as done, the marker's action not checked, the resume missing its lines, a finished step keeping its fence). Three faults were missed first, because a second check behind them still caught the effect; direct cases of the lock and of another account were added.
+- Passed gates: preflight-sync-selftest.py (plain and --ci), terminal-language-selftest.py, tci-language-selftest.cjs, terran-terminology-selftest.cjs, version-merge-check.py --base-version 0.9.33, branding-license-selftest.py, mara-handbook-selftest.php, api-allowlist-selftest.cjs, cache-bust.py --verify, preflight-package-selftest.py, vision-management-removal-selftest, preflight-summary-selftest and preflight-update-guard-selftest.
+- Full local suite on the final tree: 322 of 330 self-tests passed. The 8 failures are the known environment ones of this container (no Python Playwright, no image service or voice database, no installation identity for content origin, c2pa not installed for the system Python): browse-image, content-origin-deployment, content-origin-runtime-check, content-origin-selftest.py, image-service, python-worker-selftest.php, voice-hear-check, voice-live-check.
+
+Known limits:
+- The image step, web, archive, skill and Python tools, task goals, documents and the browser and research hand-off are still claimed without a fence of their own.
+- A version history that does not exist yet is created before the step in its own transaction (coreui_pvcs_init, idempotent), as before; this is not part of the step.
+- The acceptance test runs with a stand-in Core and with STU_EMBER_ENV_ENABLED switched off; MariaDB 11.4 and 11.8 run in CI only.
+
+Open in #374: the lasting work environment in the acceptance and the remaining unfenced tools.
+
+Next steps for the operator: after the merge, update the server and run both preflights. The result line "Task journal crash test" names the version step and the version settlement. In a project task, a version, a working state or a merge that Mara was making when the worker was lost is then either confirmed on reopening the chat and not made a second time, or reported as not done.

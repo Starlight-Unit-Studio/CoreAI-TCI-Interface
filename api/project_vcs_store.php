@@ -164,6 +164,22 @@ function coreui_pvcs_store_working(PDO $pdo, int $uid, string $projectId): int {
   return $bytes;
 }
 
+/**
+ * #374 (0.9.34): $fence is the open version claim of a task step (coreui_task_journal_vcs_fence). Called first inside
+ * the version store's transaction: a claim that is no longer open changes nothing. Without a fence (the person's own
+ * actions) nothing is checked.
+ */
+function coreui_pvcs_fence_lock(PDO $pdo, int $uid, ?array $fence): void {
+  if ($fence === null) return;
+  if (!function_exists('coreui_task_journal_vcs_lock') || (int)($fence['uid'] ?? 0) !== $uid) throw new RuntimeException('task_step_closed');
+  coreui_task_journal_vcs_lock($pdo, $fence);
+}
+
+/** #374 (0.9.34): the change's marker on the claim, in the same transaction as the change. */
+function coreui_pvcs_fence_commit(PDO $pdo, ?array $fence, string $projectId, string $action, int $branchId, ?int $commitId = null): void {
+  if ($fence !== null) coreui_task_journal_vcs_commit($pdo, $fence, $projectId, $action, $branchId, $commitId);
+}
+
 function coreui_pvcs_lock(PDO $pdo, string $projectId): array {
   $st = $pdo->prepare('SELECT * FROM stu_console_project_vcs WHERE project_id=?' . coreui_pfiles_lock_sql($pdo));
   $st->execute([$projectId]);
@@ -340,12 +356,13 @@ function coreui_pvcs_state(PDO $pdo, int $uid, string $projectId): array {
 }
 
 /** Save the project files as a new version of the active working state. */
-function coreui_pvcs_commit(PDO $pdo, int $uid, string $projectId, $message, string $author = 'person'): array {
+function coreui_pvcs_commit(PDO $pdo, int $uid, string $projectId, $message, string $author = 'person', ?array $fence = null): array {
   coreui_pvcs_init($pdo, $uid, $projectId);
   $project = coreui_pfiles_require($pdo, $uid, $projectId);
   $message = coreui_pvcs_message($message);
   if (!in_array($author, ['person', 'mara', 'auto'], true)) throw new InvalidArgumentException('invalid_author');
-  $id = coreui_pfiles_atomic($pdo, static function () use ($pdo, $uid, $project, $message, $author): int {
+  $id = coreui_pfiles_atomic($pdo, static function () use ($pdo, $uid, $project, $message, $author, $fence): int {
+    coreui_pvcs_fence_lock($pdo, $uid, $fence);
     $vcs = coreui_pvcs_lock($pdo, $project['id']);
     $branch = coreui_pvcs_branch($pdo, $project['id'], (int)$vcs['active_branch_id']);
     $working = coreui_pvcs_working($pdo, $uid, $project['id']);
@@ -353,7 +370,9 @@ function coreui_pvcs_commit(PDO $pdo, int $uid, string $projectId, $message, str
     if (coreui_pvcs_changes(coreui_pvcs_commit_files($pdo, $head), $working)['clean']) throw new RuntimeException('nothing_to_commit');
     $bytes = coreui_pvcs_store_working($pdo, $uid, $project['id']);
     if ($bytes > 0 && function_exists('coreui_files_room') && coreui_files_room($pdo, $uid, $bytes) !== null) throw new RuntimeException('storage_full');
-    return coreui_pvcs_add_commit($pdo, $uid, $project['id'], $branch, $working, $message, $author);
+    $id = coreui_pvcs_add_commit($pdo, $uid, $project['id'], $branch, $working, $message, $author);
+    coreui_pvcs_fence_commit($pdo, $fence, (string)$project['id'], 'commit', (int)$branch['id'], $id);
+    return $id;
   });
   return coreui_pvcs_commit_public(coreui_pvcs_commit_row($pdo, $project['id'], $id));
 }
@@ -461,11 +480,12 @@ function coreui_pvcs_activate(PDO $pdo, string $projectId, array $branch): void 
  * $carry: the unsaved changes move along to the new working state (the old one is left at its
  * newest version); otherwise they stay with the old one and the new one starts clean.
  */
-function coreui_pvcs_branch_create(PDO $pdo, int $uid, string $projectId, $name, bool $carry): array {
+function coreui_pvcs_branch_create(PDO $pdo, int $uid, string $projectId, $name, bool $carry, ?array $fence = null): array {
   coreui_pvcs_init($pdo, $uid, $projectId);
   $project = coreui_pfiles_require($pdo, $uid, $projectId);
   $name = coreui_pvcs_branch_name($name);
-  coreui_pfiles_atomic($pdo, static function () use ($pdo, $uid, $project, $name, $carry): void {
+  coreui_pfiles_atomic($pdo, static function () use ($pdo, $uid, $project, $name, $carry, $fence): void {
+    coreui_pvcs_fence_lock($pdo, $uid, $fence);
     $vcs = coreui_pvcs_lock($pdo, $project['id']);
     $st = $pdo->prepare('SELECT name FROM stu_console_project_branches WHERE project_id=?');
     $st->execute([$project['id']]);
@@ -490,21 +510,24 @@ function coreui_pvcs_branch_create(PDO $pdo, int $uid, string $projectId, $name,
       coreui_pvcs_apply($pdo, $uid, $project['id'], coreui_pvcs_branch_files($pdo, $new), 'branch');
     }
     coreui_pvcs_activate($pdo, $project['id'], $new);
+    coreui_pvcs_fence_commit($pdo, $fence, (string)$project['id'], 'branch', (int)$new['id']);
   });
   return coreui_pvcs_state($pdo, $uid, $projectId);
 }
 
 /** Another working state becomes active; the unsaved files of the current one stay with it. */
-function coreui_pvcs_switch(PDO $pdo, int $uid, string $projectId, int $branchId): array {
+function coreui_pvcs_switch(PDO $pdo, int $uid, string $projectId, int $branchId, ?array $fence = null): array {
   coreui_pvcs_init($pdo, $uid, $projectId);
   $project = coreui_pfiles_require($pdo, $uid, $projectId);
-  coreui_pfiles_atomic($pdo, static function () use ($pdo, $uid, $project, $branchId): void {
+  coreui_pfiles_atomic($pdo, static function () use ($pdo, $uid, $project, $branchId, $fence): void {
+    coreui_pvcs_fence_lock($pdo, $uid, $fence);
     $vcs = coreui_pvcs_lock($pdo, $project['id']);
     $target = coreui_pvcs_branch($pdo, $project['id'], $branchId);
     if ((int)$vcs['active_branch_id'] === $branchId) return;
     coreui_pvcs_park($pdo, $uid, $project['id'], coreui_pvcs_branch($pdo, $project['id'], (int)$vcs['active_branch_id']));
     coreui_pvcs_apply($pdo, $uid, $project['id'], coreui_pvcs_branch_files($pdo, $target), 'branch');
     coreui_pvcs_activate($pdo, $project['id'], $target);
+    coreui_pvcs_fence_commit($pdo, $fence, (string)$project['id'], 'switch', (int)$target['id']);
   });
   return coreui_pvcs_state($pdo, $uid, $projectId);
 }
@@ -819,7 +842,8 @@ function coreui_pvcs_merge_preview(PDO $pdo, int $uid, string $projectId, int $f
  * otherwise) and message. Unsaved changes are saved first; the merge is a new version with the
  * other working state's newest version as its second parent. The other working state stays.
  */
-function coreui_pvcs_merge(PDO $pdo, int $uid, string $projectId, int $fromId, array $opts = [], string $author = 'person'): array {
+function coreui_pvcs_merge(PDO $pdo, int $uid, string $projectId, int $fromId, array $opts = [], string $author = 'person',
+    ?array $fence = null): array {
   coreui_pvcs_init($pdo, $uid, $projectId);
   $project = coreui_pfiles_require($pdo, $uid, $projectId);
   if (!coreui_pvcs_merge_ready($pdo)) throw new RuntimeException('project_merge_migration_required');
@@ -827,7 +851,9 @@ function coreui_pvcs_merge(PDO $pdo, int $uid, string $projectId, int $fromId, a
   $message = trim((string)($opts['message'] ?? '')) !== '' ? coreui_pvcs_message($opts['message']) : null;
   $resolutions = $opts['resolutions'] ?? [];
   if (!is_array($resolutions)) throw new InvalidArgumentException('invalid_resolution');
-  $id = coreui_pfiles_atomic($pdo, static function () use ($pdo, $uid, $project, $fromId, $opts, $author, $message, $resolutions): int {
+  $id = coreui_pfiles_atomic($pdo, static function () use ($pdo, $uid, $project, $fromId, $opts, $author, $message, $resolutions,
+      $fence): int {
+    coreui_pvcs_fence_lock($pdo, $uid, $fence);
     $vcs = coreui_pvcs_lock($pdo, $project['id']);
     $plan = coreui_pvcs_merge_plan($pdo, $uid, $project['id'], (int)$vcs['active_branch_id'], $fromId);
     if ((array_key_exists('ours_tree', $opts) && (string)$opts['ours_tree'] !== $plan['ours_tree'])
@@ -891,8 +917,10 @@ function coreui_pvcs_merge(PDO $pdo, int $uid, string $projectId, int $fromId, a
       throw new RuntimeException('storage_full');
     }
     coreui_pvcs_apply($pdo, $uid, $project['id'], $final, 'merge');
-    return coreui_pvcs_add_commit($pdo, $uid, $project['id'], $branch, $final,
+    $id = coreui_pvcs_add_commit($pdo, $uid, $project['id'], $branch, $final,
       $message ?? coreui_pvcs_merge_message((string)$plan['from']['name']), $author, (int)$plan['theirs_head']);
+    coreui_pvcs_fence_commit($pdo, $fence, (string)$project['id'], 'merge', (int)$branch['id'], $id);
+    return $id;
   });
   return ['commit'=>coreui_pvcs_commit_public(coreui_pvcs_commit_row($pdo, $project['id'], $id)),
     'state'=>coreui_pvcs_state($pdo, $uid, $projectId)];
