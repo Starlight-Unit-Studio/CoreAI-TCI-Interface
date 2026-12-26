@@ -327,13 +327,15 @@ def verify_ci(root: Path) -> list[str]:
     if not re.search(r"(?m)^\s+COREUI_SELFTEST_DB_NAME=coreai_crash_ci_selftest COREUI_SELFTEST_DB_USER=\S+ "
                      r"COREUI_SELFTEST_DB_PASS=\S+ php scripts/website-acceptance-selftest\.php \| tee website\.out\s*$", job) \
             or not re.search(r"(?m)^\s+grep -q 'lost worker during the sandbox check \(settled from the run record, resumed without "
-                             r"running it again\) OK \(MariaDB \.\*, isolated database\)\$' website\.out\s*$", job) \
+                             r"running it again\); lost worker during a development server start \(settled from the process record, "
+                             r"checked without a second start\) OK \(MariaDB \.\*, isolated database\)\$' website\.out\s*$", job) \
             or not re.search(r"(?m)^\s+set -euo pipefail\n\s+COREUI_SELFTEST_DB_NAME=coreai_crash_ci_selftest \S+ \S+ "
                              r"php scripts/website-acceptance-selftest\.php", job):
         failures.append("CI: the website acceptance does not run with the sandbox worker against the job's real MariaDB")
     lint = re.search(r"(?ms)^      - name: PHP syntax of plan build and workflow regression contracts\n(.*?)(?=^      - )", ci)
     for file in ("api/console_task_journal.php", "api/project_runs_store.php", "api/project_file_tools.php",
-                 "scripts/task-journal-crash-selftest.php", "scripts/website-acceptance-selftest.php"):
+                 "scripts/task-journal-crash-selftest.php", "scripts/website-acceptance-selftest.php",
+                 "api/project_procs_store.php"):
         if not lint or not re.search(r"(?<![\w/.-])" + re.escape(file) + r"(?![\w/.-])", lint.group(1)):
             failures.append(f"CI: PHP syntax step does not check {file}")
     failures.extend(verify_ci_mariadb(root, job))

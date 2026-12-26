@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.32: the MCP search of Deep Research takes the read-only tools of free public servers (a reading word as one part of the name, no writing word), calls a tool only as its server lists and marks it, fills its required query fields and reads its results as JSON or plain Title/URL text.
+# CoreAI: TCI Interface 0.9.33: a server start, a program start, process input and a stop that a lost worker left open are settled from the process's own record (never started, sent or stopped twice), and an unfinished read no longer blocks the resume of a website task.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
