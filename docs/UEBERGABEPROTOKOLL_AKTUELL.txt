@@ -1,3 +1,35 @@
+COREAI: TCI INTERFACE // PYTHON STEPS SURVIVE A LOST WORKER // 26.12.2026
+Source version: 0.9.36; base main 0.9.35 / PR #510. The operator asked to continue with the next stage of #374: making the Python step crash-proof.
+
+What was wrong before (read in the code):
+- api/console_task_journal.php coreui_task_journal_claim inserted python with proof_kind NULL. coreui_task_journal_reconcile_store skipped such a claim, so it stayed 'claimed' after a lost worker, coreui_task_journal_resume_check refused the resume and the turn ended as broken off, although stu_ember_py_jobs knew whether the job was queued, running or finished.
+- api/chat.php ember_py_run queued the job without any tie to the claim. A job queued by a request that was gone still ran later (the Python worker takes every queued job), and a dead worker's late tool call could still queue a job after the run was settled.
+
+What changed:
+- api/console_task_journal.php: COREUI_TASK_JOURNAL_PY_TOOL and COREUI_TASK_JOURNAL_PY_SETTLE_SECONDS (300); the claim's kind py_fence; COREUI_TASK_PY_FENCE for the exact claimed step, unset by finish; coreui_task_journal_py_fence, _py_lock, _py_commit (the job's id; never its code or output), _py_marker, _py_outcome and _py_output; reconcile_store settles py_fence/py_commit from the job's record (not run without a marker, a queued job withdrawn as worker_lost and not run, a running job kept open until its result or ended as worker_lost 300 seconds after it was queued, a finished job confirmed with exit code 0 or failed, a missing record uncertain, an invalid marker refused); resume_context names them in German, with the end of a confirmed job's output read at the resume.
+- api/console_artifact_store.php: coreui_console_py_enqueue queues a console job in its own transaction (or a savepoint inside the caller's): lock first, turn check, insert, marker.
+- api/chat.php: ember_py_run takes the fence and queues console jobs through coreui_console_py_enqueue; the python tool passes the fence of the claimed step.
+- scripts/task-journal-crash-selftest.php (worker hangs py_open, py_done and py_hold; cases 38 to 43 and a wiring check), scripts/plan-step-journal-selftest.php (wiring check).
+- scripts/preflight.sh and scripts/preflight-native.sh: comment and result lines name the Python job; scripts/preflight-sync-selftest.py: new contract tokens.
+- README.md (lost workers and the preflight crash test, current state), docs/architecture/AGENT_TASK_CONTROL.md (new section "Python steps (0.9.36)", remaining scope).
+- Version 0.9.36 in VERSION, the HTML pages, js/console-gate.js, scripts/branding-license-selftest.py, README.md and line 2 of both preflights; cache-bust run.
+
+Tests (run here):
+- php -l on the 5 changed PHP files and on the CI syntax list; bash -n on both preflights; py_compile on the sync gate; workflow YAML parsed.
+- Against MariaDB 10.11.14 in throwaway databases: scripts/task-journal-crash-selftest.php (all cases, about 12 seconds), scripts/website-acceptance-selftest.php with the sandbox worker (all six scenarios, unchanged), the database parts of run-state-history and async-continuation, and scripts/task-jobs-mariadb-selftest.py.
+- Offline: artifact-lifecycle, task-jobs, async-continuation, task-journal, plan-step-journal, stabilize-loop-journal, agent-loop, native-tools, local-file-tool, web-search-fallback, task-journal-crash and website-acceptance (wiring).
+- Mutations: 32 deliberate faults in the server code, all caught by the crash test or the wiring checks (among them a Python claim without its fence or kind, the tool or ember_py_run dropping the fence, a fence for another input or account, a finished step keeping its fence, a lock that takes any claim, does not refuse or works outside a transaction, the queue without the lock, letting another account in, writing no marker or writing it outside its transaction, no transaction of its own, a marker with any job id, the settlement or its probe skipping Python claims, a queued job not withdrawn, a running job ended at once, never ended or settled while it runs, a failed job counted as done, a missing record settled as failed, another account's job read, an invalid marker settled, and the resume missing its lines, showing a failed job's output or keeping brackets). Three were missed or skipped first: one fault's pattern was not unique and was made so, and a job of another account and the output of an unfinished job had no case; direct cases were added, then all were caught.
+- Passed gates: sync gate (plain and --ci), terminal-language, tci-language, terran-terminology, version-merge-check, branding-license, mara-handbook, api-allowlist, cache-bust --verify, preflight-package, vision-management-removal, preflight-summary and preflight-update-guard.
+- Full local suite: 322 of 330 self-tests passed; the 8 others need services this container does not have (browser, image service, content origin identity and signing, the Python worker database and the voice services), as before this change.
+
+Known limits:
+- The image step and the browser and research hand-off are still claimed without a fence of their own.
+- The acceptance test runs with a stand-in Core and with STU_EMBER_ENV_ENABLED switched off; the crash test stands in for the Python worker with its own statements; MariaDB 11.4 and 11.8 run in CI only.
+
+Open in #374: the lasting work environment in the acceptance and the remaining unfenced tools.
+
+Next steps for the operator: after the merge, update the server and run both preflights. The result line "Task journal crash test" names the Python job and the Python settlement. In a project task whose worker was lost during a Python calculation, reopening the chat then continues the task instead of ending it as broken off: a calculation that had not started is withdrawn and offered again as a new step, a finished one is kept with its result and not run a second time, and one that is still running is waited for (at most about five minutes after it was queued).
+
 COREAI: TCI INTERFACE // TASK GOALS AND OUTSIDE READS SURVIVE A LOST WORKER // 26.12.2026
 Source version: 0.9.35; base main 0.9.34 / PR #509. The operator asked to continue with the next stage of #374: making the task goals and the reads outside the project crash-proof.
 

@@ -31,6 +31,8 @@ require_once $root . '/api/console_agent_runs.php';
 require_once $root . '/api/project_file_tools.php';
 // 0.9.28: the real plan store, for the workers that die inside a plan step.
 require_once $root . '/api/console_plan_store.php';
+// 0.9.36: the real job queue, for the workers that die inside a Python step.
+require_once $root . '/api/console_artifact_store.php';
 
 function crash_pdo(string $dsn, string $user, string $pass): PDO {
   // The options of stu_pdo() (api/db.php), so the test speaks to MariaDB like CoreAI does.
@@ -247,6 +249,25 @@ if (($argv[1] ?? '') === '--crash-worker') {
       }
       if ($last && in_array($hang, ['goals_open', 'goals_done'], true)) break; // dies before the step's receipt
     }
+    if (!empty($step['py'])) {
+      // 0.9.36: the real job queue (api/console_artifact_store.php) queues the step's Python job under the claim's fence, in
+      // its own transaction (a savepoint of the worker's open transaction for py_open and py_hold). The test is the
+      // Python worker: it takes and finishes the job itself.
+      if ($last && in_array($hang, ['py_open', 'py_hold'], true)) $pdo->beginTransaction(); // the job is not committed
+      coreui_console_py_enqueue($pdo, (string)$step['input'], $uid, $session, (int)$spec['turn'], 0,
+        coreui_task_journal_py_fence($uid, $session, $tool));
+      if ($last && $hang === 'py_hold') {
+        echo "READY {$connection}\n";
+        fflush(STDOUT);
+        if (trim((string)fgets(STDIN)) !== 'COMMIT') exit(3);
+        $pdo->commit();
+        echo "COMMITTED\n";
+        fflush(STDOUT);
+        fgets(STDIN);
+        exit(4);
+      }
+      if ($last && in_array($hang, ['py_open', 'py_done'], true)) break; // dies before the step's receipt
+    }
     if (!empty($step['proc'])) {
       // 0.9.33: the real process tool (api/project_file_tools.php) starts its process under the claim; the worker dies
       // while it waits for the sandbox to take the process (its first wait), before the step's receipt.
@@ -369,10 +390,10 @@ crash_test(str_contains($journalSource, "const COREUI_TASK_JOURNAL_STORE_TOOLS =
   && str_contains($journalSource, "\"SELECT j.run_id,j.user_id,j.session_id,?,?,?,'claimed',? \"")
   && str_contains($journalSource, "\$claimKind=\$fenced ? 'store_fence' : (\$planFenced ? 'plan_fence' : (\$runFenced ? 'run_fence'\n"
     . "    : (\$procFenced ? 'proc_fence' : (\$vcsFenced ? 'vcs_fence' : (\$goalsFenced ? 'goals_fence'\n"
-    . "    : (\$readClaim ? 'read_claim' : null))))));")
+    . "    : (\$pyFenced ? 'py_fence' : (\$readClaim ? 'read_claim' : null)))))));")
   && str_contains($journalSource, '$insert->execute([$step,$tool[\'tool\'],$hash,$claimKind,$run,$uid,$session]);'),
   'a file step is claimed as fenced (0.9.28: a plan step too; 0.9.30: a sandbox command too; 0.9.33: a process step '
-  . 'too, and a reading step is marked; 0.9.34: a version step too; 0.9.35: the goals step too)');
+  . 'too, and a reading step is marked; 0.9.34: a version step too; 0.9.35: the goals step too; 0.9.36: a Python step too)');
 // 0.9.33: the process store starts, sends and stops under the claim of exactly that step.
 $procs = $read('api/project_procs_store.php');
 crash_test(str_contains($journalSource, "const COREUI_TASK_JOURNAL_PROC_TOOLS = ['pproc_start','pserver_start','pproc_input','pproc_stop'];")
@@ -421,6 +442,18 @@ crash_test(str_contains($journalSource, "const COREUI_TASK_JOURNAL_GOALS_TOOL = 
   && str_contains($chat, "\$fence = function_exists('coreui_task_journal_goals_fence') ? coreui_task_journal_goals_fence(\$uid,\$sessionId,\$tool) : null;\n"
     . "      \$manifest = coreui_task_goals_save(\$pdo,\$uid,\$sessionId,\$run,\$input,\$allowed,\$fence);"),
   'the goals tool saves the task\'s goals under the claim of its own step, locked first and recorded in one transaction');
+// 0.9.36: the job queue locks the python claim first in its own transaction and records the job there.
+$artifacts = $read('api/console_artifact_store.php');
+crash_test(str_contains($journalSource, "const COREUI_TASK_JOURNAL_PY_TOOL = 'python';")
+  && str_contains($journalSource, "AND step_no=? AND tool_name=? AND input_sha256=? AND state='claimed' AND proof_kind='py_fence' FOR UPDATE\");")
+  && str_contains($artifacts, "      coreui_task_journal_py_lock(\$pdo, \$fence);\n    }\n"
+    . "    coreui_console_artifact_require_turn(\$pdo, \$uid, \$sessionId, \$triggerId, \$triggerRevision, true);")
+  && str_contains($artifacts, "    if (\$fence !== null) coreui_task_journal_py_commit(\$pdo, \$fence, \$jobId);\n"
+    . "    if (\$outer) \$pdo->exec('RELEASE SAVEPOINT coreui_py_enqueue');")
+  && str_contains($chat, "\$jobId = coreui_console_py_enqueue(\$pdo, \$code, (int)\$uid, (string)\$sessionId, \$triggerId, \$triggerRevision, \$fence);")
+  && str_contains($chat, "    \$fence = function_exists('coreui_task_journal_py_fence') ? coreui_task_journal_py_fence(\$uid, \$sessionId, \$tool) : null;\n"
+    . "    return ember_py_result_block(\$code, ember_py_run(\$pdo, \$code, \$channel, \$uid, \$sessionId, \$triggerId, \$triggerRevision, \$fence));"),
+  'the python tool queues its job under the claim of its own step, locked first and recorded in one transaction');
 $lock = strpos($store, 'if ($fence !== null) coreui_task_journal_store_lock($pdo, $fence);');
 $row = strpos($store, '$row = coreui_pfiles_row($pdo, $uid, $project[\'id\'], $path, true);', (int)$lock);
 $unchanged = strpos($store, 'if ($fence !== null) coreui_task_journal_store_commit($pdo, $fence, $row, false);');
@@ -2241,10 +2274,254 @@ $lockFree = static function (array $contexts) use ($pdo, $modelLock, $ticketOf):
   }
 }
 
+// --- 0.9.36: the Python step ----------------------------------------------------------------------------------
+{
+  $calc = ['tool' => 'python', 'input' => 'print(6 * 7)'];
+  $pyStep = static fn(int $n): array => $calc + ['n' => $n, 'py' => true, 'state' => 'success', 'result' => '42'];
+  $pyFence = static fn(array $ctx, int $step): array => ['uid' => $ctx['uid'], 'session' => $ctx['session'], 'run' => $ctx['run'],
+    'step' => $step, 'sha256' => coreui_task_journal_tool_sha($calc)];
+  $jobs = static function (array $ctx) use ($pdo): array {
+    $q = $pdo->prepare('SELECT id, status, error, exit_code, stdout FROM stu_ember_py_jobs WHERE session_id=? ORDER BY id');
+    $q->execute([$ctx['session']]);
+    return $q->fetchAll();
+  };
+  $queue = static function (array $ctx, ?array $fence) use ($pdo, $calc): string {
+    try {
+      return 'job ' . coreui_console_py_enqueue($pdo, $calc['input'], $ctx['uid'], $ctx['session'], $ctx['turn'], 0, $fence);
+    } catch (Throwable $e) {
+      return $e->getMessage();
+    }
+  };
+  // The Python worker's own statements (tools/ember_py_worker.py claim_next_job and finish_job).
+  $take = static function (int $job) use ($pdo): int {
+    $q = $pdo->prepare("UPDATE stu_ember_py_jobs SET status='running', started_at=NOW(), worker_pid=4242 WHERE id=? AND status='queued'");
+    $q->execute([$job]);
+    return $q->rowCount();
+  };
+  $done = static function (int $job, int $exit, string $stdout) use ($pdo): int {
+    $q = $pdo->prepare("UPDATE stu_ember_py_jobs SET status='done', stdout=?, stderr='', exit_code=?, duration_ms=5, error=NULL, "
+      . "finished_at=NOW() WHERE id=? AND status='running' AND worker_pid=4242");
+    $q->execute([$stdout, $exit, $job]);
+    return $q->rowCount();
+  };
+  $locks = static function (array $fence) use ($pdo): array {
+    $pdo->beginTransaction();
+    try {
+      coreui_task_journal_py_lock($pdo, $fence);
+      $inside = 'locked';
+    } catch (RuntimeException $e) {
+      $inside = $e->getMessage();
+    } finally {
+      $pdo->rollBack();
+    }
+    try {
+      coreui_task_journal_py_lock($pdo, $fence);
+      $outside = 'locked';
+    } catch (RuntimeException $e) {
+      $outside = $e->getMessage();
+    }
+    return [$inside, $outside];
+  };
+
+  // 38. The worker dies inside the job queue's transaction: MariaDB rolls the job back with its marker, the step is
+  //     settled as not run, and the dead claim can never queue a job later.
+  $p1 = $withPage();
+  $w = $spawn($p1, ['steps' => [$pyStep(2)], 'hang' => 'py_open', 'turn' => $p1['turn']]);
+  $kill($w, $ready($w));
+  crash_test(($actions($p1)[2]['state'] ?? '') === 'claimed' && $kindOf($p1, 2) === 'py_fence'
+    && ($actions($p1)[2]['proof_json'] ?? null) === null && $jobs($p1) === [],
+    'crash inside the job queue: the python step open, no job and no marker');
+  crash_test($locks($pyFence($p1, 2)) === ['locked', 'task_step_closed'],
+    'the lock takes an open python claim inside a transaction, and never outside one');
+  crash_test($journal($p1, 'reconcile_store') === $zero && ($actions($p1)[2]['state'] ?? '') === 'claimed',
+    'a python step of a live run stays open');
+  $lost($p1);
+  crash_test($journal($p1, 'reconcile_store') === ['verified' => 0, 'not_saved' => 1, 'drafts' => 0, 'failed' => 0]
+    && ($actions($p1)[2]['state'] ?? '') === 'error' && $kindOf($p1, 2) === 'tool'
+    && ($proofOf($p1, 2)['reconciled'] ?? '') === 'py_not_started' && ($proofOf($p1, 2)['verified'] ?? null) === false,
+    'the lost worker\'s python step is settled as not run: ' . json_encode($actions($p1)[2] ?? null));
+  crash_test(($journal($p1, 'resume_check')['safe'] ?? false) === true
+    && str_contains($journal($p1, 'resume_context'), 'Schritt 2: python nicht gelaufen (Abbruch vor dem Start der Rechnung; '
+      . 'bei Bedarf als neuen Schritt ausfuehren)'),
+    'the run resumes from step 1, and the resumed Core learns the calculation never ran');
+  crash_test($queue($p1, $pyFence($p1, 2)) === 'task_step_closed' && $jobs($p1) === []
+    && $locks($pyFence($p1, 2)) === ['task_step_closed', 'task_step_closed'],
+    'the dead worker\'s claim queues no job after the settlement');
+  crash_test(($journal($p1, 'resume_claim')['ok'] ?? false) === true && ($journal($p1, 'claim', [3, $calc])['status'] ?? '') === 'claimed'
+    && str_starts_with($queue($p1, coreui_task_journal_py_fence($p1['uid'], $p1['session'], $calc)), 'job ')
+    && $kindOf($p1, 3) === 'py_commit' && count($jobs($p1)) === 1
+    && $journal($p1, 'finish', [3, $calc, 'success', '42']) === true
+    && coreui_task_journal_py_fence($p1['uid'], $p1['session'], $calc) === null,
+    'the resumed worker runs the calculation as a new step, and its receipt closes the claim');
+
+  // 39. The worker dies right after the job was queued, before the Python worker took it: the job is withdrawn, so it
+  //     never runs for a request that is gone, and the step is settled as not run.
+  $p2 = $withPage();
+  $w = $spawn($p2, ['steps' => [$pyStep(2)], 'hang' => 'py_done', 'turn' => $p2['turn']]);
+  $kill($w, $ready($w));
+  $job = (int)($jobs($p2)[0]['id'] ?? 0);
+  crash_test($job > 0 && ($jobs($p2)[0]['status'] ?? '') === 'queued' && $kindOf($p2, 2) === 'py_commit'
+    && coreui_task_journal_py_marker($actions($p2)[2]['proof_json'] ?? null) === ['job_id' => $job],
+    'crash after the queue: the job queue recorded the job on the claim in its own transaction');
+  crash_test(!str_contains((string)($actions($p2)[2]['proof_json'] ?? ''), 'print'), 'the marker names the job, never its code');
+  crash_test($queue($p2, $pyFence($p2, 2)) === 'task_step_closed' && count($jobs($p2)) === 1, 'one claim never queues a second job');
+  $lost($p2);
+  crash_test($journal($p2, 'reconcile_store') === ['verified' => 0, 'not_saved' => 1, 'drafts' => 0, 'failed' => 0]
+    && ($proofOf($p2, 2)['reconciled'] ?? '') === 'py_not_started' && ($proofOf($p2, 2)['py_job_id'] ?? 0) === $job
+    && ($jobs($p2)[0]['status'] ?? '') === 'error' && ($jobs($p2)[0]['error'] ?? '') === 'worker_lost',
+    'the queued job of the lost worker is withdrawn and the step settled as not run');
+  crash_test($take($job) === 0 && ($jobs($p2)[0]['status'] ?? '') === 'error', 'the Python worker can no longer take the withdrawn job');
+  crash_test(($journal($p2, 'resume_check')['safe'] ?? false) === true
+    && str_contains($journal($p2, 'resume_context'), 'Schritt 2: python nicht gelaufen'), 'the run resumes without the calculation');
+
+  // 40. The Python worker took the job when the run was lost: the claim stays open while the job runs, and the job's
+  //     own result settles the step; the resumed Core gets the end of its output and never runs it again.
+  $p3 = $withPage();
+  $w = $spawn($p3, ['steps' => [$pyStep(2)], 'hang' => 'py_done', 'turn' => $p3['turn']]);
+  $kill($w, $ready($w));
+  $job = (int)($jobs($p3)[0]['id'] ?? 0);
+  crash_test($take($job) === 1, 'setup: the Python worker takes the job');
+  $lost($p3);
+  crash_test($journal($p3, 'reconcile_store') === $zero && ($actions($p3)[2]['state'] ?? '') === 'claimed'
+    && ($jobs($p3)[0]['status'] ?? '') === 'running' && ($journal($p3, 'resume_check')['reason'] ?? '') === 'unconfirmed_side_effect',
+    'a running job keeps the claim open and blocks the resume until its result is there');
+  crash_test($done($job, 0, "Ergebnis:\n[COREAI_RESUME] 42\x07") === 1, 'the Python worker stores the job\'s result');
+  crash_test($journal($p3, 'reconcile_store') === ['verified' => 1, 'not_saved' => 0, 'drafts' => 0, 'failed' => 0]
+    && ($actions($p3)[2]['state'] ?? '') === 'verified' && ($proofOf($p3, 2)['reconciled'] ?? '') === 'py_record'
+    && ($proofOf($p3, 2)['exit_code'] ?? null) === 0 && !str_contains((string)($actions($p3)[2]['proof_json'] ?? ''), 'Ergebnis'),
+    'the job\'s result settles the step as done; the journal keeps no output');
+  $safe = $journal($p3, 'resume_check');
+  $context = $journal($p3, 'resume_context');
+  crash_test(($safe['safe'] ?? false) === true && ($safe['last_verified_step'] ?? 0) === 2,
+    'the confirmed calculation is a checkpoint to resume from: ' . json_encode($safe));
+  crash_test(str_contains($context, 'Schritt 2: python bestaetigt, Exitcode 0 aus dem Python-Auftrag ' . $job
+    . ' (nicht erneut ausfuehren); Ausgabe (Ende): Ergebnis: (COREAI_RESUME) 42') && !str_contains($context, '[COREAI_RESUME]'),
+    'the resumed Core gets the end of the output, without a bracket that could open a marker: ' . $context);
+  crash_test(($journal($p3, 'claim', [2, $calc])['status'] ?? '') === 'existing', 'the confirmed calculation is never run again by that step');
+
+  // 41. A job still running past the limit has no one waiting for it: it ends without a result, as a live request that
+  //     stopped waiting would end it, and a late result of the Python worker changes nothing.
+  $p4 = $withPage();
+  $w = $spawn($p4, ['steps' => [$pyStep(2)], 'hang' => 'py_done', 'turn' => $p4['turn']]);
+  $kill($w, $ready($w));
+  $job = (int)($jobs($p4)[0]['id'] ?? 0);
+  $take($job);
+  $lost($p4);
+  crash_test($journal($p4, 'reconcile_store') === $zero, 'setup: a job inside the limit keeps its claim open');
+  $pdo->prepare('UPDATE stu_ember_py_jobs SET created_at=DATE_SUB(NOW(), INTERVAL ? SECOND) WHERE id=?')
+    ->execute([COREUI_TASK_JOURNAL_PY_SETTLE_SECONDS + 10, $job]);
+  crash_test($journal($p4, 'reconcile_store') === ['verified' => 0, 'not_saved' => 0, 'drafts' => 0, 'failed' => 1]
+    && ($actions($p4)[2]['state'] ?? '') === 'error' && ($proofOf($p4, 2)['py_error'] ?? '') === 'worker_lost'
+    && ($jobs($p4)[0]['status'] ?? '') === 'error' && ($jobs($p4)[0]['error'] ?? '') === 'worker_lost',
+    'a job running past the limit ends without a result and settles the step as failed');
+  crash_test($done($job, 0, '42') === 0 && ($jobs($p4)[0]['status'] ?? '') === 'error', 'a late result of the Python worker changes nothing');
+  $pdo->prepare("UPDATE stu_ember_py_jobs SET stdout='spaete Ausgabe' WHERE id=?")->execute([$job]);
+  crash_test(coreui_task_journal_py_output($pdo, $p4['uid'], $p4['session'], $job) === ''
+    && coreui_task_journal_py_output($pdo, $p3['uid'], $p3['session'], (int)($jobs($p3)[0]['id'] ?? 0)) !== ''
+    && coreui_task_journal_py_output($pdo, $p4['uid'], $p4['session'], (int)($jobs($p3)[0]['id'] ?? 0)) === '',
+    'only a finished job of this account and chat gives its output');
+  crash_test(($journal($p4, 'resume_check')['safe'] ?? false) === true
+    && str_contains($journal($p4, 'resume_context'), 'Schritt 2: python ohne Ergebnis beendet (Python-Auftrag ' . $job
+      . ' ohne Antwort im Zeitlimit, ob die Rechnung teilweise lief, ist unbekannt; bei Bedarf als neuen Schritt ausfuehren)'),
+    'the run resumes, and the resumed Core learns the calculation ended without a result');
+
+  // 42. A failed job is settled as failed from its record; a job whose record is gone and a marker that is not valid
+  //     settle nothing and block the resume.
+  $p5 = $withPage();
+  $w = $spawn($p5, ['steps' => [$pyStep(2)], 'hang' => 'py_done', 'turn' => $p5['turn']]);
+  $kill($w, $ready($w));
+  $job = (int)($jobs($p5)[0]['id'] ?? 0);
+  $take($job);
+  $done($job, 1, 'Traceback');
+  $lost($p5);
+  crash_test($journal($p5, 'reconcile_store') === ['verified' => 0, 'not_saved' => 0, 'drafts' => 0, 'failed' => 1]
+    && ($actions($p5)[2]['state'] ?? '') === 'error' && ($proofOf($p5, 2)['exit_code'] ?? null) === 1
+    && str_contains($journal($p5, 'resume_context'), 'Schritt 2: python fehlgeschlagen (Python-Auftrag ' . $job
+      . ', Exitcode 1; Ergebnis aus dem Python-Auftrag; nach einer Korrektur als neuen Schritt ausfuehren)')
+    && !str_contains($journal($p5, 'resume_context'), 'Traceback'),
+    'a failed job settles the step as failed, without its output');
+  $p6 = $withPage();
+  $w = $spawn($p6, ['steps' => [$pyStep(2)], 'hang' => 'py_done', 'turn' => $p6['turn']]);
+  $kill($w, $ready($w));
+  $pdo->prepare('DELETE FROM stu_ember_py_jobs WHERE session_id=?')->execute([$p6['session']]);
+  $lost($p6);
+  crash_test($journal($p6, 'reconcile_store') === ['verified' => 0, 'not_saved' => 0, 'drafts' => 0, 'failed' => 1]
+    && ($actions($p6)[2]['state'] ?? '') === 'uncertain' && ($proofOf($p6, 2)['reconciled'] ?? '') === 'py_record_missing'
+    && ($journal($p6, 'resume_check')['reason'] ?? '') === 'unconfirmed_side_effect',
+    'a job whose record is gone has an unknown outcome and blocks the resume');
+  $p7 = $withPage();
+  $journal($p7, 'claim', [2, $calc]);
+  $pdo->prepare("UPDATE stu_console_task_actions SET proof_kind='py_commit', proof_json=? WHERE run_id=? AND step_no=2")
+    ->execute([json_encode(['python' => ['job_id' => 0]]), $p7['run']]);
+  $lost($p7);
+  crash_test($journal($p7, 'reconcile_store') === null && ($actions($p7)[2]['state'] ?? '') === 'claimed'
+    && ($journal($p7, 'resume_check')['reason'] ?? '') === 'unconfirmed_side_effect',
+    'a marker that is not valid settles nothing and blocks the resume');
+
+  // 43. The fence only for exactly the claimed python step of that account; a job queued without a fence leaves the
+  //     claim untouched; a job still in flight while the lost run is settled is waited for, then withdrawn.
+  $p8 = $withPage();
+  $journal($p8, 'claim', [2, $calc]);
+  $other = ['tool' => 'python', 'input' => 'print(7 * 7)'];
+  crash_test($kindOf($p8, 2) === 'py_fence' && is_array(coreui_task_journal_py_fence($p8['uid'], $p8['session'], $calc))
+    && coreui_task_journal_py_fence($p8['uid'], $p8['session'], $other) === null
+    && coreui_task_journal_py_fence($p8['uid'] + 1, $p8['session'], $calc) === null
+    && coreui_task_journal_py_fence($p8['uid'], $p8['session'], $image) === null,
+    'only exactly the claimed python step gets the fence');
+  $p9 = $withPage();
+  crash_test($queue($p9, $pyFence($p8, 2)) === 'task_step_closed' && $jobs($p9) === [] && $jobs($p8) === []
+    && $kindOf($p8, 2) === 'py_fence' && ($actions($p8)[2]['proof_json'] ?? null) === null,
+    'another account\'s job is refused under the open claim and leaves it open');
+  crash_test(str_starts_with($queue($p8, null), 'job ') && $kindOf($p8, 2) === 'py_fence' && count($jobs($p8)) === 1,
+    'a job queued without a fence leaves the claim untouched');
+  // A marker naming another account's job neither reads nor withdraws it: for this account it has no record. Both
+  // the account's own job in another chat and a row of another account under this chat (never made by the queue).
+  $p11 = $withPage();
+  $journal($p11, 'claim', [2, $calc]);
+  $pdo->prepare("INSERT INTO stu_ember_py_jobs (status,code,channel,trigger_user_id,recipient_uid,session_id,trigger_message_id,trigger_revision) "
+    . "VALUES ('queued','print(1)','console',?,?,?,?,0)")->execute([$p8['uid'], $p8['uid'], $p11['session'], $p11['turn']]);
+  $foreign = (int)$pdo->lastInsertId();
+  foreach ([(int)($jobs($p8)[0]['id'] ?? 0), $foreign] as $named) {
+    $pdo->prepare("UPDATE stu_console_task_actions SET state='claimed', proof_kind='py_commit', proof_json=? WHERE run_id=? AND step_no=2")
+      ->execute([json_encode(['python' => ['job_id' => $named]]), $p11['run']]);
+    if ($named !== $foreign) $lost($p11);
+    $q = $pdo->prepare('SELECT status FROM stu_ember_py_jobs WHERE id=?');
+    $q->execute([$named]);
+    crash_test($journal($p11, 'reconcile_store') === ['verified' => 0, 'not_saved' => 0, 'drafts' => 0, 'failed' => 1]
+      && ($actions($p11)[2]['state'] ?? '') === 'uncertain' && $q->fetchColumn() === 'queued',
+      'a marker naming another account\'s job leaves that job alone and blocks the resume');
+  }
+  $p10 = $withPage();
+  $w = $spawn($p10, ['steps' => [$pyStep(2)], 'hang' => 'py_hold', 'turn' => $p10['turn']]);
+  $connection = $ready($w);
+  $lost($p10);
+  $r = $spawn($p10, ['mode' => 'reconcile']);
+  $settler = $ready($r);
+  fwrite($workers[$r]['pipes'][0], "GO\n");
+  fflush($workers[$r]['pipes'][0]);
+  $waiting = $pdo->prepare("SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE ID=? AND COMMAND IN ('Query','Execute') "
+    . "AND INFO LIKE '%stu_console_task_actions%' AND INFO LIKE '%FOR UPDATE%' AND TIME_MS>=1000");
+  $deadline = microtime(true) + 20;
+  do {
+    $waiting->execute([$settler]);
+    $blocked = (int)$waiting->fetchColumn() === 1;
+    if (!$blocked) usleep(100000);
+  } while (!$blocked && microtime(true) < $deadline);
+  crash_test($blocked && proc_get_status($workers[$r]['proc'])['running'] && $workers[$r]['out'] === '',
+    'the settlement waits for the job in flight');
+  fwrite($workers[$w]['pipes'][0], "COMMIT\n");
+  fflush($workers[$w]['pipes'][0]);
+  crash_test($line($w) === 'COMMITTED', 'the slow worker commits its job');
+  crash_test(json_decode($line($r), true) === ['verified' => 0, 'not_saved' => 1, 'drafts' => 0, 'failed' => 0]
+    && ($proofOf($p10, 2)['reconciled'] ?? '') === 'py_not_started' && ($jobs($p10)[0]['error'] ?? '') === 'worker_lost',
+    'the settlement then withdraws the committed job before it runs');
+  $kill($w, $connection);
+}
+
 echo "CoreAI task journal crash: worker killed during a tool, inside the checkpoint, between steps, inside and after a "
   . "project file write, inside and after a plan version, during a project build, inside and after the answer save and "
-  . "during its Core call, during a sandbox command, during a server start and inside and after a version step and the task's "
-  . "goals; reaper, store, plan, command, process, version, goals and read settlement, answer receipt settlement, "
+  . "during its Core call, during a sandbox command, during a server start and inside and after a version step, the task's "
+  . "goals and a Python job; reaper, store, plan, command, process, version, goals, Python and read settlement, answer receipt settlement, "
   . "model queue settlement, resume, "
   . "racing reconnects, one-use checkpoint, cancel and finish rule OK "
   . "(MariaDB {$version}, isolated database)\n";
