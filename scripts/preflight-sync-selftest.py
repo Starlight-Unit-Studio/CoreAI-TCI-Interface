@@ -327,13 +327,15 @@ def verify_ci(root: Path) -> list[str]:
     if not re.search(r"(?m)^\s+COREUI_SELFTEST_DB_NAME=coreai_crash_ci_selftest COREUI_SELFTEST_DB_USER=\S+ "
                      r"COREUI_SELFTEST_DB_PASS=\S+ php scripts/website-acceptance-selftest\.php \| tee website\.out\s*$", job) \
             or not re.search(r"(?m)^\s+grep -q 'lost worker during the sandbox check \(settled from the run record, resumed without "
-                             r"running it again\) OK \(MariaDB \.\*, isolated database\)\$' website\.out\s*$", job) \
+                             r"running it again\); lost worker during a development server start \(settled from the process record, "
+                             r"checked without a second start\) OK \(MariaDB \.\*, isolated database\)\$' website\.out\s*$", job) \
             or not re.search(r"(?m)^\s+set -euo pipefail\n\s+COREUI_SELFTEST_DB_NAME=coreai_crash_ci_selftest \S+ \S+ "
                              r"php scripts/website-acceptance-selftest\.php", job):
         failures.append("CI: the website acceptance does not run with the sandbox worker against the job's real MariaDB")
     lint = re.search(r"(?ms)^      - name: PHP syntax of plan build and workflow regression contracts\n(.*?)(?=^      - )", ci)
     for file in ("api/console_task_journal.php", "api/project_runs_store.php", "api/project_file_tools.php",
-                 "scripts/task-journal-crash-selftest.php", "scripts/website-acceptance-selftest.php"):
+                 "scripts/task-journal-crash-selftest.php", "scripts/website-acceptance-selftest.php",
+                 "api/project_procs_store.php"):
         if not lint or not re.search(r"(?<![\w/.-])" + re.escape(file) + r"(?![\w/.-])", lint.group(1)):
             failures.append(f"CI: PHP syntax step does not check {file}")
     failures.extend(verify_ci_mariadb(root, job))
@@ -663,7 +665,10 @@ def verify(root: Path, *, check_ci: bool = False) -> list[str]:
                   "unset($serverEnv['COREUI_SELFTEST_DB_PASS']);", "array_merge($serverEnv, ['PATH' => $dir . '/bin:'",
                   "chmod($dir . '/db.php', 0600);", "'action' => 'cancel_run'", "proc_terminate($killServer, 9);",
                   "proc_terminate($lostServer, 9);", "coreui_task_goals_progress($pdo, $uid, $a, (string)$runA[0]['run_id'])",
-                  "web_test(count($sandboxRun()) === 1, 'lost check: the check ran once; the resume did not run it again');"):
+                  "web_test(count($sandboxRun()) === 1, 'lost check: the check ran once; the resume did not run it again');",
+                  # 0.9.33: a worker lost during a development server start; the server is checked, never started twice.
+                  "proc_terminate($startServer, 9);",
+                  "web_test(count($procRows()) === 1 && (int)$procRows()[0]['port'] === $previewPort,"):
         if token not in website:
             failures.append(f"{website_test}: website acceptance contract missing: {token}")
     crash = (root / crash_test).read_text(encoding="utf-8") if (root / crash_test).is_file() else ""
@@ -687,7 +692,12 @@ def verify(root: Path, *, check_ci: bool = False) -> list[str]:
                   # 0.9.30: a sandbox command settled from its run's own record, never run again.
                   "$w = $spawn($n, ['steps' => [$pageStep, $test + ['n' => 2]], 'hang' => 'claim']);",
                   "coreui_pruns_enqueue($pdo, $r['uid'], $rp, 'npm test', $r['session'], $fence)",
-                  "'one claim never queues a second run'", "'the dead worker\\'s fence queues nothing after the settlement'"):
+                  "'one claim never queues a second run'", "'the dead worker\\'s fence queues nothing after the settlement'",
+                  # 0.9.33: process steps settled from the process record, and reads that did not finish.
+                  "$w = $spawn($s2, ['steps' => [$pageStep, $serve + ['n' => 2, 'proc' => true]]]);",
+                  "'one claim never starts a second process'", "'the dead worker\\'s fence starts nothing after the settlement'",
+                  "'an input claim can never record a start'",
+                  "'a reading step is marked when it is claimed, and a live run leaves it open'"):
         if token not in crash:
             failures.append(f"{crash_test}: crash test contract missing: {token}")
 

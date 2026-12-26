@@ -218,6 +218,22 @@ const COREUI_TASK_JOURNAL_BUILD_TOOL = 'plan_build';
 const COREUI_TASK_JOURNAL_RUN_TOOL = 'prun';
 
 /**
+ * #374 (0.9.33): the process steps whose effect the process store commits in its own transaction
+ * (api/project_procs_store.php): starting a program or a development server, sending it input and stopping it. The
+ * process outlives a lost worker in the sandbox worker, so the claims are fenced like a command's: the store records
+ * the process (and the input line) on the claim in the same transaction, and a lost worker's step is settled later
+ * from the process's own record, never started, sent or stopped a second time.
+ */
+const COREUI_TASK_JOURNAL_PROC_TOOLS = ['pproc_start','pserver_start','pproc_input','pproc_stop'];
+
+/**
+ * #374 (0.9.33): the reading steps of the project tools. They run inside the request and change nothing (a file read,
+ * a look at the process output, a GET to the development server), so a lost worker's claim of one is settled as not
+ * finished instead of blocking every resume; the resumed Core reads again when it needs the result.
+ */
+const COREUI_TASK_JOURNAL_SETTLED_READS = ['pfile_read','pproc_output','pserver_fetch'];
+
+/**
  * Atomic insert/compare. A duplicate step is never executed twice, even
  * when the original worker died before recording its result.
  * `claimed` means this worker acquired a NEW claim, not a prior claim.
@@ -238,17 +254,22 @@ function coreui_task_journal_claim(PDO $pdo, int $uid, string $session, string $
   $planFenced=$tool['tool']===COREUI_TASK_JOURNAL_PLAN_TOOL;
   // #374 (0.9.30): a sandbox command too; the run store records its run on the claim (coreui_task_journal_run_commit).
   $runFenced=$tool['tool']===COREUI_TASK_JOURNAL_RUN_TOOL;
+  // #374 (0.9.33): a process step too; the process store records its process on the claim (coreui_task_journal_proc_commit).
+  $procFenced=in_array($tool['tool'],COREUI_TASK_JOURNAL_PROC_TOOLS,true);
+  // #374 (0.9.33): a reading step is marked, so a lost worker's read can be settled as not finished.
+  $readClaim=in_array($tool['tool'],COREUI_TASK_JOURNAL_SETTLED_READS,true);
+  $claimKind=$fenced ? 'store_fence' : ($planFenced ? 'plan_fence' : ($runFenced ? 'run_fence'
+    : ($procFenced ? 'proc_fence' : ($readClaim ? 'read_claim' : null))));
   try {
     $insert=$pdo->prepare(
       'INSERT IGNORE INTO stu_console_task_actions '
       . '(run_id,user_id,session_id,step_no,tool_name,input_sha256,state,proof_kind) '
-      . "SELECT j.run_id,j.user_id,j.session_id,?,?,?,'claimed',"
-      . ($fenced ? "'store_fence'" : ($planFenced ? "'plan_fence'" : ($runFenced ? "'run_fence'" : 'NULL'))) . ' '
+      . "SELECT j.run_id,j.user_id,j.session_id,?,?,?,'claimed',? "
       . 'FROM stu_console_task_journal j '
       . 'JOIN stu_console_agent_runs r ON r.run_id=j.run_id '
       . 'WHERE j.run_id=? AND j.user_id=? AND j.session_id=? '
       . "AND j.status='running' AND r.status='running' AND r.cancel_requested_at IS NULL");
-    $insert->execute([$step,$tool['tool'],$hash,$run,$uid,$session]);
+    $insert->execute([$step,$tool['tool'],$hash,$claimKind,$run,$uid,$session]);
     if ($insert->rowCount() === 1) {
       // The write of exactly this tool in this request carries the claim (coreui_task_journal_store_fence).
       if ($fenced) $GLOBALS['COREUI_TASK_STORE_FENCE']=['uid'=>$uid,'session'=>$session,'run'=>$run,
@@ -259,6 +280,9 @@ function coreui_task_journal_claim(PDO $pdo, int $uid, string $session, string $
       // The sandbox run of exactly this command in this request carries the claim (coreui_task_journal_run_fence).
       if ($runFenced) $GLOBALS['COREUI_TASK_RUN_FENCE']=['uid'=>$uid,'session'=>$session,'run'=>$run,
         'step'=>$step,'sha256'=>$hash];
+      // The process store's effect of exactly this step in this request carries the claim (coreui_task_journal_proc_fence).
+      if ($procFenced) $GLOBALS['COREUI_TASK_PROC_FENCE']=['uid'=>$uid,'session'=>$session,'run'=>$run,
+        'step'=>$step,'tool'=>$tool['tool'],'sha256'=>$hash];
       return ['status'=>'claimed','sha256'=>$hash];
     }
     $read=$pdo->prepare('SELECT tool_name,input_sha256,state,proof_kind,proof_sha256 '
@@ -280,14 +304,19 @@ function coreui_task_journal_claim(PDO $pdo, int $uid, string $session, string $
   }
 }
 
+/** The kind of receipt a tool's step gets (also the kind of a receipt settled after a lost worker, 0.9.33). */
+function coreui_task_journal_proof_type(string $kind): string {
+  return in_array($kind,['pfile_read','pfile_write','pfile_edit'],true) ? 'file'
+    : (in_array($kind,['prun','pproc_start','pproc_output','pproc_input'],true) ? 'process'
+    : (in_array($kind,['pserver_start','pserver_fetch'],true) ? 'http'
+    : (in_array($kind,['pvcs_commit','pvcs_branch','pvcs_merge'],true) ? 'version' : 'tool')));
+}
+
 /** Server-controlled, bounded proof. Raw output is hashed but never logged. */
 function coreui_task_journal_proof(string $result, string $state,
     array $tool, array $actual = []): array {
   $kind = (string)($tool['tool'] ?? '');
-  $type = in_array($kind,['pfile_read','pfile_write','pfile_edit'],true) ? 'file'
-    : (in_array($kind,['prun','pproc_start','pproc_output','pproc_input'],true) ? 'process'
-    : (in_array($kind,['pserver_start','pserver_fetch'],true) ? 'http'
-    : (in_array($kind,['pvcs_commit','pvcs_branch','pvcs_merge'],true) ? 'version' : 'tool')));
+  $type = coreui_task_journal_proof_type($kind);
   $proof = ['kind'=>$type,'result_bytes'=>strlen($result),
     'result_sha256'=>hash('sha256',$result)];
   if (in_array($kind,['browse','research'],true) && ($actual['job_kind']??null)===$kind
@@ -432,6 +461,9 @@ function coreui_task_journal_finish(PDO $pdo, int $uid, string $session, string 
     $fence=$GLOBALS['COREUI_TASK_RUN_FENCE'] ?? null;
     if (is_array($fence) && ($fence['run'] ?? '')===$run && ($fence['step'] ?? 0)===$step)
       unset($GLOBALS['COREUI_TASK_RUN_FENCE']);
+    $fence=$GLOBALS['COREUI_TASK_PROC_FENCE'] ?? null;
+    if (is_array($fence) && ($fence['run'] ?? '')===$run && ($fence['step'] ?? 0)===$step)
+      unset($GLOBALS['COREUI_TASK_PROC_FENCE']);
     return true;
   } catch (Throwable $e) {
     if ($outer) $pdo->exec('ROLLBACK TO SAVEPOINT coreui_task_journal_step');
@@ -679,6 +711,123 @@ function coreui_task_journal_run_outcome(PDO $pdo, int $uid, array $marker): ?ar
 }
 
 /**
+ * #374 (0.9.33): what a process step does in the process store: 'start', 'input' or 'stop'; '' for any other tool.
+ */
+function coreui_task_journal_proc_action(string $tool): string {
+  return match ($tool) { 'pproc_start','pserver_start' => 'start', 'pproc_input' => 'input', 'pproc_stop' => 'stop', default => '' };
+}
+
+/**
+ * #374 (0.9.33): the open process claim of this request for exactly this step, or null. Only the process step that
+ * claimed it gets it (same account, chat, tool and SHA-256 of tool and input), so no other process goes under it.
+ */
+function coreui_task_journal_proc_fence(int $uid, string $session, array $tool): ?array {
+  $fence=$GLOBALS['COREUI_TASK_PROC_FENCE'] ?? null;
+  if (!is_array($fence) || ($fence['uid'] ?? null)!==$uid || ($fence['session'] ?? null)!==$session
+      || ($fence['tool'] ?? null)!==($tool['tool'] ?? null)
+      || !in_array($fence['tool'],COREUI_TASK_JOURNAL_PROC_TOOLS,true) || !is_string($fence['run'] ?? null)
+      || !is_int($fence['step'] ?? null) || $fence['step']<=0 || !is_string($fence['sha256'] ?? null)
+      || !hash_equals($fence['sha256'],coreui_task_journal_tool_sha($tool))) return null;
+  return $fence;
+}
+
+/**
+ * #374 (0.9.33): inside the process store's transaction, before the process, the input line or the stop is written.
+ * Locks the open process claim; a claim that is no longer open (settled after a lost worker, finished) or already has
+ * its process refuses the write, so one claim never starts, sends or stops twice. A settlement that holds the lock
+ * first makes this wait.
+ */
+function coreui_task_journal_proc_lock(PDO $pdo, array $fence): void {
+  if (!$pdo->inTransaction() || !coreui_task_journal_valid_ref((int)($fence['uid'] ?? 0),
+      (string)($fence['session'] ?? ''),(string)($fence['run'] ?? ''))
+      || !in_array($fence['tool'] ?? null,COREUI_TASK_JOURNAL_PROC_TOOLS,true)) throw new RuntimeException('task_step_closed');
+  $q=$pdo->prepare('SELECT id FROM stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? '
+    . "AND step_no=? AND tool_name=? AND input_sha256=? AND state='claimed' AND proof_kind='proc_fence' FOR UPDATE");
+  $q->execute([(string)$fence['run'],(int)$fence['uid'],(string)$fence['session'],(int)$fence['step'],
+    (string)$fence['tool'],(string)$fence['sha256']]);
+  if ($q->fetchColumn()===false) throw new RuntimeException('task_step_closed');
+}
+
+/**
+ * #374 (0.9.33): the process store's own receipt, written in the same transaction as its effect: the project, the
+ * process and what was done to it (with the id of the input line). The claim stays 'claimed' (the worker's receipt
+ * follows with coreui_task_journal_finish); a claim with this marker but no receipt names the record that settles it.
+ */
+function coreui_task_journal_proc_commit(PDO $pdo, array $fence, string $projectId, int $procId, string $action,
+    ?int $inputId = null): void {
+  if ($action==='' || coreui_task_journal_proc_action((string)($fence['tool'] ?? ''))!==$action)
+    throw new RuntimeException('task_step_closed');
+  $marker=['project_id'=>$projectId,'proc_id'=>$procId,'action'=>$action];
+  if ($inputId!==null) $marker['input_id']=$inputId;
+  $json=json_encode(['proc'=>$marker],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+  if (coreui_task_journal_proc_marker($json)===null) throw new RuntimeException('task_step_closed');
+  $q=$pdo->prepare("UPDATE stu_console_task_actions SET proof_kind='proc_commit',proof_json=?,updated_at=NOW(3) "
+    . "WHERE run_id=? AND user_id=? AND session_id=? AND step_no=? AND tool_name=? AND input_sha256=? "
+    . "AND state='claimed' AND proof_kind='proc_fence'");
+  $q->execute([$json,(string)$fence['run'],(int)$fence['uid'],(string)$fence['session'],(int)$fence['step'],
+    (string)$fence['tool'],(string)$fence['sha256']]);
+  if ($q->rowCount()!==1) throw new RuntimeException('task_step_closed');
+}
+
+/** #374 (0.9.33): the process store's receipt on a process claim, or null when it is not a valid one. */
+function coreui_task_journal_proc_marker(?string $proofJson): ?array {
+  $meta=json_decode((string)$proofJson,true);
+  $proc=is_array($meta) ? ($meta['proc'] ?? null) : null;
+  if (!is_array($proc) || !is_string($proc['project_id'] ?? null) || preg_match('/^[A-Za-z0-9_-]{1,64}$/D',$proc['project_id'])!==1
+      || !is_int($proc['proc_id'] ?? null) || $proc['proc_id']<=0
+      || !in_array($proc['action'] ?? null,['start','input','stop'],true)) return null;
+  $input=$proc['input_id'] ?? null;
+  if ($proc['action']==='input' ? (!is_int($input) || $input<=0) : $input!==null) return null;
+  $marker=['project_id'=>$proc['project_id'],'proc_id'=>$proc['proc_id'],'action'=>$proc['action']];
+  if ($proc['action']==='input') $marker['input_id']=$input;
+  return $marker;
+}
+
+/**
+ * #374 (0.9.33): what the process's own record says about a process claim: null while it still decides (a process
+ * waiting for the sandbox, an input line not yet taken by a running program, a stop the program has not followed yet),
+ * else the receipt it settles to. The process store's own rule ends a process whose sandbox worker is gone first
+ * (coreui_pprocs_reap), so its record never waits for ever. A record that is gone has an unknown outcome.
+ *   start: a running program is confirmed; a running development server is an error receipt that names it, because
+ *          its HTTP check is not confirmed (it is not started again; the resumed Core fetches it); a process that
+ *          ended is an error receipt with its state and exit code.
+ *   input: a line the sandbox worker took is confirmed; one the program can no longer take is an error receipt.
+ *   stop:  a process that is no longer running is confirmed.
+ */
+function coreui_task_journal_proc_outcome(PDO $pdo, int $uid, array $marker, string $tool): ?array {
+  if (!function_exists('coreui_pprocs_reap')) require_once __DIR__ . '/project_procs_store.php';
+  coreui_pprocs_reap($pdo, $uid, $marker['project_id']);
+  $q=$pdo->prepare('SELECT status,port,exit_code,error FROM stu_console_project_procs WHERE id=? AND user_id=? AND project_id=?');
+  $q->execute([$marker['proc_id'],$uid,$marker['project_id']]);
+  $row=$q->fetch(PDO::FETCH_ASSOC);
+  $base=['kind'=>coreui_task_journal_proof_type($tool),'reconciled'=>'proc_record','action'=>$marker['action'],
+    'proc_id'=>$marker['proc_id']];
+  $missing=['state'=>'uncertain','proof'=>['reconciled'=>'proc_record_missing']+$base+['verified'=>false]];
+  if (!is_array($row)) return $missing;
+  $status=(string)$row['status'];
+  $active=$status==='queued' || $status==='running';
+  $proof=$base+['run_status'=>preg_match('/^[a-z_]{1,24}$/D',$status)===1 ? $status : 'error'];
+  if ($row['port']!==null && is_numeric($row['port'])) $proof['port']=(int)$row['port'];
+  if ($row['exit_code']!==null && is_numeric($row['exit_code'])) $proof['exit_code']=(int)$row['exit_code'];
+  // Only the store's own codes (worker_lost, no_worker, idle, ...), never the text of an error.
+  if (is_string($row['error']) && preg_match('/^[a-z_]{1,40}$/D',$row['error'])===1) $proof['proc_error']=$row['error'];
+  if ($marker['action']==='stop') return $active ? null : ['state'=>'verified','proof'=>$proof+['verified'=>true]];
+  if ($marker['action']==='input') {
+    $q=$pdo->prepare('SELECT sent_at FROM stu_console_project_proc_input WHERE id=? AND proc_id=?');
+    $q->execute([$marker['input_id'],$marker['proc_id']]);
+    $line=$q->fetch(PDO::FETCH_ASSOC);
+    if (!is_array($line)) return $missing;
+    $proof['input_id']=$marker['input_id'];
+    if ($line['sent_at']!==null) return ['state'=>'verified','proof'=>$proof+['delivered'=>true,'verified'=>true]];
+    return $active ? null : ['state'=>'error','proof'=>$proof+['delivered'=>false,'verified'=>false]];
+  }
+  if ($status==='queued') return null;
+  if ($status==='running' && $tool!=='pserver_start') return ['state'=>'verified','proof'=>$proof+['verified'=>true]];
+  if ($status==='running') return ['state'=>'error','proof'=>$proof+['http_verified'=>false,'verified'=>false]];
+  return ['state'=>'error','proof'=>$proof+['verified'=>false]];
+}
+
+/**
  * #374 (0.9.28): the next free step number of a run, for a native step outside the work loop (a plan or a build
  * of the stream's first reply). 0 when the receipts cannot be read.
  */
@@ -739,6 +888,11 @@ function coreui_task_journal_builds(PDO $pdo, int $uid, string $session, string 
  * without one is an error receipt (counted in 'failed'), a claim the run store never marked queued nothing
  * ('not_saved'), and a run still queued or running keeps its claim open until a later call. A run whose record is
  * gone stays uncertain and blocks the resume. The command is never run again here.
+ * #374 (0.9.33): a process step from its process's own record (coreui_task_journal_proc_outcome): a confirmed start,
+ * input or stop is a verified receipt, an ended start, an undelivered input line and a development server whose HTTP
+ * check was not confirmed are error receipts (counted in 'failed'), a claim the process store never marked did nothing
+ * ('not_saved'), and a process that still decides keeps its claim open. A reading step that did not finish changed
+ * nothing: it becomes an error receipt counted in 'not_saved'. Nothing is started, sent, stopped or read again here.
  * Returns the counts, or null when nothing could be settled.
  */
 function coreui_task_journal_reconcile_store(PDO $pdo, int $uid, string $session, string $run): ?array {
@@ -746,13 +900,15 @@ function coreui_task_journal_reconcile_store(PDO $pdo, int $uid, string $session
   $none=['verified'=>0,'not_saved'=>0,'drafts'=>0,'failed'=>0];
   try {
     $probe=$pdo->prepare('SELECT 1 FROM stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? '
-      . "AND state='claimed' AND proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit','run_fence','run_commit') LIMIT 1");
+      . "AND state='claimed' AND proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit','run_fence','run_commit',"
+      . "'proc_fence','proc_commit','read_claim') LIMIT 1");
     $probe->execute([$run,$uid,$session]);
     if ($probe->fetchColumn()===false) return $none;
     $pdo->beginTransaction();
     $q=$pdo->prepare('SELECT step_no,tool_name,proof_kind,proof_json FROM stu_console_task_actions '
       . "WHERE run_id=? AND user_id=? AND session_id=? AND state='claimed' "
-      . "AND proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit','run_fence','run_commit') ORDER BY step_no FOR UPDATE");
+      . "AND proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit','run_fence','run_commit',"
+      . "'proc_fence','proc_commit','read_claim') ORDER BY step_no FOR UPDATE");
     $q->execute([$run,$uid,$session]);
     $open=$q->fetchAll(PDO::FETCH_ASSOC) ?: [];
     $q=$pdo->prepare('SELECT status FROM stu_console_task_journal WHERE run_id=? AND user_id=? AND session_id=? FOR UPDATE');
@@ -784,6 +940,29 @@ function coreui_task_journal_reconcile_store(PDO $pdo, int $uid, string $session
         $proofKind='process';
         $ok=$state==='verified';
         $counter=$ok ? 'verified' : ($marker===null ? 'not_saved' : 'failed');
+      } elseif ($kind==='proc_fence' || $kind==='proc_commit') {
+        // #374 (0.9.33): a process step is settled from its process's record, never repeated. Without the process
+        // store's marker nothing was started, sent or stopped; a process that still decides keeps the claim open.
+        $tool=(string)$row['tool_name'];
+        $marker=$kind==='proc_commit' ? coreui_task_journal_proc_marker($row['proof_json']) : null;
+        if ($kind==='proc_commit' && ($marker===null || $marker['action']!==coreui_task_journal_proc_action($tool)))
+          throw new RuntimeException('task_proc_marker_invalid');
+        $outcome=$marker!==null ? coreui_task_journal_proc_outcome($pdo,$uid,$marker,$tool)
+          : ['state'=>'error','proof'=>['kind'=>coreui_task_journal_proof_type($tool),'reconciled'=>'proc_not_started',
+            'verified'=>false]];
+        if ($outcome===null) continue;
+        $state=$outcome['state'];
+        $proof=$outcome['proof'];
+        $proofKind=(string)$proof['kind'];
+        $ok=$state==='verified';
+        $counter=$ok ? 'verified' : ($marker===null ? 'not_saved' : 'failed');
+      } elseif ($kind==='read_claim') {
+        // #374 (0.9.33): a read that did not finish changed nothing; the resumed Core reads again if it needs it.
+        $proof=['kind'=>coreui_task_journal_proof_type((string)$row['tool_name']),'reconciled'=>'read_not_finished',
+          'verified'=>false];
+        $proofKind=$proof['kind'];
+        $ok=false;
+        $counter='not_saved';
       } elseif ($kind==='plan_fence' || $kind==='plan_commit') {
         $plan=$kind==='plan_commit' ? coreui_task_journal_plan_marker($row['proof_json']) : null;
         if ($kind==='plan_commit' && $plan===null) throw new RuntimeException('task_plan_marker_invalid');
@@ -934,12 +1113,17 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
   // #374 (0.9.22): with the file steps a lost worker left unsaved (coreui_task_journal_reconcile_store).
   // #374 (0.9.28): and the plan steps that ended as a draft or saved nothing.
   // #374 (0.9.30): and the commands settled from their sandbox run after a lost worker, with their exit code.
+  // #374 (0.9.33): and the process steps settled from their process's record, and the reads that did not finish.
   $q=$pdo->prepare("SELECT step_no,tool_name,state,proof_kind,proof_json FROM "
     . "stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? "
     . "AND (state='verified' OR (state='error' AND proof_kind='file' "
     . "AND proof_json LIKE '%\"reconciled\":\"store_not_committed\"%') "
     . "OR (state='error' AND tool_name='plan' AND proof_kind='artifact') "
-    . "OR (state='error' AND tool_name='prun' AND proof_kind='process' AND proof_json LIKE '%\"reconciled\":\"run_%')) "
+    . "OR (state='error' AND tool_name='prun' AND proof_kind='process' AND proof_json LIKE '%\"reconciled\":\"run_%') "
+    . "OR (state='error' AND tool_name IN ('pproc_start','pserver_start','pproc_input','pproc_stop') "
+    . "AND proof_json LIKE '%\"reconciled\":\"proc_%') "
+    . "OR (state='error' AND tool_name IN ('pfile_read','pproc_output','pserver_fetch') "
+    . "AND proof_json LIKE '%\"reconciled\":\"read_not_finished\"%')) "
     . "ORDER BY step_no DESC LIMIT 64");
   $q->execute([$run,$uid,$session]);
   $receipts=array_reverse($q->fetchAll(PDO::FETCH_ASSOC) ?: []);
@@ -965,6 +1149,30 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
         $lines[]='Schritt '.(int)$receipt['step_no'].': prun beendet '.(is_int($meta['exit_code']??null)
           ? 'mit Exitcode '.$meta['exit_code'] : 'ohne bestaetigten Exitcode')
           . ' (Ergebnis aus dem Sandbox-Lauf; nach einer Korrektur als neuen Schritt ausfuehren)';
+      elseif (($meta['reconciled']??'')==='proc_not_started')
+        $lines[]='Schritt '.(int)$receipt['step_no'].': '.$type.' nicht ausgefuehrt (Abbruch vor der Ausfuehrung; '
+          . 'bei Bedarf als neuen Schritt ausfuehren)';
+      elseif (($meta['reconciled']??'')==='proc_record' && is_int($meta['proc_id']??null)) {
+        // #374 (0.9.33): what the process's own record says, with the state and exit code it kept.
+        $proc='Prozess-ID '.$meta['proc_id'];
+        $why=is_string($meta['run_status']??null) && preg_match('/^[a-z_]{1,24}$/D',$meta['run_status'])===1
+          ? 'Status '.$meta['run_status'].(is_string($meta['proc_error']??null)
+            && preg_match('/^[a-z_]{1,40}$/D',$meta['proc_error'])===1 ? ' ('.$meta['proc_error'].')' : '')
+            .(is_int($meta['exit_code']??null) ? ', Exitcode '.$meta['exit_code'] : ', ohne Exitcode') : 'ohne bestaetigten Status';
+        if (($meta['action']??'')==='start' && ($meta['run_status']??'')==='running')
+          $lines[]='Schritt '.(int)$receipt['step_no'].': '.$type.': Server laeuft ('.$proc
+            .(is_int($meta['port']??null) ? ', Port '.$meta['port'] : '').'), HTTP nicht geprueft (aus dem Prozessprotokoll; '
+            . 'nicht erneut starten, mit [SERVER_ABRUF: /] pruefen)';
+        elseif (($meta['action']??'')==='start')
+          $lines[]='Schritt '.(int)$receipt['step_no'].': '.$type.': '.$proc.' laeuft nicht ('.$why
+            . '; Ergebnis aus dem Prozessprotokoll; nach einer Korrektur als neuen Schritt ausfuehren)';
+        elseif (($meta['action']??'')==='input')
+          $lines[]='Schritt '.(int)$receipt['step_no'].': '.$type.' ohne bestaetigte Zustellung ('.$proc.' laeuft nicht mehr; '
+            . 'bei Bedarf nach einem neuen Start erneut senden)';
+      }
+      elseif (($meta['reconciled']??'')==='read_not_finished')
+        $lines[]='Schritt '.(int)$receipt['step_no'].': '.$type.' nicht abgeschlossen (nur gelesen, nichts veraendert; '
+          . 'bei Bedarf erneut ausfuehren)';
       continue;
     }
     $line='Schritt '.(int)$receipt['step_no'].': '.$type.' bestaetigt';
@@ -978,6 +1186,15 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
       $line.=', '.$meta['file_count'].' Projektdateien zum Download vorgemerkt (nicht erneut bauen)';
     if ($type===COREUI_TASK_JOURNAL_RUN_TOOL && ($meta['reconciled']??'')==='run_record' && ($meta['exit_code']??null)===0)
       $line.=', Exitcode 0 aus dem Sandbox-Lauf (nicht erneut ausfuehren)';
+    // #374 (0.9.33): a process step confirmed by its process's record after a lost worker.
+    if (($meta['reconciled']??'')==='proc_record' && is_int($meta['proc_id']??null)) {
+      if (($meta['action']??'')==='start')
+        $line.=', Prozess-ID '.$meta['proc_id'].' laeuft (aus dem Prozessprotokoll; nicht erneut starten)';
+      elseif (($meta['action']??'')==='input')
+        $line.=', Eingabe an Prozess-ID '.$meta['proc_id'].' zugestellt (aus dem Prozessprotokoll; nicht erneut senden)';
+      elseif (($meta['action']??'')==='stop')
+        $line.=', Prozess-ID '.$meta['proc_id'].' laeuft nicht mehr (aus dem Prozessprotokoll)';
+    }
     $lines[]=$line;
   }
   try {
