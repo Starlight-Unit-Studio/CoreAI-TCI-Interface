@@ -697,7 +697,12 @@ def verify(root: Path, *, check_ci: bool = False) -> list[str]:
                   "$w = $spawn($s2, ['steps' => [$pageStep, $serve + ['n' => 2, 'proc' => true]]]);",
                   "'one claim never starts a second process'", "'the dead worker\\'s fence starts nothing after the settlement'",
                   "'an input claim can never record a start'",
-                  "'a reading step is marked when it is claimed, and a live run leaves it open'"):
+                  "'a reading step is marked when it is claimed, and a live run leaves it open'",
+                  # 0.9.34: version steps settled from the version store's marker, never saved or merged twice.
+                  "'hang' => 'vcs_open'", "'hang' => 'vcs_done'", "'hang' => 'vcs_hold'",
+                  "'the dead worker\\'s claim saves nothing after the settlement'",
+                  "'a working-state claim can never record a version, and the refused version is rolled back'",
+                  "'a marker that does not fit its tool settles nothing and blocks the resume'"):
         if token not in crash:
             failures.append(f"{crash_test}: crash test contract missing: {token}")
 

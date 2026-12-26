@@ -267,12 +267,16 @@ function coreui_pftools_branch_named(array $state, string $name): ?array {
   return null;
 }
 
-/** 0.7.81: one version tool; what Mara reads next. */
-function coreui_pftools_vcs(PDO $pdo, int $uid, string $projectId, string $kind, string $input): string {
+/**
+ * 0.7.81: one version tool; what Mara reads next.
+ * #374 (0.9.34): $fence is the open claim of this step (coreui_task_journal_vcs_fence); the version store records its
+ * change on it in the same transaction.
+ */
+function coreui_pftools_vcs(PDO $pdo, int $uid, string $projectId, string $kind, string $input, ?array $fence = null): string {
   if (!coreui_pvcs_ready($pdo)) throw new RuntimeException('project_vcs_migration_required');
   if ($kind === 'pvcs_commit') {
     try {
-      $commit = coreui_pvcs_commit($pdo, $uid, $projectId, $input, 'mara');
+      $commit = coreui_pvcs_commit($pdo, $uid, $projectId, $input, 'mara', $fence);
     } catch (RuntimeException $e) {
       if ($e->getMessage() !== 'nothing_to_commit') throw $e;
       return 'Es gibt keine ungesicherten Aenderungen; nichts gesichert.';
@@ -289,13 +293,13 @@ function coreui_pftools_vcs(PDO $pdo, int $uid, string $projectId, string $kind,
     $target = coreui_pftools_branch_named($state, $name);
     if ($target !== null && $target['active']) return 'Der Arbeitsstand ' . $name . ' ist schon aktiv.';
     if ($target !== null) {
-      coreui_pvcs_switch($pdo, $uid, $projectId, (int)$target['id']);
+      coreui_pvcs_switch($pdo, $uid, $projectId, (int)$target['id'], $fence);
       coreui_pftools_record($pdo, 'success', 'Arbeitsstand gewechselt', ['count'=>1]);
       return 'Gewechselt auf den Arbeitsstand ' . $name . '; die Projektdateien sind jetzt seine. Ungesicherte Aenderungen von ' . $before
         . " bleiben dort.\n" . coreui_pftools_current_file_inventory($pdo,$uid,$projectId)
         . "\nNutze fuer weitere Dateizugriffe die Liste des jetzt aktiven Arbeitsstands.";
     }
-    $after = coreui_pvcs_branch_create($pdo, $uid, $projectId, $name, true);
+    $after = coreui_pvcs_branch_create($pdo, $uid, $projectId, $name, true, $fence);
     coreui_pftools_record($pdo, 'success', 'Arbeitsstand angelegt', ['count'=>1]);
     return 'Neuer Arbeitsstand ' . $name . ' angelegt und aktiv' . (!$after['status']['clean'] ? ', die ungesicherten Aenderungen sind mitgekommen' : '')
       . '. ' . $before . " bleibt bei seiner letzten Version.\n"
@@ -312,7 +316,7 @@ function coreui_pftools_vcs(PDO $pdo, int $uid, string $projectId, string $kind,
         . '. Beide Seiten haben dort dieselben Stellen verschieden geaendert. Die Person kann das im Tab Dateien unter Versionen loesen; nichts wurde geaendert.';
     }
     $merge = coreui_pvcs_merge($pdo, $uid, $projectId, (int)$from['id'],
-      ['ours_tree'=>$preview['ours_tree'], 'theirs_head'=>$preview['theirs_head']], 'mara');
+      ['ours_tree'=>$preview['ours_tree'], 'theirs_head'=>$preview['theirs_head']], 'mara', $fence);
     $changes = $preview['changes'];
     coreui_pftools_record($pdo, 'success', 'Arbeitsstaende zusammengefuehrt', ['count'=>1]);
     return 'Zusammengefuehrt: ' . $name . ' in ' . $before . ' (' . count($changes['added']) . ' neu, ' . count($changes['modified']) . ' geaendert, '
@@ -843,7 +847,10 @@ function coreui_pftools_run(PDO $pdo, int $uid, string $sessionId, array $tool, 
       return coreui_pftools_run_result($run, !empty(coreui_pftools_lasting($pdo, $uid, $projectId, true)['enabled']));
     }
     if (in_array($kind, ['pvcs_commit', 'pvcs_branch', 'pvcs_merge'], true)) {
-      return coreui_pftools_vcs($pdo, $uid, $projectId, $kind, trim((string)$tool['input']));
+      // #374 (0.9.34): a version, a working state or a merge is recorded on the step's claim in the version store's
+      // own transaction, so a lost worker's step is settled from it later.
+      $fence = function_exists('coreui_task_journal_vcs_fence') ? coreui_task_journal_vcs_fence($uid, $sessionId, $tool) : null;
+      return coreui_pftools_vcs($pdo, $uid, $projectId, $kind, trim((string)$tool['input']), $fence);
     }
     if ($kind === 'pfile_read') {
       [$readPath, $startLine] = coreui_pftools_read_target((string)$tool['input']);

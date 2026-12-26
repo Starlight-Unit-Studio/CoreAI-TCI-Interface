@@ -234,6 +234,13 @@ const COREUI_TASK_JOURNAL_PROC_TOOLS = ['pproc_start','pserver_start','pproc_inp
 const COREUI_TASK_JOURNAL_SETTLED_READS = ['pfile_read','pproc_output','pserver_fetch'];
 
 /**
+ * #374 (0.9.34): the version tools of a project (save a version, create or switch a working state, merge one). The
+ * version store does each in one transaction of its own; with the claim locked in it and its marker written there, a
+ * lost worker's step is settled from that marker: with it the step was done, without it nothing changed.
+ */
+const COREUI_TASK_JOURNAL_VCS_TOOLS = ['pvcs_commit','pvcs_branch','pvcs_merge'];
+
+/**
  * Atomic insert/compare. A duplicate step is never executed twice, even
  * when the original worker died before recording its result.
  * `claimed` means this worker acquired a NEW claim, not a prior claim.
@@ -258,8 +265,10 @@ function coreui_task_journal_claim(PDO $pdo, int $uid, string $session, string $
   $procFenced=in_array($tool['tool'],COREUI_TASK_JOURNAL_PROC_TOOLS,true);
   // #374 (0.9.33): a reading step is marked, so a lost worker's read can be settled as not finished.
   $readClaim=in_array($tool['tool'],COREUI_TASK_JOURNAL_SETTLED_READS,true);
+  // #374 (0.9.34): a version step too; the version store writes its marker in its own transaction.
+  $vcsFenced=in_array($tool['tool'],COREUI_TASK_JOURNAL_VCS_TOOLS,true);
   $claimKind=$fenced ? 'store_fence' : ($planFenced ? 'plan_fence' : ($runFenced ? 'run_fence'
-    : ($procFenced ? 'proc_fence' : ($readClaim ? 'read_claim' : null))));
+    : ($procFenced ? 'proc_fence' : ($vcsFenced ? 'vcs_fence' : ($readClaim ? 'read_claim' : null)))));
   try {
     $insert=$pdo->prepare(
       'INSERT IGNORE INTO stu_console_task_actions '
@@ -282,6 +291,9 @@ function coreui_task_journal_claim(PDO $pdo, int $uid, string $session, string $
         'step'=>$step,'sha256'=>$hash];
       // The process store's effect of exactly this step in this request carries the claim (coreui_task_journal_proc_fence).
       if ($procFenced) $GLOBALS['COREUI_TASK_PROC_FENCE']=['uid'=>$uid,'session'=>$session,'run'=>$run,
+        'step'=>$step,'tool'=>$tool['tool'],'sha256'=>$hash];
+      // The version store's change of exactly this step in this request carries the claim (coreui_task_journal_vcs_fence).
+      if ($vcsFenced) $GLOBALS['COREUI_TASK_VCS_FENCE']=['uid'=>$uid,'session'=>$session,'run'=>$run,
         'step'=>$step,'tool'=>$tool['tool'],'sha256'=>$hash];
       return ['status'=>'claimed','sha256'=>$hash];
     }
@@ -464,6 +476,9 @@ function coreui_task_journal_finish(PDO $pdo, int $uid, string $session, string 
     $fence=$GLOBALS['COREUI_TASK_PROC_FENCE'] ?? null;
     if (is_array($fence) && ($fence['run'] ?? '')===$run && ($fence['step'] ?? 0)===$step)
       unset($GLOBALS['COREUI_TASK_PROC_FENCE']);
+    $fence=$GLOBALS['COREUI_TASK_VCS_FENCE'] ?? null;
+    if (is_array($fence) && ($fence['run'] ?? '')===$run && ($fence['step'] ?? 0)===$step)
+      unset($GLOBALS['COREUI_TASK_VCS_FENCE']);
     return true;
   } catch (Throwable $e) {
     if ($outer) $pdo->exec('ROLLBACK TO SAVEPOINT coreui_task_journal_step');
@@ -827,6 +842,77 @@ function coreui_task_journal_proc_outcome(PDO $pdo, int $uid, array $marker, str
   return ['state'=>'error','proof'=>$proof+['verified'=>false]];
 }
 
+/** #374 (0.9.34): what the version store may record for a version tool: pvcs_branch creates or switches. */
+function coreui_task_journal_vcs_actions(string $tool): array {
+  return match ($tool) { 'pvcs_commit' => ['commit'], 'pvcs_branch' => ['branch','switch'], 'pvcs_merge' => ['merge'], default => [] };
+}
+
+/**
+ * #374 (0.9.34): the open version claim of this request for exactly this step, or null. Only the version step that
+ * claimed it gets it (same account, chat, tool and SHA-256 of tool and input), so no other change goes under it.
+ */
+function coreui_task_journal_vcs_fence(int $uid, string $session, array $tool): ?array {
+  $fence=$GLOBALS['COREUI_TASK_VCS_FENCE'] ?? null;
+  if (!is_array($fence) || ($fence['uid'] ?? null)!==$uid || ($fence['session'] ?? null)!==$session
+      || ($fence['tool'] ?? null)!==($tool['tool'] ?? null)
+      || !in_array($fence['tool'],COREUI_TASK_JOURNAL_VCS_TOOLS,true) || !is_string($fence['run'] ?? null)
+      || !is_int($fence['step'] ?? null) || $fence['step']<=0 || !is_string($fence['sha256'] ?? null)
+      || !hash_equals($fence['sha256'],coreui_task_journal_tool_sha($tool))) return null;
+  return $fence;
+}
+
+/**
+ * #374 (0.9.34): first inside the version store's transaction, before anything changes. Locks the open version
+ * claim; a claim that is no longer open (settled after a lost worker, finished) or already has its change refuses
+ * it, so one claim never saves, creates, switches or merges twice. A settlement that holds the lock first makes this
+ * wait.
+ */
+function coreui_task_journal_vcs_lock(PDO $pdo, array $fence): void {
+  if (!$pdo->inTransaction() || !coreui_task_journal_valid_ref((int)($fence['uid'] ?? 0),
+      (string)($fence['session'] ?? ''),(string)($fence['run'] ?? ''))
+      || !in_array($fence['tool'] ?? null,COREUI_TASK_JOURNAL_VCS_TOOLS,true)) throw new RuntimeException('task_step_closed');
+  $q=$pdo->prepare('SELECT id FROM stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? '
+    . "AND step_no=? AND tool_name=? AND input_sha256=? AND state='claimed' AND proof_kind='vcs_fence' FOR UPDATE");
+  $q->execute([(string)$fence['run'],(int)$fence['uid'],(string)$fence['session'],(int)$fence['step'],
+    (string)$fence['tool'],(string)$fence['sha256']]);
+  if ($q->fetchColumn()===false) throw new RuntimeException('task_step_closed');
+}
+
+/**
+ * #374 (0.9.34): the version store's own receipt, written in the same transaction as its change: the project, what
+ * was done, the working state and, for a saved or merged version, its id. Only ids, never a name or a message. The
+ * claim stays 'claimed' (the worker's receipt follows with coreui_task_journal_finish).
+ */
+function coreui_task_journal_vcs_commit(PDO $pdo, array $fence, string $projectId, string $action, int $branchId,
+    ?int $commitId = null): void {
+  if (!in_array($action,coreui_task_journal_vcs_actions((string)($fence['tool'] ?? '')),true))
+    throw new RuntimeException('task_step_closed');
+  $marker=['project_id'=>$projectId,'action'=>$action,'branch_id'=>$branchId];
+  if ($commitId!==null) $marker['commit_id']=$commitId;
+  $json=json_encode(['vcs'=>$marker],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+  if (coreui_task_journal_vcs_marker($json)===null) throw new RuntimeException('task_step_closed');
+  $q=$pdo->prepare("UPDATE stu_console_task_actions SET proof_kind='vcs_commit',proof_json=?,updated_at=NOW(3) "
+    . "WHERE run_id=? AND user_id=? AND session_id=? AND step_no=? AND tool_name=? AND input_sha256=? "
+    . "AND state='claimed' AND proof_kind='vcs_fence'");
+  $q->execute([$json,(string)$fence['run'],(int)$fence['uid'],(string)$fence['session'],(int)$fence['step'],
+    (string)$fence['tool'],(string)$fence['sha256']]);
+  if ($q->rowCount()!==1) throw new RuntimeException('task_step_closed');
+}
+
+/** #374 (0.9.34): the version store's receipt on a version claim, or null when it is not a valid one. */
+function coreui_task_journal_vcs_marker(?string $proofJson): ?array {
+  $meta=json_decode((string)$proofJson,true);
+  $vcs=is_array($meta) ? ($meta['vcs'] ?? null) : null;
+  if (!is_array($vcs) || !is_string($vcs['project_id'] ?? null) || preg_match('/^[A-Za-z0-9_-]{1,64}$/D',$vcs['project_id'])!==1
+      || !in_array($vcs['action'] ?? null,['commit','branch','switch','merge'],true)
+      || !is_int($vcs['branch_id'] ?? null) || $vcs['branch_id']<=0) return null;
+  $commit=$vcs['commit_id'] ?? null;
+  if (in_array($vcs['action'],['commit','merge'],true) ? (!is_int($commit) || $commit<=0) : $commit!==null) return null;
+  $marker=['project_id'=>$vcs['project_id'],'action'=>$vcs['action'],'branch_id'=>$vcs['branch_id']];
+  if ($commit!==null) $marker['commit_id']=$commit;
+  return $marker;
+}
+
 /**
  * #374 (0.9.28): the next free step number of a run, for a native step outside the work loop (a plan or a build
  * of the stream's first reply). 0 when the receipts cannot be read.
@@ -901,14 +987,14 @@ function coreui_task_journal_reconcile_store(PDO $pdo, int $uid, string $session
   try {
     $probe=$pdo->prepare('SELECT 1 FROM stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? '
       . "AND state='claimed' AND proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit','run_fence','run_commit',"
-      . "'proc_fence','proc_commit','read_claim') LIMIT 1");
+      . "'proc_fence','proc_commit','vcs_fence','vcs_commit','read_claim') LIMIT 1");
     $probe->execute([$run,$uid,$session]);
     if ($probe->fetchColumn()===false) return $none;
     $pdo->beginTransaction();
     $q=$pdo->prepare('SELECT step_no,tool_name,proof_kind,proof_json FROM stu_console_task_actions '
       . "WHERE run_id=? AND user_id=? AND session_id=? AND state='claimed' "
       . "AND proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit','run_fence','run_commit',"
-      . "'proc_fence','proc_commit','read_claim') ORDER BY step_no FOR UPDATE");
+      . "'proc_fence','proc_commit','vcs_fence','vcs_commit','read_claim') ORDER BY step_no FOR UPDATE");
     $q->execute([$run,$uid,$session]);
     $open=$q->fetchAll(PDO::FETCH_ASSOC) ?: [];
     $q=$pdo->prepare('SELECT status FROM stu_console_task_journal WHERE run_id=? AND user_id=? AND session_id=? FOR UPDATE');
@@ -956,6 +1042,19 @@ function coreui_task_journal_reconcile_store(PDO $pdo, int $uid, string $session
         $proofKind=(string)$proof['kind'];
         $ok=$state==='verified';
         $counter=$ok ? 'verified' : ($marker===null ? 'not_saved' : 'failed');
+      } elseif ($kind==='vcs_fence' || $kind==='vcs_commit') {
+        // #374 (0.9.34): the version store changes and writes its marker in one transaction: with the marker the
+        // version, the working state or the merge is there, without it nothing changed. Never done again here.
+        $tool=(string)$row['tool_name'];
+        $marker=$kind==='vcs_commit' ? coreui_task_journal_vcs_marker($row['proof_json']) : null;
+        if ($kind==='vcs_commit' && ($marker===null || !in_array($marker['action'],coreui_task_journal_vcs_actions($tool),true)))
+          throw new RuntimeException('task_vcs_marker_invalid');
+        $ok=$marker!==null;
+        $proof=$marker!==null
+          ? ['kind'=>'version','reconciled'=>'vcs_commit']+$marker+['verified'=>true]
+          : ['kind'=>'version','reconciled'=>'vcs_not_done','verified'=>false];
+        $proofKind='version';
+        $counter=$ok ? 'verified' : 'not_saved';
       } elseif ($kind==='read_claim') {
         // #374 (0.9.33): a read that did not finish changed nothing; the resumed Core reads again if it needs it.
         $proof=['kind'=>coreui_task_journal_proof_type((string)$row['tool_name']),'reconciled'=>'read_not_finished',
@@ -1114,6 +1213,7 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
   // #374 (0.9.28): and the plan steps that ended as a draft or saved nothing.
   // #374 (0.9.30): and the commands settled from their sandbox run after a lost worker, with their exit code.
   // #374 (0.9.33): and the process steps settled from their process's record, and the reads that did not finish.
+  // #374 (0.9.34): and the version steps settled from the version store's marker.
   $q=$pdo->prepare("SELECT step_no,tool_name,state,proof_kind,proof_json FROM "
     . "stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? "
     . "AND (state='verified' OR (state='error' AND proof_kind='file' "
@@ -1123,7 +1223,9 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
     . "OR (state='error' AND tool_name IN ('pproc_start','pserver_start','pproc_input','pproc_stop') "
     . "AND proof_json LIKE '%\"reconciled\":\"proc_%') "
     . "OR (state='error' AND tool_name IN ('pfile_read','pproc_output','pserver_fetch') "
-    . "AND proof_json LIKE '%\"reconciled\":\"read_not_finished\"%')) "
+    . "AND proof_json LIKE '%\"reconciled\":\"read_not_finished\"%') "
+    . "OR (state='error' AND tool_name IN ('pvcs_commit','pvcs_branch','pvcs_merge') "
+    . "AND proof_json LIKE '%\"reconciled\":\"vcs_not_done\"%')) "
     . "ORDER BY step_no DESC LIMIT 64");
   $q->execute([$run,$uid,$session]);
   $receipts=array_reverse($q->fetchAll(PDO::FETCH_ASSOC) ?: []);
@@ -1173,6 +1275,9 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
       elseif (($meta['reconciled']??'')==='read_not_finished')
         $lines[]='Schritt '.(int)$receipt['step_no'].': '.$type.' nicht abgeschlossen (nur gelesen, nichts veraendert; '
           . 'bei Bedarf erneut ausfuehren)';
+      elseif (($meta['reconciled']??'')==='vcs_not_done')
+        $lines[]='Schritt '.(int)$receipt['step_no'].': '.$type.' nicht ausgefuehrt (Abbruch vor der Aenderung, '
+          . 'Versionen und Arbeitsstaende unveraendert; bei Bedarf als neuen Schritt ausfuehren)';
       continue;
     }
     $line='Schritt '.(int)$receipt['step_no'].': '.$type.' bestaetigt';
@@ -1194,6 +1299,17 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
         $line.=', Eingabe an Prozess-ID '.$meta['proc_id'].' zugestellt (aus dem Prozessprotokoll; nicht erneut senden)';
       elseif (($meta['action']??'')==='stop')
         $line.=', Prozess-ID '.$meta['proc_id'].' laeuft nicht mehr (aus dem Prozessprotokoll)';
+    }
+    // #374 (0.9.34): a version step confirmed by the version store's marker after a lost worker.
+    if (($meta['reconciled']??'')==='vcs_commit') {
+      if (($meta['action']??'')==='commit' && is_int($meta['commit_id']??null))
+        $line.=', Version '.$meta['commit_id'].' gesichert (aus der Versionsgeschichte; nicht erneut sichern)';
+      elseif (($meta['action']??'')==='merge' && is_int($meta['commit_id']??null))
+        $line.=', zusammengefuehrt als Version '.$meta['commit_id'].' (aus der Versionsgeschichte; nicht erneut zusammenfuehren)';
+      elseif (($meta['action']??'')==='branch')
+        $line.=', neuer Arbeitsstand angelegt und aktiv (aus der Versionsgeschichte; nicht erneut anlegen)';
+      elseif (($meta['action']??'')==='switch')
+        $line.=', Arbeitsstand gewechselt (aus der Versionsgeschichte; die Projektdateien sind jetzt seine)';
     }
     $lines[]=$line;
   }
