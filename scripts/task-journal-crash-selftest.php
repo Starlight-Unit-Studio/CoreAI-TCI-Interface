@@ -390,10 +390,10 @@ crash_test(str_contains($journalSource, "const COREUI_TASK_JOURNAL_STORE_TOOLS =
   && str_contains($journalSource, "\"SELECT j.run_id,j.user_id,j.session_id,?,?,?,'claimed',? \"")
   && str_contains($journalSource, "\$claimKind=\$fenced ? 'store_fence' : (\$planFenced ? 'plan_fence' : (\$runFenced ? 'run_fence'\n"
     . "    : (\$procFenced ? 'proc_fence' : (\$vcsFenced ? 'vcs_fence' : (\$goalsFenced ? 'goals_fence'\n"
-    . "    : (\$pyFenced ? 'py_fence' : (\$readClaim ? 'read_claim' : null)))))));")
+    . "    : (\$pyFenced ? 'py_fence' : (\$imageFenced ? 'image_fence' : (\$readClaim ? 'read_claim' : null))))))));")
   && str_contains($journalSource, '$insert->execute([$step,$tool[\'tool\'],$hash,$claimKind,$run,$uid,$session]);'),
   'a file step is claimed as fenced (0.9.28: a plan step too; 0.9.30: a sandbox command too; 0.9.33: a process step '
-  . 'too, and a reading step is marked; 0.9.34: a version step too; 0.9.35: the goals step too; 0.9.36: a Python step too)');
+  . 'too, and a reading step is marked; 0.9.34: a version step too; 0.9.35: the goals step too; 0.9.36: a Python step too; 0.9.37: an image step too)');
 // 0.9.33: the process store starts, sends and stops under the claim of exactly that step.
 $procs = $read('api/project_procs_store.php');
 crash_test(str_contains($journalSource, "const COREUI_TASK_JOURNAL_PROC_TOOLS = ['pproc_start','pserver_start','pproc_input','pproc_stop'];")

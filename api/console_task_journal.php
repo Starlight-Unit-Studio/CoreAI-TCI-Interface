@@ -256,6 +256,12 @@ const COREUI_TASK_JOURNAL_PY_TOOL = 'python';
 const COREUI_TASK_JOURNAL_PY_SETTLE_SECONDS = 300;
 
 /**
+ * #374 (0.9.37): the image step of the work loop. The image store keeps each image and writes its marker on the claim
+ * in one transaction (coreui_task_journal_image_lock/_commit), so a lost worker's step is settled from the images kept.
+ */
+const COREUI_TASK_JOURNAL_IMAGE_TOOL = 'image';
+
+/**
  * Atomic insert/compare. A duplicate step is never executed twice, even
  * when the original worker died before recording its result.
  * `claimed` means this worker acquired a NEW claim, not a prior claim.
@@ -286,9 +292,11 @@ function coreui_task_journal_claim(PDO $pdo, int $uid, string $session, string $
   $goalsFenced=$tool['tool']===COREUI_TASK_JOURNAL_GOALS_TOOL;
   // #374 (0.9.36): the Python step too; the job queue records its job on the claim.
   $pyFenced=$tool['tool']===COREUI_TASK_JOURNAL_PY_TOOL;
+  // #374 (0.9.37): the image step too; the image store records each image it keeps on the claim.
+  $imageFenced=$tool['tool']===COREUI_TASK_JOURNAL_IMAGE_TOOL;
   $claimKind=$fenced ? 'store_fence' : ($planFenced ? 'plan_fence' : ($runFenced ? 'run_fence'
     : ($procFenced ? 'proc_fence' : ($vcsFenced ? 'vcs_fence' : ($goalsFenced ? 'goals_fence'
-    : ($pyFenced ? 'py_fence' : ($readClaim ? 'read_claim' : null)))))));
+    : ($pyFenced ? 'py_fence' : ($imageFenced ? 'image_fence' : ($readClaim ? 'read_claim' : null))))))));
   try {
     $insert=$pdo->prepare(
       'INSERT IGNORE INTO stu_console_task_actions '
@@ -320,6 +328,9 @@ function coreui_task_journal_claim(PDO $pdo, int $uid, string $session, string $
         'step'=>$step,'sha256'=>$hash];
       // The Python job of exactly this step in this request carries the claim (coreui_task_journal_py_fence).
       if ($pyFenced) $GLOBALS['COREUI_TASK_PY_FENCE']=['uid'=>$uid,'session'=>$session,'run'=>$run,
+        'step'=>$step,'sha256'=>$hash];
+      // The images of exactly this step in this request carry the claim (coreui_task_journal_image_fence).
+      if ($imageFenced) $GLOBALS['COREUI_TASK_IMAGE_FENCE']=['uid'=>$uid,'session'=>$session,'run'=>$run,
         'step'=>$step,'sha256'=>$hash];
       return ['status'=>'claimed','sha256'=>$hash];
     }
@@ -511,6 +522,9 @@ function coreui_task_journal_finish(PDO $pdo, int $uid, string $session, string 
     $fence=$GLOBALS['COREUI_TASK_PY_FENCE'] ?? null;
     if (is_array($fence) && ($fence['run'] ?? '')===$run && ($fence['step'] ?? 0)===$step)
       unset($GLOBALS['COREUI_TASK_PY_FENCE']);
+    $fence=$GLOBALS['COREUI_TASK_IMAGE_FENCE'] ?? null;
+    if (is_array($fence) && ($fence['run'] ?? '')===$run && ($fence['step'] ?? 0)===$step)
+      unset($GLOBALS['COREUI_TASK_IMAGE_FENCE']);
     return true;
   } catch (Throwable $e) {
     if ($outer) $pdo->exec('ROLLBACK TO SAVEPOINT coreui_task_journal_step');
@@ -1109,6 +1123,117 @@ function coreui_task_journal_py_output(PDO $pdo, int $uid, string $session, int 
 }
 
 /**
+ * #374 (0.9.37): the open image claim of this request for exactly this step, or null. Only the image step that
+ * claimed it gets it (same account, chat and SHA-256 of tool and input), with the number of images the step makes
+ * (1, 2 or 4), so no other image is kept under it.
+ */
+function coreui_task_journal_image_fence(int $uid, string $session, array $tool, int $requested): ?array {
+  $fence=$GLOBALS['COREUI_TASK_IMAGE_FENCE'] ?? null;
+  if (!is_array($fence) || ($fence['uid'] ?? null)!==$uid || ($fence['session'] ?? null)!==$session
+      || ($tool['tool'] ?? null)!==COREUI_TASK_JOURNAL_IMAGE_TOOL || !in_array($requested,[1,2,4],true)
+      || !is_string($fence['run'] ?? null) || !is_int($fence['step'] ?? null) || $fence['step']<=0
+      || !is_string($fence['sha256'] ?? null) || !hash_equals($fence['sha256'],coreui_task_journal_tool_sha($tool))) return null;
+  return $fence+['requested'=>$requested];
+}
+
+/**
+ * #374 (0.9.37): the image claim of $fence, locked inside the image store's transaction, with the images it already
+ * kept. A claim that is no longer open (settled after a lost worker, finished), whose marker is not valid or does not
+ * fit the step, or that already kept every image of its step refuses the image. A settlement that holds the lock
+ * first makes this wait.
+ */
+function coreui_task_journal_image_claim(PDO $pdo, array $fence): array {
+  if (!$pdo->inTransaction() || !coreui_task_journal_valid_ref((int)($fence['uid'] ?? 0),
+      (string)($fence['session'] ?? ''),(string)($fence['run'] ?? ''))
+      || !in_array($fence['requested'] ?? null,[1,2,4],true)) throw new RuntimeException('task_step_closed');
+  $q=$pdo->prepare('SELECT proof_kind,proof_json FROM stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? '
+    . "AND step_no=? AND tool_name=? AND input_sha256=? AND state='claimed' AND proof_kind IN ('image_fence','image_commit') "
+    . 'FOR UPDATE');
+  $q->execute([(string)$fence['run'],(int)$fence['uid'],(string)$fence['session'],(int)$fence['step'],
+    COREUI_TASK_JOURNAL_IMAGE_TOOL,(string)$fence['sha256']]);
+  $row=$q->fetch(PDO::FETCH_ASSOC);
+  if (!is_array($row)) throw new RuntimeException('task_step_closed');
+  $made=[];
+  if ($row['proof_kind']==='image_commit') {
+    $marker=coreui_task_journal_image_marker($row['proof_json']);
+    if ($marker===null || $marker['requested']!==$fence['requested']) throw new RuntimeException('task_step_closed');
+    $made=$marker['made'];
+  }
+  if (count($made)>=$fence['requested']) throw new RuntimeException('task_step_closed');
+  return ['kind'=>(string)$row['proof_kind'],'made'=>$made];
+}
+
+/** #374 (0.9.37): first inside the image store's transaction, before the image is written. */
+function coreui_task_journal_image_lock(PDO $pdo, array $fence): void {
+  coreui_task_journal_image_claim($pdo,$fence);
+}
+
+/**
+ * #374 (0.9.37): the image store's own receipt, written in the same transaction as the image's media entry: the
+ * images this step kept so far (server UUID and SHA-256 of the file) and how many it makes; never a prompt or a path.
+ * The claim stays 'claimed' (the worker's receipt follows with coreui_task_journal_finish).
+ */
+function coreui_task_journal_image_commit(PDO $pdo, array $fence, string $uuid, string $sha256): void {
+  if (preg_match('/^[a-f0-9]{32}$/D',$uuid)!==1 || preg_match('/^[a-f0-9]{64}$/D',$sha256)!==1)
+    throw new RuntimeException('task_step_closed');
+  $open=coreui_task_journal_image_claim($pdo,$fence);
+  if (in_array($uuid,array_column($open['made'],'uuid'),true)) throw new RuntimeException('task_step_closed');
+  $made=array_merge($open['made'],[['uuid'=>$uuid,'sha256'=>$sha256]]);
+  $json=json_encode(['image'=>['requested'=>$fence['requested'],'made'=>$made]],
+    JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+  if (coreui_task_journal_image_marker($json)===null) throw new RuntimeException('task_step_closed');
+  $q=$pdo->prepare("UPDATE stu_console_task_actions SET proof_kind='image_commit',proof_json=?,updated_at=NOW(3) "
+    . "WHERE run_id=? AND user_id=? AND session_id=? AND step_no=? AND tool_name=? AND input_sha256=? "
+    . "AND state='claimed' AND proof_kind=?");
+  $q->execute([$json,(string)$fence['run'],(int)$fence['uid'],(string)$fence['session'],(int)$fence['step'],
+    COREUI_TASK_JOURNAL_IMAGE_TOOL,(string)$fence['sha256'],$open['kind']]);
+  if ($q->rowCount()!==1) throw new RuntimeException('task_step_closed');
+}
+
+/** #374 (0.9.37): the image store's receipt on an image claim, or null when it is not a valid one. */
+function coreui_task_journal_image_marker(?string $proofJson): ?array {
+  $meta=json_decode((string)$proofJson,true);
+  $image=is_array($meta) ? ($meta['image'] ?? null) : null;
+  if (!is_array($image) || !in_array($image['requested'] ?? null,[1,2,4],true) || !is_array($image['made'] ?? null)
+      || !array_is_list($image['made']) || $image['made']===[] || count($image['made'])>$image['requested']) return null;
+  $made=[];
+  foreach ($image['made'] as $one) {
+    if (!is_array($one) || !is_string($one['uuid'] ?? null) || preg_match('/^[a-f0-9]{32}$/D',$one['uuid'])!==1
+        || !is_string($one['sha256'] ?? null) || preg_match('/^[a-f0-9]{64}$/D',$one['sha256'])!==1
+        || isset($made[$one['uuid']])) return null;
+    $made[$one['uuid']]=$one['sha256'];
+  }
+  $list=[];
+  foreach ($made as $uuid=>$sha) $list[]=['uuid'=>(string)$uuid,'sha256'=>$sha];
+  return ['requested'=>$image['requested'],'made'=>$list];
+}
+
+/**
+ * #374 (0.9.37): what the image store's receipt says about a lost worker's image step, inside the settlement's
+ * transaction: the images it kept that this account still has (a generated image of its own), in the order they were
+ * made, with the proof a finished image step gets. The step is done when every image it makes was kept and is still
+ * there; else it failed and keeps the ones that are there. No image is made again here.
+ */
+function coreui_task_journal_image_outcome(PDO $pdo, int $uid, array $marker): array {
+  $uuids=array_column($marker['made'],'uuid');
+  $q=$pdo->prepare('SELECT uuid FROM stu_console_media WHERE user_id=? AND kind=? AND rel_path LIKE ? '
+    . 'AND uuid IN ('.implode(',',array_fill(0,count($uuids),'?')).')');
+  $q->execute(array_merge([$uid,'image','var/console_media/images/%'],$uuids));
+  $found=array_flip(array_map('strval',$q->fetchAll(PDO::FETCH_COLUMN) ?: []));
+  $kept=[]; $lines=[];
+  foreach ($marker['made'] as $one) {
+    if (!isset($found[$one['uuid']])) continue;
+    $kept[]=$one['uuid'];
+    $lines[]=$one['uuid'].':'.$one['sha256'];
+  }
+  $proof=['kind'=>'artifact','artifact_kind'=>'image','reconciled'=>'image_commit','image_uuids'=>$kept,
+    'image_count'=>count($kept),'requested_count'=>$marker['requested'],'made_count'=>count($marker['made'])];
+  if ($lines!==[]) $proof['artifact_sha256']=hash('sha256',implode("\n",$lines));
+  $proof['verified']=count($kept)===$marker['requested'];
+  return $proof;
+}
+
+/**
  * #374 (0.9.28): the next free step number of a run, for a native step outside the work loop (a plan or a build
  * of the stream's first reply). 0 when the receipts cannot be read.
  */
@@ -1182,15 +1307,15 @@ function coreui_task_journal_reconcile_store(PDO $pdo, int $uid, string $session
   try {
     $probe=$pdo->prepare('SELECT 1 FROM stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? '
       . "AND state='claimed' AND proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit','run_fence','run_commit',"
-      . "'proc_fence','proc_commit','vcs_fence','vcs_commit','goals_fence','goals_commit','py_fence','py_commit','read_claim') LIMIT 1");
+      . "'proc_fence','proc_commit','vcs_fence','vcs_commit','goals_fence','goals_commit','py_fence','py_commit','image_fence','image_commit','read_claim') LIMIT 1");
     $probe->execute([$run,$uid,$session]);
     if ($probe->fetchColumn()===false) return $none;
     $pdo->beginTransaction();
     $q=$pdo->prepare('SELECT step_no,tool_name,proof_kind,proof_json FROM stu_console_task_actions '
       . "WHERE run_id=? AND user_id=? AND session_id=? AND state='claimed' "
       . "AND proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit','run_fence','run_commit',"
-      . "'proc_fence','proc_commit','vcs_fence','vcs_commit','goals_fence','goals_commit','py_fence','py_commit','read_claim') "
-      . "ORDER BY step_no FOR UPDATE");
+      . "'proc_fence','proc_commit','vcs_fence','vcs_commit','goals_fence','goals_commit','py_fence','py_commit','image_fence','image_commit',"
+      . "'read_claim') ORDER BY step_no FOR UPDATE");
     $q->execute([$run,$uid,$session]);
     $open=$q->fetchAll(PDO::FETCH_ASSOC) ?: [];
     $q=$pdo->prepare('SELECT status FROM stu_console_task_journal WHERE run_id=? AND user_id=? AND session_id=? FOR UPDATE');
@@ -1264,6 +1389,17 @@ function coreui_task_journal_reconcile_store(PDO $pdo, int $uid, string $session
         $proofKind='tool';
         $ok=$state==='verified';
         $counter=$ok ? 'verified' : (($proof['reconciled'] ?? '')==='py_not_started' ? 'not_saved' : 'failed');
+      } elseif ($kind==='image_fence' || $kind==='image_commit') {
+        // #374 (0.9.37): the image store keeps each image and writes its marker in one transaction: the marker names
+        // the images this step kept, without it the step kept none. No image is made again here.
+        $marker=$kind==='image_commit' ? coreui_task_journal_image_marker($row['proof_json']) : null;
+        if ($kind==='image_commit' && $marker===null) throw new RuntimeException('task_image_marker_invalid');
+        $proof=$marker!==null ? coreui_task_journal_image_outcome($pdo,$uid,$marker)
+          : ['kind'=>'artifact','artifact_kind'=>'image','reconciled'=>'image_not_made','image_uuids'=>[],
+            'image_count'=>0,'verified'=>false];
+        $proofKind='artifact';
+        $ok=$proof['verified'];
+        $counter=$ok ? 'verified' : ($marker===null ? 'not_saved' : 'failed');
       } elseif ($kind==='goals_fence' || $kind==='goals_commit') {
         // #374 (0.9.35): the goals store saves the manifest and writes its marker in one transaction: with the marker
         // the run's goals are the ones it names, without it this step fixed none. Never saved again here.
@@ -1439,6 +1575,7 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
   // #374 (0.9.34): and the version steps settled from the version store's marker.
   // #374 (0.9.35): and the goals step settled from the goals store's marker, and the reads outside the project.
   // #374 (0.9.36): and the Python steps settled from their job's record.
+  // #374 (0.9.37): and the image steps settled from the image store's marker.
   $q=$pdo->prepare("SELECT step_no,tool_name,state,proof_kind,proof_json FROM "
     . "stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? "
     . "AND (state='verified' OR (state='error' AND proof_kind='file' "
@@ -1453,7 +1590,8 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
     . "AND proof_json LIKE '%\"reconciled\":\"vcs_not_done\"%') "
     . "OR (state='error' AND tool_name='task_goals' AND proof_json LIKE '%\"reconciled\":\"goals_not_saved\"%') "
     . "OR (state='error' AND tool_name='python' AND (proof_json LIKE '%\"reconciled\":\"py_not_started\"%' "
-    . "OR proof_json LIKE '%\"reconciled\":\"py_record\"%'))) "
+    . "OR proof_json LIKE '%\"reconciled\":\"py_record\"%')) "
+    . "OR (state='error' AND tool_name='image' AND proof_kind='artifact' AND proof_json LIKE '%\"reconciled\":\"image_%')) "
     . "ORDER BY step_no DESC LIMIT 64");
   $q->execute([$run,$uid,$session]);
   $receipts=array_reverse($q->fetchAll(PDO::FETCH_ASSOC) ?: []);
@@ -1520,6 +1658,15 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
         $lines[]='Schritt '.(int)$receipt['step_no'].': python fehlgeschlagen (Python-Auftrag '.(int)($meta['py_job_id']??0)
           . (is_int($meta['exit_code']??null) ? ', Exitcode '.$meta['exit_code'] : ', ohne Exitcode')
           . '; Ergebnis aus dem Python-Auftrag; nach einer Korrektur als neuen Schritt ausfuehren)';
+      // #374 (0.9.37): an image step settled from the image store's marker.
+      elseif ($type===COREUI_TASK_JOURNAL_IMAGE_TOOL && ($meta['reconciled']??'')==='image_not_made')
+        $lines[]='Schritt '.(int)$receipt['step_no'].': image nicht erstellt (Abbruch vor dem Speichern eines Bildes, '
+          . 'mit diesem Schritt kein Bild gespeichert; bei Bedarf als neuen Schritt erstellen)';
+      elseif ($type===COREUI_TASK_JOURNAL_IMAGE_TOOL && ($meta['reconciled']??'')==='image_commit'
+          && is_int($meta['image_count']??null) && is_int($meta['requested_count']??null))
+        $lines[]='Schritt '.(int)$receipt['step_no'].': image nur teilweise erstellt (Bilder vorhanden: '.$meta['image_count']
+          . ' von '.$meta['requested_count'].($meta['image_count']>0 ? ', sie haengen an der Antwort' : '')
+          . '; fehlende Bilder bei Bedarf als neuen Schritt erstellen)';
       continue;
     }
     $line='Schritt '.(int)$receipt['step_no'].': '.$type.' bestaetigt';
@@ -1559,6 +1706,10 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
       $line.=', Exitcode 0 aus dem Python-Auftrag '.$meta['py_job_id'].' (nicht erneut ausfuehren)'
         . ($out!=='' ? '; Ausgabe (Ende): '.$out : '; ohne Ausgabe');
     }
+    // #374 (0.9.37): an image step confirmed by the image store's marker after a lost worker.
+    if ($type===COREUI_TASK_JOURNAL_IMAGE_TOOL && ($meta['reconciled']??'')==='image_commit' && is_int($meta['image_count']??null))
+      $line.=', Bilder gespeichert (Anzahl: '.$meta['image_count'].'; aus dem Bildspeicher; sie haengen an der Antwort, '
+        . 'nicht erneut erstellen)';
     // #374 (0.9.35): the goals step confirmed by the goals store's marker after a lost worker.
     if (($meta['reconciled']??'')==='goals_commit' && is_int($meta['goal_count']??null))
       $line.=', Auftragsziele gespeichert (Anzahl: '.$meta['goal_count'].'; aus dem Zielspeicher; nicht erneut festlegen)';

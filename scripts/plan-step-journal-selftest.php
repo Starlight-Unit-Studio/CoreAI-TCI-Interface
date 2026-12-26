@@ -189,13 +189,14 @@ $journal = $read('api/console_task_journal.php');
 // 0.9.34: and the version steps' fence.
 // 0.9.35: and the goals step's fence.
 // 0.9.36: and the Python step's fence.
+// 0.9.37: and the image step's fence.
 psj_test(str_contains($journal, "AND state='claimed' AND proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit','run_fence','run_commit',\"\n"
-    . "      . \"'proc_fence','proc_commit','vcs_fence','vcs_commit','goals_fence','goals_commit','py_fence','py_commit','read_claim') LIMIT 1\");")
+    . "      . \"'proc_fence','proc_commit','vcs_fence','vcs_commit','goals_fence','goals_commit','py_fence','py_commit','image_fence','image_commit','read_claim') LIMIT 1\");")
   && str_contains($journal, "OR (state='error' AND tool_name='plan' AND proof_kind='artifact') \"\n")
   && str_contains($journal, "\"ORDER BY step_no DESC LIMIT 64\");")
   && str_contains($journal, "\$claimKind=\$fenced ? 'store_fence' : (\$planFenced ? 'plan_fence' : (\$runFenced ? 'run_fence'\n"
     . "    : (\$procFenced ? 'proc_fence' : (\$vcsFenced ? 'vcs_fence' : (\$goalsFenced ? 'goals_fence'\n"
-    . "    : (\$pyFenced ? 'py_fence' : (\$readClaim ? 'read_claim' : null)))))));")
+    . "    : (\$pyFenced ? 'py_fence' : (\$imageFenced ? 'image_fence' : (\$readClaim ? 'read_claim' : null))))))));")
   && str_contains($journal, "\"SELECT j.run_id,j.user_id,j.session_id,?,?,?,'claimed',? \"")
   && str_contains($journal, '$insert->execute([$step,$tool[\'tool\'],$hash,$claimKind,$run,$uid,$session]);'),
   'the journal fences plan claims, settles them and names them at a resume');

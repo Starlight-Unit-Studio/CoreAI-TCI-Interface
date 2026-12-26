@@ -469,7 +469,7 @@ function coreui_image_wait_seconds(array $job, array $registry, string $size): i
 function coreui_image_generate(PDO $pdo, int $uid, string $characterId, string $prompt, string $size,
     callable $lease, callable $unlease, callable $progress, callable $cancelled, ?callable $http = null,
     ?callable $preview = null, ?string $reference = null, array $references = [], ?string $userReferenceMode = null,
-    string $disclosure = 'none', ?string $contentKind = null): array {
+    string $disclosure = 'none', ?string $contentKind = null, ?array $fence = null): array {
   $http = $http ?? 'coreui_image_http';
   // 0.7.28: a full storage (Settings > Speicher) starts no image.
   require_once __DIR__ . '/files_store.php';
@@ -622,7 +622,7 @@ function coreui_image_generate(PDO $pdo, int $uid, string $characterId, string $
   catch (Throwable $e) { return ['ok'=>false,'error'=>'reference_unavailable','detail'=>'']; }
   $export = coreui_image_prepare_export($png, $meta, $registry, $ingredients);
   if (empty($export['ok'])) return $export;
-  return coreui_image_store($pdo, $uid, $characterId, $export['png'], $export['meta']);
+  return coreui_image_store($pdo, $uid, $characterId, $export['png'], $export['meta'], $fence);
 }
 
 /** Finalize pixels and provenance before a file/UUID is published. */
@@ -653,41 +653,73 @@ function coreui_image_prepare_export(string $png, array $meta, array $registry, 
   return ['ok'=>true, 'png'=>$embedded, 'meta'=>$meta];
 }
 
-/** Keeps a made image as a media entry of the account (and its description next to it). */
-function coreui_image_store(PDO $pdo, int $uid, string $characterId, string $png, array $meta): array {
+/**
+ * Keeps a made image as a media entry of the account (and its description next to it).
+ * #374 (0.9.37): in one transaction (a savepoint inside a caller's transaction). With the $fence of a work step's
+ * open image claim (coreui_task_journal_image_fence) it locks that claim first and writes the image's marker on it
+ * together with the media entry, so a lost worker's step is settled from the images kept; a claim that is no longer
+ * open keeps no image. Without a fence the image is kept as before.
+ */
+function coreui_image_store(PDO $pdo, int $uid, string $characterId, string $png, array $meta, ?array $fence = null): array {
   require_once __DIR__ . '/files_store.php';
   if (coreui_files_room($pdo, $uid, strlen($png)) !== null) return ['ok' => false, 'error' => 'storage_full', 'detail' => ''];
   $dir = coreui_image_dir();
   // 0.8.34: a failed save names its cause (work view and log); it was always reported without detail.
   if (!is_dir($dir) && !@mkdir($dir, 0770, true)) return coreui_image_store_failed('image_dir_missing', $dir);
   if (!is_writable($dir)) return coreui_image_store_failed('image_dir_not_writable', $dir);
+  if ($fence !== null && (!function_exists('coreui_task_journal_image_lock') || ($fence['uid'] ?? null) !== $uid)) {
+    return ['ok' => false, 'error' => 'image_failed', 'detail' => 'task_step_closed'];
+  }
   $uuid = bin2hex(random_bytes(16));
   $file = $dir . '/' . $uuid . '.png';
-  if (@file_put_contents($file, $png, LOCK_EX) !== strlen($png)) {
-    @unlink($file);
-    return coreui_image_store_failed('image_write_failed', $dir);
-  }
-  @chmod($file, 0640);
-  $meta['created_at'] = $meta['created_at'] ?? gmdate('c');
-  @file_put_contents($dir . '/' . $uuid . '.json', json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), LOCK_EX);
+  $sha256 = hash('sha256', $png);
   $alias = 'Mara';
   if (function_exists('coreui_profile_load') && $uid > 0) {
     try { $alias = coreui_profile_name((string)(coreui_profile_load($pdo, $uid)['assistant_name'] ?? ''), 'Mara'); }
     catch (Throwable $e) {}
   }
   $name = $alias . '-Bild-' . date('Ymd-His') . '.png';
+  $meta['created_at'] = $meta['created_at'] ?? gmdate('c');
+  $outer = $pdo->inTransaction();
+  $open = false;
+  $stage = 'media_insert_failed';
   try {
+    if ($outer) $pdo->exec('SAVEPOINT coreui_image_store');
+    else $pdo->beginTransaction();
+    $open = true;
+    if ($fence !== null) {
+      $stage = 'task_step_closed';
+      coreui_task_journal_image_lock($pdo, $fence);
+    }
+    $stage = 'image_write_failed';
+    if (@file_put_contents($file, $png, LOCK_EX) !== strlen($png)) throw new RuntimeException('image_write_failed');
+    @chmod($file, 0640);
+    @file_put_contents($dir . '/' . $uuid . '.json', json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), LOCK_EX);
+    $stage = 'media_insert_failed';
     $pdo->prepare('INSERT INTO stu_console_media (uuid, user_id, character_id, kind, orig_name, stored_name, rel_path, public_url, mime_type, file_size) '
       . 'VALUES (?,?,?,?,?,?,?,?,?,?)')
       ->execute([$uuid, $uid, $characterId !== '' ? $characterId : null, 'image', $name, $uuid . '.png',
         'var/console_media/images/' . $uuid . '.png', null, 'image/png', strlen($png)]);
+    if ($fence !== null) {
+      $stage = 'task_step_closed';
+      coreui_task_journal_image_commit($pdo, $fence, $uuid, $sha256);
+    }
+    if ($outer) $pdo->exec('RELEASE SAVEPOINT coreui_image_store');
+    else $pdo->commit();
   } catch (Throwable $e) {
+    if ($open) {
+      try {
+        if ($outer) $pdo->exec('ROLLBACK TO SAVEPOINT coreui_image_store');
+        elseif ($pdo->inTransaction()) $pdo->rollBack();
+      } catch (Throwable $ignored) {}
+    }
     @unlink($file);
     @unlink($dir . '/' . $uuid . '.json');
-    return coreui_image_store_failed('media_insert_failed', $dir, $e->getMessage());
+    if ($stage === 'task_step_closed') return ['ok' => false, 'error' => 'image_failed', 'detail' => 'task_step_closed'];
+    return coreui_image_store_failed($stage, $dir, $stage === 'media_insert_failed' ? $e->getMessage() : '');
   }
   // #374 (0.9.27): the SHA-256 of the exact bytes kept, for the work step's proof (not part of the JSON next to it).
-  return ['ok' => true, 'uuid' => $uuid, 'sha256' => hash('sha256', $png)] + $meta;
+  return ['ok' => true, 'uuid' => $uuid, 'sha256' => $sha256] + $meta;
 }
 
 /**
