@@ -33,6 +33,8 @@ require_once $root . '/api/project_file_tools.php';
 require_once $root . '/api/console_plan_store.php';
 // 0.9.36: the real job queue, for the workers that die inside a Python step.
 require_once $root . '/api/console_artifact_store.php';
+// 0.9.37: the real image store, for the workers that die inside an image step.
+require_once $root . '/api/image_gen.php';
 
 function crash_pdo(string $dsn, string $user, string $pass): PDO {
   // The options of stu_pdo() (api/db.php), so the test speaks to MariaDB like CoreAI does.
@@ -267,6 +269,34 @@ if (($argv[1] ?? '') === '--crash-worker') {
         exit(4);
       }
       if ($last && in_array($hang, ['py_open', 'py_done'], true)) break; // dies before the step's receipt
+    }
+    if (!empty($step['img'])) {
+      // 0.9.37: the real image store (api/image_gen.php) keeps the step's images under the claim's fence, each in its own
+      // transaction (a savepoint of the worker's open transaction for the last image of img_open and img_hold). The test
+      // is the image service: it hands the store finished bytes.
+      if (!defined('COREUI_IMAGE_DIR')) define('COREUI_IMAGE_DIR', (string)$spec['image_dir']);
+      $fence = coreui_task_journal_image_fence($uid, $session, $tool, (int)$step['requested']);
+      $count = (int)$step['count'];
+      $madeHere = [];
+      for ($k = 1; $k <= $count; $k++) {
+        if ($last && $k === $count && in_array($hang, ['img_open', 'img_hold'], true)) $pdo->beginTransaction(); // not committed
+        $kept = coreui_image_store($pdo, $uid, '', "\x89PNG\r\n\x1a\nBild {$k} {$session}", ['prompt' => 'Logo'], $fence);
+        if (empty($kept['ok'])) { echo 'STEP_FAILED img ' . (int)$step['n'] . ' ' . json_encode($kept) . "\n"; exit(2); }
+        $madeHere[] = $kept;
+      }
+      if ($last && $hang === 'img_hold') {
+        echo "READY {$connection}\n";
+        fflush(STDOUT);
+        if (trim((string)fgets(STDIN)) !== 'COMMIT') exit(3);
+        $pdo->commit();
+        echo "COMMITTED\n";
+        fflush(STDOUT);
+        fgets(STDIN);
+        exit(4);
+      }
+      if ($last && in_array($hang, ['img_open', 'img_done'], true)) break; // dies before the step's receipt
+      $actual = coreui_image_step_result(['requested' => (int)$step['requested'], 'made' => $madeHere, 'text' => ''],
+        array_column($madeHere, 'uuid'))['proof'];
     }
     if (!empty($step['proc'])) {
       // 0.9.33: the real process tool (api/project_file_tools.php) starts its process under the claim; the worker dies
@@ -663,9 +693,11 @@ $style = ['tool' => 'pfile_write', 'input' => "style.css\nbody { color: teal; }"
 $test = ['tool' => 'prun', 'input' => 'npm test'];
 // 0.9.30: a command in the sandbox is fenced (21. to 23.).
 // 0.9.33: a development server's start and the other process steps are fenced too (24. to 28.).
-// 0.9.34: a version step too (29. to 32.); an image is not.
+// 0.9.34: a version step too (29. to 32.).
+// 0.9.37: an image step too (44. to 48.); a build is not.
 $serve = ['tool' => 'pserver_start', 'input' => '8080 npm start'];
 $image = ['tool' => 'image', 'input' => 'Logo fuer das Cafe'];
+$build = ['tool' => 'plan_build', 'input' => 'Erstelle die Projektdateien aus dem Plan'];
 
 {
   // 1. The worker dies while a tool runs: its claim stays, nothing is replayed, the run cannot resume.
@@ -673,8 +705,9 @@ $image = ['tool' => 'image', 'input' => 'Logo fuer das Cafe'];
   //    0.9.30: a server start (npm start) is; a command is settled from its sandbox run instead (21. to 23.).
   //    0.9.33: a version commit is; a process step is settled from its process record instead (24. to 28.).
   //    0.9.34: an image is; a version step is settled from the version store's marker instead (29. to 32.).
+  //    0.9.37: a build is; an image step is settled from the image store's marker instead (44. to 48.).
   $a = $setup();
-  $w = $spawn($a, ['steps' => [$pageStep, $image + ['n' => 2]], 'hang' => 'claim']);
+  $w = $spawn($a, ['steps' => [$pageStep, $build + ['n' => 2]], 'hang' => 'claim']);
   $kill($w, $ready($w));
   $rows = $actions($a);
   crash_test(($rows[1]['state'] ?? '') === 'verified' && ($rows[2]['state'] ?? '') === 'claimed' && ($rows[2]['proof_json'] ?? null) === null,
@@ -690,14 +723,14 @@ $image = ['tool' => 'image', 'input' => 'Logo fuer das Cafe'];
   $task = $taskRow($a);
   crash_test($task['status'] === 'interrupted' && $task['last_error_code'] === 'worker_lost', 'the journal follows the run');
   crash_test($journal($a, 'reconcile_store') === ['verified' => 0, 'not_saved' => 0, 'drafts' => 0, 'failed' => 0] && ($actions($a)[2]['state'] ?? '') === 'claimed',
-    'the store settlement leaves an image step open');
+    'the store settlement leaves a build step open');
   $safe = $journal($a, 'resume_check');
-  crash_test($safe === ['safe' => false, 'reason' => 'unconfirmed_side_effect', 'step' => 2, 'tool' => 'image'],
+  crash_test($safe === ['safe' => false, 'reason' => 'unconfirmed_side_effect', 'step' => 2, 'tool' => 'plan_build'],
     'resume check: step 2 has an unconfirmed side effect: ' . json_encode($safe));
   crash_test(coreui_agent_run_active_snapshot($pdo, $a['uid'], $a['session']) === null, 'reopening the chat offers no resume');
   crash_test($journal($a, 'resume_claim') === ['ok' => false, 'reason' => 'unconfirmed_side_effect'] && $runRow($a)['status'] === 'interrupted',
     'a reconnect cannot take the run over');
-  $again = $journal($a, 'claim', [2, $image]);
+  $again = $journal($a, 'claim', [2, $build]);
   crash_test(($again['status'] ?? '') === 'existing' && ($again['state'] ?? '') === 'claimed', 'the uncertain step is never run again');
   crash_test(($journal($a, 'claim', [2, $page])['status'] ?? '') === 'conflict', 'another tool cannot take its step number');
   crash_test(($journal($a, 'claim', [3, $style])['status'] ?? '') === 'unavailable' && !isset($actions($a)[3]), 'an interrupted run starts no new step');
@@ -2518,10 +2551,212 @@ $lockFree = static function (array $contexts) use ($pdo, $modelLock, $ticketOf):
   $kill($w, $connection);
 }
 
+// --- 0.9.37: the image step -----------------------------------------------------------------------------------
+{
+  $imageDir = sys_get_temp_dir() . '/coreai-crash-images-' . getmypid();
+  @mkdir($imageDir, 0700, true);
+  if (!defined('COREUI_IMAGE_DIR')) define('COREUI_IMAGE_DIR', $imageDir);
+  $imgStep = static fn(int $n, int $requested, int $count): array => $image + ['n' => $n, 'img' => true,
+    'requested' => $requested, 'count' => $count, 'state' => 'success', 'result' => 'Ich habe ein Bild erstellt.'];
+  $imgFence = static fn(array $ctx, int $step, int $requested): array => ['uid' => $ctx['uid'], 'session' => $ctx['session'],
+    'run' => $ctx['run'], 'step' => $step, 'sha256' => coreui_task_journal_tool_sha($image), 'requested' => $requested];
+  $kept = static function (array $ctx) use ($pdo): array {
+    $q = $pdo->prepare("SELECT uuid FROM stu_console_media WHERE user_id=? AND kind='image' ORDER BY uuid");
+    $q->execute([$ctx['uid']]);
+    return array_map('strval', $q->fetchAll(PDO::FETCH_COLUMN) ?: []);
+  };
+  $pngs = static fn(): array => array_map(static fn(string $f): string => basename($f, '.png'), glob($imageDir . '/*.png') ?: []);
+  $keep = static function (array $ctx, ?array $fence, string $bytes) use ($pdo): array {
+    return coreui_image_store($pdo, $ctx['uid'], '', "\x89PNG\r\n\x1a\n" . $bytes, ['prompt' => 'Logo'], $fence);
+  };
+  $locks = static function (array $fence) use ($pdo): array {
+    $pdo->beginTransaction();
+    try {
+      coreui_task_journal_image_lock($pdo, $fence);
+      $inside = 'locked';
+    } catch (RuntimeException $e) {
+      $inside = $e->getMessage();
+    } finally {
+      $pdo->rollBack();
+    }
+    try {
+      coreui_task_journal_image_lock($pdo, $fence);
+      $outside = 'locked';
+    } catch (RuntimeException $e) {
+      $outside = $e->getMessage();
+    }
+    return [$inside, $outside];
+  };
+  $imgProof = static function (array $made): string {
+    return hash('sha256', implode("\n", array_map(static fn(array $one): string => $one['uuid'] . ':' . $one['sha256'], $made)));
+  };
+
+  // 44. The worker dies inside the image store's transaction: MariaDB rolls the media entry back with its marker, the
+  //     step is settled as not made, and the dead claim can never keep an image later.
+  $i1 = $withPage();
+  $w = $spawn($i1, ['steps' => [$imgStep(2, 1, 1)], 'hang' => 'img_open', 'image_dir' => $imageDir]);
+  $kill($w, $ready($w));
+  crash_test(($actions($i1)[2]['state'] ?? '') === 'claimed' && $kindOf($i1, 2) === 'image_fence'
+    && ($actions($i1)[2]['proof_json'] ?? null) === null && $kept($i1) === [],
+    'crash inside the image store: the image step open, no media entry and no marker');
+  crash_test($locks($imgFence($i1, 2, 1)) === ['locked', 'task_step_closed'],
+    'the lock takes an open image claim inside a transaction, and never outside one');
+  crash_test($journal($i1, 'reconcile_store') === $zero && ($actions($i1)[2]['state'] ?? '') === 'claimed',
+    'an image step of a live run stays open');
+  $lost($i1);
+  crash_test($journal($i1, 'reconcile_store') === ['verified' => 0, 'not_saved' => 1, 'drafts' => 0, 'failed' => 0]
+    && ($actions($i1)[2]['state'] ?? '') === 'error' && $kindOf($i1, 2) === 'artifact'
+    && ($proofOf($i1, 2)['reconciled'] ?? '') === 'image_not_made' && ($proofOf($i1, 2)['image_uuids'] ?? null) === []
+    && ($proofOf($i1, 2)['verified'] ?? null) === false,
+    'the lost worker\'s image step is settled as not made: ' . json_encode($actions($i1)[2] ?? null));
+  crash_test(($journal($i1, 'resume_check')['safe'] ?? false) === true
+    && str_contains($journal($i1, 'resume_context'), 'Schritt 2: image nicht erstellt (Abbruch vor dem Speichern eines Bildes, '
+      . 'mit diesem Schritt kein Bild gespeichert; bei Bedarf als neuen Schritt erstellen)'),
+    'the run resumes from step 1, and the resumed Core learns no image was kept');
+  $files = $pngs();
+  $late = $keep($i1, $imgFence($i1, 2, 1), 'spaet');
+  crash_test(($late['ok'] ?? null) === false && ($late['detail'] ?? '') === 'task_step_closed' && $kept($i1) === [] && $pngs() === $files
+    && $locks($imgFence($i1, 2, 1)) === ['task_step_closed', 'task_step_closed'],
+    'the dead worker\'s claim keeps no image after the settlement, and leaves no file behind');
+  crash_test(coreui_task_journal_images($pdo, $i1['uid'], $i1['session'], $i1['run']) === [],
+    'a step that kept no image attaches none to the resumed answer');
+
+  // 45. The worker dies right after the image was kept: the marker confirms the step, the image is attached to the
+  //     resumed answer and reused when the resumed Core asks for it again, never made twice.
+  $i2 = $withPage();
+  $w = $spawn($i2, ['steps' => [$imgStep(2, 1, 1)], 'hang' => 'img_done', 'image_dir' => $imageDir]);
+  $kill($w, $ready($w));
+  $mine = $kept($i2);
+  $marker = coreui_task_journal_image_marker($actions($i2)[2]['proof_json'] ?? null);
+  crash_test(count($mine) === 1 && $kindOf($i2, 2) === 'image_commit' && ($marker['requested'] ?? 0) === 1
+    && array_column($marker['made'] ?? [], 'uuid') === $mine && in_array($mine[0], $pngs(), true),
+    'crash after the image: the store recorded the kept image on the claim in its own transaction');
+  crash_test(!str_contains((string)($actions($i2)[2]['proof_json'] ?? ''), 'Logo')
+    && !str_contains((string)($actions($i2)[2]['proof_json'] ?? ''), 'console_media'), 'the marker names the image, never its prompt or path');
+  $second = $keep($i2, $imgFence($i2, 2, 1), 'zweites');
+  crash_test(($second['detail'] ?? '') === 'task_step_closed' && count($kept($i2)) === 1, 'a step never keeps more images than it makes');
+  $lost($i2);
+  crash_test($journal($i2, 'reconcile_store') === ['verified' => 1, 'not_saved' => 0, 'drafts' => 0, 'failed' => 0]
+    && ($actions($i2)[2]['state'] ?? '') === 'verified' && $kindOf($i2, 2) === 'artifact'
+    && ($proofOf($i2, 2)['reconciled'] ?? '') === 'image_commit' && ($proofOf($i2, 2)['image_uuids'] ?? null) === $mine
+    && ($proofOf($i2, 2)['image_count'] ?? 0) === 1 && ($proofOf($i2, 2)['requested_count'] ?? 0) === 1
+    && ($proofOf($i2, 2)['artifact_sha256'] ?? '') === $imgProof($marker['made']),
+    'the marker settles the image step as done, with the proof a finished image step gets');
+  $safe = $journal($i2, 'resume_check');
+  crash_test(($safe['safe'] ?? false) === true && ($safe['last_verified_step'] ?? 0) === 2,
+    'the kept image is a checkpoint to resume from: ' . json_encode($safe));
+  crash_test(str_contains($journal($i2, 'resume_context'), 'Schritt 2: image bestaetigt, Bilder gespeichert (Anzahl: 1; aus dem '
+    . 'Bildspeicher; sie haengen an der Antwort, nicht erneut erstellen)'), 'the resumed Core learns the image is kept');
+  crash_test(coreui_task_journal_images($pdo, $i2['uid'], $i2['session'], $i2['run']) === $mine
+    && coreui_task_journal_images($pdo, $i2['uid'], $i2['session'], $i2['run'], coreui_task_journal_tool_sha($image)) === $mine,
+    'the kept image is attached to the resumed answer and reused for the same request');
+  crash_test(($journal($i2, 'claim', [2, $image])['status'] ?? '') === 'existing', 'the confirmed image is never made again by that step');
+
+  // 46. Two of four images were kept when the worker was lost: the step failed and keeps those two, which are attached;
+  //     a kept image the person deleted meanwhile is not counted.
+  $i3 = $withPage();
+  $w = $spawn($i3, ['steps' => [$imgStep(2, 4, 2)], 'hang' => 'img_done', 'image_dir' => $imageDir]);
+  $kill($w, $ready($w));
+  $made = coreui_task_journal_image_marker($actions($i3)[2]['proof_json'] ?? null)['made'] ?? [];
+  crash_test(count($made) === 2 && count($kept($i3)) === 2, 'setup: two of four images kept under the claim');
+  $lost($i3);
+  crash_test($journal($i3, 'reconcile_store') === ['verified' => 0, 'not_saved' => 0, 'drafts' => 0, 'failed' => 1]
+    && ($actions($i3)[2]['state'] ?? '') === 'error' && ($proofOf($i3, 2)['image_uuids'] ?? null) === array_column($made, 'uuid')
+    && ($proofOf($i3, 2)['requested_count'] ?? 0) === 4 && ($proofOf($i3, 2)['made_count'] ?? 0) === 2,
+    'a step that kept only some of its images failed and keeps those');
+  crash_test(coreui_task_journal_images($pdo, $i3['uid'], $i3['session'], $i3['run']) === array_column($made, 'uuid')
+    && coreui_task_journal_images($pdo, $i3['uid'], $i3['session'], $i3['run'], coreui_task_journal_tool_sha($image)) === []
+    && str_contains($journal($i3, 'resume_context'), 'Schritt 2: image nur teilweise erstellt (Bilder vorhanden: 2 von 4, sie haengen '
+      . 'an der Antwort; fehlende Bilder bei Bedarf als neuen Schritt erstellen)'),
+    'its two images are attached, never reused as the whole request, and the resumed Core learns two are missing');
+  $i4 = $withPage();
+  $w = $spawn($i4, ['steps' => [$imgStep(2, 2, 2)], 'hang' => 'img_done', 'image_dir' => $imageDir]);
+  $kill($w, $ready($w));
+  $made = coreui_task_journal_image_marker($actions($i4)[2]['proof_json'] ?? null)['made'] ?? [];
+  $pdo->prepare('DELETE FROM stu_console_media WHERE uuid=?')->execute([$made[0]['uuid'] ?? '']);
+  $lost($i4);
+  crash_test($journal($i4, 'reconcile_store') === ['verified' => 0, 'not_saved' => 0, 'drafts' => 0, 'failed' => 1]
+    && ($proofOf($i4, 2)['image_uuids'] ?? null) === [$made[1]['uuid'] ?? ''] && ($proofOf($i4, 2)['made_count'] ?? 0) === 2
+    && ($proofOf($i4, 2)['artifact_sha256'] ?? '') === $imgProof([$made[1] ?? []]),
+    'an image deleted meanwhile is not counted, the one still there is kept');
+
+  // 47. A marker that is not valid settles nothing and blocks the resume; a marker naming another account's image
+  //     counts no image of it.
+  $i5 = $withPage();
+  $journal($i5, 'claim', [2, $image]);
+  $pdo->prepare("UPDATE stu_console_task_actions SET proof_kind='image_commit', proof_json=? WHERE run_id=? AND step_no=2")
+    ->execute([json_encode(['image' => ['requested' => 1, 'made' => [['uuid' => 'nicht-gueltig', 'sha256' => str_repeat('a', 64)]]]]), $i5['run']]);
+  $lost($i5);
+  crash_test($journal($i5, 'reconcile_store') === null && ($actions($i5)[2]['state'] ?? '') === 'claimed'
+    && ($journal($i5, 'resume_check')['reason'] ?? '') === 'unconfirmed_side_effect',
+    'a marker that is not valid settles nothing and blocks the resume');
+  $i6 = $withPage();
+  $journal($i6, 'claim', [2, $image]);
+  $pdo->prepare("UPDATE stu_console_task_actions SET proof_kind='image_commit', proof_json=? WHERE run_id=? AND step_no=2")
+    ->execute([json_encode(['image' => ['requested' => 1, 'made' => [['uuid' => $mine[0], 'sha256' => str_repeat('b', 64)]]]]), $i6['run']]);
+  $lost($i6);
+  crash_test($journal($i6, 'reconcile_store') === ['verified' => 0, 'not_saved' => 0, 'drafts' => 0, 'failed' => 1]
+    && ($proofOf($i6, 2)['image_uuids'] ?? null) === [] && coreui_task_journal_images($pdo, $i6['uid'], $i6['session'], $i6['run']) === [],
+    'a marker naming another account\'s image counts and attaches none of it');
+
+  // 48. The fence only for exactly the claimed image step of that account; an image kept without a fence leaves the
+  //     claim untouched; an image still in flight while the lost run is settled is waited for, then recorded.
+  $i7 = $withPage();
+  $journal($i7, 'claim', [2, $image]);
+  $other = ['tool' => 'image', 'input' => 'Logo fuer die Baeckerei'];
+  crash_test($kindOf($i7, 2) === 'image_fence' && is_array(coreui_task_journal_image_fence($i7['uid'], $i7['session'], $image, 1))
+    && coreui_task_journal_image_fence($i7['uid'], $i7['session'], $other, 1) === null
+    && coreui_task_journal_image_fence($i7['uid'] + 1, $i7['session'], $image, 1) === null
+    && coreui_task_journal_image_fence($i7['uid'], $i7['session'], $image, 3) === null
+    && coreui_task_journal_image_fence($i7['uid'], $i7['session'], $calc, 1) === null,
+    'only exactly the claimed image step, with a batch size of 1, 2 or 4, gets the fence');
+  $i8 = $withPage();
+  $files = $pngs();
+  $foreign = $keep($i8, $imgFence($i7, 2, 1), 'fremd');
+  crash_test(($foreign['detail'] ?? '') === 'task_step_closed' && $kept($i8) === [] && $kept($i7) === [] && $pngs() === $files
+    && $kindOf($i7, 2) === 'image_fence' && ($actions($i7)[2]['proof_json'] ?? null) === null,
+    'another account\'s image is refused under the open claim and leaves it open');
+  $plain = $keep($i7, null, 'ohne Schritt');
+  crash_test(($plain['ok'] ?? false) === true && $kindOf($i7, 2) === 'image_fence' && count($kept($i7)) === 1,
+    'an image kept without a fence leaves the claim untouched');
+  $first = $keep($i7, $imgFence($i7, 2, 2), 'eins');
+  crash_test(($first['ok'] ?? false) === true && ($keep($i7, $imgFence($i7, 2, 4), 'zwei')['detail'] ?? '') === 'task_step_closed'
+    && count(coreui_task_journal_image_marker($actions($i7)[2]['proof_json'] ?? null)['made'] ?? []) === 1,
+    'a later image of the step with another batch size is refused');
+  $i9 = $withPage();
+  $w = $spawn($i9, ['steps' => [$imgStep(2, 1, 1)], 'hang' => 'img_hold', 'image_dir' => $imageDir]);
+  $connection = $ready($w);
+  $lost($i9);
+  $r = $spawn($i9, ['mode' => 'reconcile']);
+  $settler = $ready($r);
+  fwrite($workers[$r]['pipes'][0], "GO\n");
+  fflush($workers[$r]['pipes'][0]);
+  $waiting = $pdo->prepare("SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE ID=? AND COMMAND IN ('Query','Execute') "
+    . "AND INFO LIKE '%stu_console_task_actions%' AND INFO LIKE '%FOR UPDATE%' AND TIME_MS>=1000");
+  $deadline = microtime(true) + 20;
+  do {
+    $waiting->execute([$settler]);
+    $blocked = (int)$waiting->fetchColumn() === 1;
+    if (!$blocked) usleep(100000);
+  } while (!$blocked && microtime(true) < $deadline);
+  crash_test($blocked && proc_get_status($workers[$r]['proc'])['running'] && $workers[$r]['out'] === '',
+    'the settlement waits for the image in flight');
+  fwrite($workers[$w]['pipes'][0], "COMMIT\n");
+  fflush($workers[$w]['pipes'][0]);
+  crash_test($line($w) === 'COMMITTED', 'the slow worker commits its image');
+  crash_test(json_decode($line($r), true) === ['verified' => 1, 'not_saved' => 0, 'drafts' => 0, 'failed' => 0]
+    && ($proofOf($i9, 2)['reconciled'] ?? '') === 'image_commit' && ($proofOf($i9, 2)['image_uuids'] ?? null) === $kept($i9),
+    'the settlement records the committed image');
+  $kill($w, $connection);
+  foreach (glob($imageDir . '/*') ?: [] as $file) @unlink($file);
+  @rmdir($imageDir);
+}
+
 echo "CoreAI task journal crash: worker killed during a tool, inside the checkpoint, between steps, inside and after a "
   . "project file write, inside and after a plan version, during a project build, inside and after the answer save and "
   . "during its Core call, during a sandbox command, during a server start and inside and after a version step, the task's "
-  . "goals and a Python job; reaper, store, plan, command, process, version, goals, Python and read settlement, answer receipt settlement, "
+  . "goals, a Python job and an image; reaper, store, plan, command, process, version, goals, Python, image and read settlement, "
+  . "answer receipt settlement, "
   . "model queue settlement, resume, "
   . "racing reconnects, one-use checkpoint, cancel and finish rule OK "
   . "(MariaDB {$version}, isolated database)\n";
