@@ -148,7 +148,31 @@ function coreui_pprocs_reap(PDO $pdo, int $uid, ?string $projectId = null): void
   }
 }
 
-function coreui_pprocs_start(PDO $pdo, int $uid, string $projectId, $command, $port = null): array {
+/**
+ * #374 (0.9.33): $fence is the open process claim of a task step (coreui_task_journal_proc_fence). With it $effect (a
+ * start, an input line or a stop) and its record on the claim are one transaction, and a claim that is no longer open
+ * does nothing. $effect returns the project, the process and, for an input line, its id.
+ */
+function coreui_pprocs_fenced(PDO $pdo, int $uid, ?array $fence, string $action, callable $effect): array {
+  if ($fence === null) return $effect();
+  if (!function_exists('coreui_task_journal_proc_lock') || (int)($fence['uid'] ?? 0) !== $uid || $pdo->inTransaction()) {
+    throw new RuntimeException('task_step_closed');
+  }
+  $pdo->beginTransaction();
+  try {
+    coreui_task_journal_proc_lock($pdo, $fence);
+    $done = $effect();
+    coreui_task_journal_proc_commit($pdo, $fence, (string)$done['project_id'], (int)$done['proc_id'], $action,
+      isset($done['input_id']) ? (int)$done['input_id'] : null);
+    $pdo->commit();
+    return $done;
+  } catch (Throwable $e) {
+    if ($pdo->inTransaction()) $pdo->rollBack();
+    throw $e;
+  }
+}
+
+function coreui_pprocs_start(PDO $pdo, int $uid, string $projectId, $command, $port = null, ?array $fence = null): array {
   if (!coreui_pprocs_ready($pdo)) throw new RuntimeException('project_procs_migration_required');
   $project = coreui_pfiles_require($pdo, $uid, $projectId);
   $command = coreui_pruns_command($command);
@@ -171,9 +195,11 @@ function coreui_pprocs_start(PDO $pdo, int $uid, string $projectId, $command, $p
   if (count($times) >= COREUI_PPROCS_PER_HOUR && coreui_pruns_now($pdo) - (int)strtotime((string)end($times)) < 3600) {
     throw new RuntimeException('proc_limit');
   }
-  $pdo->prepare("INSERT INTO stu_console_project_procs (user_id, project_id, command, port, status, output, output_end, seen_at, created_at)
-    VALUES (?, ?, ?, ?, 'queued', '', 0, NOW(), NOW())")->execute([$uid, $project['id'], $command, $port]);
-  $id = (int)$pdo->lastInsertId();
+  $id = (int)coreui_pprocs_fenced($pdo, $uid, $fence, 'start', static function () use ($pdo, $uid, $project, $command, $port): array {
+    $pdo->prepare("INSERT INTO stu_console_project_procs (user_id, project_id, command, port, status, output, output_end, seen_at, created_at)
+      VALUES (?, ?, ?, ?, 'queued', '', 0, NOW(), NOW())")->execute([$uid, $project['id'], $command, $port]);
+    return ['project_id'=>(string)$project['id'], 'proc_id'=>(int)$pdo->lastInsertId()];
+  })['proc_id'];
   $st = $pdo->prepare('SELECT id FROM stu_console_project_procs WHERE user_id=? AND project_id=? ORDER BY id DESC LIMIT 1000 OFFSET ' . COREUI_PPROCS_KEEP);
   $st->execute([$uid, $project['id']]);
   $old = array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN) ?: []);
@@ -217,7 +243,8 @@ function coreui_pprocs_list(PDO $pdo, int $uid, string $projectId): array {
 }
 
 /** A line (or text) for the program's stdin; $newline adds the Enter key. */
-function coreui_pprocs_input(PDO $pdo, int $uid, string $projectId, int $procId, $text, bool $newline = true): array {
+function coreui_pprocs_input(PDO $pdo, int $uid, string $projectId, int $procId, $text, bool $newline = true,
+    ?array $fence = null): array {
   if (!coreui_pprocs_ready($pdo)) throw new RuntimeException('project_procs_migration_required');
   $project = coreui_pfiles_require($pdo, $uid, $projectId);
   if (!is_string($text) || preg_match('//u', $text) !== 1 || str_contains($text, "\0")
@@ -230,23 +257,29 @@ function coreui_pprocs_input(PDO $pdo, int $uid, string $projectId, int $procId,
   $st = $pdo->prepare('SELECT COUNT(*) FROM stu_console_project_proc_input WHERE proc_id=? AND sent_at IS NULL');
   $st->execute([$procId]);
   if ((int)$st->fetchColumn() >= COREUI_PPROCS_INPUT_PENDING) throw new RuntimeException('input_busy');
-  $pdo->prepare('INSERT INTO stu_console_project_proc_input (proc_id, data, created_at) VALUES (?, ?, NOW())')
-    ->execute([$procId, $text . ($newline ? "\n" : '')]);
+  coreui_pprocs_fenced($pdo, $uid, $fence, 'input', static function () use ($pdo, $project, $procId, $text, $newline): array {
+    $pdo->prepare('INSERT INTO stu_console_project_proc_input (proc_id, data, created_at) VALUES (?, ?, NOW())')
+      ->execute([$procId, $text . ($newline ? "\n" : '')]);
+    return ['project_id'=>(string)$project['id'], 'proc_id'=>$procId, 'input_id'=>(int)$pdo->lastInsertId()];
+  });
   $pdo->prepare('UPDATE stu_console_project_procs SET seen_at=NOW() WHERE id=?')->execute([$procId]);
   return coreui_pprocs_public(coreui_pprocs_row($pdo, $uid, $project['id'], $procId));
 }
 
 /** A queued process ends at once; a running one gets SIGTERM from the worker, SIGKILL later. */
-function coreui_pprocs_stop(PDO $pdo, int $uid, string $projectId, int $procId): array {
+function coreui_pprocs_stop(PDO $pdo, int $uid, string $projectId, int $procId, ?array $fence = null): array {
   if (!coreui_pprocs_ready($pdo)) throw new RuntimeException('project_procs_migration_required');
   $project = coreui_pfiles_require($pdo, $uid, $projectId);
   $row = coreui_pprocs_row($pdo, $uid, $project['id'], $procId);
-  if ($row['status'] === 'queued') {
-    $pdo->prepare("UPDATE stu_console_project_procs SET status='stopped', stop_requested_at=NOW(), finished_at=NOW()
-      WHERE id=? AND status='queued'")->execute([$procId]);
-  } elseif ($row['status'] === 'running') {
-    $pdo->prepare("UPDATE stu_console_project_procs SET stop_requested_at=NOW() WHERE id=? AND status='running'")->execute([$procId]);
-  }
+  coreui_pprocs_fenced($pdo, $uid, $fence, 'stop', static function () use ($pdo, $project, $procId, $row): array {
+    if ($row['status'] === 'queued') {
+      $pdo->prepare("UPDATE stu_console_project_procs SET status='stopped', stop_requested_at=NOW(), finished_at=NOW()
+        WHERE id=? AND status='queued'")->execute([$procId]);
+    } elseif ($row['status'] === 'running') {
+      $pdo->prepare("UPDATE stu_console_project_procs SET stop_requested_at=NOW() WHERE id=? AND status='running'")->execute([$procId]);
+    }
+    return ['project_id'=>(string)$project['id'], 'proc_id'=>$procId];
+  });
   return coreui_pprocs_public(coreui_pprocs_row($pdo, $uid, $project['id'], $procId));
 }
 

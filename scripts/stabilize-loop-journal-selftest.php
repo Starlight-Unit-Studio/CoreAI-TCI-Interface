@@ -51,7 +51,7 @@ final class SljStatement extends PDOStatement {
         $this->changed = 1;
       }
     } elseif (str_contains($this->sql, 'INSERT IGNORE INTO stu_console_task_actions')) {
-      [$step, $tool, $sha, $run] = $p;
+      [$step, $tool, $sha, , $run] = $p; // 0.9.33: the claim's kind is the fourth parameter
       if (!isset($db->actions[$run][$step])) {
         $db->actions[$run][$step] = ['tool_name'=>$tool, 'input_sha256'=>$sha, 'state'=>'claimed'];
         $this->changed = 1;

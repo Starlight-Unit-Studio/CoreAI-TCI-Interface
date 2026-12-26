@@ -28,13 +28,14 @@ final class JournalFakeStatement extends PDOStatement {
         $this->changed=1;
       }
     } elseif (str_contains($this->sql,'INSERT IGNORE INTO stu_console_task_actions')) {
-      [$step,$tool,$sha,$run,$uid,$sid]=$p;
+      // 0.9.33: the claim's kind (a fence, a read claim or NULL) is the fourth parameter.
+      [$step,$tool,$sha,$claimKind,$run,$uid,$sid]=$p;
       if ($run===$this->db->runId && $uid===7 && $sid==='session_demo'
           && ($this->db->journal[$run]['status']??'')==='running'
           && !isset($this->db->actions[$run][$step])) {
         $this->db->actions[$run][$step]=[
           'tool_name'=>$tool,'input_sha256'=>$sha,'state'=>'claimed',
-          'proof_kind'=>null,'proof_sha256'=>null,'proof_json'=>null];
+          'proof_kind'=>$claimKind,'proof_sha256'=>null,'proof_json'=>null];
         $this->changed=1;
       }
     } elseif (str_contains($this->sql,'UPDATE stu_console_task_actions SET')) {

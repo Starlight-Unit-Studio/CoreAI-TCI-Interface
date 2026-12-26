@@ -24,6 +24,8 @@ declare(strict_types=1);
 //      resumes from it with the confirmed steps, no file is written twice and the turn ends with one answer.
 //   5. The worker is lost while the sandbox runs the check (with the sandbox worker only): the check finishes, the
 //      reload settles its step from the sandbox's run record, and the resumed turn does not run the check again.
+//   6. (0.9.33) The worker is lost while the development server starts (with the sandbox worker only): the server
+//      keeps running, the reload settles its start from the process record, and the resumed turn only fetches it.
 // Nothing here reaches the CoreAI database, the host's Ollama or Docker: the production database is refused, the
 // test's own database, Core, lock namespace and cache win over api/config.local.php in its servers.
 if (PHP_SAPI !== 'cli') exit(1);
@@ -81,6 +83,9 @@ web_test(str_contains($stream, "coreui_task_journal_reconcile_store(\$pdo,(int)\
   && str_contains($stream, "\$takeover=coreui_task_journal_resume_claim(\$pdo,(int)\$uid,\$sessionId,\$agentRunId);")
   && str_contains($runs, "'resume_checkpoint'=>(int)\$safe['checkpoint_version'],"),
   'a reconnect after a lost worker resumes from the checkpoint the reload offered');
+web_test(str_contains($tools, '$fence = function_exists(\'coreui_task_journal_proc_fence\') ? coreui_task_journal_proc_fence($uid, $sessionId, $tool) : null;')
+  && str_contains($tools, "coreui_pprocs_start(\$pdo, \$uid, \$projectId, \$spec['command'], \$spec['port'], \$fence);"),
+  'a server start runs under the claim of its own step (0.9.33)');
 web_test(str_contains($runsPy, '"docker", "run", "--rm", "--name", container,') && str_contains($runsPy, '"-v", "%s:/work:rw" % workdir,')
   && str_contains($runsPy, '"-w", "/work", "-e", "HOME=/tmp"') && str_contains($runsPy, '"sh", "-c", command,'),
   'the stand-in container runtime knows the run line of tools/ember_project_runs.py');
@@ -220,6 +225,7 @@ $n = count(@file($dir . '/calls.jsonl', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_
 file_put_contents($dir . '/calls.jsonl', json_encode(['n' => $n, 'work' => $work, 'stream' => $stream,
   'checkpoint' => str_contains($prompt, '[COREAI_SERVER_CHECKPOINT]'), 'prompt_sha' => hash('sha256', $prompt),
   'run_record' => str_contains($prompt, 'prun bestaetigt, Exitcode 0 aus dem Sandbox-Lauf (nicht erneut ausfuehren)'),
+  'proc_record' => str_contains($prompt, 'HTTP nicht geprueft (aus dem Prozessprotokoll; nicht erneut starten, mit [SERVER_ABRUF: /] pruefen)'),
   'tail' => substr($prompt, -600), 'reply' => substr($reply, 0, 80)]) . "\n", FILE_APPEND);
 flock($fp, LOCK_UN);
 if ($reply === '@@EMPTY@@') { http_response_code(500); $json(['error' => 'the test script has no reply left']); return; }
@@ -840,7 +846,74 @@ if ($sandbox) {
   $summary[] = 'lost worker during the sandbox check (settled from the run record, resumed without running it again)';
 }
 
+// --- 6. The worker is lost while the development server starts; the process's own record settles the step ---------
+if ($sandbox) {
+  $f = $chatOf('Vorschau');
+  $startPort = $freePort();
+  $startServer = $serve($startPort, $dir . '/app.php');
+  $previewPort = $freePort();
+  $script([
+    $goals([['id' => 'seite', 'kind' => 'file', 'path' => 'index.html'],
+      ['id' => 'vorschau', 'kind' => 'http', 'input' => '/', 'depends_on' => ['seite']]]),
+    $write('index.html', $page),
+    "[SERVER_STARTEN: {$previewPort} python3 -m http.server {$previewPort}]",
+    // After the reconnect: the server already runs (named by its process record), so only its check follows.
+    '[SERVER_ABRUF: /]',
+    $done('Die Startseite ist gespeichert und die Vorschau ist erreichbar; nach der Unterbrechung habe ich den laufenden Server nur geprueft.'),
+  ]);
+  $turn = $send($f, 'Baue mir bitte eine Startseite und zeig sie mir in der Vorschau.');
+  $client = $openStream($streamUrl($startPort, $cid, $f, $turn), $dir . '/stream-start.txt');
+  $workspace = '';
+  $procRows = static function () use ($pdo, $uid, &$workspace): array {
+    $q = $pdo->prepare('SELECT id, status, port FROM stu_console_project_procs WHERE user_id=? AND project_id=? ORDER BY id');
+    $q->execute([$uid, $workspace]);
+    return $q->fetchAll() ?: [];
+  };
+  web_test($waitFor(static function () use ($pdo, $uid, $f, &$workspace, $procRows): bool {
+    $workspace = coreui_chat_workspace_id($pdo, $uid, $f);
+    $rows = $workspace !== '' ? $procRows() : [];
+    return count($rows) === 1 && $rows[0]['status'] === 'running';
+  }, 60), 'lost start: the sandbox runs the development server after the saved page');
+  proc_terminate($startServer, 9); // the PHP process dies while it waits for the server's first answer
+  web_test($waitFor(static fn(): bool => $ended($client), 20), 'lost start: the stream ends with the killed server');
+  $runF = $runOf($f);
+  $runId = (string)$runF[0]['run_id'];
+  $stepsF = $stepsOf($runId);
+  web_test($runF[0]['status'] === 'running' && ($stepsF[2]['tool_name'] ?? '') === 'pserver_start' && ($stepsF[2]['state'] ?? '') === 'claimed'
+    && ($stepsF[2]['proof_kind'] ?? '') === 'proc_commit',
+    'lost start: the dead worker left the server start claimed with the process store\'s marker: ' . json_encode($stepsF));
+  $pdo->prepare('UPDATE stu_console_agent_runs SET updated_at=DATE_SUB(NOW(3), INTERVAL ? SECOND) WHERE run_id=? AND user_id=?')
+    ->execute([COREUI_AGENT_RUN_STALE_SECONDS + 20, $runId, $uid]);
+  $view = $history($f);
+  $offer = $view['active_run'] ?? null;
+  $stepsF = $stepsOf($runId);
+  web_test(is_array($offer) && $offer['id'] === $runId && (int)($offer['resume_checkpoint'] ?? 0) > 0
+    && ($stepsF[2]['state'] ?? '') === 'error' && ($stepsF[2]['proof_kind'] ?? '') === 'http' && $procRows()[0]['status'] === 'running',
+    'lost start: the reload settles the start from the process record (running, HTTP not yet checked) and offers the checkpoint: '
+    . json_encode([$offer, $stepsF[2] ?? null]));
+  $before = count($calls());
+  [$code, $raw] = $http($streamPort, 'GET', substr($streamUrl($streamPort, $cid, $f, $turn), strlen("http://127.0.0.1:{$streamPort}")));
+  $list = $events($raw);
+  $doneEvents = $named($list, 'done');
+  web_test($code === 200 && count($doneEvents) === 1 && ($doneEvents[0]['agent_task']['status'] ?? '') === 'completed'
+    && str_contains((string)$doneEvents[0]['text'], 'den laufenden Server nur geprueft'),
+    'lost start: the reconnect resumes and ends with the report: ' . substr($raw, -600));
+  $resumed = array_slice($calls(), $before);
+  web_test(count($resumed) >= 2 && $resumed[0]['checkpoint'] === true && $resumed[0]['proc_record'] === true && $scriptLeft() === [],
+    'lost start: the resumed turn starts from the server checkpoint, which names the running server and asks for its check');
+  web_test(count($procRows()) === 1 && (int)$procRows()[0]['port'] === $previewPort,
+    'lost start: the server was started once; the resume did not start it again');
+  $stepsF = $stepsOf($runId);
+  web_test(array_column($stepsF, 'tool_name') === ['task_goals', 'pfile_write', 'pserver_start', 'pserver_fetch']
+    && array_column($stepsF, 'state') === ['verified', 'verified', 'error', 'verified'] && $runOf($f)[0]['status'] === 'completed',
+    'lost start: the resumed turn only fetched the running server, and the run completes: ' . json_encode($stepsF));
+  $progress = coreui_task_goals_progress($pdo, $uid, $f, $runId);
+  web_test(is_array($progress) && $progress['complete'] === true, 'lost start: the preview goal is verified by the fetch of the same server');
+  web_test(count($answersOf($f)) === 1, 'lost start: the turn has exactly one answer of Mara');
+  $summary[] = 'lost worker during a development server start (settled from the process record, checked without a second start)';
+}
+
 if (proc_get_status($streamServer)['running'] !== true) web_test(false, 'the stream server stays up for the whole test');
-$skipped = $sandbox ? '' : '; the sandbox check, the server preview and the lost check were skipped: no Python with PyMySQL '
+$skipped = $sandbox ? '' : '; the sandbox check, the server preview, the lost check and the lost start were skipped: no Python with PyMySQL '
   . 'for the sandbox worker here';
 echo 'CoreAI website acceptance: ' . implode('; ', $summary) . " OK (MariaDB {$version}, isolated database{$skipped})\n";

@@ -691,7 +691,9 @@ function coreui_pftools_fetch_text(string $path, array $answer): string {
 }
 
 /** 0.7.91: one process tool; what Mara reads next. */
-function coreui_pftools_proc(PDO $pdo, int $uid, string $projectId, string $kind, string $input, ?callable $sleep): string {
+/** #374 (0.9.33): $fence is the open claim of this step (coreui_task_journal_proc_fence); the store records its effect on it. */
+function coreui_pftools_proc(PDO $pdo, int $uid, string $projectId, string $kind, string $input, ?callable $sleep,
+    ?array $fence = null): string {
   if (!coreui_pprocs_ready($pdo)) throw new RuntimeException('project_procs_migration_required');
   $active = static fn(array $p): bool => coreui_pprocs_active((string)$p['status']);
   $started = static fn(array $p): bool => $p['status'] !== 'queued';
@@ -702,7 +704,7 @@ function coreui_pftools_proc(PDO $pdo, int $uid, string $projectId, string $kind
       return 'Der Server wurde NICHT gestartet: nenne den Port, auf dem er hoert, vor dem Befehl, zum Beispiel '
         . '[SERVER_STARTEN: 3000 npm start] oder [SERVER_STARTEN: 8000 python -m http.server 8000].';
     }
-    $proc = coreui_pprocs_start($pdo, $uid, $projectId, $spec['command'], $spec['port']);
+    $proc = coreui_pprocs_start($pdo, $uid, $projectId, $spec['command'], $spec['port'], $fence);
     // The worker takes it within a second or two (up to 20 s here), then the first output comes (3 s more).
     $proc = coreui_pftools_proc_poll($pdo, $uid, $projectId, $proc, 40, $started, $sleep);
     if ($proc['status'] === 'running') {
@@ -756,7 +758,7 @@ function coreui_pftools_proc(PDO $pdo, int $uid, string $projectId, string $kind
       : 'Gerade laeuft kein Prozess in diesem Projekt. Starte einen mit [PROZESS_STARTEN: befehl] oder [SERVER_STARTEN: port befehl].';
   }
   if ($kind === 'pproc_stop') {
-    coreui_pprocs_stop($pdo, $uid, $projectId, (int)$proc['id']);
+    coreui_pprocs_stop($pdo, $uid, $projectId, (int)$proc['id'], $fence);
     $proc = coreui_pftools_proc_poll($pdo, $uid, $projectId, coreui_pprocs_get($pdo, $uid, $projectId, (int)$proc['id'], 0), 20,
       static fn(array $p): bool => !coreui_pprocs_active((string)$p['status']), $sleep);
     coreui_pftools_record($pdo, $active($proc) ? 'info' : 'success',
@@ -768,7 +770,7 @@ function coreui_pftools_proc(PDO $pdo, int $uid, string $projectId, string $kind
   if ($proc['status'] !== 'running') return coreui_pftools_proc_text($proc, coreui_pftools_proc_tail($proc));
   if ($kind === 'pproc_input') {
     $end = (int)$proc['output_end'];
-    coreui_pprocs_input($pdo, $uid, $projectId, (int)$proc['id'], $input);
+    coreui_pprocs_input($pdo, $uid, $projectId, (int)$proc['id'], $input, true, $fence);
     $proc = coreui_pftools_proc_poll($pdo, $uid, $projectId, coreui_pprocs_get($pdo, $uid, $projectId, (int)$proc['id'], 0), 6,
       static fn(array $p): bool => !coreui_pprocs_active((string)$p['status']) || (int)$p['output_end'] > $end, $sleep);
     $new = coreui_pprocs_get($pdo, $uid, $projectId, (int)$proc['id'], $end);
@@ -822,7 +824,10 @@ function coreui_pftools_run(PDO $pdo, int $uid, string $sessionId, array $tool, 
   $kind = (string)($tool['tool'] ?? '');
   try {
     if (in_array($kind, COREUI_PFTOOLS_PROC_KINDS, true)) {
-      return coreui_pftools_proc($pdo, $uid, $projectId, $kind, trim((string)$tool['input']), $sleep);
+      // #374 (0.9.33): a start, an input line or a stop is recorded on the step's claim, so a lost worker's step is
+      // settled from the process's record later.
+      $fence = function_exists('coreui_task_journal_proc_fence') ? coreui_task_journal_proc_fence($uid, $sessionId, $tool) : null;
+      return coreui_pftools_proc($pdo, $uid, $projectId, $kind, trim((string)$tool['input']), $sleep, $fence);
     }
     if ($kind === 'prun') {
       // #374 (0.9.30): the run is recorded on the step's claim, so a lost worker's step is settled from it later.

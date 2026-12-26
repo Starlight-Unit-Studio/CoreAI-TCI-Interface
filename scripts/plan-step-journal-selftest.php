@@ -185,10 +185,15 @@ psj_test(str_contains($chat, "?? coreui_console_artifact_resumed(\$uid, (string)
   'the answer takes kept files only without files of its own; each reply starts without pending files');
 $journal = $read('api/console_task_journal.php');
 // 0.9.30: the same lines also carry the sandbox command's fence (scripts/task-journal-crash-selftest.php).
-psj_test(str_contains($journal, "AND state='claimed' AND proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit','run_fence','run_commit') LIMIT 1")
+// 0.9.33: and the process steps' fence and the reading steps' claim; the claim's kind is a bound parameter.
+psj_test(str_contains($journal, "AND state='claimed' AND proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit','run_fence','run_commit',\"\n"
+    . "      . \"'proc_fence','proc_commit','read_claim') LIMIT 1\");")
   && str_contains($journal, "OR (state='error' AND tool_name='plan' AND proof_kind='artifact') \"\n")
   && str_contains($journal, "\"ORDER BY step_no DESC LIMIT 64\");")
-  && str_contains($journal, "'claimed',\"\n      . (\$fenced ? \"'store_fence'\" : (\$planFenced ? \"'plan_fence'\" : (\$runFenced ? \"'run_fence'\" : 'NULL'))) . ' '"),
+  && str_contains($journal, "\$claimKind=\$fenced ? 'store_fence' : (\$planFenced ? 'plan_fence' : (\$runFenced ? 'run_fence'\n"
+    . "    : (\$procFenced ? 'proc_fence' : (\$readClaim ? 'read_claim' : null))));")
+  && str_contains($journal, "\"SELECT j.run_id,j.user_id,j.session_id,?,?,?,'claimed',? \"")
+  && str_contains($journal, '$insert->execute([$step,$tool[\'tool\'],$hash,$claimKind,$run,$uid,$session]);'),
   'the journal fences plan claims, settles them and names them at a resume');
 psj_test(str_contains($read('api/console_work_store.php'), "'plans'=>coreui_work_kept_plans(\$pdo, \$uid, \$sessionId, (int)\$turnId),"),
   'a turn without an answer returns its kept plan versions');

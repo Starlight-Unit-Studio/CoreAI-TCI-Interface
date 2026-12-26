@@ -1,0 +1,33 @@
+COREAI: TCI INTERFACE // SERVER STARTS AND PROCESS STEPS SURVIVE A LOST WORKER // 26.12.2026
+Source version: 0.9.33; base main 0.9.32 / PR #507. The operator asked to continue with the next stage of #374: making website building crash-proof at the development server start.
+
+What was wrong before (read in the code):
+- api/console_task_journal.php coreui_task_journal_claim inserted pserver_start, pproc_start, pproc_input and pproc_stop with proof_kind NULL. coreui_task_journal_reconcile_store only looked at store_fence/store_commit, plan_fence/plan_commit and run_fence/run_commit, so such a claim stayed 'claimed' after a lost worker, coreui_task_journal_resume_check refused the resume and the turn ended as broken off.
+- api/project_procs_store.php coreui_pprocs_start, coreui_pprocs_input and coreui_pprocs_stop wrote their rows without any tie to the claim. A dead worker's late tool call could still start a second server after the run was settled.
+- pfile_read, pproc_output and pserver_fetch left an unfinished claim that blocked the resume in the same way, although a read changes nothing.
+
+What changed:
+- api/console_task_journal.php: COREUI_TASK_JOURNAL_PROC_TOOLS and COREUI_TASK_JOURNAL_SETTLED_READS; the claim's kind is one placeholder (store_fence, plan_fence, run_fence, proc_fence, read_claim or NULL); COREUI_TASK_PROC_FENCE for the exact claimed step; coreui_task_journal_proof_type; coreui_task_journal_proc_action, _proc_fence, _proc_lock, _proc_commit, _proc_marker and _proc_outcome (runs coreui_pprocs_reap first; only the store's own error codes reach the proof); reconcile_store settles proc_fence/proc_commit and read_claim; resume_context names them in German.
+- api/project_procs_store.php: coreui_pprocs_fenced (lock the claim, do the effect, write the marker, one transaction; refused inside another transaction or for another account); start, input and stop take the fence.
+- api/project_file_tools.php: coreui_pftools_run passes the fence of the claimed process step to coreui_pftools_proc.
+- scripts/task-journal-crash-selftest.php (cases 24 to 28 and a process error text case), scripts/website-acceptance-selftest.php (scenario 6), scripts/plan-step-journal-selftest.php, scripts/task-journal-selftest.php and scripts/stabilize-loop-journal-selftest.php (claim parameter).
+- scripts/preflight.sh and scripts/preflight-native.sh: comment and result lines name the server start; scripts/preflight-sync-selftest.py: new contract tokens, the CI result line and the syntax list; .github/workflows/preflight-sync-gate.yml: the database job requires the new scenario's result line, the syntax list includes api/project_procs_store.php and scripts/stabilize-loop-journal-selftest.php.
+- README.md (lost workers and the preflight crash test, current state), docs/architecture/AGENT_TASK_CONTROL.md (new section "Process steps and unfinished reads (0.9.33)", remaining scope).
+- Version 0.9.33 in VERSION, the HTML pages, js/console-gate.js, scripts/branding-license-selftest.py, README.md and line 2 of both preflights; cache-bust run.
+
+Tests (run here):
+- php -l on the 8 changed PHP files; bash -n on both preflights; py_compile on the sync gate; workflow YAML parsed.
+- Against MariaDB 10.11.14 in throwaway databases: scripts/task-journal-crash-selftest.php, scripts/website-acceptance-selftest.php with the sandbox worker (all six scenarios, about 15 seconds, no process left), the database parts of run-state-history and async-continuation, and scripts/task-jobs-mariadb-selftest.py.
+- Offline: task-journal, stabilize-loop-journal, agent-loop, project-file-tools, project-procs, plan-step-journal, task-journal-crash and website-acceptance (wiring), agent-runs, async-continuation, run-state-history; scripts/project-procs-worker-selftest.py.
+- Mutations: 30 deliberate faults in the server code, all caught by the crash or the acceptance test (among them a process claim without its fence, the tool starting without the fence, a running server confirmed, no reaper before the record, an input or a stop settled too early, reads settled as confirmed or not at all, the settlement skipping process claims, the resume missing its lines, a fence for another input, a missing record left open, the store's marker or the line's id not recorded, a finished step keeping its fence). One gap was found first, the free text of a process error in the receipt, and a case was added.
+- Passed gates: preflight-sync-selftest.py (plain and --ci), terminal-language-selftest.py, tci-language-selftest.cjs, terran-terminology-selftest.cjs, version-merge-check.py --base-version 0.9.32, branding-license-selftest.py, mara-handbook-selftest.php, api-allowlist-selftest.cjs, cache-bust.py --verify, preflight-package-selftest.py, vision-management-removal-selftest, preflight-summary-selftest and preflight-update-guard-selftest.
+- Full local suite on the final tree: 322 of 330 self-tests passed. The 8 failures are the known environment ones of this container (no Python Playwright, no image service or voice database, no installation identity for content origin, c2pa not installed for the system Python): browse-image, content-origin-deployment, content-origin-runtime-check, content-origin-selftest.py, image-service, python-worker-selftest.php, voice-hear-check, voice-live-check.
+
+Known limits:
+- pvcs_commit, pvcs_branch, pvcs_merge and the other tools without their own store are still claimed without a fence; a lost worker there still leaves the task interrupted.
+- The settlement does not fetch a running server itself; the resumed Core is told to check it with [SERVER_ABRUF: /].
+- The acceptance test runs with a stand-in Core and with STU_EMBER_ENV_ENABLED switched off; MariaDB 11.4 and 11.8 run in CI only.
+
+Open in #374: the lasting work environment in the acceptance and the remaining unfenced tools.
+
+Next steps for the operator: after the merge, update the server and run both preflights. The result line "Task journal crash test" names the server start; with the browser worker the "Website acceptance" line names the lost worker during the server start. In a website task, a development server that was starting when the worker was lost is then checked on reopening the chat and not started a second time.
