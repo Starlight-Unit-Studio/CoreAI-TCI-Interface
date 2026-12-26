@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.36: a Python calculation that a lost worker left open is settled from its job's own record (a queued job is withdrawn, a running one is waited for up to the limit, a finished one is never run again).
+# CoreAI: TCI Interface 0.9.37: an image step that a lost worker left open is settled from the image store's own marker (kept images count and are attached again, a step without one saved none, no image is made twice).
 set -Eeuo pipefail
 IFS=$'\n\t'
 
