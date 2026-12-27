@@ -1,3 +1,38 @@
+COREAI: TCI INTERFACE // BROWSER AND RESEARCH HAND-OFFS SURVIVE A LOST WORKER // 27.12.2026
+Source version: 0.9.38; base main 0.9.37 / PR #512. The operator asked to continue with the next stage of #374: making the hand-off to a browser task or a Deep Research plan crash-proof.
+
+What was wrong before (read in the code):
+- api/chat.php ember_browse_consume_request and api/deep_research_store.php coreui_dr_create commit the job, its binding (stu_console_task_jobs) and the step's claim together (api/console_task_jobs.php coreui_task_jobs_bind). The claim has proof_kind NULL.
+- A worker that died after that commit, before api/console_stream.php attached the browser task to its run (coreui_agent_run_attach_browse) and let it wait (running to waiting_tool), or before the plan's reply was saved, left its run running. coreui_agent_run_reap_stale ended it as interrupted worker_lost, the browser task then stopped itself (tools/coreai_task_jobs.py active: its run is no longer running or waiting), and the research plan nobody had seen autostarted after 45 seconds and ran until the same check stopped it.
+- coreui_task_journal_reconcile_store skipped the claim (no kind) and coreui_task_jobs_reconcile_run only acts for running or waiting runs, so the step stayed 'claimed' for good, coreui_task_journal_resume_check refused the resume and the turn stayed broken off.
+
+What changed:
+- api/console_agent_runs.php: coreui_agent_run_settle_handoffs, called by coreui_agent_run_reap_stale after coreui_agent_run_settle_answers and before the lost update, never for the reaper of a cancel. For stale running runs without an answer and without a cancel request whose bound job still has its step claimed: a browser task is attached and the run waits for it (the transition collects a task that already ended); a research plan without its saved reply is withdrawn (cancelled when planned, edited or queued, cancel_requested when running or writing). coreui_agent_run_attach_browse accepts a run that already waits for exactly this task (the slow worker after the reaper).
+- api/console_task_jobs.php: coreui_task_jobs_settlement, the end of one bound step from its job's record with the scope checks of coreui_task_jobs_collect, or null while the job may still run.
+- api/console_task_journal.php: reconcile_store settles browse and research claims without a kind from coreui_task_jobs_settlement, only when the run is interrupted (a waiting run's collection locks its parent first); resume_context names them in German.
+- scripts/task-journal-crash-selftest.php (worker hangs browse_handed and research_handed with the real ember_browse_consume_request and coreui_dr_create; cases 49 to 55; a wiring check), scripts/plan-step-journal-selftest.php (its wiring check follows the settlement's lookup).
+- scripts/preflight.sh and scripts/preflight-native.sh: comment and result lines name the hand-off; scripts/preflight-sync-selftest.py: new contract tokens.
+- README.md (lost workers and the preflight crash test, current state), docs/architecture/AGENT_TASK_CONTROL.md (new section "Browser and research hand-offs (0.9.38)", remaining scope).
+- Version 0.9.38 in VERSION, the HTML pages, js/console-gate.js, scripts/branding-license-selftest.py, README.md and line 2 of both preflights; cache-bust run.
+
+Tests (run here):
+- php -l on the 5 changed PHP files and on the CI syntax list; bash -n on both preflights; py_compile on the sync gate; workflow YAML parsed.
+- Against MariaDB 10.11.14 in throwaway databases: scripts/task-journal-crash-selftest.php (all cases, about 15 seconds), scripts/website-acceptance-selftest.php with the sandbox worker (all six scenarios, unchanged), the database parts of run-state-history, async-continuation and image-step-artifacts, and scripts/task-jobs-mariadb-selftest.py.
+- Offline: task-jobs, task-jobs-worker, async-continuation, task-journal, plan-step-journal, stabilize-loop-journal, agent-loop, task-journal-crash and website-acceptance (wiring).
+- Mutations: 33 deliberate faults in the server code (among them a reaper without the hand-off settlement, or settling it for a cancel, after the lost update, for a settled step, a run with an answer, a cancel request, a live run or another account; a plan not withdrawn, kept planned or made to wait; a running research not asked to stop; a browser run not made to wait or not attached; a slow worker refused or taking any task; the settlement taking the steps of a waiting run or never settling them, its probe or loop skipping them, settling a job that may still run, without its kind, the binding's scope, the changed-job check, the report or the reason, or counting any end as done; and the resume missing its lines, the end or the report), each against the full crash test and, besides the two wiring faults, against the database cases alone with the wiring checks switched off (64 runs). Four were missed first: a plan made to wait next to a browser task, a settled step handed off again, a plan with a bound answer and the settlement locking a waiting run's step had no database case; cases were added, then all were caught.
+- Passed gates: sync gate (plain and --ci), terminal-language, tci-language, terran-terminology, version-merge-check, branding-license, mara-handbook, api-allowlist, cache-bust --verify, preflight-package, vision-management-removal, preflight-summary and preflight-update-guard.
+- Full local suite: 322 of 330 self-tests passed; the 8 others need services this container does not have (browser, image service, content origin identity and signing, the Python worker database and the voice services), as before this change.
+
+Known limits:
+- The hand-off is finished when the reaper runs (a reopened chat, its chat list or its actions), as for every lost run.
+- A browser task of a run that was ended as lost before this version stops itself as before; its step is then settled from its record.
+- The build step (plan_build) is still claimed without a settlement of its own.
+- The acceptance test runs with a stand-in Core and with STU_EMBER_ENV_ENABLED switched off; the crash test stands in for the browser and research workers' ends; MariaDB 11.4 and 11.8 run in CI only.
+
+Open in #374: the lasting work environment in the acceptance and the build step.
+
+Next steps for the operator: after the merge, update the server and run both preflights. The result line "Task journal crash test" names the hand-off. When the server loses a chat's worker exactly while Mara hands a step to a browser task, reopening the chat shows the browser task still working, and its report becomes Mara's answer. A research plan that was never shown is withdrawn instead of running unseen, and the turn shows as broken off, so the question can be asked again.
+
 COREAI: TCI INTERFACE // IMAGE STEPS SURVIVE A LOST WORKER // 26.12.2026
 Source version: 0.9.37; base main 0.9.36 / PR #511. The operator asked to continue with the next stage of #374: making the image step crash-proof.
 

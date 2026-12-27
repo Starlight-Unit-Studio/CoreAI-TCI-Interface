@@ -59,6 +59,9 @@ function coreui_agent_run_reap_stale(PDO $pdo, int $uid, string $sessionId,
   // #374 (0.9.23): a run whose answer is saved ends from that answer's receipt first, as its worker would
   // have ended it. Only what is left (no receipt, or its settlement failed) ends below as lost.
   $settled = coreui_agent_run_settle_answers($pdo, $uid, $sessionId, $stale);
+  // #374 (0.9.38): a run whose worker died right after handing a step to a browser task waits for that task as its
+  // worker would have; a Deep Research run whose plan was never saved is withdrawn. What is left ends below as lost.
+  if (!$asCancel) $settled += coreui_agent_run_settle_handoffs($pdo, $uid, $sessionId, $stale);
   // finished_at first: MariaDB applies the assignments from left to right.
   $lost = $pdo->prepare(
     "UPDATE stu_console_agent_runs SET error_code='worker_lost',"
@@ -632,7 +635,66 @@ function coreui_agent_run_attach_browse(
        )"
   );
   $st->execute([$browseJobId,$runId,$uid,$sessionId,$browseJobId]);
-  return $st->rowCount() === 1;
+  if ($st->rowCount() === 1) return true;
+  // #374 (0.9.38): a slow worker whose hand-off the reaper already finished (coreui_agent_run_settle_handoffs) finds
+  // its run waiting for exactly this browser task; that is the end it would have made.
+  $run = coreui_agent_run_get($pdo,$uid,$sessionId,$runId);
+  return is_array($run) && (string)$run['status'] === 'waiting_tool' && (int)($run['browse_job_id'] ?? 0) === $browseJobId;
+}
+
+/**
+ * #374 (0.9.38): the hand-offs of this session's runs whose worker died after it handed a step to an asynchronous
+ * job and before it ended its own part. The job and the claim of its step are written in one transaction
+ * (coreui_task_jobs_bind), so a bound job whose claim is still open was handed over for certain.
+ * - A browser task runs on its own and only needs its run to wait for it: the run waits as its worker would have
+ *   (browse_job_id, waiting_tool), so the browser worker keeps it, its report becomes the run's answer and the
+ *   continuation after it works as before. Nothing is queued or run again.
+ * - A Deep Research run whose plan was never saved was never shown and cannot be started or changed by the person:
+ *   it is withdrawn (not started, or stopped while it runs), and the run then ends as lost.
+ * Only runs without a sign of life for $staleSeconds, without an answer of their own and without a cancel request.
+ * Returns the number of runs that now wait for their browser task; never throws.
+ */
+function coreui_agent_run_settle_handoffs(PDO $pdo, int $uid, string $sessionId, int $staleSeconds): int {
+  if ($uid <= 0 || $staleSeconds <= 0 || !coreui_task_jobs_ready($pdo)) return 0;
+  try {
+    $q = $pdo->prepare('SELECT r.run_id,r.turn_id,b.job_kind,b.job_id FROM stu_console_agent_runs r '
+      . 'JOIN stu_console_task_jobs b ON b.run_id=r.run_id AND b.user_id=r.user_id AND b.session_id=r.session_id '
+      . 'JOIN stu_console_task_actions a ON a.run_id=b.run_id AND a.user_id=b.user_id AND a.session_id=b.session_id '
+      . "AND a.step_no=b.step_no AND a.tool_name=b.job_kind AND a.state='claimed' "
+      . "WHERE r.user_id=? AND r.session_id=? AND r.status='running' AND r.response_message_id IS NULL "
+      . 'AND r.cancel_requested_at IS NULL AND r.updated_at < DATE_SUB(NOW(3), INTERVAL ? SECOND) '
+      . 'ORDER BY r.updated_at ASC,b.step_no ASC LIMIT 20');
+    $q->execute([$uid, $sessionId, max(15, $staleSeconds)]);
+    $runs = [];
+    foreach ($q->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
+      $runs[(string)$row['run_id']]['turn'] = (int)$row['turn_id'];
+      $runs[(string)$row['run_id']][(string)$row['job_kind']][] = (int)$row['job_id'];
+    }
+  } catch (Throwable $e) {
+    // Never in the reaper's way: without this settlement it ends the runs as lost.
+    error_log('[CoreAI] task hand-off lookup: ' . get_class($e));
+    return 0;
+  }
+  $handed = 0;
+  foreach ($runs as $runId => $run) {
+    try {
+      if (!empty($run['research'])) {
+        $stop = $pdo->prepare("UPDATE stu_deep_research_runs SET cancel_requested=1,"
+          . "finished_at=CASE WHEN status IN ('planned','editing','queued') THEN NOW() ELSE finished_at END,"
+          . "status=CASE WHEN status IN ('planned','editing','queued') THEN 'cancelled' ELSE status END "
+          . "WHERE id=? AND user_id=? AND session_id=? AND status IN ('planned','editing','queued','running','writing')");
+        foreach ($run['research'] as $jobId) $stop->execute([$jobId, $uid, $sessionId]);
+        continue;
+      }
+      $jobId = max($run['browse'] ?? [0]);
+      if ($jobId <= 0 || !coreui_agent_run_attach_browse($pdo, $uid, $sessionId, (string)$runId, $jobId)) continue;
+      if (coreui_agent_run_transition($pdo, $uid, $sessionId, (string)$runId, 'running', 'waiting_tool')) $handed++;
+    } catch (Throwable $e) {
+      // The run stays running; the reaper then ends it as lost, and its job follows the run.
+      error_log('[CoreAI] task hand-off settlement: ' . get_class($e));
+    }
+  }
+  return $handed;
 }
 
 /**

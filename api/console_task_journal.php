@@ -1305,17 +1305,24 @@ function coreui_task_journal_reconcile_store(PDO $pdo, int $uid, string $session
   if (!coreui_task_journal_valid_ref($uid,$session,$run) || $pdo->inTransaction()) return null;
   $none=['verified'=>0,'not_saved'=>0,'drafts'=>0,'failed'=>0];
   try {
+    // #374 (0.9.38): with the browser and research steps bound to their job (coreui_task_jobs_bind, no proof kind),
+    // only once the run is interrupted: a waiting run's own collection (coreui_task_jobs_collect) locks its parent
+    // first and then these steps, so they are not locked here before the journal while it may still collect.
+    $q=$pdo->prepare('SELECT status FROM stu_console_agent_runs WHERE run_id=? AND user_id=? AND session_id=?');
+    $q->execute([$run,$uid,$session]);
+    $async=$q->fetchColumn()==='interrupted' ? " OR (proof_kind IS NULL AND tool_name IN ('browse','research'))" : '';
     $probe=$pdo->prepare('SELECT 1 FROM stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? '
-      . "AND state='claimed' AND proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit','run_fence','run_commit',"
-      . "'proc_fence','proc_commit','vcs_fence','vcs_commit','goals_fence','goals_commit','py_fence','py_commit','image_fence','image_commit','read_claim') LIMIT 1");
+      . "AND state='claimed' AND (proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit','run_fence','run_commit',"
+      . "'proc_fence','proc_commit','vcs_fence','vcs_commit','goals_fence','goals_commit','py_fence','py_commit','image_fence','image_commit','read_claim')"
+      . $async . ") LIMIT 1");
     $probe->execute([$run,$uid,$session]);
     if ($probe->fetchColumn()===false) return $none;
     $pdo->beginTransaction();
     $q=$pdo->prepare('SELECT step_no,tool_name,proof_kind,proof_json FROM stu_console_task_actions '
       . "WHERE run_id=? AND user_id=? AND session_id=? AND state='claimed' "
-      . "AND proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit','run_fence','run_commit',"
+      . "AND (proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit','run_fence','run_commit',"
       . "'proc_fence','proc_commit','vcs_fence','vcs_commit','goals_fence','goals_commit','py_fence','py_commit','image_fence','image_commit',"
-      . "'read_claim') ORDER BY step_no FOR UPDATE");
+      . "'read_claim')" . $async . ") ORDER BY step_no FOR UPDATE");
     $q->execute([$run,$uid,$session]);
     $open=$q->fetchAll(PDO::FETCH_ASSOC) ?: [];
     $q=$pdo->prepare('SELECT status FROM stu_console_task_journal WHERE run_id=? AND user_id=? AND session_id=? FOR UPDATE');
@@ -1334,7 +1341,18 @@ function coreui_task_journal_reconcile_store(PDO $pdo, int $uid, string $session
       $step=(int)$row['step_no'];
       $kind=(string)$row['proof_kind'];
       $state=null;
-      if ($kind==='run_fence' || $kind==='run_commit') {
+      if ($row['proof_kind']===null) {
+        // #374 (0.9.38): a browser or research step is settled from its job's own record (coreui_task_jobs_settlement),
+        // never queued, cancelled or run again here. A job that may still run for someone keeps the claim open.
+        $outcome=function_exists('coreui_task_jobs_settlement')
+          ? coreui_task_jobs_settlement($pdo,$uid,$session,$run,$step,(string)$row['tool_name']) : null;
+        if ($outcome===null) continue;
+        $state=$outcome['state'];
+        $proof=$outcome['proof'];
+        $proofKind='async_job';
+        $ok=$state==='verified';
+        $counter=$ok ? 'verified' : 'failed';
+      } elseif ($kind==='run_fence' || $kind==='run_commit') {
         // #374 (0.9.30): a command is settled from its sandbox run, never run again. Without the run store's marker
         // nothing was queued; a run still queued or running keeps the claim open until its record is final.
         $marker=$kind==='run_commit' ? coreui_task_journal_run_marker($row['proof_json']) : null;
@@ -1576,6 +1594,7 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
   // #374 (0.9.35): and the goals step settled from the goals store's marker, and the reads outside the project.
   // #374 (0.9.36): and the Python steps settled from their job's record.
   // #374 (0.9.37): and the image steps settled from the image store's marker.
+  // #374 (0.9.38): and the browser and research steps settled from their job's record.
   $q=$pdo->prepare("SELECT step_no,tool_name,state,proof_kind,proof_json FROM "
     . "stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? "
     . "AND (state='verified' OR (state='error' AND proof_kind='file' "
@@ -1591,7 +1610,9 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
     . "OR (state='error' AND tool_name='task_goals' AND proof_json LIKE '%\"reconciled\":\"goals_not_saved\"%') "
     . "OR (state='error' AND tool_name='python' AND (proof_json LIKE '%\"reconciled\":\"py_not_started\"%' "
     . "OR proof_json LIKE '%\"reconciled\":\"py_record\"%')) "
-    . "OR (state='error' AND tool_name='image' AND proof_kind='artifact' AND proof_json LIKE '%\"reconciled\":\"image_%')) "
+    . "OR (state='error' AND tool_name='image' AND proof_kind='artifact' AND proof_json LIKE '%\"reconciled\":\"image_%') "
+    . "OR (state='error' AND tool_name IN ('browse','research') AND proof_kind='async_job' "
+    . "AND proof_json LIKE '%\"reconciled\":\"async_record\"%')) "
     . "ORDER BY step_no DESC LIMIT 64");
   $q->execute([$run,$uid,$session]);
   $receipts=array_reverse($q->fetchAll(PDO::FETCH_ASSOC) ?: []);
@@ -1667,6 +1688,15 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
         $lines[]='Schritt '.(int)$receipt['step_no'].': image nur teilweise erstellt (Bilder vorhanden: '.$meta['image_count']
           . ' von '.$meta['requested_count'].($meta['image_count']>0 ? ', sie haengen an der Antwort' : '')
           . '; fehlende Bilder bei Bedarf als neuen Schritt erstellen)';
+      // #374 (0.9.38): a browser or research step settled from its job's record after a lost worker.
+      elseif (($meta['reconciled']??'')==='async_record' && is_int($meta['job_id']??null)) {
+        $job=($type==='browse' ? 'Browser-Aufgabe ' : 'Recherche ').$meta['job_id'];
+        $end=match ($meta['job_outcome']??'') {
+          'cancelled'=>'abgebrochen', 'failed'=>'fehlgeschlagen', default=>'ohne bestaetigtes Ergebnis beendet',
+        };
+        $lines[]='Schritt '.(int)$receipt['step_no'].': '.$type.' '.$end.' ('.$job.', ohne Bericht; aus ihrem Auftrag; '
+          . 'nicht von selbst erneut starten, die Person entscheidet)';
+      }
       continue;
     }
     $line='Schritt '.(int)$receipt['step_no'].': '.$type.' bestaetigt';
@@ -1710,6 +1740,10 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
     if ($type===COREUI_TASK_JOURNAL_IMAGE_TOOL && ($meta['reconciled']??'')==='image_commit' && is_int($meta['image_count']??null))
       $line.=', Bilder gespeichert (Anzahl: '.$meta['image_count'].'; aus dem Bildspeicher; sie haengen an der Antwort, '
         . 'nicht erneut erstellen)';
+    // #374 (0.9.38): a browser or research step confirmed by its job's record after a lost worker.
+    if (($meta['reconciled']??'')==='async_record' && is_int($meta['job_id']??null))
+      $line.=', Bericht '.($type==='browse' ? 'der Browser-Aufgabe ' : 'der Recherche ').$meta['job_id']
+        . ' gespeichert (aus ihrem Auftrag; nicht erneut starten)';
     // #374 (0.9.35): the goals step confirmed by the goals store's marker after a lost worker.
     if (($meta['reconciled']??'')==='goals_commit' && is_int($meta['goal_count']??null))
       $line.=', Auftragsziele gespeichert (Anzahl: '.$meta['goal_count'].'; aus dem Zielspeicher; nicht erneut festlegen)';

@@ -24,6 +24,10 @@ declare(strict_types=1);
 // 0.9.28: also workers killed in a plan step (the plan store's own fenced versions) after its drafts, after its
 // complete version and inside a version's transaction, a version still in flight while the lost run is settled, a
 // late version of a settled step, and a lost build claim, which blocks every resume.
+// 0.9.38: also workers killed right after they handed a step to a browser task (the real ember_browse_consume_request)
+// or to a Deep Research plan (the real coreui_dr_create), before they ended their own part: the run waits for its browser
+// task as its worker would have, and a research plan that was never shown is withdrawn; the step is then settled from
+// its job's record.
 if (PHP_SAPI !== 'cli') exit(1);
 $root = dirname(__DIR__);
 require_once $root . '/api/console_agent_runs.php';
@@ -315,6 +319,23 @@ if (($argv[1] ?? '') === '--crash-worker') {
     if (!$done) { echo 'STEP_FAILED finish ' . (int)$step['n'] . "\n"; exit(2); }
     if (!$pdo->inTransaction()) coreui_agent_run_heartbeat($pdo, $uid, $session, $run);
   }
+  if (in_array($hang, ['browse_handed', 'research_handed'], true)) {
+    // 0.9.38: the hand-off of api/console_stream.php: the real ember_browse_consume_request (job, binding and claim in one
+    // transaction, coreui_task_jobs_bind), or the plan turn's real coreui_dr_create. The worker dies before it attaches the
+    // browser task to its run and waits for it, or before the research plan's reply is saved.
+    if (!defined('STU_CHAT_LIB')) define('STU_CHAT_LIB', 1);
+    require_once $root . '/api/chat.php';
+    require_once $root . '/api/deep_research_store.php';
+    $GLOBALS['COREUI_WORK_CONTEXT'] = ['agent_run_id' => $run, 'user_id' => $uid, 'session_id' => $session];
+    if ($hang === 'browse_handed') {
+      $GLOBALS['STU_EMBER_BROWSE_REQUEST'] = (string)$spec['goal'];
+      if (!ember_browse_consume_request($pdo, 'console', $uid, $session, (int)$spec['turn'])) { echo "STEP_FAILED browse\n"; exit(2); }
+    } elseif (coreui_dr_create($pdo, $uid, $session, (string)$spec['goal'],
+        ['title' => 'Cafes im Vergleich', 'steps' => ['Quellen suchen', 'Angebote vergleichen']]) <= 0) {
+      echo "STEP_FAILED research\n";
+      exit(2);
+    }
+  }
   if ($hang === 'core_call') {
     // 0.9.24: the real Core call of api/chat.php (model queue, transfer, cancel check, heartbeat) against the test's
     // fake Core. The model lock gets a namespace of its own: MariaDB's named locks belong to the whole server, the
@@ -550,6 +571,21 @@ crash_test(str_contains($runs, "if (\$savepoint) \$pdo->exec('SAVEPOINT coreui_a
 $settleAt = strpos($runs, '$settled = coreui_agent_run_settle_answers($pdo, $uid, $sessionId, $stale);');
 $lostAt = strpos($runs, "\"UPDATE stu_console_agent_runs SET error_code='worker_lost',\"");
 crash_test($settleAt !== false && $lostAt !== false && $settleAt < $lostAt, 'the reaper ends a run from its answer receipt before it calls it lost');
+// 0.9.38: then a run whose worker died right after its hand-off to a browser task or a research plan.
+$handAt = strpos($runs, 'if (!$asCancel) $settled += coreui_agent_run_settle_handoffs($pdo, $uid, $sessionId, $stale);');
+crash_test($handAt !== false && $settleAt < $handAt && $handAt < $lostAt
+  && str_contains($runs, "AND a.step_no=b.step_no AND a.tool_name=b.job_kind AND a.state='claimed' \"\n"
+    . "      . \"WHERE r.user_id=? AND r.session_id=? AND r.status='running' AND r.response_message_id IS NULL \"\n"
+    . "      . 'AND r.cancel_requested_at IS NULL AND r.updated_at < DATE_SUB(NOW(3), INTERVAL ? SECOND) '")
+  && str_contains($runs, 'if ($jobId <= 0 || !coreui_agent_run_attach_browse($pdo, $uid, $sessionId, (string)$runId, $jobId)) continue;' . "\n"
+    . "      if (coreui_agent_run_transition(\$pdo, \$uid, \$sessionId, (string)\$runId, 'running', 'waiting_tool')) \$handed++;")
+  && str_contains($runs, "return is_array(\$run) && (string)\$run['status'] === 'waiting_tool' && (int)(\$run['browse_job_id'] ?? 0) === \$browseJobId;"),
+  'the reaper lets a lost hand-off wait for its own browser task, before it calls the run lost, never for a cancel');
+crash_test(str_contains($journalSource, "\$async=\$q->fetchColumn()==='interrupted' ? \" OR (proof_kind IS NULL AND tool_name IN ('browse','research'))\" : '';")
+  && substr_count($journalSource, '      . $async . ") LIMIT 1");') === 1 && substr_count($journalSource, '"\'read_claim\')" . $async . ") ORDER BY step_no FOR UPDATE");') === 1
+  && str_contains($journalSource, "coreui_task_jobs_settlement(\$pdo,\$uid,\$session,\$run,\$step,(string)\$row['tool_name']) : null;\n"
+    . '        if ($outcome===null) continue;'),
+  'a browser or research step is settled from its job\'s record only once its run is interrupted');
 $idemAt = strpos($stream, 'if (is_resource($turnLock)) {');
 $idemSettle = strpos($stream, 'if (coreui_agent_run_schema_ready($pdo)) coreui_agent_run_settle_answers($pdo, (int)$uid, $sessionId, 0, $afterId);');
 $idemCatch = strpos($stream, '} catch (Throwable $eSettle) {');
@@ -563,7 +599,7 @@ crash_test(str_contains($runs, "AND NOT EXISTS (SELECT 1 FROM stu_chat_messages 
 
 $dbWanted = getenv('COREUI_SELFTEST_DB') === '1';
 if (!$dbWanted) {
-  echo "CoreAI task journal crash: claim, checkpoint, takeover, reaper, reconnect, file store fence and answer receipt wiring OK (no isolated database here)\n";
+  echo "CoreAI task journal crash: claim, checkpoint, takeover, reaper, reconnect, file store fence, answer receipt and hand-off wiring OK (no isolated database here)\n";
   exit(0);
 }
 
@@ -2777,11 +2813,314 @@ $lockFree = static function (array $contexts) use ($pdo, $modelLock, $ticketOf):
   @rmdir($imageDir);
 }
 
+// --- 0.9.38: the hand-off to a browser task or a Deep Research plan ----------------------------------------------
+// The worker hands the step over (the job, its binding and the step's claim commit together) and dies before it ends its
+// own part: before its run waits for the browser task, or before the research plan's reply is saved.
+{
+  $mara = function_exists('ember_character_id') ? ember_character_id()
+    : (defined('STU_EMBER_CHARACTER_ID') ? (string)STU_EMBER_CHARACTER_ID : 'ember');
+  $handOff = static function (array $ctx, string $kind) use ($spawn, $ready, $kill): int {
+    $w = $spawn($ctx, ['steps' => [], 'hang' => $kind . '_handed', 'turn' => $ctx['turn'],
+      'goal' => $kind === 'browse' ? 'Oeffne https://example.org/cafe und lies die Oeffnungszeiten' : 'Cafes in Leipzig im Vergleich']);
+    $kill($w, $ready($w));
+    return $w;
+  };
+  $bound = static function (array $ctx, string $kind) use ($pdo): array {
+    $q = $pdo->prepare('SELECT job_id, step_no FROM stu_console_task_jobs WHERE run_id=? AND job_kind=? ORDER BY step_no');
+    $q->execute([$ctx['run'], $kind]);
+    return $q->fetchAll() ?: [];
+  };
+  $browseJob = static function (int $id) use ($pdo): array {
+    $q = $pdo->prepare('SELECT status, error, result_message_id FROM stu_ember_browse_jobs WHERE id=?');
+    $q->execute([$id]);
+    return $q->fetch() ?: [];
+  };
+  $plan = static function (int $id) use ($pdo): array {
+    $q = $pdo->prepare('SELECT status, cancel_requested, finished_at FROM stu_deep_research_runs WHERE id=?');
+    $q->execute([$id]);
+    return $q->fetch() ?: [];
+  };
+  $browseJobs = static function (array $ctx) use ($pdo): int {
+    $q = $pdo->prepare("SELECT COUNT(*) FROM stu_ember_browse_jobs WHERE recipient_uid=? AND session_id=? AND trigger_message_id=?");
+    $q->execute([$ctx['uid'], $ctx['session'], $ctx['turn']]);
+    return (int)$q->fetchColumn();
+  };
+  /** The end of the browser worker (tools/ember_browse_worker.py): Mara's report as a reply to the turn, with its reads. */
+  $browsed = static function (array $ctx, int $job, string $status = 'done') use ($pdo, $mara): int {
+    if ($status !== 'done') {
+      $pdo->prepare("UPDATE stu_ember_browse_jobs SET status='error', error=?, finished_at=NOW() WHERE id=?")->execute([$status, $job]);
+      return 0;
+    }
+    $text = 'Das Cafe hat montags bis freitags von 8 bis 18 Uhr geoeffnet.';
+    $pdo->prepare("INSERT INTO stu_chat_messages (channel, session_id, user_id, character_id, character_name, message, reply_to_id) "
+      . "VALUES ('console', ?, ?, ?, 'Mara', ?, ?)")->execute([$ctx['session'], $ctx['uid'], $mara, $text, $ctx['turn']]);
+    $reply = (int)$pdo->lastInsertId();
+    $pdo->prepare("UPDATE stu_ember_browse_jobs SET status='done', finished_at=NOW(), result_message_id=?, task_evidence_json=? WHERE id=?")
+      ->execute([$reply, json_encode(['version' => 1, 'read_count' => 1, 'read_sha256' => str_repeat('c', 64),
+        'artifact_sha256' => hash('sha256', $text)]), $job]);
+    return $reply;
+  };
+  $reap = static fn(array $ctx, bool $asCancel = false): int => $asCancel
+    ? coreui_agent_run_reap_stale($pdo, $ctx['uid'], $ctx['session'], COREUI_AGENT_RUN_CANCEL_STALE_SECONDS, true)
+    : coreui_agent_run_reap_stale($pdo, $ctx['uid'], $ctx['session']);
+  $failedOne = ['verified' => 0, 'not_saved' => 0, 'drafts' => 0, 'failed' => 1];
+
+  // 49. The worker dies right after it handed the step to a browser task, before its run waits for it: the reaper lets the
+  //     run wait for that task as its worker would have, instead of ending it as lost. The task is not queued again, the
+  //     chat shows the run waiting with its browser window, and the task's report later becomes the run's answer.
+  $h1 = $setup();
+  $handOff($h1, 'browse');
+  $jobs = $bound($h1, 'browse');
+  $job = (int)($jobs[0]['job_id'] ?? 0);
+  crash_test(count($jobs) === 1 && (int)$jobs[0]['step_no'] === 1 && ($actions($h1)[1]['state'] ?? '') === 'claimed'
+    && ($actions($h1)[1]['tool_name'] ?? '') === 'browse' && ($browseJob($job)['status'] ?? '') === 'queued'
+    && $runRow($h1)['status'] === 'running' && (int)$runRow($h1)['browse_job_id'] === 0,
+    'the dead worker left its browser task queued and bound, its step claimed and its run running');
+  $age($h1, 120);
+  crash_test($reap($h1) === 0 && $runRow($h1)['status'] === 'running' && (int)$runRow($h1)['browse_job_id'] === 0,
+    'a run with a sign of life within the limit is left alone');
+  $age($h1, 600);
+  crash_test($reap($h1) === 1, 'the reaper settles the hand-off');
+  $row = $runRow($h1);
+  crash_test($row['status'] === 'waiting_tool' && (int)$row['browse_job_id'] === $job && $row['error_code'] === null
+    && $taskRow($h1)['status'] === 'waiting_tool' && ($actions($h1)[1]['state'] ?? '') === 'claimed'
+    && ($browseJob($job)['status'] ?? '') === 'queued' && $browseJobs($h1) === 1 && count($bound($h1, 'browse')) === 1,
+    'the run waits for its browser task, which stays queued and is not queued again: ' . json_encode($row));
+  $snap = coreui_agent_run_active_snapshot($pdo, $h1['uid'], $h1['session']);
+  crash_test(is_array($snap) && ($snap['id'] ?? '') === $h1['run'] && ($snap['status'] ?? '') === 'waiting_tool'
+    && ($snap['browse_job_id'] ?? 0) === $job && empty($snap['resume_checkpoint']),
+    'a reopened chat shows the run waiting for its browser task, not as a turn to resume: ' . json_encode($snap));
+  $age($h1, 600);
+  crash_test($reap($h1) === 0 && $runRow($h1)['status'] === 'waiting_tool'
+    && $journal($h1, 'reconcile_store') === $zero && ($actions($h1)[1]['state'] ?? '') === 'claimed',
+    'a waiting run is no lost run, and its step is left to the browser task');
+  $reply = $browsed($h1, $job);
+  crash_test(coreui_task_jobs_reconcile_job($pdo, $h1['uid'], 'browse', $job), 'the browser worker\'s notice settles its run');
+  $row = $runRow($h1);
+  crash_test($row['status'] === 'completed' && (int)$row['response_message_id'] === $reply && $taskRow($h1)['status'] === 'completed'
+    && ($actions($h1)[1]['state'] ?? '') === 'verified' && ($proofOf($h1, 1)['job_outcome'] ?? '') === 'completed'
+    && (int)($proofOf($h1, 1)['response_message_id'] ?? 0) === $reply,
+    'the report becomes the run\'s answer and confirms its step: ' . json_encode($row));
+
+  // 50. The browser task finished, or failed, before the reaper found the run: the run ends at once from the task's record,
+  //     with its report as the answer or as failed with its step.
+  $h2 = $setup();
+  $handOff($h2, 'browse');
+  $job2 = (int)($bound($h2, 'browse')[0]['job_id'] ?? 0);
+  $reply2 = $browsed($h2, $job2);
+  $age($h2, 600);
+  crash_test($reap($h2) === 1 && $runRow($h2)['status'] === 'completed' && (int)$runRow($h2)['response_message_id'] === $reply2
+    && (int)$runRow($h2)['browse_job_id'] === $job2 && ($actions($h2)[1]['state'] ?? '') === 'verified',
+    'a browser task that already finished ends its run with its report at once');
+  $h3 = $setup();
+  $handOff($h3, 'browse');
+  $job3 = (int)($bound($h3, 'browse')[0]['job_id'] ?? 0);
+  $browsed($h3, $job3, 'browse_failed');
+  $age($h3, 600);
+  crash_test($reap($h3) === 1 && $runRow($h3)['status'] === 'failed' && $runRow($h3)['error_code'] === 'async_worker_failed'
+    && empty($runRow($h3)['response_message_id']) && ($actions($h3)[1]['state'] ?? '') === 'error'
+    && ($proofOf($h3, 1)['job_outcome'] ?? '') === 'failed',
+    'a browser task that failed ends its run as failed, with its step');
+
+  // 51. A slow worker that ends its own part after the reaper did: its run already waits for exactly its browser task, so
+  //     it carries on; no other task is accepted, and the waiting run stays as it is.
+  $h4 = $setup();
+  $handOff($h4, 'browse');
+  $job4 = (int)($bound($h4, 'browse')[0]['job_id'] ?? 0);
+  $age($h4, 600);
+  crash_test($reap($h4) === 1 && $runRow($h4)['status'] === 'waiting_tool', 'setup: the reaper let the run wait');
+  crash_test(coreui_agent_run_attach_browse($pdo, $h4['uid'], $h4['session'], $h4['run'], $job4)
+    && !coreui_agent_run_attach_browse($pdo, $h4['uid'], $h4['session'], $h4['run'], $job3)
+    && !coreui_agent_run_attach_browse($pdo, $h4['uid'] + 1, $h4['session'], $h4['run'], $job4)
+    && !coreui_agent_run_transition($pdo, $h4['uid'], $h4['session'], $h4['run'], 'running', 'waiting_tool')
+    && $runRow($h4)['status'] === 'waiting_tool' && (int)$runRow($h4)['browse_job_id'] === $job4,
+    'the slow worker finds its run waiting for its own browser task; no other task and no other account');
+  // The collection of a waiting run locks its parent and then the step (coreui_task_jobs_collect). The settlement of lost
+  // runs does not lock that step meanwhile: it settles nothing of a waiting run and never waits for the step's lock.
+  $holder = crash_pdo($dsn, $dbUser, $dbPass);
+  $holder->beginTransaction();
+  $holder->prepare('SELECT state FROM stu_console_task_actions WHERE run_id=? AND step_no=1 FOR UPDATE')->execute([$h4['run']]);
+  $wait = (int)$pdo->query('SELECT @@SESSION.innodb_lock_wait_timeout')->fetchColumn();
+  $pdo->exec('SET SESSION innodb_lock_wait_timeout=1');
+  $settledWaiting = $journal($h4, 'reconcile_store');
+  $pdo->exec('SET SESSION innodb_lock_wait_timeout=' . $wait);
+  $holder->rollBack();
+  $holder = null;
+  crash_test($settledWaiting === $zero && ($actions($h4)[1]['state'] ?? '') === 'claimed',
+    'the settlement leaves a waiting run\'s step to its collection and never waits for its lock: ' . json_encode($settledWaiting));
+
+  // 52. The worker dies right after it made a research plan, before the plan's reply was saved: nobody saw the plan or could
+  //     stop it, so it is withdrawn before it starts by itself, and the run ends as lost. Its step is settled from the
+  //     plan's record as cancelled, never left open, and nothing is left to resume.
+  $h5 = $setup();
+  $handOff($h5, 'research');
+  $res5 = (int)($bound($h5, 'research')[0]['job_id'] ?? 0);
+  crash_test($res5 > 0 && ($plan($res5)['status'] ?? '') === 'planned' && (int)($plan($res5)['cancel_requested'] ?? 1) === 0
+    && ($actions($h5)[1]['tool_name'] ?? '') === 'research' && ($actions($h5)[1]['state'] ?? '') === 'claimed',
+    'the dead worker left its research plan planned and bound, its step claimed');
+  $age($h5, 600);
+  crash_test($reap($h5) === 1 && $runRow($h5)['status'] === 'interrupted' && $runRow($h5)['error_code'] === 'worker_lost'
+    && ($plan($res5)['status'] ?? '') === 'cancelled' && (int)($plan($res5)['cancel_requested'] ?? 0) === 1
+    && !empty($plan($res5)['finished_at']), 'the plan nobody saw is withdrawn, the run ends as lost');
+  // The research worker's own autostart (tools/ember_browse_worker.py claim_next_research) no longer starts it.
+  $pdo->prepare("UPDATE stu_deep_research_runs SET status='queued', autostart_at=NULL WHERE id=? AND status='planned' "
+    . "AND autostart_at IS NOT NULL AND autostart_at <= DATE_ADD(NOW(), INTERVAL 1 HOUR)")->execute([$res5]);
+  crash_test(($plan($res5)['status'] ?? '') === 'cancelled', 'the withdrawn plan never starts by itself');
+  crash_test($journal($h5, 'reconcile_store') === $failedOne && ($actions($h5)[1]['state'] ?? '') === 'error'
+    && ($proofOf($h5, 1)['reconciled'] ?? '') === 'async_record' && ($proofOf($h5, 1)['job_outcome'] ?? '') === 'cancelled'
+    && ($proofOf($h5, 1)['reason'] ?? '') === 'async_cancelled' && ($proofOf($h5, 1)['job_id'] ?? 0) === $res5
+    && ($proofOf($h5, 1)['verified'] ?? null) === false
+    && ($journal($h5, 'resume_check')['reason'] ?? '') === 'no_verified_checkpoint',
+    'the withdrawn plan settles its step as cancelled; nothing is left to resume');
+
+  // 53. The research worker had already taken the plan when the run was lost: it is asked to stop, and the step stays open
+  //     while the research still runs. Once the research worker ended it, the step is settled as cancelled from its record;
+  //     the run resumes from its confirmed page, and the resumed Core learns that the research ended without a report and
+  //     is not started again by itself.
+  $h6 = $withPage();
+  $handOff($h6, 'research');
+  $res6 = (int)($bound($h6, 'research')[0]['job_id'] ?? 0);
+  $pdo->prepare("UPDATE stu_deep_research_runs SET status='running', autostart_at=NULL, started_at=NOW() WHERE id=?")->execute([$res6]);
+  $age($h6, 600);
+  crash_test($reap($h6) === 1 && $runRow($h6)['status'] === 'interrupted' && ($plan($res6)['status'] ?? '') === 'running'
+    && (int)($plan($res6)['cancel_requested'] ?? 0) === 1, 'a running research is asked to stop, the run ends as lost');
+  crash_test($journal($h6, 'reconcile_store') === $zero && ($actions($h6)[2]['state'] ?? '') === 'claimed'
+    && ($journal($h6, 'resume_check')['reason'] ?? '') === 'unconfirmed_side_effect',
+    'the step stays open while the research still runs');
+  // The research worker's own end after the stop (tools/ember_browse_worker.py finish: cancelled when asked to stop).
+  $pdo->prepare("UPDATE stu_deep_research_runs SET status=CASE WHEN cancel_requested=1 THEN 'cancelled' ELSE 'done' END, "
+    . "finished_at=NOW() WHERE id=? AND status IN ('running','writing')")->execute([$res6]);
+  crash_test($journal($h6, 'reconcile_store') === $failedOne && ($actions($h6)[2]['state'] ?? '') === 'error'
+    && ($proofOf($h6, 2)['job_outcome'] ?? '') === 'cancelled' && ($journal($h6, 'resume_check')['safe'] ?? false) === true
+    && str_contains($journal($h6, 'resume_context'), 'Schritt 2: research abgebrochen (Recherche ' . $res6 . ', ohne Bericht; '
+      . 'aus ihrem Auftrag; nicht von selbst erneut starten, die Person entscheidet)'),
+    'the stopped research settles its step, and the run resumes from its confirmed page');
+
+  // 54. The worker died after the plan's reply was saved: the answer's receipt ends the run as its worker would have, it
+  //     waits for the research the person sees, and the plan is not withdrawn.
+  $h7 = $setup();
+  $handOff($h7, 'research');
+  $res7 = (int)($bound($h7, 'research')[0]['job_id'] ?? 0);
+  $pdo->beginTransaction();
+  $pdo->prepare("INSERT INTO stu_chat_messages (channel, session_id, user_id, character_id, character_name, message, reply_to_id) "
+    . "VALUES ('console', ?, ?, ?, 'Mara', ?, ?)")
+    ->execute([$h7['session'], $h7['uid'], $mara, '[[deep-research:' . $res7 . ']] Ich habe einen Rechercheplan erstellt: Cafes im Vergleich.', $h7['turn']]);
+  $planReply = (int)$pdo->lastInsertId();
+  crash_test(coreui_agent_run_answer_receipt($pdo, $h7['uid'], $h7['session'], $h7['run'], $planReply, false), 'setup: the plan reply is bound');
+  $pdo->commit();
+  $age($h7, 600);
+  crash_test($reap($h7) === 1 && $runRow($h7)['status'] === 'waiting_tool' && (int)$runRow($h7)['response_message_id'] === $planReply
+    && ($plan($res7)['status'] ?? '') === 'planned' && (int)($plan($res7)['cancel_requested'] ?? 1) === 0
+    && ($actions($h7)[1]['state'] ?? '') === 'claimed',
+    'a plan whose reply was saved stays as the person sees it, and the run waits for it');
+  // A run that holds an answer without a receipt (bound before 0.9.23): its plan was shown and is never withdrawn.
+  $h7b = $setup();
+  $handOff($h7b, 'research');
+  $res7b = (int)($bound($h7b, 'research')[0]['job_id'] ?? 0);
+  $pdo->prepare("INSERT INTO stu_chat_messages (channel, session_id, user_id, character_id, character_name, message, reply_to_id) "
+    . "VALUES ('console', ?, ?, ?, 'Mara', ?, ?)")
+    ->execute([$h7b['session'], $h7b['uid'], $mara, '[[deep-research:' . $res7b . ']] Ich habe einen Rechercheplan erstellt: Cafes im Vergleich.', $h7b['turn']]);
+  $pdo->prepare('UPDATE stu_console_agent_runs SET response_message_id=? WHERE run_id=?')->execute([(int)$pdo->lastInsertId(), $h7b['run']]);
+  $age($h7b, 600);
+  crash_test($reap($h7b) === 1 && ($plan($res7b)['status'] ?? '') === 'planned' && (int)($plan($res7b)['cancel_requested'] ?? 1) === 0,
+    'a plan whose reply is bound to the run is never withdrawn');
+  // A run that handed over a plan nobody saw and a browser task: it does not wait for the task, it ends as lost.
+  $h7c = $setup();
+  $handOff($h7c, 'research');
+  $pdo->prepare("INSERT INTO stu_ember_browse_jobs (status, goal, channel, recipient_uid, session_id, trigger_message_id) "
+    . "VALUES ('queued', 'Lies die Speisekarte', 'console', ?, ?, ?)")->execute([$h7c['uid'], $h7c['session'], $h7c['turn']]);
+  crash_test(coreui_task_jobs_bind($pdo, $h7c['uid'], $h7c['session'], $h7c['run'], 'browse', (int)$pdo->lastInsertId()),
+    'setup: a browser task is bound next to the plan');
+  $age($h7c, 600);
+  crash_test($reap($h7c) === 1 && $runRow($h7c)['status'] === 'interrupted' && (int)$runRow($h7c)['browse_job_id'] === 0,
+    'a run with a withdrawn plan never waits for a browser task, it ends as lost');
+
+  // 55. Only the run's own lost hand-off: a cancel request and the reaper of a cancel end the run as cancelled (the browser
+  //     task stops itself), another account's reaper changes nothing, and a browser task of a run that was ended as lost
+  //     before this settlement keeps its step open while it may run, until its record ends it.
+  $h8 = $setup();
+  $handOff($h8, 'browse');
+  $job8 = (int)($bound($h8, 'browse')[0]['job_id'] ?? 0);
+  $age($h8, 600);
+  crash_test(coreui_agent_run_reap_stale($pdo, $h8['uid'] + 1, $h8['session']) === 0
+    && coreui_agent_run_reap_stale($pdo, $h8['uid'], 'crash_other_session') === 0 && $runRow($h8)['status'] === 'running',
+    'another account and another chat settle nothing of this run');
+  $pdo->prepare('UPDATE stu_console_agent_runs SET cancel_requested_at=NOW(3) WHERE run_id=?')->execute([$h8['run']]);
+  $age($h8, 600);
+  crash_test($reap($h8) === 1 && $runRow($h8)['status'] === 'cancelled' && (int)$runRow($h8)['browse_job_id'] === 0,
+    'a run with a cancel request is cancelled, never left waiting for its browser task');
+  $h9 = $setup();
+  $handOff($h9, 'browse');
+  $age($h9, 600);
+  crash_test($reap($h9, true) === 1 && $runRow($h9)['status'] === 'cancelled' && (int)$runRow($h9)['browse_job_id'] === 0,
+    'the reaper of a cancel cancels the run');
+  $h10 = $withPage();
+  $handOff($h10, 'browse');
+  $job10 = (int)($bound($h10, 'browse')[0]['job_id'] ?? 0);
+  crash_test(coreui_agent_run_transition($pdo, $h10['uid'], $h10['session'], $h10['run'], 'running', 'interrupted', 'worker_lost'),
+    'setup: the run was ended as lost before this settlement');
+  crash_test($journal($h10, 'reconcile_store') === $zero && ($actions($h10)[2]['state'] ?? '') === 'claimed'
+    && ($journal($h10, 'resume_check')['reason'] ?? '') === 'unconfirmed_side_effect',
+    'a browser task that may still run keeps its step open and blocks the resume');
+  $browsed($h10, $job10, 'async_cancelled');
+  crash_test($journal($h10, 'reconcile_store') === $failedOne && ($actions($h10)[2]['state'] ?? '') === 'error'
+    && ($proofOf($h10, 2)['job_outcome'] ?? '') === 'failed' && ($journal($h10, 'resume_check')['safe'] ?? false) === true
+    && str_contains($journal($h10, 'resume_context'), 'Schritt 2: browse fehlgeschlagen (Browser-Aufgabe ' . $job10 . ', ohne Bericht; '),
+    'the browser task that stopped itself settles its step from its record');
+  $h11 = $withPage();
+  $handOff($h11, 'browse');
+  $job11 = (int)($bound($h11, 'browse')[0]['job_id'] ?? 0);
+  crash_test(coreui_agent_run_transition($pdo, $h11['uid'], $h11['session'], $h11['run'], 'running', 'interrupted', 'worker_lost'),
+    'setup: the run was ended as lost before this settlement');
+  $reply11 = $browsed($h11, $job11);
+  crash_test($journal($h11, 'reconcile_store') === ['verified' => 1, 'not_saved' => 0, 'drafts' => 0, 'failed' => 0]
+    && ($actions($h11)[2]['state'] ?? '') === 'verified' && (int)($proofOf($h11, 2)['response_message_id'] ?? 0) === $reply11
+    && coreui_task_jobs_results($pdo, $h11['uid'], $h11['session'], $h11['run'])[0]['message_id'] === $reply11
+    && str_contains($journal($h11, 'resume_context'), 'Schritt 2: browse bestaetigt, Bericht der Browser-Aufgabe ' . $job11
+      . ' gespeichert (aus ihrem Auftrag; nicht erneut starten)'),
+    'a report the browser task saved confirms its step and is handed to the run\'s continuation');
+  // The run continues from that checkpoint and its new worker is lost too: a browser task whose step is already
+  // settled is no hand-off any more, so the run ends as lost and never takes the old report as its answer.
+  crash_test(($journal($h11, 'resume_claim')['ok'] ?? false) === true && $runRow($h11)['status'] === 'running',
+    'setup: the run continues after the report');
+  $age($h11, 600);
+  crash_test($reap($h11) === 1 && $runRow($h11)['status'] === 'interrupted' && $runRow($h11)['error_code'] === 'worker_lost'
+    && empty($runRow($h11)['response_message_id']) && (int)$runRow($h11)['browse_job_id'] === 0,
+    'a settled browser step is no hand-off: the continued run ends as lost, without the old report as its answer');
+  // Two browser tasks of one run: each step is settled from its own task's record only.
+  $h13 = $withPage();
+  $handOff($h13, 'browse');
+  $job13 = (int)($bound($h13, 'browse')[0]['job_id'] ?? 0);
+  $pdo->prepare("INSERT INTO stu_ember_browse_jobs (status, goal, channel, recipient_uid, session_id, trigger_message_id) "
+    . "VALUES ('queued', 'Lies die Speisekarte', 'console', ?, ?, ?)")->execute([$h13['uid'], $h13['session'], $h13['turn']]);
+  $second = (int)$pdo->lastInsertId();
+  crash_test(coreui_task_jobs_bind($pdo, $h13['uid'], $h13['session'], $h13['run'], 'browse', $second)
+    && (int)($bound($h13, 'browse')[1]['step_no'] ?? 0) === 3, 'setup: a second browser task is bound as step 3');
+  crash_test(coreui_agent_run_transition($pdo, $h13['uid'], $h13['session'], $h13['run'], 'running', 'interrupted', 'worker_lost'),
+    'setup: the run was ended as lost');
+  $reply13 = $browsed($h13, $job13);
+  crash_test($journal($h13, 'reconcile_store') === ['verified' => 1, 'not_saved' => 0, 'drafts' => 0, 'failed' => 0]
+    && ($actions($h13)[2]['state'] ?? '') === 'verified' && (int)($proofOf($h13, 2)['response_message_id'] ?? 0) === $reply13
+    && ($actions($h13)[3]['state'] ?? '') === 'claimed',
+    'the first task\'s report confirms only its own step; the second task still runs and keeps its step open');
+  // A record that no longer belongs to the turn (its goal changed) settles the step without its report.
+  $h12 = $setup();
+  $handOff($h12, 'browse');
+  $job12 = (int)($bound($h12, 'browse')[0]['job_id'] ?? 0);
+  crash_test(coreui_agent_run_transition($pdo, $h12['uid'], $h12['session'], $h12['run'], 'running', 'interrupted', 'worker_lost'),
+    'setup: the run was ended as lost');
+  $browsed($h12, $job12);
+  $pdo->prepare("UPDATE stu_ember_browse_jobs SET goal='Etwas anderes' WHERE id=?")->execute([$job12]);
+  crash_test($journal($h12, 'reconcile_store') === $failedOne && ($proofOf($h12, 1)['job_outcome'] ?? '') === 'interrupted'
+    && ($proofOf($h12, 1)['reason'] ?? '') === 'async_scope_changed' && empty($proofOf($h12, 1)['response_message_id']),
+    'a changed record settles the step without its report');
+}
+
 echo "CoreAI task journal crash: worker killed during a tool, inside the checkpoint, between steps, inside and after a "
   . "project file write, inside and after a plan version, during a project build, inside and after the answer save and "
   . "during its Core call, during a sandbox command, during a server start and inside and after a version step, the task's "
-  . "goals, a Python job and an image; reaper, store, plan, command, process, version, goals, Python, image and read settlement, "
-  . "answer receipt settlement, "
+  . "goals, a Python job and an image, and right after a browser or research hand-off; reaper, store, plan, command, process, "
+  . "version, goals, Python, image, hand-off and read settlement, answer receipt settlement, "
   . "model queue settlement, resume, "
   . "racing reconnects, one-use checkpoint, cancel and finish rule OK "
   . "(MariaDB {$version}, isolated database)\n";
