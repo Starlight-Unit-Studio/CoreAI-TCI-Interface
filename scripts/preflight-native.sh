@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.41: the sandbox worker self-tests also pass where /tmp cannot run programs, and CI runs them that way.
+# CoreAI: TCI Interface 0.9.42: a restarted sandbox worker ends the development servers a lost one ran and removes their copies of the project files.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -3657,6 +3657,7 @@ if command -v php >/dev/null 2>&1; then
     # 0.9.39: also workers killed inside and right after queueing a project build's writer job, settled from that job.
     # 0.9.40: also a sandbox worker lost with the chat's worker during a command, and the website acceptance in the
     # lasting work environment and in throwaway sandboxes, including a host restart during a check.
+    # 0.9.42: at that restart the development servers of the lost worker end too, with no work folder left.
     task_journal_crash=''
     task_journal_worker=''
     if [[ "$(read_constant STU_EMBER_BROWSE_ENABLED || printf '0')" == '1' && -x "$PROJECT_ROOT/var/venv/bin/python" ]]; then
@@ -3672,7 +3673,7 @@ if command -v php >/dev/null 2>&1; then
         fi
       fi
       if [[ "$task_journal_crash" == *'Website acceptance verified in the throwaway database with the sandbox worker, in the lasting work environment and in throwaway sandboxes.'* ]]; then
-        ok 'Website acceptance: in a normal chat and a project chat Mara sets the goals, writes and reads back the pages, runs the check and fetches the preview in one turn; a cancel ends the turn at once and keeps the saved files; workers lost during a Core call, during the check and during the server start resume from the saved checkpoint without a repeated step; a tool one command sets up in the lasting work environment serves the next command and never becomes a project file, and a reset leaves only the saved files; after a host restart during a check the restarted sandbox worker ends the lost command and the resumed turn runs the check again; verified through the real chat endpoints and the sandbox worker, in the lasting work environment and in throwaway sandboxes, on this MariaDB (throwaway database removed).'
+        ok 'Website acceptance: in a normal chat and a project chat Mara sets the goals, writes and reads back the pages, runs the check and fetches the preview in one turn; a cancel ends the turn at once and keeps the saved files; workers lost during a Core call, during the check and during the server start resume from the saved checkpoint without a repeated step; a tool one command sets up in the lasting work environment serves the next command and never becomes a project file, and a reset leaves only the saved files; after a host restart during a check the restarted sandbox worker ends the lost command and the lost servers and leaves none of their work folders behind, and the resumed turn runs the check again; verified through the real chat endpoints and the sandbox worker, in the lasting work environment and in throwaway sandboxes, on this MariaDB (throwaway database removed).'
       elif [[ -z "$task_journal_worker" && "$task_journal_crash" == *'Website acceptance verified in the throwaway database without the sandbox worker.'* ]]; then
         ok 'Website acceptance: in a normal chat and a project chat Mara sets the goals, writes and reads back the pages in one turn; a cancel ends the turn at once and keeps the saved files; a worker lost during a Core call resumes from the saved checkpoint without a repeated step, verified through the real chat endpoints on this MariaDB (throwaway database removed; the sandbox check and preview run in the native preflight with the browser worker).'
       else

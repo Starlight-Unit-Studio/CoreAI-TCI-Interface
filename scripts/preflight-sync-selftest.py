@@ -338,8 +338,9 @@ def verify_ci(root: Path) -> list[str]:
                              r"development server start \(settled from the process record, checked without a second start\); lasting "
                              r"work environment \(a tool one command set up was used by the next and never became a project file; after "
                              r"a reset the next command found only the saved page\); host restart during a long check \(the restarted "
-                             r"sandbox worker ended the lost command, its step was settled from the run record, and the resumed turn "
-                             r"ran the check again\) OK \(MariaDB \.\*, isolated database\)\$' website\.out\s*$", job) \
+                             r"sandbox worker ended the lost command and the lost servers and left none of their work folders behind, "
+                             r"the step of the command was settled from the run record, and the resumed turn ran the check again\) OK "
+                             r"\(MariaDB \.\*, isolated database\)\$' website\.out\s*$", job) \
             or not re.search(r"(?m)^\s+set -euo pipefail\n\s+COREUI_SELFTEST_DB_NAME=coreai_crash_ci_selftest \S+ \S+ "
                              r"php scripts/website-acceptance-selftest\.php", job):
         failures.append("CI: the website acceptance does not run with the sandbox worker against the job's real MariaDB")
@@ -350,9 +351,10 @@ def verify_ci(root: Path) -> list[str]:
             or not re.search(r"(?m)^\s+grep -q '\^CoreAI website acceptance \(throwaway sandboxes\): \.\*lost worker during the "
                              r"sandbox check \(settled from the run record, resumed without running it again\); lost worker during a "
                              r"development server start \(settled from the process record, checked without a second start\); host "
-                             r"restart during a long check \(the restarted sandbox worker ended the lost command, its step was settled "
-                             r"from the run record, and the resumed turn ran the check again\) OK \(MariaDB \.\*, isolated "
-                             r"database\)\$' website-throwaway\.out\s*$", job):
+                             r"restart during a long check \(the restarted sandbox worker ended the lost command and the lost servers "
+                             r"and left none of their work folders behind, the step of the command was settled from the run record, "
+                             r"and the resumed turn ran the check again\) OK \(MariaDB \.\*, isolated database\)\$' "
+                             r"website-throwaway\.out\s*$", job):
         failures.append("CI: the website acceptance with throwaway sandboxes does not run with the sandbox worker on the job's MariaDB")
     lint = re.search(r"(?ms)^      - name: PHP syntax of plan build and workflow regression contracts\n(.*?)(?=^      - )", ci)
     for file in ("api/console_task_journal.php", "api/project_runs_store.php", "api/project_file_tools.php",

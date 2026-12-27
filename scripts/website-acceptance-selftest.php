@@ -37,7 +37,8 @@ declare(strict_types=1);
 //   8. (0.9.40, with the sandbox worker only) The host restarts while the sandbox runs a long check: the chat's worker
 //      and the sandbox worker die together. The restarted sandbox worker ends the lost command (it pauses the lasting
 //      environment, or removes the command's own sandbox and its copy of the files) and its run; the reload settles the
-//      step from the run record, and the resumed turn runs the check again as a new step.
+//      step from the run record, and the resumed turn runs the check again as a new step. (0.9.42) The development
+//      servers of the earlier scenarios, still running, end too, and their copies of the project files are removed.
 // Nothing here reaches the CoreAI database, the host's Ollama or Docker: the production database is refused, the
 // test's own database, Core, lock namespace and cache win over api/config.local.php in its servers.
 if (PHP_SAPI !== 'cli') exit(1);
@@ -1252,6 +1253,20 @@ if ($sandbox) {
     $rows = $workspace !== '' ? $hostRuns() : [];
     return count($rows) === 1 && $rows[0]['status'] === 'running' && $inSandbox();
   }, 60), 'host restart: the sandbox runs the long check after the saved page');
+  // 0.9.42: the development servers of the earlier scenarios still run; in throwaway sandboxes each in a sandbox of its
+  // own with a copy of the project files, in the lasting work environment in their workspace's environment.
+  $servers = static function () use ($pdo, $uid): array {
+    $q = $pdo->prepare('SELECT id, status, error FROM stu_console_project_procs WHERE user_id=? ORDER BY id');
+    $q->execute([$uid]);
+    return $q->fetchAll() ?: [];
+  };
+  $liveServers = array_column(array_filter($servers(), static fn(array $r): bool => $r['status'] === 'running'), 'id');
+  $serverFolders = glob($dir . '/py/proc*') ?: [];
+  web_test($liveServers !== [] && count($serverFolders) === ($throwaway ? count($liveServers) : 0)
+    && count(glob($dir . '/docker/ember-proc-*.pid') ?: []) === ($throwaway ? count($liveServers) : 0),
+    'host restart: the development servers of the earlier scenarios still run, ' . ($throwaway
+      ? 'each in a sandbox of its own with a copy of the files: ' : 'in their environments, with no copy of the files: ')
+    . json_encode([$servers(), $serverFolders]));
   $lostAt = microtime(true);
   proc_terminate($worker, 9); // the sandbox worker and the chat's PHP worker die together, as in a host restart
   proc_terminate($hostServer, 9);
@@ -1264,6 +1279,15 @@ if ($sandbox) {
     && ($hostRuns()[0]['error'] ?? '') === 'worker_restart' && $hostRuns()[0]['exit_code'] === null,
     'host restart: the restarted sandbox worker ends the run it did not finish (worker_restart, no exit code): ' . json_encode($hostRuns()));
   web_test(!$inSandbox(), 'host restart: the lost command no longer runs after the restart');
+  web_test($waitFor(static function () use ($servers, $liveServers): bool {
+    $ended = array_filter($servers(), static fn(array $r): bool => in_array($r['id'], $liveServers, true)
+      && $r['status'] === 'error' && $r['error'] === 'worker_restart');
+    return count($ended) === count($liveServers);
+  }, 20) && (glob($dir . '/py/proc*') ?: []) === [] && (glob($dir . '/docker/ember-proc-*.pid') ?: []) === []
+    && str_contains((string)file_get_contents($dir . '/worker.log'), sprintf('[procs] Processes left by an earlier worker ended: %d; '
+      . 'their work folders removed: %d.', count($liveServers), count($serverFolders))),
+    'host restart: the restarted sandbox worker ended the servers the lost one ran (worker_restart) and removed their copies '
+    . 'of the files: ' . json_encode([$servers(), glob($dir . '/py/*') ?: []]));
   if ($throwaway) {
     web_test((glob($dir . '/docker/ember-run-*') ?: []) === [] && (glob($dir . '/py/run*') ?: []) === []
       && str_contains((string)file_get_contents($dir . '/worker.log'), '[worker] Runs left by an earlier worker ended: 1; their work folders removed: 1.'),
@@ -1313,8 +1337,9 @@ if ($sandbox) {
   }
   web_test(count($answersOf($h)) === 1 && array_keys($filesOf($workspace)) === ['index.html'],
     'host restart: the turn has exactly one answer of Mara and the saved page only');
-  $summary[] = 'host restart during a long check (the restarted sandbox worker ended the lost command, its step was settled from '
-    . 'the run record, and the resumed turn ran the check again)';
+  $summary[] = 'host restart during a long check (the restarted sandbox worker ended the lost command and the lost servers and left '
+    . 'none of their work folders behind, the step of the command was settled from the run record, and the resumed turn ran the check '
+    . 'again)';
 }
 
 if ($sandbox) {

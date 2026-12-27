@@ -438,12 +438,21 @@ def table_ready(conn):
 
 
 def list_orphans():
+    return list_orphans_checked()[0]
+
+
+def list_orphans_checked():
+    """0.9.42: the ember-proc- containers there are, and whether docker could list them (a failed list is not "none")."""
     try:
         done = subprocess.run(["docker", "ps", "-aq", "--filter", "name=ember-proc-"],
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=20)
-        return [x for x in done.stdout.decode("ascii", "ignore").split() if x]
+        return [x for x in done.stdout.decode("ascii", "ignore").split() if x], done.returncode == 0
     except (OSError, subprocess.TimeoutExpired):
-        return []
+        return [], False
+
+
+# 0.9.42: a process's own folder under the work base (Proc.start: mkdtemp with the prefix "proc<id>_").
+PROC_DIR = re.compile(r"^proc\d{1,20}_[A-Za-z0-9_]{1,64}$")
 
 
 class ProcManager(object):
@@ -489,12 +498,26 @@ class ProcManager(object):
         self.shutdown(conn)
 
     def recover(self, conn):
-        """After a worker start: containers of an earlier worker are ended, its rows too."""
-        for container in list_orphans():
-            self.stop_container(container)
+        """After a worker start: containers of an earlier worker are ended, its rows too. 0.9.42 (#374): once every
+        leftover sandbox has stopped, the copies of project files its processes had (proc<id>_ under the work base) are
+        removed too; this worker has started none of its own yet. A process in a lasting environment has no such
+        folder. Returns (processes ended, work folders removed)."""
+        leftovers, listed = list_orphans_checked()
+        stopped = [bool(self.stop_container(container)) for container in leftovers]
         with conn.cursor() as cur:
             cur.execute("UPDATE %s SET status='error', error='worker_restart', finished_at=NOW() "
                         "WHERE status='running' AND (worker_pid IS NULL OR worker_pid<>%%s)" % PROC_TABLE, (self.pid,))
+            ended = max(0, int(getattr(cur, "rowcount", 0) or 0))
+        removed = 0
+        if listed and all(stopped) and not self.procs and self.base and os.path.isdir(self.base):
+            for name in sorted(os.listdir(self.base)):
+                path = os.path.join(self.base, name)
+                if PROC_DIR.match(name) and os.path.isdir(path) and not os.path.islink(path):
+                    shutil.rmtree(path, ignore_errors=True)
+                    removed += 0 if os.path.exists(path) else 1
+        if ended or removed:
+            self.log("[procs] Processes left by an earlier worker ended: %d; their work folders removed: %d." % (ended, removed))
+        return ended, removed
 
     def step(self, conn):
         while len(self.procs) < self.max_procs:
