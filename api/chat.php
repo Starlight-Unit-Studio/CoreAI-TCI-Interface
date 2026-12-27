@@ -7542,7 +7542,11 @@ AKTUELLER ABSENDER (WICHTIG): {$senderChar['name']} [{$senderChar['id']}]
         'code_chars'   => strlen($pyCode),
         'code_preview' => mb_substr($pyCode, 0, 400, 'UTF-8'),
       ]);
-      $pyRes = ember_py_run($pdo, $pyCode, $channel, (int)($senderChar['user_id'] ?? 0), $consoleSessionId, $triggerMessageId, $triggerRevision);
+      // #374 (0.9.39): a native build's project writer goes under the build step's open claim (no repair job follows it).
+      $buildFence = $nativeSourceProject && function_exists('coreui_task_journal_build_fence')
+        ? coreui_task_journal_build_fence($consoleUid, (string)$consoleSessionId, ['tool'=>'plan_build','input'=>$userMsg]) : null;
+      $pyRes = ember_py_run($pdo, $pyCode, $channel, (int)($senderChar['user_id'] ?? 0), $consoleSessionId, $triggerMessageId,
+        $triggerRevision, $buildFence);
       $artifactNotice = '';
       if ($channel === 'console' && is_array($pyRes)) {
         try {

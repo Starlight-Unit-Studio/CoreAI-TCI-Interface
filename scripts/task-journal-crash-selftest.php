@@ -23,11 +23,14 @@ declare(strict_types=1);
 // call within seconds. A Core call is no side effect: the run resumes from its confirmed step.
 // 0.9.28: also workers killed in a plan step (the plan store's own fenced versions) after its drafts, after its
 // complete version and inside a version's transaction, a version still in flight while the lost run is settled, a
-// late version of a settled step, and a lost build claim, which blocks every resume.
+// late version of a settled step, and a build claim without a writer job (settled as not built since 0.9.39).
 // 0.9.38: also workers killed right after they handed a step to a browser task (the real ember_browse_consume_request)
 // or to a Deep Research plan (the real coreui_dr_create), before they ended their own part: the run waits for its browser
 // task as its worker would have, and a research plan that was never shown is withdrawn; the step is then settled from
 // its job's record.
+// 0.9.39: also workers killed inside and right after queueing a project build's writer job (the real queue of
+// api/console_artifact_store.php under the build claim): a queued job is withdrawn, a running one keeps the step open
+// up to the limit, and a finished one is settled from its job and its checked files and never built again.
 if (PHP_SAPI !== 'cli') exit(1);
 $root = dirname(__DIR__);
 require_once $root . '/api/console_agent_runs.php';
@@ -274,6 +277,30 @@ if (($argv[1] ?? '') === '--crash-worker') {
       }
       if ($last && in_array($hang, ['py_open', 'py_done'], true)) break; // dies before the step's receipt
     }
+    if (!empty($step['build'])) {
+      // 0.9.39: the build step. Its requested file names go on the claim's fence (as api/console_native_tools.php does),
+      // then the real job queue queues the project writer's job under it in its own transaction (a savepoint of the
+      // worker's open transaction for build_open and build_hold). The test is the Python worker: it takes the job,
+      // writes the files and finishes it itself.
+      if (!coreui_task_journal_build_request($uid, $session, $tool, (array)$step['requested'])) {
+        echo 'STEP_FAILED build ' . (int)$step['n'] . "\n";
+        exit(2);
+      }
+      if ($last && in_array($hang, ['build_open', 'build_hold'], true)) $pdo->beginTransaction(); // the job is not committed
+      coreui_console_py_enqueue($pdo, 'print("projekt.zip")', $uid, $session, (int)$spec['turn'], 0,
+        coreui_task_journal_build_fence($uid, $session, $tool));
+      if ($last && $hang === 'build_hold') {
+        echo "READY {$connection}\n";
+        fflush(STDOUT);
+        if (trim((string)fgets(STDIN)) !== 'COMMIT') exit(3);
+        $pdo->commit();
+        echo "COMMITTED\n";
+        fflush(STDOUT);
+        fgets(STDIN);
+        exit(4);
+      }
+      if ($last && in_array($hang, ['build_open', 'build_done'], true)) break; // dies before the step's receipt
+    }
     if (!empty($step['img'])) {
       // 0.9.37: the real image store (api/image_gen.php) keeps the step's images under the claim's fence, each in its own
       // transaction (a savepoint of the worker's open transaction for the last image of img_open and img_hold). The test
@@ -441,10 +468,12 @@ crash_test(str_contains($journalSource, "const COREUI_TASK_JOURNAL_STORE_TOOLS =
   && str_contains($journalSource, "\"SELECT j.run_id,j.user_id,j.session_id,?,?,?,'claimed',? \"")
   && str_contains($journalSource, "\$claimKind=\$fenced ? 'store_fence' : (\$planFenced ? 'plan_fence' : (\$runFenced ? 'run_fence'\n"
     . "    : (\$procFenced ? 'proc_fence' : (\$vcsFenced ? 'vcs_fence' : (\$goalsFenced ? 'goals_fence'\n"
-    . "    : (\$pyFenced ? 'py_fence' : (\$imageFenced ? 'image_fence' : (\$readClaim ? 'read_claim' : null))))))));")
+    . "    : (\$pyFenced ? 'py_fence' : (\$imageFenced ? 'image_fence' : (\$buildFenced ? 'build_fence'\n"
+    . "    : (\$readClaim ? 'read_claim' : null)))))))));")
   && str_contains($journalSource, '$insert->execute([$step,$tool[\'tool\'],$hash,$claimKind,$run,$uid,$session]);'),
   'a file step is claimed as fenced (0.9.28: a plan step too; 0.9.30: a sandbox command too; 0.9.33: a process step '
-  . 'too, and a reading step is marked; 0.9.34: a version step too; 0.9.35: the goals step too; 0.9.36: a Python step too; 0.9.37: an image step too)');
+  . 'too, and a reading step is marked; 0.9.34: a version step too; 0.9.35: the goals step too; 0.9.36: a Python step too; '
+  . '0.9.37: an image step too; 0.9.39: a build step too)');
 // 0.9.33: the process store starts, sends and stops under the claim of exactly that step.
 $procs = $read('api/project_procs_store.php');
 crash_test(str_contains($journalSource, "const COREUI_TASK_JOURNAL_PROC_TOOLS = ['pproc_start','pserver_start','pproc_input','pproc_stop'];")
@@ -497,14 +526,22 @@ crash_test(str_contains($journalSource, "const COREUI_TASK_JOURNAL_GOALS_TOOL = 
 $artifacts = $read('api/console_artifact_store.php');
 crash_test(str_contains($journalSource, "const COREUI_TASK_JOURNAL_PY_TOOL = 'python';")
   && str_contains($journalSource, "AND step_no=? AND tool_name=? AND input_sha256=? AND state='claimed' AND proof_kind='py_fence' FOR UPDATE\");")
-  && str_contains($artifacts, "      coreui_task_journal_py_lock(\$pdo, \$fence);\n    }\n"
+  && str_contains($artifacts, "      else coreui_task_journal_py_lock(\$pdo, \$fence);\n    }\n"
     . "    coreui_console_artifact_require_turn(\$pdo, \$uid, \$sessionId, \$triggerId, \$triggerRevision, true);")
-  && str_contains($artifacts, "    if (\$fence !== null) coreui_task_journal_py_commit(\$pdo, \$fence, \$jobId);\n"
+  && str_contains($artifacts, "    elseif (\$fence !== null) coreui_task_journal_py_commit(\$pdo, \$fence, \$jobId);\n"
     . "    if (\$outer) \$pdo->exec('RELEASE SAVEPOINT coreui_py_enqueue');")
   && str_contains($chat, "\$jobId = coreui_console_py_enqueue(\$pdo, \$code, (int)\$uid, (string)\$sessionId, \$triggerId, \$triggerRevision, \$fence);")
   && str_contains($chat, "    \$fence = function_exists('coreui_task_journal_py_fence') ? coreui_task_journal_py_fence(\$uid, \$sessionId, \$tool) : null;\n"
     . "    return ember_py_result_block(\$code, ember_py_run(\$pdo, \$code, \$channel, \$uid, \$sessionId, \$triggerId, \$triggerRevision, \$fence));"),
   'the python tool queues its job under the claim of its own step, locked first and recorded in one transaction');
+// 0.9.39: a build's fence locks the build claim instead, and the queue records the writer's job with the requested names.
+crash_test(str_contains($journalSource, "AND step_no=? AND tool_name=? AND input_sha256=? AND state='claimed' AND proof_kind='build_fence' FOR UPDATE\");")
+  && str_contains($artifacts, "    \$build = \$fence !== null && (\$fence['kind'] ?? null) === 'build';\n")
+  && str_contains($artifacts, "      if (\$build) coreui_task_journal_build_lock(\$pdo, \$fence);\n"
+    . "      else coreui_task_journal_py_lock(\$pdo, \$fence);\n    }\n")
+  && str_contains($artifacts, "    if (\$build) coreui_task_journal_build_commit(\$pdo, \$fence, \$jobId);\n"
+    . "    elseif (\$fence !== null) coreui_task_journal_py_commit(\$pdo, \$fence, \$jobId);\n"),
+  'the project writer of a build queues its job under the build claim, locked first and recorded in one transaction');
 // 0.9.37: the image store locks the image claim first in its own transaction, keeps the image and records it there.
 $gen = $read('api/image_gen.php');
 crash_test(str_contains($journalSource, "const COREUI_TASK_JOURNAL_IMAGE_TOOL = 'image';")
@@ -582,7 +619,7 @@ crash_test($handAt !== false && $settleAt < $handAt && $handAt < $lostAt
   && str_contains($runs, "return is_array(\$run) && (string)\$run['status'] === 'waiting_tool' && (int)(\$run['browse_job_id'] ?? 0) === \$browseJobId;"),
   'the reaper lets a lost hand-off wait for its own browser task, before it calls the run lost, never for a cancel');
 crash_test(str_contains($journalSource, "\$async=\$q->fetchColumn()==='interrupted' ? \" OR (proof_kind IS NULL AND tool_name IN ('browse','research'))\" : '';")
-  && substr_count($journalSource, '      . $async . ") LIMIT 1");') === 1 && substr_count($journalSource, '"\'read_claim\')" . $async . ") ORDER BY step_no FOR UPDATE");') === 1
+  && substr_count($journalSource, '      . $async . ") LIMIT 1");') === 1 && substr_count($journalSource, '"\'build_fence\',\'build_commit\',\'read_claim\')" . $async . ") ORDER BY step_no FOR UPDATE");') === 1
   && str_contains($journalSource, "coreui_task_jobs_settlement(\$pdo,\$uid,\$session,\$run,\$step,(string)\$row['tool_name']) : null;\n"
     . '        if ($outcome===null) continue;'),
   'a browser or research step is settled from its job\'s record only once its run is interrupted');
@@ -604,7 +641,12 @@ if (!$dbWanted) {
 }
 
 // --- Isolated MariaDB ------------------------------------------------------------------------------------------
+// 0.9.39: the project writer's files of the build cases go to a folder of this test run only, never var/ember_py.
+$pyWork = sys_get_temp_dir() . '/coreai-crash-py-' . getmypid() . '-' . bin2hex(random_bytes(4));
+define('STU_EMBER_PY_WORKDIR', $pyWork);
 require_once $root . '/api/config.php';
+crash_test(STU_EMBER_PY_WORKDIR === $pyWork && coreui_console_artifact_root() === $pyWork . '/artifacts',
+  'the test writes its project files only to its own folder');
 $dbName = (string)(getenv('COREUI_SELFTEST_DB_NAME') ?: '');
 $dbUser = (string)(getenv('COREUI_SELFTEST_DB_USER') ?: '');
 $dbPass = getenv('COREUI_SELFTEST_DB_PASS');
@@ -749,6 +791,9 @@ $test = ['tool' => 'prun', 'input' => 'npm test'];
 $serve = ['tool' => 'pserver_start', 'input' => '8080 npm start'];
 $image = ['tool' => 'image', 'input' => 'Logo fuer das Cafe'];
 $build = ['tool' => 'plan_build', 'input' => 'Erstelle die Projektdateien aus dem Plan'];
+// 0.9.39: a browser step whose worker died before its task was bound to it (coreui_task_jobs_bind) has no record to
+// settle it from.
+$unbound = ['tool' => 'browse', 'input' => 'Oeffne die Speisekarte des Cafes'];
 
 {
   // 1. The worker dies while a tool runs: its claim stays, nothing is replayed, the run cannot resume.
@@ -757,8 +802,9 @@ $build = ['tool' => 'plan_build', 'input' => 'Erstelle die Projektdateien aus de
   //    0.9.33: a version commit is; a process step is settled from its process record instead (24. to 28.).
   //    0.9.34: an image is; a version step is settled from the version store's marker instead (29. to 32.).
   //    0.9.37: a build is; an image step is settled from the image store's marker instead (44. to 48.).
+  //    0.9.39: a browser step not yet bound to its task is; a build is settled from its writer's job instead (56. to 62.).
   $a = $setup();
-  $w = $spawn($a, ['steps' => [$pageStep, $build + ['n' => 2]], 'hang' => 'claim']);
+  $w = $spawn($a, ['steps' => [$pageStep, $unbound + ['n' => 2]], 'hang' => 'claim']);
   $kill($w, $ready($w));
   $rows = $actions($a);
   crash_test(($rows[1]['state'] ?? '') === 'verified' && ($rows[2]['state'] ?? '') === 'claimed' && ($rows[2]['proof_json'] ?? null) === null,
@@ -774,14 +820,14 @@ $build = ['tool' => 'plan_build', 'input' => 'Erstelle die Projektdateien aus de
   $task = $taskRow($a);
   crash_test($task['status'] === 'interrupted' && $task['last_error_code'] === 'worker_lost', 'the journal follows the run');
   crash_test($journal($a, 'reconcile_store') === ['verified' => 0, 'not_saved' => 0, 'drafts' => 0, 'failed' => 0] && ($actions($a)[2]['state'] ?? '') === 'claimed',
-    'the store settlement leaves a build step open');
+    'the store settlement leaves a browser step without its task open');
   $safe = $journal($a, 'resume_check');
-  crash_test($safe === ['safe' => false, 'reason' => 'unconfirmed_side_effect', 'step' => 2, 'tool' => 'plan_build'],
+  crash_test($safe === ['safe' => false, 'reason' => 'unconfirmed_side_effect', 'step' => 2, 'tool' => 'browse'],
     'resume check: step 2 has an unconfirmed side effect: ' . json_encode($safe));
   crash_test(coreui_agent_run_active_snapshot($pdo, $a['uid'], $a['session']) === null, 'reopening the chat offers no resume');
   crash_test($journal($a, 'resume_claim') === ['ok' => false, 'reason' => 'unconfirmed_side_effect'] && $runRow($a)['status'] === 'interrupted',
     'a reconnect cannot take the run over');
-  $again = $journal($a, 'claim', [2, $build]);
+  $again = $journal($a, 'claim', [2, $unbound]);
   crash_test(($again['status'] ?? '') === 'existing' && ($again['state'] ?? '') === 'claimed', 'the uncertain step is never run again');
   crash_test(($journal($a, 'claim', [2, $page])['status'] ?? '') === 'conflict', 'another tool cannot take its step number');
   crash_test(($journal($a, 'claim', [3, $style])['status'] ?? '') === 'unavailable' && !isset($actions($a)[3]), 'an interrupted run starts no new step');
@@ -1164,23 +1210,27 @@ $lateVersion = static function (array $ctx) use ($pdo, $planTool, $planVersions)
   crash_test(($planProof($v, 2)['plan_complete'] ?? null) === true && count($planVersions($v)) === 2, 'step 2 is confirmed with the version it committed');
   $kill($w, $connection);
 
-  // 14. The worker dies while the project writer builds the plan: the build's claim is never settled (its Python
-  //     job may outlive the worker), so no resume can build the same plan a second time.
+  // 14. The worker dies right after it claimed the build of the plan, before the project writer started.
+  //     0.9.39: the claim is fenced; without the job queue's marker no writer job was queued, so the build is settled
+  //     as not built and the resumed run may build it as a new step (56. to 62. for a writer job that was queued).
   $b = $setup();
   $buildStep = ['tool' => 'plan_build', 'input' => "Erstelle die folgenden vollstaendigen Projektdateien\n[COREUI_PLANUNGSKONTEXT]", 'n' => 3];
   $w = $spawn($b, ['turn' => $b['turn'], 'steps' => [$pageStep, $planStep([$completePlan]), $buildStep], 'hang' => 'claim']);
   $kill($w, $ready($w));
   $rows = $actions($b);
-  crash_test(($rows[2]['state'] ?? '') === 'verified' && ($rows[3]['state'] ?? '') === 'claimed' && ($rows[3]['tool_name'] ?? '') === 'plan_build',
-    'crash during the build: the plan is confirmed, the build claim open');
+  crash_test(($rows[2]['state'] ?? '') === 'verified' && ($rows[3]['state'] ?? '') === 'claimed' && ($rows[3]['tool_name'] ?? '') === 'plan_build'
+    && ($rows[3]['proof_json'] ?? null) === null,
+    'crash during the build: the plan is confirmed, the build claim open without a writer job');
+  crash_test(coreui_task_journal_reconcile_store($pdo, $b['uid'], $b['session'], $b['run']) === ['verified' => 0, 'not_saved' => 0, 'drafts' => 0, 'failed' => 0]
+    && ($actions($b)[3]['state'] ?? '') === 'claimed', 'the build claim of a live run stays open');
   $age($b, 600);
   coreui_agent_run_reap_stale($pdo, $b['uid'], $b['session']);
-  crash_test(coreui_task_journal_reconcile_store($pdo, $b['uid'], $b['session'], $b['run']) === ['verified' => 0, 'not_saved' => 0, 'drafts' => 0, 'failed' => 0]
-    && ($actions($b)[3]['state'] ?? '') === 'claimed', 'the settlement leaves the build claim open');
-  $safe = $journal($b, 'resume_check');
-  crash_test(($safe['safe'] ?? null) === false && ($safe['reason'] ?? '') === 'unconfirmed_side_effect' && ($safe['tool'] ?? '') === 'plan_build',
-    'an open build blocks the resume: ' . json_encode($safe));
-  crash_test(($journal($b, 'resume_claim')['ok'] ?? null) === false && $journal($b, 'builds') === [], 'no takeover, and no build to reuse');
+  crash_test(coreui_task_journal_reconcile_store($pdo, $b['uid'], $b['session'], $b['run']) === ['verified' => 0, 'not_saved' => 1, 'drafts' => 0, 'failed' => 0]
+    && ($actions($b)[3]['state'] ?? '') === 'error', 'the lost worker\'s build is settled as not built');
+  crash_test(($journal($b, 'resume_check')['safe'] ?? null) === true
+    && str_contains($journal($b, 'resume_context'), 'Schritt 3: plan_build nicht gestartet (Abbruch vor dem Start des Projekt-Writers, '
+      . 'mit diesem Schritt keine Projektdateien erstellt; bei Bedarf als neuen Schritt bauen)') && $journal($b, 'builds') === [],
+    'the run resumes after the plan, without a build to reuse, and the resumed Core learns nothing was built');
 }
 
 // --- 0.9.23: the answer save, before the stream acknowledges it -------------------------------------------------
@@ -3116,11 +3166,320 @@ $lockFree = static function (array $contexts) use ($pdo, $modelLock, $ticketOf):
     'a changed record settles the step without its report');
 }
 
+// --- 0.9.39: the build step -----------------------------------------------------------------------------------
+require_once $root . '/api/console_native_tools.php';
+{
+  $buildTool = ['tool' => 'plan_build', 'input' => "Erstelle die folgenden vollstaendigen Projektdateien und stelle ein ZIP zum "
+    . "Download bereit: index.html, style.css, main.js\n[COREUI_PLANUNGSKONTEXT]\nDas Cafe am Hafen\n[COREUI_ENDE_PLANUNGSKONTEXT]\n"];
+  $wanted = ['index.html', 'style.css', 'main.js'];
+  $buildAt = static fn(int $n): array => $buildTool + ['n' => $n, 'build' => true, 'requested' => $wanted,
+    'state' => 'success', 'result' => 'build verified 4 files'];
+  $writerJobs = static function (array $ctx) use ($pdo): array {
+    $q = $pdo->prepare('SELECT id, status, error, code FROM stu_ember_py_jobs WHERE session_id=? ORDER BY id');
+    $q->execute([$ctx['session']]);
+    return $q->fetchAll();
+  };
+  $buildFence = static fn(array $ctx, int $step, array $requested): array => ['kind' => 'build', 'uid' => $ctx['uid'],
+    'session' => $ctx['session'], 'run' => $ctx['run'], 'step' => $step, 'sha256' => coreui_task_journal_tool_sha($buildTool),
+    'requested' => $requested];
+  $writerQueue = static function (array $ctx, ?array $fence) use ($pdo): string {
+    try {
+      return 'job ' . coreui_console_py_enqueue($pdo, 'print("projekt.zip")', $ctx['uid'], $ctx['session'], $ctx['turn'], 0, $fence);
+    } catch (Throwable $e) {
+      return $e->getMessage();
+    }
+  };
+  // The Python worker's own statements (tools/ember_py_worker.py claim_next_job, and finish_job with its manifest).
+  $writerTake = static function (int $job) use ($pdo): int {
+    $q = $pdo->prepare("UPDATE stu_ember_py_jobs SET status='running', started_at=NOW(), worker_pid=4343 WHERE id=? AND status='queued'");
+    $q->execute([$job]);
+    return $q->rowCount();
+  };
+  $writerFinish = static function (int $job, array $files, string $status = 'done') use ($pdo): int {
+    $dir = coreui_console_artifact_root() . '/' . $job;
+    @mkdir($dir, 0700, true);
+    $manifest = [];
+    foreach ($files as $name => $bytes) {
+      $key = $job . '/' . bin2hex(random_bytes(16));
+      file_put_contents(coreui_console_artifact_root() . '/' . $key, $bytes);
+      $manifest[] = ['storage_key' => $key, 'name' => $name, 'size_bytes' => strlen($bytes), 'sha256' => hash('sha256', $bytes),
+        'mime_type' => 'text/plain', 'partial' => false];
+    }
+    $q = $pdo->prepare("UPDATE stu_ember_py_jobs SET status=?, stdout='', stderr='', exit_code=?, error=?, duration_ms=9, "
+      . "artifacts_json=?, finished_at=NOW() WHERE id=? AND status='running' AND worker_pid=4343");
+    $q->execute([$status, $status === 'done' ? 0 : 1, $status === 'done' ? null : 'python_error',
+      json_encode(['version' => 1, 'files' => $manifest]), $job]);
+    return $q->rowCount();
+  };
+  $site = ['index.html' => '<!doctype html><title>Cafe am Hafen</title>', 'style.css' => 'body{margin:0}', 'main.js' => 'console.log(1);',
+    'projekt.zip' => 'PK zip bytes'];
+  $failedOne = ['verified' => 0, 'not_saved' => 0, 'drafts' => 0, 'failed' => 1];
+  $notBuilt = ['verified' => 0, 'not_saved' => 1, 'drafts' => 0, 'failed' => 0];
+  /** A chat whose run lost its worker right after the project writer's job was queued under the build claim. */
+  $queued = static function () use ($withPage, $spawn, $kill, $ready, $buildAt, $writerJobs): array {
+    $ctx = $withPage();
+    $w = $spawn($ctx, ['steps' => [$buildAt(2)], 'hang' => 'build_done', 'turn' => $ctx['turn']]);
+    $kill($w, $ready($w));
+    $ctx['job'] = (int)($writerJobs($ctx)[0]['id'] ?? 0);
+    crash_test($ctx['job'] > 0, 'setup: the project writer\'s job is queued under the build claim');
+    return $ctx;
+  };
+
+  // 56. The worker dies inside the job queue's transaction of the build: MariaDB rolls the writer's job back with its
+  //     marker, the build is settled as not built, and the dead claim can never queue a writer job later.
+  $b1 = $withPage();
+  $w = $spawn($b1, ['steps' => [$buildAt(2)], 'hang' => 'build_open', 'turn' => $b1['turn']]);
+  $kill($w, $ready($w));
+  crash_test(($actions($b1)[2]['state'] ?? '') === 'claimed' && $kindOf($b1, 2) === 'build_fence'
+    && ($actions($b1)[2]['proof_json'] ?? null) === null && $writerJobs($b1) === [],
+    'crash inside the job queue: the build step open, no writer job and no marker');
+  $pdo->beginTransaction();
+  try {
+    coreui_task_journal_build_lock($pdo, $buildFence($b1, 2, $wanted));
+    $inside = 'locked';
+  } catch (RuntimeException $e) {
+    $inside = $e->getMessage();
+  } finally {
+    $pdo->rollBack();
+  }
+  try {
+    coreui_task_journal_build_lock($pdo, $buildFence($b1, 2, $wanted));
+    $outside = 'locked';
+  } catch (RuntimeException $e) {
+    $outside = $e->getMessage();
+  }
+  crash_test($inside === 'locked' && $outside === 'task_step_closed',
+    'the lock takes an open build claim inside a transaction, and never outside one: ' . $inside . ' / ' . $outside);
+  // The lock alone, inside a transaction that is rolled back: 'locked', or why it refuses.
+  $lockIn = static function (array $fence) use ($pdo): string {
+    $pdo->beginTransaction();
+    try {
+      coreui_task_journal_build_lock($pdo, $fence);
+      return 'locked';
+    } catch (RuntimeException $e) {
+      return $e->getMessage();
+    } finally {
+      $pdo->rollBack();
+    }
+  };
+  $other = $setup();
+  crash_test($writerQueue($other, $buildFence($b1, 2, $wanted)) === 'task_step_closed' && $writerJobs($other) === []
+    && $writerQueue($b1, ['uid' => $b1['uid'], 'session' => $b1['session'], 'run' => $b1['run'], 'step' => 2,
+      'sha256' => coreui_task_journal_tool_sha($buildTool)]) === 'task_step_closed'
+    && $writerQueue($b1, ['requested' => []] + $buildFence($b1, 2, $wanted)) === 'task_step_closed' && $writerJobs($b1) === [],
+    'no writer job goes under the build claim for another account, as a Python step or without its names');
+  crash_test($journal($b1, 'reconcile_store') === $zero && ($actions($b1)[2]['state'] ?? '') === 'claimed',
+    'a build step of a live run stays open');
+  $lost($b1);
+  crash_test($journal($b1, 'reconcile_store') === $notBuilt && ($actions($b1)[2]['state'] ?? '') === 'error' && $kindOf($b1, 2) === 'artifact'
+    && ($proofOf($b1, 2)['reconciled'] ?? '') === 'build_not_started' && ($proofOf($b1, 2)['verified'] ?? null) === false,
+    'the lost worker\'s build is settled as not built: ' . json_encode($actions($b1)[2] ?? null));
+  crash_test(($journal($b1, 'resume_check')['safe'] ?? false) === true && $journal($b1, 'builds') === []
+    && str_contains($journal($b1, 'resume_context'), 'Schritt 2: plan_build nicht gestartet (Abbruch vor dem Start des '
+      . 'Projekt-Writers, mit diesem Schritt keine Projektdateien erstellt; bei Bedarf als neuen Schritt bauen)'),
+    'the run resumes from step 1, and the resumed Core learns nothing was built');
+  crash_test($writerQueue($b1, $buildFence($b1, 2, $wanted)) === 'task_step_closed' && $writerJobs($b1) === [],
+    'the dead worker\'s build claim queues no writer job after the settlement');
+  crash_test($lockIn($buildFence($b1, 2, $wanted)) === 'task_step_closed', 'the lock itself refuses a settled build claim');
+  crash_test(($journal($b1, 'resume_claim')['ok'] ?? false) === true && ($journal($b1, 'claim', [3, $buildTool])['status'] ?? '') === 'claimed'
+    && coreui_task_journal_build_request($b1['uid'], $b1['session'], $buildTool, $wanted)
+    && str_starts_with($writerQueue($b1, coreui_task_journal_build_fence($b1['uid'], $b1['session'], $buildTool)), 'job ')
+    && $kindOf($b1, 3) === 'build_commit' && count($writerJobs($b1)) === 1
+    && $journal($b1, 'finish', [3, $buildTool, 'error', 'build incomplete 0 files', coreui_native_build_files_receipt(0, [], $wanted)])
+    && coreui_task_journal_build_fence($b1['uid'], $b1['session'], $buildTool) === null,
+    'the resumed worker builds as a new step, and its receipt closes the claim and its fence');
+
+  // 57. The worker dies right after the writer's job was queued, before the Python worker took it: the job is withdrawn,
+  //     so it never writes files for a request that is gone, and the build is settled as not built.
+  $b2 = $queued();
+  crash_test(($writerJobs($b2)[0]['status'] ?? '') === 'queued' && $kindOf($b2, 2) === 'build_commit'
+    && coreui_task_journal_build_marker($actions($b2)[2]['proof_json'] ?? null) === ['job_id' => $b2['job'], 'requested' => $wanted],
+    'crash after the queue: the job queue recorded the writer\'s job and the requested names on the claim');
+  crash_test(!str_contains((string)($actions($b2)[2]['proof_json'] ?? ''), 'print') && !str_contains((string)($actions($b2)[2]['proof_json'] ?? ''), 'Cafe'),
+    'the marker names the job and the files, never the writer\'s code or the plan');
+  crash_test($writerQueue($b2, $buildFence($b2, 2, $wanted)) === 'task_step_closed' && count($writerJobs($b2)) === 1,
+    'one build never queues a second writer job');
+  crash_test($lockIn($buildFence($b2, 2, $wanted)) === 'task_step_closed', 'the lock itself refuses a build claim that has its writer job');
+  $lost($b2);
+  crash_test($journal($b2, 'reconcile_store') === $notBuilt && ($proofOf($b2, 2)['reconciled'] ?? '') === 'build_not_started'
+    && ($proofOf($b2, 2)['job_id'] ?? 0) === $b2['job'] && ($writerJobs($b2)[0]['status'] ?? '') === 'error'
+    && ($writerJobs($b2)[0]['error'] ?? '') === 'worker_lost',
+    'the queued writer job of the lost worker is withdrawn and the build settled as not built');
+  crash_test($writerTake($b2['job']) === 0 && ($writerJobs($b2)[0]['status'] ?? '') === 'error',
+    'the Python worker can no longer take the withdrawn writer job');
+  crash_test(($journal($b2, 'resume_check')['safe'] ?? false) === true
+    && str_contains($journal($b2, 'resume_context'), 'Schritt 2: plan_build nicht gestartet'), 'the run resumes without the build');
+
+  // 58. The Python worker took the writer's job when the run was lost: the claim stays open while the job runs, and the
+  //     job's files settle the build. Every requested file is there: the build is confirmed, its files go with the
+  //     resumed answer, and the same build request is never built again.
+  $b3 = $queued();
+  crash_test($writerTake($b3['job']) === 1, 'setup: the Python worker takes the writer\'s job');
+  $lost($b3);
+  crash_test($journal($b3, 'reconcile_store') === $zero && ($actions($b3)[2]['state'] ?? '') === 'claimed'
+    && ($writerJobs($b3)[0]['status'] ?? '') === 'running' && ($journal($b3, 'resume_check')['reason'] ?? '') === 'unconfirmed_side_effect',
+    'while the writer runs, its build stays open and blocks the resume');
+  crash_test($writerFinish($b3['job'], $site) === 1, 'setup: the Python worker writes the four files and finishes the job');
+  crash_test($journal($b3, 'reconcile_store') === ['verified' => 1, 'not_saved' => 0, 'drafts' => 0, 'failed' => 0]
+    && ($actions($b3)[2]['state'] ?? '') === 'verified' && $kindOf($b3, 2) === 'artifact',
+    'the finished writer job confirms the build: ' . json_encode($actions($b3)[2] ?? null));
+  $kept = coreui_console_artifact_prepare_job($pdo, $b3['uid'], $b3['session'], $b3['turn'], 0, $b3['job'])['files'];
+  $receipt = coreui_native_build_files_receipt($b3['job'], $kept, $wanted);
+  $proof = $proofOf($b3, 2);
+  crash_test(($proof['artifact_kind'] ?? '') === 'project_build' && ($proof['reconciled'] ?? '') === 'build_record'
+    && ($proof['job_id'] ?? 0) === $b3['job'] && ($proof['file_count'] ?? 0) === 4 && ($proof['requested_count'] ?? 0) === 3
+    && ($proof['missing'] ?? -1) === 0 && ($proof['partial'] ?? null) === false && ($proof['verified'] ?? null) === true
+    && ($proof['artifact_sha256'] ?? '') === $receipt['artifact_sha256'] && coreui_native_build_verified($receipt),
+    'the receipt is the live build\'s: the job, its four files, none missing, none partial, one hash over them');
+  crash_test($journal($b3, 'builds', [coreui_task_journal_tool_sha($buildTool)]) === [['step' => 2, 'job_id' => $b3['job'],
+    'file_count' => 4, 'artifact_sha256' => $receipt['artifact_sha256']]],
+    'the confirmed build is a verified build of exactly this request, so it is reused and never built again');
+  unset($GLOBALS['COREUI_RESUMED_ARTIFACTS']);
+  crash_test(coreui_native_build_restore($pdo, $b3['uid'], $b3['session'], $b3['run'], $b3['turn']) === 4
+    && ($GLOBALS['COREUI_RESUMED_ARTIFACTS']['job_id'] ?? 0) === $b3['job']
+    && array_column($GLOBALS['COREUI_RESUMED_ARTIFACTS']['files'] ?? [], 'name') === array_keys($site),
+    'the resumed answer gets the four files of the lost worker\'s build');
+  unset($GLOBALS['COREUI_RESUMED_ARTIFACTS']);
+  crash_test(($journal($b3, 'resume_check')['safe'] ?? false) === true
+    && str_contains($journal($b3, 'resume_context'), 'Schritt 2: plan_build bestaetigt, 4 Projektdateien zum Download vorgemerkt '
+      . '(nicht erneut bauen), aus Projekt-Writer-Auftrag ' . $b3['job'] . ' nach einem Abbruch'),
+    'the resumed Core learns the build is done and is not to be built again');
+  crash_test(($journal($b3, 'resume_claim')['ok'] ?? false) === true && $journal($b3, 'can_finish'),
+    'the resumed run takes over with the build confirmed');
+
+  // 59. The writer's job finished without one requested file: the build is settled as failed, none of its files go
+  //     with the answer, and the resumed Core learns which part is missing.
+  $b4 = $queued();
+  $writerTake($b4['job']);
+  $writerFinish($b4['job'], array_diff_key($site, ['main.js' => 1]));
+  $lost($b4);
+  crash_test($journal($b4, 'reconcile_store') === $failedOne && ($actions($b4)[2]['state'] ?? '') === 'error'
+    && ($proofOf($b4, 2)['missing'] ?? 0) === 1 && ($proofOf($b4, 2)['file_count'] ?? 0) === 3
+    && ($proofOf($b4, 2)['verified'] ?? null) === false && $journal($b4, 'builds') === [],
+    'a build without main.js is settled as failed: ' . json_encode($proofOf($b4, 2)));
+  unset($GLOBALS['COREUI_RESUMED_ARTIFACTS']);
+  crash_test(coreui_native_build_restore($pdo, $b4['uid'], $b4['session'], $b4['run'], $b4['turn']) === 0
+    && !isset($GLOBALS['COREUI_RESUMED_ARTIFACTS']), 'no file of a failed build goes with the resumed answer');
+  crash_test(($journal($b4, 'resume_check')['safe'] ?? false) === true
+    && str_contains($journal($b4, 'resume_context'), 'Schritt 2: plan_build nicht bestaetigt (Projekt-Writer-Auftrag ' . $b4['job']
+      . ': 1 von 3 angefragten Dateien fehlen; nichts zum Download vorgemerkt; bei Bedarf als neuen Schritt bauen)'),
+    'the resumed Core learns one requested file is missing');
+
+  // 60. The writer's job ended with an error: its files are only a partial result, so the build is failed.
+  $b5 = $queued();
+  $writerTake($b5['job']);
+  $writerFinish($b5['job'], $site, 'error');
+  $lost($b5);
+  crash_test($journal($b5, 'reconcile_store') === $failedOne && ($proofOf($b5, 2)['partial'] ?? null) === true
+    && ($proofOf($b5, 2)['missing'] ?? -1) === 0 && ($proofOf($b5, 2)['build_status'] ?? '') === 'error'
+    && str_contains($journal($b5, 'resume_context'), 'Schritt 2: plan_build nicht bestaetigt (Projekt-Writer-Auftrag ' . $b5['job']
+      . ': Dateien nur als Teilergebnis;'),
+    'a writer job that ended with an error leaves only a partial build');
+
+  // 61. The files no longer match the writer's record, or the turn's message was changed: no file of the build counts.
+  $b6 = $queued();
+  $writerTake($b6['job']);
+  $writerFinish($b6['job'], $site);
+  $q = $pdo->prepare('SELECT artifacts_json FROM stu_ember_py_jobs WHERE id=?');
+  $q->execute([$b6['job']]);
+  $first = json_decode((string)$q->fetchColumn(), true)['files'][0]['storage_key'];
+  file_put_contents(coreui_console_artifact_root() . '/' . $first, '<!doctype html><title>Anders</title>');
+  $lost($b6);
+  crash_test($journal($b6, 'reconcile_store') === $failedOne && ($proofOf($b6, 2)['build_files'] ?? '') === 'unavailable'
+    && ($proofOf($b6, 2)['file_count'] ?? -1) === 0 && ($proofOf($b6, 2)['verified'] ?? null) === false
+    && str_contains($journal($b6, 'resume_context'), 'Schritt 2: plan_build nicht bestaetigt (die Dateien von Projekt-Writer-Auftrag '
+      . $b6['job'] . ' sind nicht mehr pruefbar oder gehoeren zu einer geaenderten Nachricht;'),
+    'a changed file leaves the build unconfirmed');
+  $b7 = $queued();
+  $writerTake($b7['job']);
+  $writerFinish($b7['job'], $site);
+  $pdo->prepare('INSERT INTO stu_console_message_revisions (user_id, session_id, message_id, revision_no, previous_message, '
+    . 'revised_message) VALUES (?, ?, ?, 1, ?, ?)')
+    ->execute([$b7['uid'], $b7['session'], $b7['turn'], 'Baue mir eine Startseite und teste sie', 'Baue mir eine andere Startseite']);
+  $lost($b7);
+  crash_test($journal($b7, 'reconcile_store') === $failedOne && ($proofOf($b7, 2)['build_files'] ?? '') === 'unavailable'
+    && $journal($b7, 'builds') === [], 'a build for an earlier version of the changed message is not confirmed');
+
+  // 62. The writer's job still runs long after a live request would have stopped waiting for it: it ends without a
+  //     result, and the Python worker's late result can no longer finish it.
+  $b8 = $queued();
+  $writerTake($b8['job']);
+  $lost($b8);
+  crash_test($journal($b8, 'reconcile_store') === $zero && ($actions($b8)[2]['state'] ?? '') === 'claimed',
+    'a writer job that runs for someone keeps its build open');
+  $pdo->prepare('UPDATE stu_ember_py_jobs SET created_at=DATE_SUB(NOW(), INTERVAL ? SECOND) WHERE id=?')
+    ->execute([COREUI_TASK_JOURNAL_PY_SETTLE_SECONDS + 30, $b8['job']]);
+  crash_test($journal($b8, 'reconcile_store') === $failedOne && ($proofOf($b8, 2)['build_error'] ?? '') === 'worker_lost'
+    && ($writerJobs($b8)[0]['status'] ?? '') === 'error' && ($writerJobs($b8)[0]['error'] ?? '') === 'worker_lost'
+    && str_contains($journal($b8, 'resume_context'), 'Schritt 2: plan_build nicht bestaetigt (Projekt-Writer-Auftrag ' . $b8['job']
+      . ' ohne Antwort im Zeitlimit, keine Projektdateien bestaetigt;'),
+    'a writer job past the limit ends without a result and the build is failed');
+  crash_test($writerFinish($b8['job'], $site) === 0 && ($writerJobs($b8)[0]['status'] ?? '') === 'error',
+    'the late result of the ended writer job is never recorded');
+
+  // 63. A writer job whose record is gone leaves the build's outcome unknown, and a marker that is not the job queue's
+  //     settles nothing: both block the resume.
+  $b9 = $queued();
+  $pdo->prepare('DELETE FROM stu_ember_py_jobs WHERE id=?')->execute([$b9['job']]);
+  $lost($b9);
+  crash_test($journal($b9, 'reconcile_store') === $failedOne && ($actions($b9)[2]['state'] ?? '') === 'uncertain'
+    && ($proofOf($b9, 2)['reconciled'] ?? '') === 'build_record_missing'
+    && ($journal($b9, 'resume_check')['reason'] ?? '') === 'unconfirmed_side_effect',
+    'a build whose writer job is gone stays uncertain and blocks the resume');
+  $b10 = $queued();
+  $pdo->prepare('UPDATE stu_console_task_actions SET proof_json=? WHERE run_id=? AND step_no=2')
+    ->execute([json_encode(['build' => ['job_id' => $b10['job'], 'requested' => ['../index.html']]]), $b10['run']]);
+  $lost($b10);
+  crash_test($journal($b10, 'reconcile_store') === null && ($actions($b10)[2]['state'] ?? '') === 'claimed'
+    && ($writerJobs($b10)[0]['status'] ?? '') === 'queued' && ($journal($b10, 'resume_check')['reason'] ?? '') === 'unconfirmed_side_effect',
+    'an invalid build marker settles nothing, leaves the job alone and blocks the resume');
+  $b11 = $queued();
+  $b11other = $queued();
+  $pdo->prepare('UPDATE stu_console_task_actions SET proof_json=? WHERE run_id=? AND step_no=2')
+    ->execute([json_encode(['build' => ['job_id' => $b11other['job'], 'requested' => $wanted]]), $b11['run']]);
+  $lost($b11);
+  crash_test($journal($b11, 'reconcile_store') === $failedOne && ($actions($b11)[2]['state'] ?? '') === 'uncertain'
+    && ($writerJobs($b11other)[0]['status'] ?? '') === 'queued',
+    'a marker naming another chat\'s writer job leaves that job alone and blocks the resume');
+
+  // 64. A settlement that comes while the job queue's transaction is still open waits for it, and then withdraws the
+  //     writer job it committed before it runs.
+  $b12 = $withPage();
+  $w = $spawn($b12, ['steps' => [$buildAt(2)], 'hang' => 'build_hold', 'turn' => $b12['turn']]);
+  $connection = $ready($w);
+  $lost($b12);
+  $r = $spawn($b12, ['mode' => 'reconcile']);
+  $settler = $ready($r);
+  fwrite($workers[$r]['pipes'][0], "GO\n");
+  fflush($workers[$r]['pipes'][0]);
+  $waiting = $pdo->prepare("SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE ID=? AND COMMAND IN ('Query','Execute') "
+    . "AND INFO LIKE '%stu_console_task_actions%' AND INFO LIKE '%FOR UPDATE%' AND TIME_MS>=1000");
+  $deadline = microtime(true) + 20;
+  do {
+    $waiting->execute([$settler]);
+    $blocked = (int)$waiting->fetchColumn() === 1;
+    if (!$blocked) usleep(100000);
+  } while (!$blocked && microtime(true) < $deadline);
+  crash_test($blocked && proc_get_status($workers[$r]['proc'])['running'] && $workers[$r]['out'] === '',
+    'the settlement waits for the writer job in flight');
+  fwrite($workers[$w]['pipes'][0], "COMMIT\n");
+  fflush($workers[$w]['pipes'][0]);
+  crash_test($line($w) === 'COMMITTED', 'the slow worker commits its writer job');
+  crash_test(json_decode($line($r), true) === $notBuilt && ($proofOf($b12, 2)['reconciled'] ?? '') === 'build_not_started'
+    && ($writerJobs($b12)[0]['error'] ?? '') === 'worker_lost',
+    'the settlement then withdraws the committed writer job before it runs');
+  $kill($w, $connection);
+  $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($pyWork, FilesystemIterator::SKIP_DOTS),
+    RecursiveIteratorIterator::CHILD_FIRST);
+  foreach ($files as $item) $item->isDir() ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
+  @rmdir($pyWork);
+}
+
 echo "CoreAI task journal crash: worker killed during a tool, inside the checkpoint, between steps, inside and after a "
   . "project file write, inside and after a plan version, during a project build, inside and after the answer save and "
   . "during its Core call, during a sandbox command, during a server start and inside and after a version step, the task's "
-  . "goals, a Python job and an image, and right after a browser or research hand-off; reaper, store, plan, command, process, "
-  . "version, goals, Python, image, hand-off and read settlement, answer receipt settlement, "
+  . "goals, a Python job and an image, right after a browser or research hand-off, and inside and after a build's writer job; "
+  . "reaper, store, plan, command, process, version, goals, Python, image, hand-off, build and read settlement, answer receipt settlement, "
   . "model queue settlement, resume, "
   . "racing reconnects, one-use checkpoint, cancel and finish rule OK "
   . "(MariaDB {$version}, isolated database)\n";
