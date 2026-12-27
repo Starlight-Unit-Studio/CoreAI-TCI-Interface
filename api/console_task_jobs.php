@@ -150,6 +150,39 @@ function coreui_task_jobs_outcome(PDO $pdo,string $kind,array $job,int $uid,stri
   return ['status'=>'completed','proof'=>$proof];
 }
 
+/**
+ * #374 (0.9.38): how one bound browser or research step of a run whose worker is gone ended, from its job's own
+ * record (coreui_task_jobs_outcome, with the same scope checks as coreui_task_jobs_collect): ['state','proof'],
+ * or null while the job may still run for someone or the step has no binding. Read only; it is called by
+ * coreui_task_journal_reconcile_store under its locks and never queues, cancels or runs a job.
+ */
+function coreui_task_jobs_settlement(PDO $pdo,int $uid,string $session,string $run,int $step,string $kind): ?array {
+  if (!in_array($kind,['browse','research'],true) || $step<=0 || !coreui_task_jobs_ready($pdo)) return null;
+  $q=$pdo->prepare('SELECT b.job_id,b.source_sha256,b.job_sha256,a.input_sha256 FROM stu_console_task_jobs b '
+    .'JOIN stu_console_task_actions a ON a.run_id=b.run_id AND a.step_no=b.step_no AND a.user_id=b.user_id '
+    .'AND a.session_id=b.session_id AND a.tool_name=b.job_kind '
+    .'WHERE b.run_id=? AND b.user_id=? AND b.session_id=? AND b.step_no=? AND b.job_kind=? LIMIT 1');
+  $q->execute([$run,$uid,$session,$step,$kind]); $b=$q->fetch(PDO::FETCH_ASSOC);
+  if (!is_array($b)) return null;
+  $id=(int)$b['job_id'];
+  $parent=coreui_task_jobs_parent($pdo,$uid,$session,$run);
+  $job=coreui_task_jobs_source($pdo,$kind,$id,$uid,$session);
+  $valid=$parent!==null && $job!==null
+    && hash_equals((string)$b['input_sha256'],coreui_task_journal_tool_sha(['tool'=>$kind,'input'=>$kind.':'.$id]))
+    && hash_equals((string)$b['source_sha256'],hash('sha256',(string)$parent['message']))
+    && hash_equals((string)$b['job_sha256'],coreui_task_jobs_sha($kind,$job))
+    && ($kind!=='browse' || (int)$job['trigger_message_id']===(int)$parent['turn_id']);
+  $outcome=$valid ? coreui_task_jobs_outcome($pdo,$kind,$job,$uid,$session,(int)$parent['turn_id'])
+    : ['status'=>'interrupted','reason'=>'async_scope_changed'];
+  if ($outcome['status']==='pending') return null;
+  $ok=$outcome['status']==='completed';
+  $proof=['kind'=>'async_job','reconciled'=>'async_record']+($outcome['proof']??[])
+    +['job_kind'=>$kind,'job_id'=>$id,'job_outcome'=>$outcome['status']];
+  if (is_string($outcome['reason']??null)) $proof['reason']=$outcome['reason'];
+  $proof['verified']=$ok;
+  return ['state'=>$ok ? 'verified' : 'error','proof'=>$proof];
+}
+
 /** Called under the parent lock. A terminal receipt/checkpoint is committed exactly once. */
 function coreui_task_jobs_collect(PDO $pdo,int $uid,string $session,string $run,array $parent): array {
   // The existing run is authoritative. Repair a lost status projection before

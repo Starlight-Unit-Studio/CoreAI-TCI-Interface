@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.37: an image step that a lost worker left open is settled from the image store's own marker (kept images count and are attached again, a step without one saved none, no image is made twice).
+# CoreAI: TCI Interface 0.9.38: a browser or research hand-off that a lost worker left open is finished from its job (the run waits for its browser task, a research plan nobody saw is withdrawn, and the step is settled from the job's own record).
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -3653,13 +3653,14 @@ if command -v php >/dev/null 2>&1; then
     # and reads outside the project (web, archive, skill, document) that did not finish.
     # 0.9.36: also workers killed inside and right after queueing a Python job, settled from the job's own record.
     # 0.9.37: also workers killed inside and right after keeping an image, settled from the image store's own marker.
+    # 0.9.38: also workers killed right after handing a step to a browser task or a Deep Research plan.
     task_journal_crash=''
     task_journal_worker=''
     if [[ "$(read_constant STU_EMBER_BROWSE_ENABLED || printf '0')" == '1' && -x "$PROJECT_ROOT/var/venv/bin/python" ]]; then
       task_journal_worker='worker'
     fi
     if task_journal_crash="$(bash "$PROJECT_ROOT/scripts/task-journal-crash-preflight.sh" native ${task_journal_worker:+"$task_journal_worker"} 2>&1)"; then
-      ok 'Task journal crash test: killed workers (also inside and after a project file write, the answer save, during a Core call, during a sandbox command, during a server start, inside and after a version step, the task goals, a Python job and an image), reaper, file store, command, process, version, goals, Python, image, read, answer receipt and model queue settlement, single takeover and finish rule verified on this MariaDB (throwaway database removed).'
+      ok 'Task journal crash test: killed workers (also inside and after a project file write, the answer save, during a Core call, during a sandbox command, during a server start, inside and after a version step, the task goals, a Python job and an image, and right after a browser or research hand-off), reaper, file store, command, process, version, goals, Python, image, hand-off, read, answer receipt and model queue settlement, single takeover and finish rule verified on this MariaDB (throwaway database removed).'
       if [[ -n "$task_journal_worker" ]]; then
         if [[ "$task_journal_crash" == *'Browser worker SQL verified in the throwaway database.'* ]]; then
           ok 'Browser worker SQL: every fixed statement of the Python workers and the task binding of browser and Deep Research jobs ran on this MariaDB (throwaway database removed).'

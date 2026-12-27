@@ -190,8 +190,11 @@ $journal = $read('api/console_task_journal.php');
 // 0.9.35: and the goals step's fence.
 // 0.9.36: and the Python step's fence.
 // 0.9.37: and the image step's fence.
-psj_test(str_contains($journal, "AND state='claimed' AND proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit','run_fence','run_commit',\"\n"
-    . "      . \"'proc_fence','proc_commit','vcs_fence','vcs_commit','goals_fence','goals_commit','py_fence','py_commit','image_fence','image_commit','read_claim') LIMIT 1\");")
+// 0.9.38: and, once the run is interrupted, the browser and research steps bound to their job.
+psj_test(str_contains($journal, "AND state='claimed' AND (proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit','run_fence','run_commit',\"\n"
+    . "      . \"'proc_fence','proc_commit','vcs_fence','vcs_commit','goals_fence','goals_commit','py_fence','py_commit','image_fence','image_commit','read_claim')\"\n"
+    . "      . \$async . \") LIMIT 1\");")
+  && str_contains($journal, "\$async=\$q->fetchColumn()==='interrupted' ? \" OR (proof_kind IS NULL AND tool_name IN ('browse','research'))\" : '';")
   && str_contains($journal, "OR (state='error' AND tool_name='plan' AND proof_kind='artifact') \"\n")
   && str_contains($journal, "\"ORDER BY step_no DESC LIMIT 64\");")
   && str_contains($journal, "\$claimKind=\$fenced ? 'store_fence' : (\$planFenced ? 'plan_fence' : (\$runFenced ? 'run_fence'\n"

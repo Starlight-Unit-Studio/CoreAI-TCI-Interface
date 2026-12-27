@@ -720,7 +720,15 @@ def verify(root: Path, *, check_ci: bool = False) -> list[str]:
                   "'the dead worker\\'s claim keeps no image after the settlement, and leaves no file behind'",
                   "'the marker settles the image step as done, with the proof a finished image step gets'",
                   "'a step that kept only some of its images failed and keeps those'",
-                  "'the settlement waits for the image in flight'"):
+                  "'the settlement waits for the image in flight'",
+                  # 0.9.38: the hand-off to a browser task or a Deep Research plan, finished from its job.
+                  "in_array($hang, ['browse_handed', 'research_handed'], true)", "'hang' => $kind . '_handed'",
+                  "'a waiting run is no lost run, and its step is left to the browser task'",
+                  "'the withdrawn plan settles its step as cancelled; nothing is left to resume'",
+                  "'the step stays open while the research still runs'",
+                  "'a plan whose reply was saved stays as the person sees it, and the run waits for it'",
+                  "'a report the browser task saved confirms its step and is handed to the run\\'s continuation'",
+                  "'a settled browser step is no hand-off: the continued run ends as lost, without the old report as its answer'"):
         if token not in crash:
             failures.append(f"{crash_test}: crash test contract missing: {token}")
 
