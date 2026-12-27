@@ -1,3 +1,38 @@
+COREAI: TCI INTERFACE // WEBSITE TASKS IN THE LASTING WORK ENVIRONMENT // 27.12.2026
+Source version: 0.9.40; base main 0.9.39 / PR #514. The operator asked to continue with the next stage of #374: the website acceptance in the lasting work environment, the last item open after 0.9.39.
+
+What was wrong before (found by the new acceptance run, then read in the code):
+- scripts/website-acceptance-selftest.php ran every command in a fresh sandbox (STU_EMBER_ENV_ENABLED false), although the lasting work environment is on by default in PHP and in the Python worker.
+- api/console_task_journal.php coreui_task_journal_run_outcome read the run record without the run store's own rule (coreui_pruns_reap, called only from enqueue, get and list in api/project_runs_store.php). When the sandbox worker was lost with the chat's worker during a command, as in a host restart, the run stayed running: the claim stayed open and coreui_task_journal_resume_check refused every resume, unless the Files tab listed runs or a new run was queued.
+- tools/ember_py_worker.py at its start paused the lasting environments (which ends their commands) and the process manager ended the earlier worker's processes, but nothing ended the earlier worker's runs: their rows stayed running up to the 240 second reap, a throwaway ember-run- sandbox kept running, and its work folder with a copy of the project files stayed in the work base.
+
+What changed:
+- api/console_task_journal.php: coreui_task_journal_run_outcome loads api/project_runs_store.php when needed and calls coreui_pruns_reap for the claim's project before reading the record; it reads the error code and puts a store code (/^[a-z_]{1,40}$/) on the receipt as run_error. coreui_task_journal_resume_context: new German lines for worker_lost and worker_restart without an exit code (prun ohne Ergebnis ...) and for no_worker (prun nicht gestartet ...); the existing exit code line is unchanged.
+- tools/ember_project_runs.py: recover(conn, pid, stop, base): stops every ember-run- container (docker ps -aq --filter name=ember-run-), ends every running run of another worker pid as worker_restart, and removes the run<id>_ folders under the work base only when the list succeeded and every stop was confirmed (never a link, job, proc or envs folder). Returns (ended, removed).
+- tools/ember_py_worker.py: calls recover after the environments paused, when the run table is there and not with --once; one English log line with the numbers.
+- scripts/website-acceptance-selftest.php: the lasting work environment by default, --throwaway for a fresh sandbox per command; the stand-in container runtime keeps lasting containers (run -d, exec, inspect, start, stop, rm -f, ps with filters) and ends their commands when they stop; wiring checks against the docker lines of tools/ember_project_env.py; environment checks in scenario 1, scenario 7 (a tool kept in the environment, then a reset) and scenario 8 (a host restart during a long check, in both passes); the worker can be started again; the summary line names the pass.
+- scripts/task-journal-crash-selftest.php (cases 65 to 67), scripts/project-runs-worker-selftest.py (recover with a stand-in docker and database).
+- .github/workflows/preflight-sync-gate.yml and scripts/task-journal-crash-preflight.sh: both passes, each checked by its own line; the helper's result line with the sandbox worker names both. scripts/preflight.sh and scripts/preflight-native.sh: comment, result match and OK lines; scripts/preflight-sync-selftest.py: the new CI, helper and test tokens.
+- README.md (lost workers and the lasting work environment, current state), docs/architecture/AGENT_TASK_CONTROL.md (new section "A lost sandbox worker and the lasting work environment (0.9.40)" and the remaining scope).
+- Version 0.9.40 in VERSION, the HTML pages, js/console-gate.js, scripts/branding-license-selftest.py, README.md and line 2 of both preflights; cache-bust run.
+
+Tests (run here):
+- php -l on the changed API file, the 2 changed PHP test files and the 77 PHP files of the CI syntax loop: no syntax errors. bash -n on both preflights and scripts/task-journal-crash-preflight.sh, py_compile on the sync gate and the 2 changed Python tools, and the workflow YAML parse.
+- On a scratch MariaDB 10.11.14 (Ubuntu 24.04 package): scripts/task-journal-crash-selftest.php with the database (every case, 0 to 67), plan-step-journal, run-state-history, async-continuation and image-step-artifacts with the database, scripts/task-jobs-mariadb-selftest.py (the Python workers' SQL), and scripts/website-acceptance-selftest.php with the real sandbox worker in both passes, one after the other in the same database as CI and the preflights run them (all 8 scenarios in the lasting work environment, 7 with throwaway sandboxes, about 70 seconds together; no process left over).
+- The crash preflight helper's new website part with the recorded outputs of both passes: with the sandbox worker in both, without it, a pass with the wrong label, and a failing second pass.
+- Offline: the crash test's wiring checks, the website acceptance wiring (both passes), project-runs-worker, project-env-worker, task-jobs-worker, plan-step-journal, task-journal, stabilize-loop-journal, agent-loop, task-goals, run-state-history, async-continuation and image-step-artifacts.
+- Mutations: 22 deliberate faults, each caught by a failing test: the store rule left out or applied to another project, the run error missing or replaced, and each new resume line missing (crash test); the restart without its sweep, ending its own runs, ending none, removing folders after an unconfirmed stop or folders of other jobs, keeping them, and the worker never calling it (restart unit test); in the acceptance, the worker never ending earlier runs (both passes), kept folders and no sweep (throwaway pass), no pause at the worker start, a stand-in stop that ends no command, and each pass with the wrong environment setting. The first try of the stand-in fault removed only one of its two ways to end a command and was not caught; with both removed it was.
+- Passed gates: sync gate (plain and --ci), terminal-language, tci-language, terran-terminology, version-merge-check, branding-license, mara-handbook, api-allowlist, cache-bust --verify, preflight-package, vision-management-removal, preflight-summary and preflight-update-guard.
+- Full local suite: 322 of 330 self-tests passed; the 8 others need services this container does not have (browser, image service, content origin identity and signing, the Python worker database and the voice services), as before this change.
+
+Known limits:
+- The folders of a lost worker's processes (proc<id>_) are still left in the work base.
+- The acceptance test uses a stand-in Core and a stand-in container runtime (never Docker); the crash test stands in for the sandbox worker with the rows it writes; MariaDB 11.4 and 11.8 run in CI only.
+
+Open in #374: complete semantic coverage of every requested outcome beyond the registered task goals.
+
+Next steps for the operator: after the merge, update the server and run both preflights. The line "Website acceptance" now names the lasting work environment, throwaway sandboxes and a host restart during a check. When the whole server restarts while Mara runs a command, the restarted sandbox ends that command, and reopening the chat continues the task: Mara learns the command has no result and runs it again as a new step.
+
 COREAI: TCI INTERFACE // PROJECT BUILDS SURVIVE A LOST WORKER // 27.12.2026
 Source version: 0.9.39; base main 0.9.38 / PR #513. The operator asked to continue with the next stage of #374: making the build step (plan_build) crash-proof.
 

@@ -542,3 +542,4 @@ Jede Version liegt als eigenstaendige UTF-8-TXT-Datei vor.
 * CHANGELOG_0_9_37.txt
 * CHANGELOG_0_9_38.txt
 * CHANGELOG_0_9_39.txt
+* CHANGELOG_0_9_40.txt

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.39: a project build that a lost worker left open is settled from its writer job (a queued job is withdrawn, a running one is waited for, and a finished one counts only with every planned file).
+# CoreAI: TCI Interface 0.9.40: website tasks are accepted in the lasting work environment and in throwaway sandboxes, and a command whose sandbox worker was lost too is ended and settled from its run record.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
