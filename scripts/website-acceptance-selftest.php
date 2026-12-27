@@ -1318,13 +1318,19 @@ if ($sandbox) {
 }
 
 if ($sandbox) {
-  // 0.9.40: where every command and server ran, from the stand-in's own note of each docker run line.
+  // 0.9.40: where every command and server ran, from the stand-in's own note of each docker run line. Mara's Python
+  // tool always runs in a fresh sandbox of its own (ember-py-); in CI the database also holds the crash test's jobs.
   $lines = array_map(static fn(string $l): array => json_decode($l, true),
     file($dir . '/docker/runs.log', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: []);
-  $detached = array_filter($lines, static fn(array $l): bool => $l['detached'] === true && str_starts_with($l['name'], 'ember-env-'));
-  web_test($lines !== [] && ($throwaway ? $detached === [] : count($detached) === count($lines)),
-    $throwaway ? 'every command and server ran in a sandbox of its own (docker run --rm), none in a lasting environment'
-      : 'every command and server ran in a lasting work environment (docker exec), none in a sandbox of its own: ' . json_encode($lines));
+  $python = array_filter($lines, static fn(array $l): bool => str_starts_with($l['name'], 'ember-py-'));
+  $project = array_values(array_filter($lines, static fn(array $l): bool => !str_starts_with($l['name'], 'ember-py-')));
+  $detached = array_filter($project, static fn(array $l): bool => $l['detached'] === true && str_starts_with($l['name'], 'ember-env-'));
+  $fresh = array_filter($project, static fn(array $l): bool => $l['detached'] === false
+    && preg_match('~^ember-(?:run|proc)-\d+-[0-9a-f]{12}$~D', $l['name']) === 1);
+  web_test($project !== [] && ($throwaway ? count($fresh) === count($project) : count($detached) === count($project))
+    && array_filter($python, static fn(array $l): bool => $l['detached'] !== false) === [],
+    ($throwaway ? 'every command and server ran in a sandbox of its own (docker run --rm), none in a lasting environment'
+      : 'every command and server ran in a lasting work environment (docker exec), none in a sandbox of its own') . ': ' . json_encode($lines));
 }
 if (proc_get_status($streamServer)['running'] !== true) web_test(false, 'the stream server stays up for the whole test');
 $skipped = $sandbox ? '' : '; the sandbox check, the server preview, the lost check and the lost start' . ($throwaway ? '' : ' and the lasting '
