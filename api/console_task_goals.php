@@ -362,6 +362,27 @@ function coreui_task_open_goals_repair(array $progress): string {
     . '[COREUI_TASK_BLOCKED] und nenne die Ursache.\n';
 }
 
+/**
+ * #374 (0.9.44): the Core's instruction when it wants to finish a run that wrote or changed project files without
+ * registered goals (pure). $missing is coreui_task_goals_missing(): the parts of the request with their words.
+ */
+function coreui_task_goals_missing_repair(array $missing): string {
+  $parts = [];
+  foreach ((array)($missing['parts'] ?? []) as $part) {
+    if (is_array($part) && is_string($part['id'] ?? null) && is_string($part['text'] ?? null)) {
+      $parts[] = '- ' . $part['id'] . ' «' . $part['text'] . '»';
+    }
+  }
+  return "\n\n[CoreAI] Du hast in diesem Auftrag Projektdateien geschrieben oder geaendert, aber keine Auftragsziele "
+    . 'festgelegt. Ein solcher Auftrag gilt erst als abgeschlossen, wenn seine Ziele festgelegt sind und jedes einen '
+    . 'aktuellen Nachweis hat. Lege sie jetzt mit [AUFTRAGSZIELE] fest, wie im Werkzeugmenue beschrieben: die Dateien, '
+    . 'Pruefungen und die Vorschau, die der Auftrag verlangt. '
+    . ($parts !== [] ? "Ordne dabei jeden dieser Teile des Auftrags mit einem woertlichen Zitat in \"covers\" einem Ziel "
+      . "oder in \"context\" dem Kontext zu:\n" . implode("\n", $parts) . "\n" : "Der Auftrag hat keinen Teil mit Worten, den du zuordnen musst.\n")
+    . 'Schon bestaetigte Schritte dieses Auftrags zaehlen als Nachweis, solange der Dateistand aktuell ist. Kannst du '
+    . 'die Ziele nicht festlegen, antworte mit [COREUI_TASK_BLOCKED] und nenne die Ursache.' . "\n";
+}
+
 function coreui_task_goals_frame(string $reply): string {
   return trim((string)preg_replace('~\A\s*\[COREUI_PUBLIC_PROGRESS\][^\r\n]{1,480}\[/COREUI_PUBLIC_PROGRESS\]\s*~u','',trim($reply),1));
 }
@@ -381,6 +402,7 @@ function coreui_task_goals_menu(): string {
   // 0.9.31 (#374): the example's check was "npm test". A live run copied it for a static page without a
   // package.json, so its check could only fail. The example now checks its own files with a small test of its own.
   // #374 (0.9.43): version 2, with the map onto the request ("covers", "context"); the example fits COREUI_TASK_GOALS_EXAMPLE.
+  // #374 (0.9.44): a run that writes or changes project files needs the plan to finish.
   return '[AUFTRAGSZIELE]{"version":2,"goals":[{"id":"datei","kind":"file","path":"index.html","covers":["eine Startseite"]},'
     . '{"id":"testdatei","kind":"file","path":"test_seite.py"},'
     . '{"id":"lesen","kind":"readback","path":"index.html","depends_on":["datei"]},'
@@ -394,6 +416,8 @@ function coreui_task_goals_menu(): string {
     . 'speichert die Ziele nur, wenn jeder Teil einem Ziel oder dem Kontext zugeordnet ist. '
     . 'Der Pruefbefehl muss zu den Dateien des Projekts passen: npm test nur mit einer package.json, die ein test-Skript hat; '
     . 'eine statische Seite pruefst du mit einem eigenen kleinen Test, der ihre Dateien einliest (wie test_seite.py oben). '
+    . 'Ein Auftrag, der Projektdateien schreibt oder aendert, gilt nur mit festgelegten Zielen als abgeschlossen; lege sie '
+    . 'deshalb vor der ersten Dateiaenderung fest. '
     . 'Nur erforderliche Ziele, alle benoetigten Abhaengigkeiten; neue Ziele erteilen keine Werkzeugfreigabe. '
     . 'Dateien brauchen ihren aktuellen Stand, Tests einen echten Exitcode 0 und die Vorschau eine erfolgreiche Serverantwort. '
     . 'Eine spaetere Dateiaenderung macht Nachweise des alten Stands ungueltig.';

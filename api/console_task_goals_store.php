@@ -82,6 +82,27 @@ function coreui_task_goals_load(PDO $pdo, int $uid, string $session, string $run
   return is_array($row) ? $row : null;
 }
 
+/**
+ * #374 (0.9.44): a run that wrote or changed project files (a verified pfile_write or pfile_edit receipt) and has
+ * registered no goals. Returns the parts of its request with their words, for the Core's one request for the plan
+ * before it finishes; null when the run changed no files, has a plan or cannot be read.
+ */
+function coreui_task_goals_missing(PDO $pdo, int $uid, string $session, string $run): ?array {
+  if (!coreui_task_journal_valid_ref($uid,$session,$run) || !coreui_task_goals_schema_ready($pdo)) return null;
+  $q = $pdo->prepare('SELECT COUNT(*) FROM stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? '
+    . "AND state='verified' AND tool_name IN ('pfile_write','pfile_edit')");
+  $q->execute([$run,$uid,$session]);
+  if ((int)$q->fetchColumn() === 0 || coreui_task_goals_load($pdo,$uid,$session,$run) !== null) return null;
+  $source = coreui_task_goals_source($pdo,$uid,$session,$run);
+  if ($source === null) return null;
+  $parts = [];
+  foreach (coreui_task_goals_parts((string)$source['message'])['parts'] as $part) {
+    $text = $part['text'];
+    $parts[] = ['id'=>$part['id'], 'text'=>mb_strlen($text) > 160 ? mb_substr($text, 0, 160) . '…' : $text];
+  }
+  return ['parts'=>$parts];
+}
+
 /** Null means unverifiable storage; absence is distinct from a registered but incomplete manifest. */
 function coreui_task_goals_progress(PDO $pdo, int $uid, string $session, string $run): ?array {
   if (!coreui_task_goals_schema_ready($pdo)) return null;

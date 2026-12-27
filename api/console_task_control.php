@@ -379,11 +379,19 @@ function coreui_task_open_checks_repair(array $open): string {
 /**
  * Mara's answer when the run is not confirmed as finished (pure): her text, the note and the open checks.
  * 0.8.18 for a plain answer, 0.8.48 for a DONE text, 0.8.49 for a resumed run's DONE text as well.
+ * #374 (0.9.44): $goals names why when it is the plan: 'missing' (files changed, no goals registered) or 'open'
+ * (registered goals without current proof); every step can be confirmed then, so the general sentence was wrong.
  */
-function coreui_task_unverified_answer(string $answer, array $open): string {
+function coreui_task_unverified_answer(string $answer, array $open, string $goals = ''): string {
   $checks = coreui_task_open_checks_note($open);
-  return trim($answer) . "\n\n" . 'Nicht jeder Werkzeugschritt dieses Auftrags ist bestätigt, deshalb gilt er noch nicht '
-    . 'als abgeschlossen. ' . ($checks !== '' ? $checks . ' ' : '')
+  $why = match ($goals) {
+    'missing' => 'Ich habe in diesem Auftrag Projektdateien geändert, aber keine Auftragsziele festgelegt, deshalb gilt er '
+      . 'noch nicht als abgeschlossen. ',
+    'open' => 'Für einige der Auftragsziele fehlt noch ein aktueller Nachweis, deshalb gilt der Auftrag noch nicht '
+      . 'als abgeschlossen. ',
+    default => 'Nicht jeder Werkzeugschritt dieses Auftrags ist bestätigt, deshalb gilt er noch nicht als abgeschlossen. ',
+  };
+  return trim($answer) . "\n\n" . $why . ($checks !== '' ? $checks . ' ' : '')
     . 'Bereits bestätigte Projektdateien bleiben gespeichert; die Details stehen im Arbeitsweg.';
 }
 

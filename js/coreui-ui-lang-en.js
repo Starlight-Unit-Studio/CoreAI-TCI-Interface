@@ -1436,6 +1436,8 @@
     'Ich führe die offene Prüfung jetzt erneut aus. Erst wenn sie bestanden ist, gilt der Auftrag als abgeschlossen.': 'I am running the open check again now. Only when it passes does the task count as finished.',
     'Für einige der Ziele, die ich für diesen Auftrag festgelegt habe, fehlt noch der Nachweis. Bevor ich abschließe, hole ich ihn oder nenne, was mich blockiert.': 'Some of the goals I set for this task still have no proof. Before I finish, I get it or name what is blocking me.',
     'Ich hole jetzt den fehlenden Nachweis. Erst wenn alle Ziele nachgewiesen sind, gilt der Auftrag als abgeschlossen.': 'I am getting the missing proof now. Only when every goal is proven does the task count as finished.',
+    'Ich habe Projektdateien geändert, aber noch nicht festgelegt, welche Ergebnisse ich prüfen muss. Bevor ich abschließe, lege ich die Ziele fest oder nenne, was mich blockiert.': 'I changed project files but have not yet set which results I have to check. Before I finish, I set the goals or name what blocks me.',
+    'Ich lege jetzt die Ziele des Auftrags fest. Erst wenn sie nachgewiesen sind, gilt der Auftrag als abgeschlossen.': 'I am setting the goals of the task now. Only when they are proven does the task count as finished.',
     'Der Abschluss steht noch aus.': 'It has not finished yet.',
     'Der Abschluss ist nicht bestätigt; weitere technische Angaben stehen im Detail.': 'Its end is not confirmed; more technical information is in the details.',
     'Darauf kann der weitere Ablauf aufbauen.': 'The next steps can build on it.',
@@ -1486,6 +1488,8 @@
     'Ich wiederhole die offene Prüfung': 'I am repeating the open check',
     'Offene Ziele vor dem Abschluss': 'Open goals before finishing',
     'Ich hole den fehlenden Nachweis': 'I am getting the missing proof',
+    'Ziele fehlen vor dem Abschluss': 'Goals missing before finishing',
+    'Ich lege die Ziele fest': 'I am setting the goals',
     'Arbeitsanleitung geladen': 'Work instructions loaded',
     // Stored step titles (api/*.php and the browser worker).
     'Abschluss nach sechs Aenderungen derselben Datei angefordert': 'Finish requested after six changes to the same file',

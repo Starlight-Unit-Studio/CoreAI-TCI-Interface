@@ -1093,10 +1093,13 @@ loop_test(coreui_task_unverified_answer(' Fertig. ', []) === "Fertig.\n\nNicht j
   'an unconfirmed answer: Mara\'s text, the note and a stored open check (only its step is known)');
 // A resumed run's DONE without the journal's confirmation shows the same answer (before: a generic sentence).
 $streamSource = (string)file_get_contents(dirname(__DIR__) . '/api/console_stream.php');
+// #374 (0.9.44): with the reason when it is the plan (a missing plan or goals without proof).
 loop_test(str_contains($streamSource, "\$reply=coreui_task_unverified_answer((string)\$decision['text'],\n"
-      . "          coreui_task_journal_open_checks(\$pdo,(int)\$uid,\$sessionId,\$agentRunId) ?? []);")
+      . "          coreui_task_journal_open_checks(\$pdo,(int)\$uid,\$sessionId,\$agentRunId) ?? [],\$goalsWhy);")
+    && str_contains($streamSource, "if (coreui_task_goals_missing(\$pdo,(int)\$uid,\$sessionId,\$agentRunId)!==null) \$goalsWhy='missing';")
+    && str_contains($streamSource, "if (is_array(\$goalsNow) && !empty(\$goalsNow['present']) && empty(\$goalsNow['complete'])) \$goalsWhy='open';")
     && !str_contains($streamSource, 'Der gespeicherte Projektstand reicht noch nicht'),
-  'the resumed run\'s unconfirmed DONE shows Mara\'s text with the stored open checks');
+  'the resumed run\'s unconfirmed DONE shows Mara\'s text with the stored open checks and the plan reason');
 
 // End to end: the cut page is repaired into a small skeleton, the run goes on and completes.
 $cutReplies = [$cutPage, "[DATEI_NEU: guestbook.html]\n<h1>Gaestebuch</h1>\n[/DATEI_NEU]",

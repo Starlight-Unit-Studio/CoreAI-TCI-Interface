@@ -1,3 +1,30 @@
+COREAI: TCI INTERFACE // A PLAN FOR EVERY RUN THAT CHANGES FILES // 27.12.2026
+Source version: 0.9.44; base main 0.9.43 / PR #518. Issue #374, the item on a plan that every file-changing run has to register: a run without a registered plan kept the earlier completion rules, so a run that wrote files could finish without any check of what the request asked for.
+
+What changed:
+- api/console_task_journal.php: coreui_task_journal_can_finish counts confirmed pfile_write/pfile_edit steps; with one and no plan the run does not finish. coreui_task_journal_resume_context asks a resumed run without a plan for it.
+- api/console_task_goals_store.php: coreui_task_goals_missing (the parts of the request for a run that changed files without a plan).
+- api/console_task_goals.php: coreui_task_goals_missing_repair (the request for the plan with the parts to map); a menu sentence.
+- api/console_agent_loop.php: one request per run when the Core wants to finish a file-changing run without a plan; the marker it then gives runs; the note's reason. api/chat.php: the journal event goals_missing. api/console_stream.php: the resumed run's note reason.
+- api/console_task_control.php: coreui_task_unverified_answer names a missing plan or goals without proof.
+- js/coreui-work-events.js and js/coreui-ui-lang-en.js: the two new work steps in Mara's words (German and English).
+- Tests: task-goals (new cases, summary line), task-journal and stabilize-loop-journal (honest fake count, a file-changing run without a plan does not finish), task-journal-crash (resumed run's request and finish, summary line), agent-loop (wiring), work-events-ui. OK lines of both preflights for the goals, loop journal and crash tests updated.
+- README.md (current state), ROADMAP.md (#374 entry), docs/architecture/AGENT_TASK_CONTROL.md (new section, remaining scope, goals note).
+- Version 0.9.44 in VERSION, the HTML pages, js/console-gate.js, scripts/branding-license-selftest.py, README.md and line 2 of both preflights; cache-bust run. CHANGELOG.md, docs/changelogs-txt/CHANGELOG_0_9_44.txt and INDEX.txt.
+
+Tests (run here):
+- task-goals, task-journal, stabilize-loop-journal, agent-loop, stabilize-loop, task-jobs, async-continuation, website-acceptance (offline), work-events-ui and the English work step tests.
+- Deliberate faults in the new code: 22 of 22 caught (21 offline, the resumed run's checkpoint request by the MariaDB crash test).
+- On a scratch MariaDB 10.11.14: task-journal-crash, then both passes of the website acceptance in the same throwaway database, as CI runs them; async-continuation with its database part on all migrations.
+- The full local suite of 330 self-tests (PHP offline): SUITEPENDING.
+- Gates: sync gate (plain and --ci), preflight-package, terminal-language, tci-language, terran-terminology, version-merge-check, branding-license, mara-handbook, api-allowlist, vision-management-removal, preflight-summary, preflight-update-guard, cache-bust --verify; php -l on the changed PHP files, node --check, bash -n on both preflights.
+
+For the operator:
+- After the merge: update the server and run both preflights again. The task goals line should now name a plan for every run that changes files.
+- A project chat whose Core writes files and then says it is done without a plan now gets one request for the plan. If it gives none, the answer says that the plan is missing; the files stay saved.
+
+Known limits: the plan is required at the finish, not before the first write; a version merge or branch switch does not count as a file change yet; the server checks the mapping, not whether a goal really delivers its part.
+
 COREAI: TCI INTERFACE // REQUEST COVERAGE OF A WORK PLAN // 27.12.2026
 Source version: 0.9.43; base main 0.9.42 / PR #517. Issue #374, the last open checklist item: a registered plan was checked against its own goals only, so it could leave out part of the request, and a DONE with unproven goals ended the run without telling the Core what was missing.
 

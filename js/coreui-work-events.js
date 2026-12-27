@@ -424,6 +424,12 @@
           + 'hole ich ihn oder nenne, was mich blockiert.';
       case 'Fehlender Nachweis wird geholt':
         return 'Ich hole jetzt den fehlenden Nachweis. Erst wenn alle Ziele nachgewiesen sind, gilt der Auftrag als abgeschlossen.';
+      // #374 (0.9.44): a run that changed project files has no goals yet when I want to finish.
+      case 'Auftragsziele fehlen vor dem Abschluss':
+        return 'Ich habe Projektdateien geändert, aber noch nicht festgelegt, welche Ergebnisse ich prüfen muss. Bevor ich '
+          + 'abschließe, lege ich die Ziele fest oder nenne, was mich blockiert.';
+      case 'Auftragsziele werden nachgereicht':
+        return 'Ich lege jetzt die Ziele des Auftrags fest. Erst wenn sie nachgewiesen sind, gilt der Auftrag als abgeschlossen.';
       // 0.6.39 (P20.5): Mara's images.
       case 'Bild erzeugt':
         return 'Das Bild ist fertig und hängt an meiner Antwort.';
@@ -758,7 +764,10 @@
     'Offene Pruefung wird erneut ausgefuehrt':'Ich wiederhole die offene Prüfung',
     // #374 (0.9.43): open goals before the end of a run.
     'Offene Auftragsziele vor dem Abschluss':'Offene Ziele vor dem Abschluss',
-    'Fehlender Nachweis wird geholt':'Ich hole den fehlenden Nachweis'
+    'Fehlender Nachweis wird geholt':'Ich hole den fehlenden Nachweis',
+    // #374 (0.9.44): a run that changed files without goals, before its end.
+    'Auftragsziele fehlen vor dem Abschluss':'Ziele fehlen vor dem Abschluss',
+    'Auftragsziele werden nachgereicht':'Ich lege die Ziele fest'
   };
   function displayTitle(title) {
     var text = String(title || '');

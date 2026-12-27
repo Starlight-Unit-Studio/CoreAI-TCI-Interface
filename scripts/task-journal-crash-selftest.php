@@ -872,6 +872,10 @@ $unbound = ['tool' => 'browse', 'input' => 'Oeffne die Speisekarte des Cafes'];
   crash_test(str_contains($context, "Schritt 1: pfile_write bestaetigt, Dateirevision 1, Datei-SHA256 " . hash('sha256', '<h1>Hallo Welt</h1>'))
     && !str_contains($context, 'Schritt 2') && !str_contains($context, 'npm test') && !str_contains($context, 'Hallo Welt'),
     'the resumed Core gets confirmed receipts, no command and no file text');
+  // #374 (0.9.44): the run wrote a file without a plan, so the resumed Core is asked for it with the parts of the request.
+  crash_test(str_contains($context, "[CoreAI] Du hast in diesem Auftrag Projektdateien geschrieben oder geaendert, aber keine Auftragsziele festgelegt.")
+    && str_contains($context, "\n- T1 «Baue mir eine Startseite und teste sie»\n") && !str_contains($context, '[COREAI_VERIFICATION_GOALS]'),
+    'the resumed Core is asked for the missing plan with the parts of the request: ' . $context);
   $foreign = ['uid' => $b['uid'] + 100000] + $b;
   crash_test(coreui_task_journal_resume_claim($pdo, $foreign['uid'], $b['session'], $b['run']) === ['ok' => false, 'reason' => 'run_not_resumable']
     && ($journal($foreign, 'resume_check')['reason'] ?? '') === 'checkpoint_missing' && $runRow($b)['status'] === 'interrupted',
@@ -902,7 +906,15 @@ $unbound = ['tool' => 'browse', 'input' => 'Oeffne die Speisekarte des Cafes'];
   crash_test(($journal($b, 'claim', [3, $test])['status'] ?? '') === 'claimed'
     && $journal($b, 'finish', [3, $test, 'success', "Befehl: npm test\nBeendet mit Exitcode 0 in 0,5 s.", ['exit_code' => 0]]),
     'the resumed worker runs the test again');
-  crash_test($journal($b, 'open_checks') === [] && $journal($b, 'can_finish'), 'with the test passed the run can finish');
+  // #374 (0.9.44): the run wrote index.html, so with the test passed it still needs its registered goals; the missing
+  // plan is found with the words of the request, and once the plan is stored the run can finish.
+  crash_test($journal($b, 'open_checks') === [] && !$journal($b, 'can_finish')
+    && coreui_task_goals_missing($pdo, $b['uid'], $b['session'], $b['run']) === ['parts' => [['id' => 'T1', 'text' => 'Baue mir eine Startseite und teste sie']]],
+    'with the test passed the run that wrote a file still needs its plan, found with the words of its request');
+  coreui_task_goals_save($pdo, $b['uid'], $b['session'], $b['run'], ['version' => 2, 'goals' => [['id' => 'test', 'kind' => 'check',
+    'input' => 'npm test', 'covers' => ['Baue mir eine Startseite und teste sie']]]], ['pfile_read', 'prun', 'pserver_fetch']);
+  crash_test(coreui_task_goals_missing($pdo, $b['uid'], $b['session'], $b['run']) === null && $journal($b, 'can_finish'),
+    'with its plan stored and the test that proves it passed, the run can finish');
   // A second crash after new confirmed work may resume once more, from the new checkpoint.
   $age($b, 600);
   coreui_agent_run_reap_stale($pdo, $b['uid'], $b['session']);
@@ -3349,8 +3361,11 @@ require_once $root . '/api/console_native_tools.php';
     && str_contains($journal($b3, 'resume_context'), 'Schritt 2: plan_build bestaetigt, 4 Projektdateien zum Download vorgemerkt '
       . '(nicht erneut bauen), aus Projekt-Writer-Auftrag ' . $b3['job'] . ' nach einem Abbruch'),
     'the resumed Core learns the build is done and is not to be built again');
-  crash_test(($journal($b3, 'resume_claim')['ok'] ?? false) === true && $journal($b3, 'can_finish'),
-    'the resumed run takes over with the build confirmed');
+  // #374 (0.9.44): the run wrote index.html (step 1), so with the build confirmed what it still needs is its plan; nothing
+  // else is open (scenario 2 above stores a plan and finishes).
+  crash_test(($journal($b3, 'resume_claim')['ok'] ?? false) === true && !$journal($b3, 'can_finish')
+    && $journal($b3, 'open_checks') === [] && coreui_task_goals_missing($pdo, $b3['uid'], $b3['session'], $b3['run']) !== null,
+    'the resumed run takes over with the build confirmed; it wrote a file, so it still needs its plan');
 
   // 59. The writer's job finished without one requested file: the build is settled as failed, none of its files go
   //     with the answer, and the resumed Core learns which part is missing.
@@ -3568,5 +3583,5 @@ echo "CoreAI task journal crash: worker killed during a tool, inside the checkpo
   . "goals, a Python job and an image, right after a browser or research hand-off, and inside and after a build's writer job; "
   . "reaper, store, plan, command, process, version, goals, Python, image, hand-off, build and read settlement, answer receipt settlement, "
   . "model queue settlement, resume, "
-  . "racing reconnects, one-use checkpoint, cancel and finish rule OK "
+  . "racing reconnects, one-use checkpoint, cancel, finish rule and the plan of a resumed run that wrote files OK "
   . "(MariaDB {$version}, isolated database)\n";

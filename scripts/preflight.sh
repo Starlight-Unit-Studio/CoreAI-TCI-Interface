@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.43: a work plan maps every part of the request to a goal or to its context, and a run with goals still unproven gets one follow-up before it finishes.
+# CoreAI: TCI Interface 0.9.44: a run that writes or changes project files finishes only with a registered work plan, and a run without one is asked for it once before it finishes.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -1777,7 +1777,7 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     task_journal_worker='worker'
   fi
   if task_journal_crash="$(bash "$PROJECT_ROOT/scripts/task-journal-crash-preflight.sh" compose ${task_journal_worker:+"$task_journal_worker"} 2>&1)"; then
-    ok 'Task journal crash test: killed workers (also inside and after a project file write, the answer save, during a Core call, during a sandbox command (also with its sandbox worker), during a server start, inside and after a version step, the task goals, a Python job, an image and a build writer job, and right after a browser or research hand-off), reaper, file store, command, process, version, goals, Python, image, hand-off, build, read, answer receipt and model queue settlement, single takeover and finish rule verified on this MariaDB (throwaway database removed).'
+    ok 'Task journal crash test: killed workers (also inside and after a project file write, the answer save, during a Core call, during a sandbox command (also with its sandbox worker), during a server start, inside and after a version step, the task goals, a Python job, an image and a build writer job, and right after a browser or research hand-off), reaper, file store, command, process, version, goals, Python, image, hand-off, build, read, answer receipt and model queue settlement, single takeover, finish rule and the plan of a resumed run that wrote files verified on this MariaDB (throwaway database removed).'
     if [[ -n "$task_journal_worker" ]]; then
       if [[ "$task_journal_crash" == *'Browser worker SQL verified in the throwaway database.'* ]]; then
         ok 'Browser worker SQL: every fixed statement of the Python workers and the task binding of browser and Deep Research jobs ran on this MariaDB (throwaway database removed).'
@@ -1943,7 +1943,7 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
 
   task_goals_test=''
   if task_goals_test="$(compose exec -T php php scripts/task-goals-selftest.php 2>&1)"; then
-    ok 'Task goals: typed dependencies, every part of the request met by a goal or named as context, one follow-up before an unproven finish, current file revisions, check identities, stale-proof rejection and owner scope verified.'
+    ok 'Task goals: typed dependencies, every part of the request met by a goal or named as context, a plan for every run that changes files, one request for a missing plan, one follow-up before an unproven finish, current file revisions, check identities, stale-proof rejection and owner scope verified.'
   else
     fail "Task goals self-test failed: ${task_goals_test:-Unknown error}"
   fi
@@ -2533,7 +2533,7 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
   # 0.8.34 stabilization.
   loop_journal_test=''
   if loop_journal_test="$(compose exec -T php php -d display_errors=stderr -d log_errors=1 scripts/stabilize-loop-journal-selftest.php 2>&1)"; then
-    ok 'Task journal: info steps, requirements, open checks and resume verified.'
+    ok 'Task journal: info steps, requirements, open checks, the plan of a run that changed files and resume verified.'
   else
     loop_journal_test_exit=$?
     fail "Loop journal self-test (exit ${loop_journal_test_exit}): ${loop_journal_test:-No PHP output; inspect the PHP service logs}"

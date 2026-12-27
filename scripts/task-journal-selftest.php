@@ -85,9 +85,13 @@ final class JournalFakeStatement extends PDOStatement {
       [$run,$uid,$sid]=$p;
       $rows=($run===$this->db->runId && $uid===7 && $sid==='session_demo')
         ? array_values($this->db->actions[$run]??[]):[];
+      // #374 (0.9.44): every column the query sums, like MariaDB (the fake left out research and changed).
       $this->rows=[['total'=>count($rows),
         'verified'=>count(array_filter($rows,fn($x)=>$x['state']==='verified')),
-        'pending'=>count(array_filter($rows,fn($x)=>in_array($x['state'],['claimed','uncertain'],true)))]];
+        'pending'=>count(array_filter($rows,fn($x)=>in_array($x['state'],['claimed','uncertain'],true))),
+        'research'=>count(array_filter($rows,fn($x)=>in_array($x['tool_name'],['web','archive','skill','browse','research','python','image'],true))),
+        'changed'=>count(array_filter($rows,fn($x)=>$x['state']==='verified' && in_array($x['tool_name'],['pfile_write','pfile_edit'],true)))]];
+      journal_test(str_contains($this->sql,'AS research,') && str_contains($this->sql,"AS changed "),'the fake sums the columns of the real query');
     } elseif (str_contains($this->sql,'SELECT step_no,tool_name,input_sha256,state FROM stu_console_task_actions')) {
       // #374 (0.8.49): the stored checks and changes of a run, in step order.
       [$run,$uid,$sid]=$p;
@@ -206,7 +210,9 @@ journal_test(($p['file_revision']??0)===4 && ($p['file_sha256']??'')===str_repea
   && !str_contains($db->actions[$run][1]['proof_json'],'index.html')
   && ($db->journal[$run]['checkpoint_version']??0)===1,
   'the durable journal retains only evidence, no raw tool payload');
-journal_test(coreui_task_journal_can_finish($db,7,'session_demo',$run),'verified project work can finish');
+// #374 (0.9.44): the run wrote a project file, so a verified write alone no longer finishes it: it needs its registered
+// goals (task-goals-selftest.php checks the same run finishing once its plan is stored and proven).
+journal_test(!coreui_task_journal_can_finish($db,7,'session_demo',$run),'verified project work without registered goals does not finish');
 journal_test(coreui_task_journal_resume_check($db,7,'session_demo',$run)['reason']==='run_still_active',
   'an active worker may not be resumed concurrently');
 coreui_task_journal_sync($db,7,'session_demo',$run,'interrupted','worker_lost');
@@ -260,8 +266,8 @@ journal_test(coreui_task_journal_claim($cdb,7,'session_demo',$checkRun,4,$checkT
   && coreui_task_journal_finish($cdb,7,'session_demo',$checkRun,4,$checkTest,'success',
     "Befehl: npm test\nBeendet mit Exitcode 0 in 0,3 s.")
   && coreui_task_journal_open_checks($cdb,7,'session_demo',$checkRun)===[]
-  && coreui_task_journal_can_finish($cdb,7,'session_demo',$checkRun),
-  'the same test passing again closes the check and the run can finish');
+  && !coreui_task_journal_can_finish($cdb,7,'session_demo',$checkRun),
+  'the same test passing again closes the check; the run changed a file, so it still needs its registered goals (0.9.44)');
 journal_test(coreui_task_journal_open_checks($cdb,8,'session_demo',$checkRun)===[]
   && coreui_task_journal_open_checks($cdb,7,'session_demo','bad')===null,
   'open checks stay scoped to the owner and a valid run');

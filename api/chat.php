@@ -7883,6 +7883,11 @@ AKTUELLER ABSENDER (WICHTIG): {$senderChar['name']} [{$senderChar['id']}]
             catch (Throwable $e) { return null; }
             return is_array($goals) && !empty($goals['present']) && empty($goals['complete']) ? $goals : null;
           }
+          // #374 (0.9.44): a run that changed project files without registered goals, with the parts of its request.
+          if ($event==='goals_missing') {
+            try { return coreui_task_goals_missing($pdo,$consoleUid,$sid,$runId); }
+            catch (Throwable $e) { return null; }
+          }
           if ($event!=='finish' || !is_string($result) || !is_string($state)) return false;
           $proof=$actual;
           if ($state==='success'

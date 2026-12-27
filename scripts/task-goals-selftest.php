@@ -359,6 +359,9 @@ goals_test($loop['outcome'] === 'completed' && count($asked) === 1 && str_contai
 [$loop, $prompts, $titles, $ran] = $loopCase([$doneBlock('Fertig.'), $doneBlock('Fertig, wirklich.'), $doneBlock('Fertig!')], true);
 goals_test($loop['outcome'] !== 'completed' && count(array_filter($prompts, static fn(string $p): bool => str_contains($p, 'diese Auftragsziele haben noch'))) === 1
   && $ran === ['ls'], 'a second DONE without the proof gets no second repair and the run is not completed: ' . json_encode([$loop['outcome'], $ran]));
+// #374 (0.9.44): the answer says why: goals without proof, not "not every tool step is confirmed".
+goals_test(str_contains((string)$loop['out'], 'Für einige der Auftragsziele fehlt noch ein aktueller Nachweis, deshalb gilt der Auftrag noch nicht als abgeschlossen.')
+  && !str_contains((string)$loop['out'], 'Nicht jeder Werkzeugschritt'), 'the note names the goals without proof: ' . $loop['out']);
 // Asked once, the Core runs another command that proves nothing and says DONE again: no second question.
 [$loop, $prompts, $titles, $ran] = $loopCase([$doneBlock('Fertig.'), '[AUSFUEHREN: ls -la]', $doneBlock('Jetzt fertig.'), '[AUSFUEHREN: pwd]', $doneBlock('Fertig!')], true);
 goals_test($loop['outcome'] !== 'completed' && $ran === ['ls','ls -la']
@@ -367,4 +370,119 @@ goals_test($loop['outcome'] !== 'completed' && $ran === ['ls','ls -la']
 [$loop, $prompts, $titles, $ran] = $loopCase([$doneBlock('Fertig.')], false);
 goals_test($loop['outcome'] !== 'completed' && count($prompts) === 1 && !in_array('Offene Auftragsziele vor dem Abschluss', $titles, true),
   'without open goals (or a journal that does not know them) nothing changes');
-echo "CoreAI task goals: typed dependencies, every part of the request met by a goal or named as context, part status, one repair before an unproven finish, current file revisions, check identity, stale-proof rejection, grants and receipt isolation OK\n";
+// #374 (0.9.44): a run that wrote or changed project files finishes only with registered goals. Real SQL on SQLite:
+// the finish check and the lookup of a missing plan with the parts of the request.
+$mp=new TaskGoalsSqlite('sqlite::memory:',null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
+$mp->exec('CREATE TABLE stu_console_agent_runs (run_id TEXT PRIMARY KEY,user_id INTEGER,session_id TEXT,turn_id INTEGER,status TEXT,cancel_requested_at TEXT NULL)');
+$mp->exec('CREATE TABLE stu_console_task_journal (run_id TEXT PRIMARY KEY,user_id INTEGER,session_id TEXT,turn_id INTEGER,status TEXT,phase TEXT,'
+  . 'checkpoint_version INTEGER,resume_checkpoint_version INTEGER NULL,last_step INTEGER,last_verified_step INTEGER,last_error_code TEXT NULL,'
+  . 'requirements_json TEXT,evidence_json TEXT,updated_at TEXT)');
+$mp->exec('CREATE TABLE stu_chat_messages (id INTEGER PRIMARY KEY,user_id INTEGER,session_id TEXT,channel TEXT,message TEXT,deleted_at TEXT NULL)');
+$mp->exec('CREATE TABLE stu_console_task_goals (run_id TEXT PRIMARY KEY,user_id INTEGER,session_id TEXT,turn_id INTEGER,source_sha256 TEXT,manifest_sha256 TEXT,manifest_json TEXT)');
+$mp->exec('CREATE TABLE stu_console_task_actions (step_no INTEGER,run_id TEXT,user_id INTEGER,session_id TEXT,tool_name TEXT,input_sha256 TEXT,state TEXT,proof_json TEXT)');
+$planRequest='Baue mir eine Startseite. Teste sie bitte.';
+$runs=['write'=>str_repeat('b',32),'search'=>str_repeat('c',32),'failed'=>str_repeat('d',32)];
+foreach (array_values($runs) as $i=>$r) {
+  $mp->prepare("INSERT INTO stu_console_agent_runs VALUES (?,7,?,?,'running',NULL)")->execute([$r,$sid,20+$i]);
+  $mp->prepare("INSERT INTO stu_console_task_journal VALUES (?,7,?,?,'running','execute',1,NULL,1,1,NULL,'[]','{}','now')")->execute([$r,$sid,20+$i]);
+  $mp->prepare("INSERT INTO stu_chat_messages VALUES (?,7,?,'console',?,NULL)")->execute([20+$i,$sid,$planRequest]);
+}
+$act=static function (string $r, int $n, string $tool, string $input, string $st, array $proof) use ($mp, $sid): void {
+  $mp->prepare('INSERT INTO stu_console_task_actions VALUES (?,?,7,?,?,?,?,?)')->execute([$n,$r,$sid,$tool,hash('sha256',$tool."\n".$input),$st,json_encode($proof)]);
+};
+$act($runs['write'],1,'pfile_write',"index.html\n<h1>Start</h1>",'verified',['verified'=>true,'file_path'=>'index.html','file_revision'=>1,'file_sha256'=>str_repeat('e',64)]);
+$act($runs['write'],2,'prun','python -m unittest -v','verified',['verified'=>true,'exit_code'=>0]);
+$act($runs['search'],1,'web','Startseite Ideen','verified',['verified'=>true]);
+$act($runs['failed'],1,'pfile_write',"index.html\n<h1>",'error',['verified'=>false]);
+$act($runs['failed'],2,'prun','ls','verified',['verified'=>true,'exit_code'=>0]);
+$missing=coreui_task_goals_missing($mp,7,$sid,$runs['write']);
+goals_test(!coreui_task_journal_can_finish($mp,7,$sid,$runs['write'])
+  && $missing===['parts'=>[['id'=>'T1','text'=>'Baue mir eine Startseite.'],['id'=>'T2','text'=>'Teste sie bitte.']]],
+  'a run that wrote a project file and passed its test does not finish without registered goals; the lookup gives the parts of its request: '
+    . json_encode($missing, JSON_UNESCAPED_UNICODE));
+goals_test(coreui_task_journal_can_finish($mp,7,$sid,$runs['search']) && coreui_task_goals_missing($mp,7,$sid,$runs['search'])===null
+  && coreui_task_journal_can_finish($mp,7,$sid,$runs['failed']) && coreui_task_goals_missing($mp,7,$sid,$runs['failed'])===null,
+  'a run that changed no file (a search, a write that was refused) needs no plan, as before');
+goals_test(coreui_task_goals_missing($mp,8,$sid,$runs['write'])===null && coreui_task_goals_missing($mp,7,'other_session',$runs['write'])===null
+  && coreui_task_goals_missing($mp,7,$sid,'bad')===null, 'the lookup stays scoped to the owner, the chat and a valid run');
+coreui_task_goals_save($mp,7,$sid,$runs['write'],['version'=>2,'goals'=>[['id'=>'test','kind'=>'check','input'=>'python -m unittest -v',
+  'covers'=>['Baue mir eine Startseite','Teste sie']]],'context'=>[]],$allowed);
+goals_test(coreui_task_goals_missing($mp,7,$sid,$runs['write'])===null && coreui_task_journal_can_finish($mp,7,$sid,$runs['write']),
+  'with its plan registered and its goal proven by the receipt the same run finishes');
+$mp->exec("UPDATE stu_console_task_actions SET state='error' WHERE tool_name='prun' AND step_no=2 AND run_id='" . $runs['write'] . "'");
+goals_test(!coreui_task_journal_can_finish($mp,7,$sid,$runs['write']) && coreui_task_goals_missing($mp,7,$sid,$runs['write'])===null,
+  'a registered plan whose goal has no proof keeps the run open, and the plan is no longer missing');
+$mp->exec('DROP TABLE stu_console_task_goals');
+goals_test(coreui_task_goals_missing($mp,7,$sid,$runs['write'])===null && !coreui_task_journal_can_finish($mp,7,$sid,$runs['search']),
+  'without the goals table nothing is reported missing and nothing finishes (fails closed)');
+// The Core's one request for the plan (pure).
+$askText=coreui_task_goals_missing_repair(['parts'=>[['id'=>'T1','text'=>'Baue mir eine Startseite.'],['id'=>'T2','text'=>'Teste sie bitte.']]]);
+goals_test(str_contains($askText, 'Du hast in diesem Auftrag Projektdateien geschrieben oder geaendert, aber keine Auftragsziele festgelegt.')
+  && str_contains($askText, "Ordne dabei jeden dieser Teile des Auftrags mit einem woertlichen Zitat in \"covers\" einem Ziel oder in \"context\" dem Kontext zu:\n- T1 «Baue mir eine Startseite.»\n- T2 «Teste sie bitte.»\n")
+  && str_contains($askText, '[AUFTRAGSZIELE]') && !str_contains($askText, 'keinen Teil mit Worten')
+  && str_contains($askText, '[COREUI_TASK_BLOCKED]') && !preg_match('~Model|\x{2013}|\x{2014}~u', $askText)
+  && str_contains(coreui_task_goals_missing_repair(['parts'=>[]]), 'keinen Teil mit Worten'),
+  'the request for the plan names every part of the request to quote, and the blocker: ' . $askText);
+goals_test(str_contains(coreui_task_goals_menu(), 'Ein Auftrag, der Projektdateien schreibt oder aendert, gilt nur mit festgelegten Zielen als abgeschlossen'),
+  'the goals menu says a file-changing run needs its plan');
+// The note in the answer names the plan when that is why (before, it always said a tool step was not confirmed).
+goals_test(str_contains(coreui_task_unverified_answer('Fertig.', [], 'missing'), "Fertig.\n\nIch habe in diesem Auftrag Projektdateien geändert, aber keine Auftragsziele festgelegt, deshalb gilt er noch nicht als abgeschlossen. Bereits")
+  && str_contains(coreui_task_unverified_answer('Fertig.', [], 'open'), 'Für einige der Auftragsziele fehlt noch ein aktueller Nachweis')
+  && str_contains(coreui_task_unverified_answer('Fertig.', []), 'Nicht jeder Werkzeugschritt dieses Auftrags ist bestätigt'),
+  'the note names a missing plan, goals without proof or an unconfirmed step');
+goals_test(str_contains($chat, "if (\$event==='goals_missing') {\n            try { return coreui_task_goals_missing(\$pdo,\$consoleUid,\$sid,\$runId); }\n"
+  . "            catch (Throwable \$e) { return null; }"), 'the chat gives the loop the missing plan');
+// The real loop: a DONE in a run that changed files without a plan is answered once with the parts; the goals marker the
+// Core then gives runs, and the run finishes on the journal's word.
+$planCase = static function (array $answers, array $allowedTools) {
+  $prompts = []; $titles = []; $ran = []; $planned = false;
+  $loop = coreui_agent_loop_run('[AUSFUEHREN: ls]', ['tool'=>'prun','input'=>'ls'], 'Auftrag', $allowedTools, 0,
+    static function (string $prompt) use (&$prompts, &$answers): string { $prompts[] = $prompt; return (string)array_shift($answers); },
+    static function (array $tool) use (&$ran, &$planned): array {
+      $ran[] = $tool['tool'];
+      if ($tool['tool'] === 'task_goals') { $planned = true; return ['text'=>'Auftragsziele gespeichert.','state'=>'success','reason'=>'task_goals_saved','proof'=>[]]; }
+      return ['text'=>'Exitcode 0','state'=>'success','reason'=>'process_result','proof'=>['exit_code'=>0]];
+    },
+    static function (string $kind, string $state, string $title, array $meta) use (&$titles): void { $titles[] = $title; },
+    static fn(): bool => false, null, null, null,
+    static function (string $event, array $tool, int $step, ?string $text, ?string $state, array $proof = []) use (&$planned): mixed {
+      if ($event === 'claim') return ['status'=>'claimed'];
+      if ($event === 'finish') return true;
+      if ($event === 'can_finish') return $planned;
+      if ($event === 'goals_missing') return $planned ? null : ['parts'=>[['id'=>'T1','text'=>'Baue mir eine Startseite.']]];
+      return $event === 'open_goals' ? null : false;
+    });
+  return [$loop, $prompts, $titles, $ran];
+};
+$planTools = ['task_goals','pfile_read','pfile_write','pfile_edit','prun'];
+$planMarker = '[AUFTRAGSZIELE]{"version":2,"goals":[{"id":"seite","kind":"file","path":"index.html","covers":["Baue mir eine Startseite"]}]}[/AUFTRAGSZIELE]';
+$askedPlan = static fn(array $prompts): array => array_values(array_filter($prompts, static fn(string $p): bool => str_contains($p, 'aber keine Auftragsziele festgelegt')));
+[$loop, $prompts, $titles, $ran] = $planCase([$doneBlock('Fertig.'), $planMarker, $doneBlock('Fertig mit Zielen.')], $planTools);
+goals_test($loop['outcome'] === 'completed' && count($askedPlan($prompts)) === 1 && str_contains($askedPlan($prompts)[0], '- T1 «Baue mir eine Startseite.»')
+  && $ran === ['prun','task_goals'] && in_array('Auftragsziele fehlen vor dem Abschluss', $titles, true) && in_array('Auftragsziele werden nachgereicht', $titles, true)
+  && (string)$loop['out'] === 'Fertig mit Zielen.',
+  'a DONE without a plan is answered once with the parts; the goals marker the Core then gives runs and the run finishes: '
+    . json_encode([$loop['outcome'], $ran, $titles, $loop['out']], JSON_UNESCAPED_UNICODE));
+// A plain answer is first asked for its control block (as before); a plain answer again is asked for the plan.
+[$loop, $prompts, $titles, $ran] = $planCase(['Ich habe die Startseite gebaut.', 'Die Startseite ist fertig.', $planMarker, $doneBlock('Fertig.')], $planTools);
+goals_test($loop['outcome'] === 'completed' && count($askedPlan($prompts)) === 1 && $ran === ['prun','task_goals'],
+  'a plain answer without a control block is asked the same way: ' . json_encode([$loop['outcome'], $ran, count($prompts)]));
+[$loop, $prompts, $titles, $ran] = $planCase([$doneBlock('Fertig.'), $doneBlock('Fertig, wirklich.'), $doneBlock('Fertig!')], $planTools);
+goals_test($loop['outcome'] !== 'completed' && count($askedPlan($prompts)) === 1 && $ran === ['prun']
+  && str_contains((string)$loop['out'], "Fertig.\n\nIch habe in diesem Auftrag Projektdateien geändert, aber keine Auftragsziele festgelegt")
+  && !in_array('Auftragsziele werden nachgereicht', $titles, true),
+  'a second DONE without a plan gets no second request, the run is not completed and the answer says why: ' . json_encode([$loop['outcome'], $loop['out']], JSON_UNESCAPED_UNICODE));
+// The Core answers the request with another tool step: it runs, and the next DONE is not asked again.
+[$loop, $prompts, $titles, $ran] = $planCase([$doneBlock('Fertig.'), '[AUSFUEHREN: npm test]', $doneBlock('Fertig, getestet.'), $doneBlock('Fertig!')], $planTools);
+goals_test($loop['outcome'] !== 'completed' && count($askedPlan($prompts)) === 1 && $ran === ['prun','prun']
+  && str_contains((string)$loop['out'], "Fertig, getestet.\n\nIch habe in diesem Auftrag Projektdateien geändert, aber keine Auftragsziele festgelegt"),
+  'after another tool step in answer to the request, the next DONE is not asked for the plan again: '
+    . json_encode([$loop['outcome'], $ran, count($askedPlan($prompts)), $loop['out']], JSON_UNESCAPED_UNICODE));
+[$loop, $prompts, $titles, $ran] = $planCase([$doneBlock('Fertig.'), '[COREUI_TASK_BLOCKED]Ich kann die Pruefung hier nicht festlegen.[/COREUI_TASK_BLOCKED]'], $planTools);
+goals_test($loop['outcome'] !== 'completed' && $ran === ['prun'] && str_contains((string)$loop['out'], 'Ich kann die Pruefung hier nicht festlegen.'),
+  'a blocker in answer to the request ends the run with the Core\'s reason: ' . json_encode([$loop['outcome'], $loop['out']], JSON_UNESCAPED_UNICODE));
+[$loop, $prompts, $titles, $ran] = $planCase([$doneBlock('Fertig.')], ['pfile_read','pfile_write','pfile_edit','prun']);
+goals_test($loop['outcome'] !== 'completed' && count($prompts) === 1 && $askedPlan($prompts) === []
+  && str_contains((string)$loop['out'], 'aber keine Auftragsziele festgelegt'),
+  'without the goals tool nobody is asked for a plan; the run is still not completed and the answer says why');
+echo "CoreAI task goals: typed dependencies, every part of the request met by a goal or named as context, part status, a plan for every run that changes files, one request for a missing plan and one repair before an unproven finish, current file revisions, check identity, stale-proof rejection, grants and receipt isolation OK\n";
