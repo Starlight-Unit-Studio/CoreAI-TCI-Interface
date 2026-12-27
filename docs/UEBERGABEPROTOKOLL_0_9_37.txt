@@ -1,0 +1,32 @@
+COREAI: TCI INTERFACE // IMAGE STEPS SURVIVE A LOST WORKER // 26.12.2026
+Source version: 0.9.37; base main 0.9.36 / PR #511. The operator asked to continue with the next stage of #374: making the image step crash-proof.
+
+What was wrong before (read in the code):
+- api/console_task_journal.php coreui_task_journal_claim inserted image with proof_kind NULL. coreui_task_journal_reconcile_store skipped such a claim, so it stayed 'claimed' after a lost worker, coreui_task_journal_resume_check refused the resume and the turn ended as broken off, even when stu_console_media held every image of the step.
+- api/image_gen.php coreui_image_store wrote the file and then inserted the media entry, without a transaction and without any tie to the claim, so a dead worker's late image could still be kept after the run was settled.
+
+What changed:
+- api/console_task_journal.php: COREUI_TASK_JOURNAL_IMAGE_TOOL; the claim's kind image_fence; COREUI_TASK_IMAGE_FENCE for the exact claimed step, unset by finish; coreui_task_journal_image_fence (batch size 1, 2 or 4), _image_claim, _image_lock, _image_commit (the image's id and hash; never its prompt or path), _image_marker and _image_outcome; reconcile_store settles image_fence/image_commit from the marker (not made without a marker, confirmed with the finished step's proof when all requested images are still held by the account, else failed with the kept ones, an invalid marker refused); resume_context names them in German.
+- api/image_gen.php: coreui_image_generate passes a fence; coreui_image_store keeps the image in its own transaction (or a savepoint inside the caller's): lock first, file, media entry, marker; a refused or failed image removes its file.
+- api/chat.php: the image tool takes the fence of the claimed step with the batch size and passes it through ember_image_run_tool and ember_image_run_tool_reserved.
+- scripts/task-journal-crash-selftest.php (worker hangs img_open, img_done and img_hold; cases 44 to 48, case 1 now with the build step, and a wiring check), scripts/plan-step-journal-selftest.php (wiring check), scripts/image-step-artifacts-selftest.php (store check).
+- scripts/preflight.sh and scripts/preflight-native.sh: comment and result lines name the image; scripts/preflight-sync-selftest.py: new contract tokens.
+- README.md (lost workers, the image step and the preflight crash test, current state), docs/architecture/AGENT_TASK_CONTROL.md (new section "Image steps (0.9.37)", remaining scope).
+- Version 0.9.37 in VERSION, the HTML pages, js/console-gate.js, scripts/branding-license-selftest.py, README.md and line 2 of both preflights; cache-bust run.
+
+Tests (run here):
+- php -l on the 6 changed PHP files and on the CI syntax list; bash -n on both preflights; py_compile on the sync gate; workflow YAML parsed.
+- Against MariaDB 10.11.14 in throwaway databases: scripts/task-journal-crash-selftest.php (all cases, about 13 seconds), scripts/website-acceptance-selftest.php with the sandbox worker (all six scenarios, unchanged), the database parts of image-step-artifacts, run-state-history and async-continuation, and scripts/task-jobs-mariadb-selftest.py.
+- Offline: image-store-diagnostic, image-gen, image-step-artifacts, guest-access, guest-image-quota, task-journal, plan-step-journal, stabilize-loop-journal, agent-loop, web-search-fallback, task-journal-crash and website-acceptance (wiring).
+- Mutations: 34 deliberate faults in the server code, all caught by the crash test, the wiring checks or the image store's own test (among them an image claim without its fence, kind or global, a finished step keeping its fence, a fence for another input, account or batch size, a lock that takes any claim, does not refuse, works outside a transaction, ignores the batch size or lets a full step keep more, a marker with any image id, the settlement or its probe skipping image claims, an invalid marker settled, a partial step counted as done, a deleted image or another account's image counted, a settled step without its artifact kind, the resume missing its lines or the kept count, the store without the lock, letting another account in, writing no marker or writing it outside its transaction, without a transaction of its own, writing the file before the lock or keeping the file of a refused image, and the tool, ember_image_run_tool, its reserved run or coreui_image_generate dropping the fence). Three were missed first: a receipt keeping the fence, a full step keeping more and a refused image keeping its file had no direct case; cases were added (a new step after the resume, a second image of a full step, the image store's own test), then all were caught.
+- Passed gates: sync gate (plain and --ci), terminal-language, tci-language, terran-terminology, version-merge-check, branding-license, mara-handbook, api-allowlist, cache-bust --verify, preflight-package, vision-management-removal, preflight-summary and preflight-update-guard.
+- Full local suite: 322 of 330 self-tests passed; the 8 others need services this container does not have (browser, image service, content origin identity and signing, the Python worker database and the voice services), as before this change.
+
+Known limits:
+- A guest's image allowance reserved by a killed worker stays counted; an image the image service was still making for a killed worker is not kept; a file written just before the kill, before its transaction committed, stays without a media entry, as before.
+- The browser and research hand-off and the build step are still claimed without a settlement of their own.
+- The acceptance test runs with a stand-in Core and with STU_EMBER_ENV_ENABLED switched off; the crash test stands in for the image service with finished bytes; MariaDB 11.4 and 11.8 run in CI only.
+
+Open in #374: the lasting work environment in the acceptance and the remaining unfenced tools.
+
+Next steps for the operator: after the merge, update the server and run both preflights. The result line "Task journal crash test" names the image and the image settlement. In a project task whose worker was lost while Mara was making an image, reopening the chat then continues the task instead of ending it as broken off: saved images are attached to the answer and not made a second time, and an image that was not saved is offered again as a new step.

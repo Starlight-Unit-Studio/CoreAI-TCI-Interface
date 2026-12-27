@@ -119,7 +119,11 @@ isa_test(str_contains($journal, "AND tool_name='image' AND proof_kind='artifact'
   && str_contains($journal, "(\$inputSha!==null ? \"AND state='verified' AND input_sha256=?\" : \"AND state IN ('verified','error')\")")
   && str_contains($journal, "if (\$kind==='image' && (\$actual['artifact_kind']??null)==='image') {"),
   'the journal reads the image receipts of finished steps, and reuses only verified ones');
-isa_test(str_contains($read('api/image_gen.php'), "return ['ok' => true, 'uuid' => \$uuid, 'sha256' => hash('sha256', \$png)] + \$meta;"),
+// 0.9.37: the hash is taken once, before the store's transaction, of the same bytes it writes.
+$gen = $read('api/image_gen.php');
+isa_test(str_contains($gen, "  \$sha256 = hash('sha256', \$png);\n")
+  && str_contains($gen, "if (@file_put_contents(\$file, \$png, LOCK_EX) !== strlen(\$png)) throw new RuntimeException('image_write_failed');")
+  && str_contains($gen, "return ['ok' => true, 'uuid' => \$uuid, 'sha256' => \$sha256] + \$meta;"),
   'the store returns the hash of the bytes it kept');
 
 $dbWanted = is_file($root . '/api/config.local.php') || getenv('COREUI_SELFTEST_DB') === '1';

@@ -6132,8 +6132,11 @@ function ember_agent_run_tool(PDO $pdo, array $tool, string $channel, int $uid, 
     $earlier = $run !== '' ? coreui_image_owned($pdo, $uid,
       coreui_task_journal_images($pdo, $uid, $sessionId, $run, coreui_task_journal_tool_sha($tool))) : [];
     if ($earlier !== []) return ember_image_step_reused($pdo, $earlier);
+    // #374 (0.9.37): the images are kept under the open claim of this step, so a lost worker's step is settled from them.
+    $fence = function_exists('coreui_task_journal_image_fence')
+      ? coreui_task_journal_image_fence($uid, $sessionId, $tool, coreui_image_count($imageCount)) : null;
     $batch = coreui_image_batch($imageCount,
-      static fn(): array => ember_image_run_tool($pdo, $uid, (string)$tool['input']),
+      static fn(): array => ember_image_run_tool($pdo, $uid, (string)$tool['input'], $fence),
       static fn(): bool => ember_agent_cancel_requested(true));
     // The step is a success only for images the store kept for this account (coreui_image_step_result).
     return coreui_image_step_result($batch, coreui_image_owned($pdo, $uid,
@@ -6229,7 +6232,7 @@ function ember_image_unlease($slot): void {
 }
 
 /** One image step of the work loop: makes the image, shows its progress, returns the structured result. */
-function ember_image_run_tool(PDO $pdo, int $uid, string $input): array {
+function ember_image_run_tool(PDO $pdo, int $uid, string $input, ?array $fence = null): array {
   // Check and reserve ONE image, not one chat turn or one image batch.
   // Every 2/4 image request therefore stops exactly at the guest's daily cap.
   if (!coreui_image_tool_allowed($pdo, $uid)) {
@@ -6252,7 +6255,7 @@ function ember_image_run_tool(PDO $pdo, int $uid, string $input): array {
   }
   $saved = false;
   try {
-    return ember_image_run_tool_reserved($pdo, $uid, $input, $saved);
+    return ember_image_run_tool_reserved($pdo, $uid, $input, $saved, $fence);
   } finally {
     if (!$saved) coreui_guest_image_release($pdo, $reservation);
   }
@@ -6284,7 +6287,7 @@ function ember_image_step_reused(PDO $pdo, array $uuids): array {
 }
 
 /** The image worker is called only after the per-image quota has been reserved. */
-function ember_image_run_tool_reserved(PDO $pdo, int $uid, string $input, bool &$saved): array {
+function ember_image_run_tool_reserved(PDO $pdo, int $uid, string $input, bool &$saved, ?array $fence = null): array {
   coreui_work_record($pdo, 'tool', 'running', 'Bild wird vorbereitet', ['source'=>'image', 'reason'=>'image_start']);
   $request = coreui_image_parse_input($input);
   $reference = !empty($request['self_reference']) ? coreui_profile_image_reference($pdo, $uid) : null;
@@ -6341,7 +6344,7 @@ function ember_image_run_tool_reserved(PDO $pdo, int $uid, string $input, bool &
       }
     }, $reference, $references,
     !empty($GLOBALS['COREUI_TURN_IMAGE_STYLE_ONLY']) ? 'style' : null,
-    $imagePolicy['visible_disclosure'], $imagePolicy['content_kind']);
+    $imagePolicy['visible_disclosure'], $imagePolicy['content_kind'], $fence);
   if (!empty($result['ok'])) {
     // A persisted image consumes one daily image; failures/cancel refund it.
     $saved = true;
