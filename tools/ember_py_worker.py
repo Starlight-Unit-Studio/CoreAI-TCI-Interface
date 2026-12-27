@@ -473,6 +473,16 @@ def main():
             print("[worker] Arbeitsumgebungen beim Start nicht pausiert: %s" % exc, flush=True)
     elif not args.once:
         print("[worker] Dauerhafte Arbeitsumgebungen aus (abgeschaltet oder Migration 059 fehlt).", flush=True)
+    # 0.9.40 (#374): after the environments paused, the runs an earlier worker left behind end (their own sandboxes and
+    # their copies of project files too).
+    if runs_ready and not args.once:
+        try:
+            ended, removed = ember_project_runs.recover(conn, os.getpid(), stop_container, work_base(cfg))
+            if ended or removed:
+                print("[worker] Runs left by an earlier worker ended: %d; their work folders removed: %d." % (ended, removed),
+                      flush=True)
+        except Exception as exc:
+            print("[worker] Runs of an earlier worker not ended: %s" % type(exc).__name__, flush=True)
     envs_tended = 0.0
     # 0.8.98 (#457): erasure requests of deleted workspaces are carried out even with the environments
     # switched off: what they left from an earlier time is still removed.

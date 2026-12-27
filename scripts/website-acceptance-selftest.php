@@ -1,7 +1,8 @@
 <?php
 declare(strict_types=1);
 // CoreAI 0.9.30 (#374): the acceptance of a website task, end to end through the real chat.
-//   php scripts/website-acceptance-selftest.php
+//   php scripts/website-acceptance-selftest.php               (the lasting work environment, as configured by default)
+//   php scripts/website-acceptance-selftest.php --throwaway   (a fresh sandbox per command, STU_EMBER_ENV_ENABLED false)
 // Offline (CI, no database): the wiring the scenarios below depend on.
 // With an isolated database (COREUI_SELFTEST_DB=1, COREUI_SELFTEST_DB_NAME ending in _selftest,
 // COREUI_SELFTEST_DB_USER and the password in COREUI_SELFTEST_DB_PASS, or on the first line of stdin with
@@ -12,8 +13,12 @@ declare(strict_types=1);
 // through the real sandbox worker (tools/ember_py_worker.py) when a Python with PyMySQL is there
 // (COREUI_SELFTEST_WORKER_PYTHON, else python3). Its container runtime is a stand-in that runs the command in the
 // folder the worker staged: the walls of the real container are not part of this test (the docker lines are checked
-// in scripts/project-runs-worker-selftest.py and scripts/project-procs-worker-selftest.py). The lasting work
-// environment is switched off here; the commands run in a fresh folder, as with STU_EMBER_ENV_ENABLED false.
+// in scripts/project-runs-worker-selftest.py and scripts/project-procs-worker-selftest.py).
+// 0.9.40: by default the commands and servers run in the workspace's lasting work environment, as they do with the
+// configuration an installation starts with: the stand-in keeps one container per workspace (docker run -d) whose
+// work and home folders are the environment's own, and runs every command and server in it with docker exec. With
+// --throwaway every command runs in a fresh folder, as with STU_EMBER_ENV_ENABLED false. Both preflights and CI run
+// both. The environment's own docker lines are checked in scripts/project-env-worker-selftest.py.
 //   1. A normal chat without a project: Mara sets the goals, writes a page, its stylesheet and its script, reads them
 //      back, runs a check, starts the page on a development server and fetches it, then reports. One turn, no
 //      "Continue": the run ends completed, every goal is verified by a server receipt, every file has one revision.
@@ -26,6 +31,13 @@ declare(strict_types=1);
 //      reload settles its step from the sandbox's run record, and the resumed turn does not run the check again.
 //   6. (0.9.33) The worker is lost while the development server starts (with the sandbox worker only): the server
 //      keeps running, the reload settles its start from the process record, and the resumed turn only fetches it.
+//   7. (0.9.40, lasting work environment with the sandbox worker only) A tool one command sets up is used by the next
+//      command of the same turn; it stays in the environment and never becomes a project file. After the person
+//      resets the environment, the next command starts in a fresh one that holds the saved files only.
+//   8. (0.9.40, with the sandbox worker only) The host restarts while the sandbox runs a long check: the chat's worker
+//      and the sandbox worker die together. The restarted sandbox worker ends the lost command (it pauses the lasting
+//      environment, or removes the command's own sandbox and its copy of the files) and its run; the reload settles the
+//      step from the run record, and the resumed turn runs the check again as a new step.
 // Nothing here reaches the CoreAI database, the host's Ollama or Docker: the production database is refused, the
 // test's own database, Core, lock namespace and cache win over api/config.local.php in its servers.
 if (PHP_SAPI !== 'cli') exit(1);
@@ -45,6 +57,10 @@ if (($argv[1] ?? '') === '--stream') {
   fclose($fh);
   exit(0);
 }
+
+// 0.9.40: the lasting work environment by default, as an installation starts; --throwaway as with it switched off.
+$throwaway = in_array('--throwaway', array_slice($argv, 1), true);
+$label = $throwaway ? 'throwaway sandboxes' : 'lasting work environment';
 
 function web_test(bool $ok, string $why): void {
   if (!$ok) {
@@ -67,6 +83,8 @@ $runs = $read('api/console_agent_runs.php');
 $runsPy = $read('tools/ember_project_runs.py');
 $procsPy = $read('tools/ember_project_procs.py');
 $workerPy = $read('tools/ember_py_worker.py');
+$envPy = $read('tools/ember_project_env.py');
+$envPhp = $read('api/project_env_store.php');
 web_test(str_contains($stream, "require __DIR__ . '/chat.php';") && str_contains($stream, "define('STU_CHAT_LIB', 1);"),
   'the stream runs the reply path of api/chat.php');
 web_test(str_contains($stream, '$firstTool = ember_agent_loop_first_tool($reply, $firstAllowedTools());')
@@ -96,6 +114,30 @@ web_test(str_contains($procsPy, '"docker", "run", "--rm", "-i", "--init", "--nam
 web_test(str_contains($workerPy, 'result = subprocess.run(["docker", "rm", "--force", container],')
   && str_contains($workerPy, 'ap.add_argument("--config", default=DEFAULT_CONFIG'),
   'the worker removes containers with rm --force and reads the configuration file it is given');
+// 0.9.40: the lasting work environment's lines, as the stand-in container runtime below knows them.
+web_test(str_contains($envPy, '"docker", "run", "-d", "--init", "--name", container_name(project_id),')
+  && str_contains($envPy, '"--label", "coreai.env=%s" % valid_project_id(project_id), "--label", "coreai.env.mode=%s" % mode,')
+  && str_contains($envPy, '"-v", "%s:/work:rw" % paths["work"], "-v", "%s:%s:rw" % (paths["home"], HOME),')
+  && str_contains($envPy, 'line += ["--user", "0:0"]') && str_contains($envPy, 'line += ["--user", "65534:65534", "--read-only"]')
+  && str_contains($envPy, 'line += [s["image"], "sleep", "infinity"]'),
+  'the stand-in container runtime knows the run line of a lasting work environment (tools/ember_project_env.py)');
+web_test(str_contains($envPy, '\'umask 022; trap : TERM INT HUP; echo $$ > /tmp/.coreai-%s.pgid; sh -c "$1"; exit $?\' % tag')
+  && str_contains($envPy, 'line += ["-u", user, "-w", "/work", container_name(project_id), "setsid", "-w", "sh", "-c", script, "coreai", command]')
+  && str_contains($envPy, 'return ["docker", "exec", "-u", user, container_name(project_id), "python3", "-I", "-c", script]')
+  && str_contains($envPy, "os.killpg(int(open('/tmp/.coreai-%s.pgid').read().strip()), signal.SIG%s)"),
+  'the stand-in container runtime knows the exec and end lines of a command in the environment');
+web_test(str_contains($envPy, '["docker", "inspect", "-f", "{{.State.Running}}", container_name(project_id)]')
+  && str_contains($envPy, '["docker", "inspect", "--size", "-f", "{{.SizeRw}}", container_name(project_id)]')
+  && str_contains($envPy, '_docker(["docker", "start", container_name(project_id)])')
+  && str_contains($envPy, '_docker(["docker", "stop", "-t", str(int(grace)), container_name(project_id)], timeout=grace + 30)')
+  && str_contains($envPy, '_docker(["docker", "rm", "-f", cid], timeout=60)')
+  && str_contains($envPy, '["docker", "ps", "-a", "-q", "--no-trunc", "--filter", flt]')
+  && str_contains($envPy, '_docker(["docker", "ps", "--filter", "name=" + NAME_PREFIX, "--format", "{{.Names}}"], timeout=30)'),
+  'the stand-in container runtime knows the inspect, start, stop, remove and list lines of the environment');
+web_test(str_contains($envPy, '"enabled": str(cfg.get("STU_EMBER_ENV_ENABLED", "true")).strip().lower() not in ("0", "false", "no", "off", ""),')
+  && str_contains($envPhp, "\$enabled = !defined('STU_EMBER_ENV_ENABLED') || !in_array(")
+  && str_contains($procsPy, 'return ember_project_env.container_name(self.env["project_id"]) if self.env else self.container'),
+  'the lasting work environment is on by default in the worker and in PHP, and a preview is fetched in it');
 
 $dbWanted = getenv('COREUI_SELFTEST_DB') === '1';
 if (!$dbWanted) {
@@ -165,6 +207,11 @@ register_shutdown_function(static function () use (&$procs, &$users, $pdo, $dir)
     if (proc_get_status($p)['running']) @proc_terminate($p, 9);
     @proc_close($p);
   }
+  // 0.9.40: what still runs in a lasting environment of the stand-in ends with it, as when docker stops the container.
+  foreach (glob($dir . '/docker/*.json') ?: [] as $box) {
+    exec('COREAI_STANDIN_DOCKER_STATE=' . escapeshellarg($dir . '/docker') . ' ' . escapeshellarg($dir . '/bin/docker') . ' stop -t 0 '
+      . escapeshellarg(basename($box, '.json')) . ' >/dev/null 2>&1');
+  }
   try {
     if ($users !== []) $pdo->exec('DELETE FROM stu_users WHERE id IN (' . implode(',', array_map('intval', $users)) . ')');
   } catch (Throwable $ignored) {
@@ -188,7 +235,7 @@ foreach (['STU_DB_HOST' => (string)STU_DB_HOST, 'STU_DB_NAME' => $dbName, 'STU_D
 $conf .= "define('STU_DB_PORT', " . (int)STU_DB_PORT . ");\n";
 file_put_contents($dir . '/db.php', $conf);
 file_put_contents($dir . '/worker-config.php', $conf . "define('STU_EMBER_PY_WORKDIR', " . var_export($dir . '/py', true) . ");\n"
-  . "define('STU_EMBER_ENV_ENABLED', false);\ndefine('STU_EMBER_PROJECT_RUN_TIMEOUT', '60');\n");
+  . "define('STU_EMBER_ENV_ENABLED', " . ($throwaway ? 'false' : 'true') . ");\ndefine('STU_EMBER_PROJECT_RUN_TIMEOUT', '60');\n");
 chmod($dir . '/db.php', 0600);
 chmod($dir . '/worker-config.php', 0600);
 
@@ -226,6 +273,7 @@ file_put_contents($dir . '/calls.jsonl', json_encode(['n' => $n, 'work' => $work
   'checkpoint' => str_contains($prompt, '[COREAI_SERVER_CHECKPOINT]'), 'prompt_sha' => hash('sha256', $prompt),
   'run_record' => str_contains($prompt, 'prun bestaetigt, Exitcode 0 aus dem Sandbox-Lauf (nicht erneut ausfuehren)'),
   'proc_record' => str_contains($prompt, 'HTTP nicht geprueft (aus dem Prozessprotokoll; nicht erneut starten, mit [SERVER_ABRUF: /] pruefen)'),
+  'run_lost' => str_contains($prompt, 'prun ohne Ergebnis (der Sandbox-Dienst ging waehrend des Laufs verloren, worker_restart'),
   'tail' => substr($prompt, -600), 'reply' => substr($reply, 0, 80)]) . "\n", FILE_APPEND);
 flock($fp, LOCK_UN);
 if ($reply === '@@EMPTY@@') { http_response_code(500); $json(['error' => 'the test script has no reply left']); return; }
@@ -259,7 +307,7 @@ define('STU_EMBER_OLLAMA_URL', (string)getenv('WEB_CORE_URL'));
 define('STU_EMBER_MODEL', 'ember-coreui:latest');
 define('STU_EMBER_LOCK_NAMESPACE', (string)getenv('WEB_LOCK_NS'));
 define('STU_EMBER_CACHE_DIR', __DIR__ . '/cache');
-define('STU_EMBER_ENV_ENABLED', 'false');
+define('STU_EMBER_ENV_ENABLED', (string)getenv('WEB_ENV_ENABLED'));
 define('STU_EMBER_PY_ENABLED', true);
 set_error_handler(static fn(int $no, string $msg): bool => $no === E_WARNING && str_contains($msg, 'already defined'));
 require_once $root . '/api/helpers.php';
@@ -272,7 +320,7 @@ if ($path === '/signin') {
   echo json_encode(['ok' => stu_get_user_id() === (int)($_GET['uid'] ?? 0), 'csrf' => stu_csrf_token()]);
   return;
 }
-if (preg_match('~^/api/(chat|console_stream|console_messages|console_actions)\.php$~D', $path) === 1) {
+if (preg_match('~^/api/(chat|console_stream|console_messages|console_actions|project_files)\.php$~D', $path) === 1) {
   chdir($root . '/api');
   require $root . $path;
   return;
@@ -281,17 +329,36 @@ http_response_code(404);
 PHP);
 
 // --- Stand-in container runtime -----------------------------------------------------------------------------------
-// Only the docker lines of tools/ember_project_runs.py and tools/ember_project_procs.py (checked above): run with /work
-// bound to the staged folder, exec of the fetch script, stop, rm --force and ps. Never a sandbox.
+// Only the docker lines of tools/ember_project_runs.py, tools/ember_project_procs.py and tools/ember_project_env.py
+// (checked above): a throwaway run with /work bound to the staged folder; a lasting environment (run -d) whose work
+// and home folders are its own, with exec of a command, a server or its end in them, inspect, start and stop; the
+// fetch script, rm --force and ps with the filters the worker uses. Stopping an environment ends what runs in it at
+// once, as docker does when the container's init ends. Never a sandbox: commands run as the test's own user.
 file_put_contents($dir . '/bin/docker', <<<'PY'
 #!/usr/bin/env python3
-import os, signal, subprocess, sys, time
+import json, os, re, signal, subprocess, sys, time
 STATE = os.environ["COREAI_STANDIN_DOCKER_STATE"]
-VALUE = {"--name", "--network", "--memory", "--memory-swap", "--cpus", "--pids-limit", "--cap-drop", "--security-opt",
-         "--tmpfs", "--user", "-v", "-w", "-e", "-u", "-t", "--filter", "--format", "-f"}
+HOME = "/home/sandbox"
+VALUE = {"--name", "--network", "--memory", "--memory-swap", "--cpus", "--pids-limit", "--cap-drop", "--cap-add", "--security-opt",
+         "--tmpfs", "--user", "--label", "-v", "-w", "-e", "-u", "-t", "--filter", "--format", "-f"}
+def options(args):
+    """The options in front of the first plain word: name => values (a flag has ""), and the words after them."""
+    opts, i = {}, 0
+    while i < len(args) and args[i].startswith("-"):
+        if args[i] in VALUE:
+            opts.setdefault(args[i], []).append(args[i + 1])
+            i += 2
+            continue
+        flags = [args[i]] if args[i].startswith("--") else ["-" + c for c in args[i][1:]]
+        for flag in flags:
+            opts.setdefault(flag, []).append("")
+        i += 1
+    return opts, args[i:]
+def at(name, ext):
+    return os.path.join(STATE, name + ext)
 def pid_of(name):
     try:
-        with open(os.path.join(STATE, name + ".pid")) as fh:
+        with open(at(name, ".pid")) as fh:
             return int(fh.read().strip())
     except (OSError, ValueError):
         return None
@@ -301,6 +368,28 @@ def alive(pid):
         return True
     except (OSError, TypeError):
         return False
+def box_of(name):
+    """A lasting container (docker run -d): its folders, user, labels and whether it runs; None for any other."""
+    try:
+        with open(at(name, ".json")) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return None
+def save(name, box):
+    with open(at(name, ".json.tmp"), "w") as fh:
+        json.dump(box, fh)
+    os.replace(at(name, ".json.tmp"), at(name, ".json"))
+def containers():
+    """name => (running, labels) of every container there is."""
+    out = {}
+    for entry in sorted(os.listdir(STATE)):
+        if entry.endswith(".json"):
+            box = box_of(entry[:-5])
+            if box is not None:
+                out[entry[:-5]] = (bool(box["running"]), box["labels"])
+        elif entry.endswith(".pid") and alive(pid_of(entry[:-4])):
+            out[entry[:-4]] = (True, {})
+    return out
 def missing(name):
     sys.stderr.write("Error response from daemon: No such container: %s\n" % name)
     return 1
@@ -320,28 +409,69 @@ def end(name, grace):
             break
     print(name)
     return 0
-def run(args):
-    opts, env, i = {}, {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}, 0
-    while i < len(args) and args[i].startswith("-"):
-        if args[i] in VALUE:
-            if args[i] == "-e":
-                key, _, value = args[i + 1].partition("=")
-                env[key] = value
-            else:
-                opts.setdefault(args[i], []).append(args[i + 1])
-            i += 2
-        else:
-            opts.setdefault(args[i], []).append("")
-            i += 1
-    command = args[i + 1:]
-    work = [b.split(":")[0] for b in opts.get("-v", []) if b.split(":")[1:2] == ["/work"]]
-    if len(work) != 1 or opts.get("-w") != ["/work"] or not command or "--rm" not in opts:
+def halt(name, box):
+    """A lasting container stops: every program started in it ends at once (its init is gone), as in docker."""
+    execs = at(name, ".execs")
+    for entry in os.listdir(execs) if os.path.isdir(execs) else []:
+        try:
+            with open(os.path.join(execs, entry)) as fh:
+                started = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        groups = [started["pid"]]
+        try:
+            with open(started["pgid_file"]) as fh:
+                groups.append(int(fh.read().strip()))
+        except (OSError, TypeError, ValueError):
+            pass
+        for group in groups:
+            try:
+                os.killpg(group, signal.SIGKILL)
+            except OSError:
+                pass
+    deadline = time.monotonic() + 10
+    while os.path.isdir(execs) and os.listdir(execs) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    for entry in os.listdir(box["tmp"]):
+        os.unlink(os.path.join(box["tmp"], entry))
+    box["running"] = False
+    save(name, box)
+def create(name, opts, rest, env):
+    """docker run -d of tools/ember_project_env.py: a container that only sleeps; work and home are its folders."""
+    binds = dict((b.split(":")[1], b.split(":")[0]) for b in opts.get("-v", []) if len(b.split(":")) == 3)
+    labels = dict(entry.partition("=")[::2] for entry in opts.get("--label", []))
+    mode = labels.get("coreai.env.mode")
+    user = (opts.get("--user") or [""])[0]
+    if (name in containers() or rest[1:] != ["sleep", "infinity"] or "--init" not in opts or opts.get("-w") != ["/work"]
+            or sorted(binds) != [HOME, "/work"] or labels.get("coreai.env") != name[len("ember-env-"):]
+            or not name.startswith("ember-env-") or env.get("HOME") != HOME
+            or (mode, user, "--read-only" in opts) not in (("root", "0:0", False), ("user", "65534:65534", True))):
         sys.stderr.write("stand-in docker: unexpected run line\n")
         return 125
-    name = opts["--name"][0]
+    os.mkdir(at(name, ".tmp"), 0o700)
+    save(name, {"running": True, "work": binds["/work"], "home": binds[HOME], "tmp": at(name, ".tmp"), "user": user,
+                "labels": labels, "env": env})
+    print(name)
+    return 0
+def run(args):
+    opts, rest = options(args)
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}
+    for entry in opts.get("-e", []):
+        key, _, value = entry.partition("=")
+        env[key] = value
+    name = (opts.get("--name") or [""])[0]
+    with open(at("runs", ".log"), "a") as fh:
+        fh.write(json.dumps({"name": name, "detached": "-d" in opts}) + "\n")
+    if "-d" in opts:
+        return create(name, opts, rest, env)
+    command = rest[1:]
+    work = [b.split(":")[0] for b in opts.get("-v", []) if b.split(":")[1:2] == ["/work"]]
+    if len(work) != 1 or opts.get("-w") != ["/work"] or not command or "--rm" not in opts or not name:
+        sys.stderr.write("stand-in docker: unexpected run line\n")
+        return 125
     proc = subprocess.Popen(command, cwd=work[0], env=env, start_new_session=True,
                             stdin=None if "-i" in opts else subprocess.DEVNULL)
-    with open(os.path.join(STATE, name + ".pid"), "w") as fh:
+    with open(at(name, ".pid"), "w") as fh:
         fh.write(str(proc.pid))
     def forward(sig, _frame):
         try:
@@ -352,30 +482,111 @@ def run(args):
     signal.signal(signal.SIGINT, forward)
     code = proc.wait()
     try:
-        os.unlink(os.path.join(STATE, name + ".pid"))
+        os.unlink(at(name, ".pid"))
     except OSError:
         pass
     return code if code >= 0 else 128 - code
+def execute(args):
+    opts, rest = options(args)
+    name, line = rest[0], rest[1:]
+    if line[:1] in (["python"], ["python3"]):
+        line = [sys.executable] + line[1:]
+    box = box_of(name)
+    if box is None:
+        if not alive(pid_of(name)):
+            return missing(name)
+        return subprocess.call(line)
+    if not box["running"]:
+        sys.stderr.write("Error response from daemon: container %s is not running\n" % name)
+        return 1
+    if (opts.get("-u") or [""])[0] not in (box["user"], "65534:65534") or opts.get("-w", ["/work"]) != ["/work"]:
+        sys.stderr.write("stand-in docker: unexpected exec line\n")
+        return 125
+    # Inside the container /tmp is its own, /home/sandbox its home and /work its work folder.
+    line = [arg.replace("/tmp/.coreai-", box["tmp"] + "/.coreai-") for arg in line]
+    env = dict((k, v.replace(HOME, box["home"])) for k, v in box["env"].items())
+    env["PATH"] = os.environ.get("PATH", "/usr/bin:/bin")
+    os.makedirs(at(name, ".execs"), exist_ok=True)
+    mark = os.path.join(at(name, ".execs"), str(os.getpid()))
+    child = subprocess.Popen(line, cwd=box["work"], env=env, start_new_session=True,
+                             stdin=None if "-i" in opts else subprocess.DEVNULL)
+    named = [m.group(0) for arg in line for m in [re.search(re.escape(box["tmp"]) + r"/\.coreai-[A-Za-z0-9_-]+\.pgid", arg)] if m]
+    with open(mark, "w") as fh:
+        json.dump({"pid": child.pid, "pgid_file": named[0] if named else None}, fh)
+    code = child.wait()
+    os.unlink(mark)
+    return code if code >= 0 else 128 - code
+def listing(args):
+    opts, _ = options(args)
+    shown = []
+    for name, (running, labels) in containers().items():
+        if not running and "-a" not in opts:
+            continue
+        keep = True
+        for flt in opts.get("--filter", []):
+            key, _, value = flt.partition("=")
+            if key == "name":
+                keep = keep and re.search(value, "/" + name) is not None
+            elif key == "label":
+                label, has, wanted = value.partition("=")
+                keep = keep and label in labels and (not has or labels[label] == wanted)
+            else:
+                keep = False
+        if keep:
+            shown.append((name, labels))
+    form = (opts.get("--format") or ["{{.Names}}"])[0]
+    for name, labels in shown:
+        if form == "{{.Names}}" or "-q" in opts:
+            print(name)
+        elif form == '{{.Label "coreai.env"}}':
+            print(labels.get("coreai.env", ""))
+        else:
+            sys.stderr.write("stand-in docker: unsupported ps format\n")
+            return 125
+    return 0
 def main(argv):
     cmd, args = (argv[0], argv[1:]) if argv else ("", [])
     if cmd == "run":
         return run(args)
     if cmd == "exec":
-        i = 0
-        while args[i].startswith("-"):
-            i += 2 if args[i] in VALUE else 1
-        name, line = args[i], args[i + 1:]
-        if not alive(pid_of(name)):
-            return missing(name)
-        return subprocess.call([sys.executable] + line[1:] if line[:1] == ["python"] else line)
-    if cmd == "stop":
-        return end(args[-1], float(args[args.index("-t") + 1]) if "-t" in args else 10.0)
-    if cmd == "rm":
-        return end(args[-1], 0) if pid_of(args[-1]) is not None else missing(args[-1])
+        return execute(args)
     if cmd == "ps":
-        for entry in sorted(os.listdir(STATE)):
-            if entry.endswith(".pid") and alive(pid_of(entry[:-4])):
-                print(entry[:-4])
+        return listing(args)
+    name = args[-1] if args else ""
+    box = box_of(name)
+    if cmd == "inspect":
+        if box is None:
+            sys.stderr.write("Error: No such object: %s\n" % name)
+            return 1
+        print({"{{.State.Running}}": "true" if box["running"] else "false", "{{.SizeRw}}": "0"}[options(args)[0]["-f"][0]])
+        return 0
+    if cmd == "start":
+        if box is None:
+            return missing(name)
+        box["running"] = True
+        save(name, box)
+        print(name)
+        return 0
+    if cmd == "stop":
+        if box is None:
+            return end(name, float(args[args.index("-t") + 1]) if "-t" in args else 10.0)
+        if box["running"]:
+            halt(name, box)
+        print(name)
+        return 0
+    if cmd == "rm":
+        if box is None:
+            return end(name, 0) if pid_of(name) is not None else missing(name)
+        if box["running"]:
+            if "-f" not in args and "--force" not in args:
+                sys.stderr.write("Error response from daemon: cannot remove a running container\n")
+                return 1
+            halt(name, box)
+        os.rmdir(box["tmp"])
+        if os.path.isdir(at(name, ".execs")):
+            os.rmdir(at(name, ".execs"))
+        os.unlink(at(name, ".json"))
+        print(name)
         return 0
     sys.stderr.write("stand-in docker: unsupported command\n")
     return 125
@@ -384,7 +595,7 @@ PY);
 chmod($dir . '/bin/docker', 0700);
 
 $serverEnv = array_merge(getenv(), ['COREAI_ROOT' => $root, 'WEB_CORE_URL' => "http://127.0.0.1:{$corePort}/api/chat",
-  'WEB_LOCK_NS' => 'coreai_web_' . bin2hex(random_bytes(6))]);
+  'WEB_LOCK_NS' => 'coreai_web_' . bin2hex(random_bytes(6)), 'WEB_ENV_ENABLED' => $throwaway ? 'false' : 'true']);
 unset($serverEnv['COREUI_SELFTEST_DB_PASS']);
 $serve = static function (int $port, string $router) use (&$procs, $dir, $serverEnv) {
   $p = proc_open([PHP_BINARY, '-d', 'output_buffering=0', '-d', 'display_errors=0', '-d', 'log_errors=1',
@@ -407,22 +618,25 @@ $streamServer = $serve($streamPort, $dir . '/app.php');
 $sidePort = $freePort();
 $serve($sidePort, $dir . '/app.php');
 $worker = null;
-if ($sandbox) {
-  // Started as the worker service starts it (its modules come from tools/, so no -I here).
-  $worker = proc_open([$python, $root . '/tools/ember_py_worker.py', '--config', $dir . '/worker-config.php', '--poll', '0.3'],
+// Started as the worker service starts it (its modules come from tools/, so no -I here); again after a lost worker.
+$startWorker = static function () use (&$procs, $python, $root, $dir, $serverEnv) {
+  $before = substr_count((string)@file_get_contents($dir . '/worker.log'), '[worker] startet.');
+  $w = proc_open([$python, $root . '/tools/ember_py_worker.py', '--config', $dir . '/worker-config.php', '--poll', '0.3'],
     [0 => ['file', '/dev/null', 'r'], 1 => ['file', $dir . '/worker.log', 'a'], 2 => ['file', $dir . '/worker.log', 'a']], $pipes, $dir,
     array_merge($serverEnv, ['PATH' => $dir . '/bin:' . (getenv('PATH') ?: '/usr/bin:/bin'), 'COREAI_STANDIN_DOCKER_STATE' => $dir . '/docker',
       'PYTHONDONTWRITEBYTECODE' => '1']));
-  web_test(is_resource($worker), 'the sandbox worker starts');
-  $procs[] = $worker;
+  web_test(is_resource($w), 'the sandbox worker starts');
+  $procs[] = $w;
   $started = false;
-  for ($i = 0; $i < 150 && !$started && proc_get_status($worker)['running']; $i++) {
-    $started = str_contains((string)@file_get_contents($dir . '/worker.log'), '[worker] startet.');
+  for ($i = 0; $i < 150 && !$started && proc_get_status($w)['running']; $i++) {
+    $started = substr_count((string)@file_get_contents($dir . '/worker.log'), '[worker] startet.') > $before;
     if (!$started) usleep(100000);
   }
   web_test($started, 'the sandbox worker connects to the isolated database: '
     . implode(' | ', array_slice(file($dir . '/worker.log', FILE_IGNORE_NEW_LINES) ?: [], -3)));
-}
+  return $w;
+};
+if ($sandbox) $worker = $startWorker();
 
 // --- Client -------------------------------------------------------------------------------------------------------
 $cookies = $dir . '/cookies.txt';
@@ -607,6 +821,25 @@ $summary = [];
   $runRow->execute([$uid, $workspace]);
   web_test($runRow->fetchAll() === ($sandbox ? [['status' => 'done', 'exit_code' => 0]] : []),
     'normal chat: the check ran once in the sandbox worker, exit code 0 (none without it)');
+  // 0.9.40: the check and the server ran in the chat's lasting work environment, or with --throwaway in no environment.
+  $envOf = static function (string $workspace) use ($pdo, $uid): array {
+    $q = $pdo->prepare('SELECT mode, state, reset_requested_at FROM stu_console_project_envs WHERE project_id=? AND user_id=?');
+    $q->execute([$workspace, $uid]);
+    return $q->fetchAll() ?: [];
+  };
+  $envWork = static fn(string $workspace): string => $dir . '/py/envs/' . $workspace . '/work';
+  if ($sandbox && !$throwaway) {
+    web_test($envOf($workspace) === [['mode' => 'root', 'state' => 'active', 'reset_requested_at' => null]],
+      'normal chat: the check and the server ran in the chat\'s lasting work environment, as root for the owner: '
+      . json_encode($envOf($workspace)));
+    web_test(array_map(static fn(string $f): string => (string)@file_get_contents($envWork($workspace) . '/' . $f), array_keys($filesA))
+      === array_column($filesA, 'content'), 'normal chat: the environment\'s work folder holds the saved files as saved');
+    web_test(preg_match('~\[proc \d+\] gestartet in der Umgebung \(root, running\)~', (string)file_get_contents($dir . '/worker.log')) === 1,
+      'normal chat: the development server started in the environment the check had started (docker exec)');
+  } elseif ($sandbox) {
+    web_test($envOf($workspace) === [] && !file_exists($dir . '/py/envs/' . $workspace),
+      'normal chat: with throwaway sandboxes the workspace has no lasting environment');
+  }
   $answersA = $answersOf($a);
   web_test(count($answersA) === 1 && (int)$answersA[0]['id'] === (int)$answer['id'] && (int)$answersA[0]['reply_to_id'] === $turn,
     'normal chat: the turn has exactly one answer of Mara');
@@ -913,7 +1146,187 @@ if ($sandbox) {
   $summary[] = 'lost worker during a development server start (settled from the process record, checked without a second start)';
 }
 
+// --- 7. (0.9.40) The lasting work environment: what one command sets up, the next uses; a reset starts afresh -------
+if ($sandbox && !$throwaway) {
+  $g = $chatOf('Werkzeug');
+  $setup = 'mkdir -p .werkzeuge && printf \'grep -q Sternwarte "$1"\\n\' > .werkzeuge/pruefe.sh';
+  $use = 'sh .werkzeuge/pruefe.sh index.html';
+  $steps = [
+    $goals([['id' => 'seite', 'kind' => 'file', 'path' => 'index.html'], ['id' => 'werkzeug', 'kind' => 'check', 'input' => $setup],
+      ['id' => 'pruefung', 'kind' => 'check', 'input' => $use, 'depends_on' => ['seite', 'werkzeug']]]),
+    $write('index.html', $page),
+    "[AUSFUEHREN: {$setup}]",
+    "[AUSFUEHREN: {$use}]",
+    $done('Die Startseite ist gespeichert; das Pruefwerkzeug habe ich in der Arbeitsumgebung eingerichtet und die Seite damit geprueft.'),
+  ];
+  $script($steps);
+  $firstSent = microtime(true);
+  $turn = $send($g, 'Baue mir bitte eine Startseite, richte dir ein kleines Pruefwerkzeug ein und pruefe die Seite damit.');
+  [$code, $raw] = $http($streamPort, 'GET', substr($streamUrl($streamPort, $cid, $g, $turn), strlen("http://127.0.0.1:{$streamPort}")));
+  $list = $events($raw);
+  $doneEvents = $named($list, 'done');
+  web_test($code === 200 && count($doneEvents) === 1 && $named($list, 'error') === []
+    && ($doneEvents[0]['agent_task']['status'] ?? '') === 'completed'
+    && str_contains((string)$doneEvents[0]['text'], 'das Pruefwerkzeug habe ich in der Arbeitsumgebung eingerichtet'),
+    'lasting environment: one stream ends with the report and the task completed: ' . substr($raw, -600));
+  web_test($scriptLeft() === [] && count(array_filter($calls(), static fn(array $c): bool => $c['work'])) === count($steps),
+    'lasting environment: every scripted step was asked for once');
+  $workspace = coreui_chat_workspace_id($pdo, $uid, $g);
+  $runsOf = static function () use ($pdo, $uid, &$workspace): array {
+    $q = $pdo->prepare('SELECT command, status, exit_code, stdout FROM stu_console_project_runs WHERE user_id=? AND project_id=? ORDER BY id');
+    $q->execute([$uid, $workspace]);
+    return $q->fetchAll() ?: [];
+  };
+  web_test(array_map(static fn(array $r): array => [$r['command'], $r['status'], $r['exit_code']], $runsOf())
+    === [[$setup, 'done', 0], [$use, 'done', 0]],
+    'lasting environment: one command set the tool up and the next used it, both with exit code 0: ' . json_encode($runsOf()));
+  $runG = $runOf($g);
+  $stepsG = $stepsOf((string)$runG[0]['run_id']);
+  web_test(count($runG) === 1 && $runG[0]['status'] === 'completed'
+    && array_column($stepsG, 'tool_name') === ['task_goals', 'pfile_write', 'prun', 'prun'] && array_unique(array_column($stepsG, 'state')) === ['verified'],
+    'lasting environment: one completed run, each step verified once: ' . json_encode($stepsG));
+  $progress = coreui_task_goals_progress($pdo, $uid, $g, (string)$runG[0]['run_id']);
+  web_test(is_array($progress) && $progress['complete'] === true, 'lasting environment: the page, the tool and the check are verified goals');
+  web_test((string)@file_get_contents($envWork($workspace) . '/.werkzeuge/pruefe.sh') === "grep -q Sternwarte \"\$1\"\n",
+    'lasting environment: the tool stays in the environment\'s work folder');
+  web_test(array_keys($filesOf($workspace)) === ['index.html'] && (int)$filesOf($workspace)['index.html']['revision'] === 1,
+    'lasting environment: what a command makes never becomes a project file; the saved page is the only one');
+  // The person resets the environment in the Files tab; the next command starts in a fresh one with the saved files only.
+  [$code, $raw] = $http($sidePort, 'POST', '/api/project_files.php', ['action' => 'env_reset', 'project_id' => $workspace]);
+  $reset = json_decode($raw, true) ?: [];
+  web_test($code === 200 && ($reset['ok'] ?? false) === true && ($reset['env']['state'] ?? '') === 'resetting',
+    'lasting environment: the person resets the environment: ' . $raw);
+  $steps = ['[AUSFUEHREN: ls -A]', $done('Die Arbeitsumgebung ist frisch: sie enthaelt nur die gespeicherte Startseite.')];
+  $script($steps);
+  // The next message of a chat comes after the 4 seconds api/chat.php keeps between two turns of the same chat.
+  usleep(max(0, (int)((4.5 - (microtime(true) - $firstSent)) * 1000000)));
+  $turn = $send($g, 'Ich habe die Arbeitsumgebung zurueckgesetzt. Was liegt jetzt darin?');
+  [$code, $raw] = $http($streamPort, 'GET', substr($streamUrl($streamPort, $cid, $g, $turn), strlen("http://127.0.0.1:{$streamPort}")));
+  $doneEvents = $named($events($raw), 'done');
+  web_test($code === 200 && count($doneEvents) === 1 && ($doneEvents[0]['agent_task']['status'] ?? '') === 'completed'
+    && str_contains((string)$doneEvents[0]['text'], 'nur die gespeicherte Startseite'),
+    'lasting environment: after the reset the next turn ends with the report: ' . substr($raw, -600));
+  $last = $runsOf()[2] ?? [];
+  web_test(count($runsOf()) === 3 && ($last['command'] ?? '') === 'ls -A' && ($last['status'] ?? '') === 'done' && ($last['exit_code'] ?? null) === 0
+    && ($last['stdout'] ?? '') === "index.html\n",
+    'lasting environment: the command after the reset finds the saved page and nothing a command made before: ' . json_encode($last));
+  web_test(!file_exists($envWork($workspace) . '/.werkzeuge') && $envOf($workspace) === [['mode' => 'root', 'state' => 'active', 'reset_requested_at' => null]],
+    'lasting environment: the reset removed the old environment and the command made a fresh one: ' . json_encode($envOf($workspace)));
+  web_test(array_keys($filesOf($workspace)) === ['index.html'] && (int)$filesOf($workspace)['index.html']['revision'] === 1
+    && count($answersOf($g)) === 2, 'lasting environment: the saved page is unchanged and each turn has one answer of Mara');
+  $summary[] = 'lasting work environment (a tool one command set up was used by the next and never became a project file; '
+    . 'after a reset the next command found only the saved page)';
+}
+
+// --- 8. (0.9.40) The host restarts while the sandbox runs a long check: the chat's worker and the sandbox worker are lost ---
+if ($sandbox) {
+  $h = $chatOf('Neustart');
+  $hostPort = $freePort();
+  $hostServer = $serve($hostPort, $dir . '/app.php');
+  $long = 'sleep 6 && touch .spaet && grep -q Sternwarte index.html';
+  $script([
+    $goals([['id' => 'seite', 'kind' => 'file', 'path' => 'index.html'],
+      ['id' => 'test', 'kind' => 'check', 'input' => $long, 'depends_on' => ['seite']]]),
+    $write('index.html', $page),
+    "[AUSFUEHREN: {$long}]",
+    // After the reconnect: the lost check has no result, so it runs again as a new step (a check that has not passed
+    // since it last ended without success keeps the task open), then the report.
+    "[AUSFUEHREN: {$long}]",
+    $done('Die Startseite ist gespeichert; nach dem Neustart des Servers habe ich die Seite noch einmal geprueft, die Pruefung ist bestanden.'),
+  ]);
+  $turn = $send($h, 'Baue mir bitte eine Startseite und pruefe sie gruendlich.');
+  $client = $openStream($streamUrl($hostPort, $cid, $h, $turn), $dir . '/stream-host.txt');
+  $workspace = '';
+  $hostRuns = static function () use ($pdo, $uid, &$workspace): array {
+    $q = $pdo->prepare('SELECT command, status, error, exit_code FROM stu_console_project_runs WHERE user_id=? AND project_id=? ORDER BY id');
+    $q->execute([$uid, $workspace]);
+    return $q->fetchAll() ?: [];
+  };
+  // The command itself runs: in the environment (an exec of the stand-in) or in a sandbox of its own (its run line).
+  $inSandbox = static function () use ($throwaway, $dir, &$workspace): bool {
+    return $throwaway ? (glob($dir . '/docker/ember-run-*.pid') ?: []) !== []
+      : (glob($dir . '/docker/ember-env-' . $workspace . '.execs/*') ?: []) !== [];
+  };
+  web_test($waitFor(static function () use ($pdo, $uid, $h, &$workspace, $hostRuns, $inSandbox): bool {
+    $workspace = coreui_chat_workspace_id($pdo, $uid, $h);
+    $rows = $workspace !== '' ? $hostRuns() : [];
+    return count($rows) === 1 && $rows[0]['status'] === 'running' && $inSandbox();
+  }, 60), 'host restart: the sandbox runs the long check after the saved page');
+  $lostAt = microtime(true);
+  proc_terminate($worker, 9); // the sandbox worker and the chat's PHP worker die together, as in a host restart
+  proc_terminate($hostServer, 9);
+  web_test($waitFor(static fn(): bool => $ended($client) && !proc_get_status($worker)['running'], 20),
+    'host restart: the stream and the sandbox worker end with the host');
+  web_test(($hostRuns()[0]['status'] ?? '') === 'running' && $inSandbox(),
+    'host restart: the lost sandbox worker left its run running in the record, and its command still runs');
+  $worker = $startWorker();
+  web_test($waitFor(static fn(): bool => ($hostRuns()[0]['status'] ?? '') === 'error', 20)
+    && ($hostRuns()[0]['error'] ?? '') === 'worker_restart' && $hostRuns()[0]['exit_code'] === null,
+    'host restart: the restarted sandbox worker ends the run it did not finish (worker_restart, no exit code): ' . json_encode($hostRuns()));
+  web_test(!$inSandbox(), 'host restart: the lost command no longer runs after the restart');
+  if ($throwaway) {
+    web_test((glob($dir . '/docker/ember-run-*') ?: []) === [] && (glob($dir . '/py/run*') ?: []) === []
+      && str_contains((string)file_get_contents($dir . '/worker.log'), '[worker] Runs left by an earlier worker ended: 1; their work folders removed: 1.'),
+      'host restart: the restarted sandbox worker removed the lost command\'s own sandbox and its copy of the files');
+  } else {
+    web_test(str_contains((string)file_get_contents($dir . '/worker.log'), '[env ' . substr($workspace, 0, 8) . '] pause (worker start)')
+      && ($envOf($workspace)[0]['state'] ?? '') === 'paused',
+      'host restart: the restarted sandbox worker paused the chat\'s environment, which ends what still ran in it');
+  }
+  // The long check would have finished six seconds after it started; the restart ended it before.
+  usleep(max(0, (int)(($lostAt + 7 - microtime(true)) * 1000000)));
+  web_test(($throwaway ? (glob($dir . '/py/run*') ?: []) : (is_file($envWork($workspace) . '/.spaet') ? ['.spaet'] : [])) === [],
+    'host restart: the lost check never finished on its own after the restart');
+  $runH = $runOf($h);
+  $runId = (string)$runH[0]['run_id'];
+  $pdo->prepare('UPDATE stu_console_agent_runs SET updated_at=DATE_SUB(NOW(3), INTERVAL ? SECOND) WHERE run_id=? AND user_id=?')
+    ->execute([COREUI_AGENT_RUN_STALE_SECONDS + 20, $runId, $uid]);
+  $view = $history($h);
+  $offer = $view['active_run'] ?? null;
+  $stepsH = $stepsOf($runId);
+  web_test(is_array($offer) && $offer['id'] === $runId && (int)($offer['resume_checkpoint'] ?? 0) > 0
+    && ($stepsH[2]['tool_name'] ?? '') === 'prun' && ($stepsH[2]['state'] ?? '') === 'error' && ($stepsH[2]['proof_kind'] ?? '') === 'process',
+    'host restart: the reload settles the lost check from its run record and offers the checkpoint: ' . json_encode([$offer, $stepsH]));
+  $before = count($calls());
+  [$code, $raw] = $http($streamPort, 'GET', substr($streamUrl($streamPort, $cid, $h, $turn), strlen("http://127.0.0.1:{$streamPort}")));
+  $doneEvents = $named($events($raw), 'done');
+  web_test($code === 200 && count($doneEvents) === 1 && ($doneEvents[0]['agent_task']['status'] ?? '') === 'completed'
+    && str_contains((string)$doneEvents[0]['text'], 'nach dem Neustart des Servers habe ich die Seite noch einmal geprueft'),
+    'host restart: the reconnect resumes and ends with the report: ' . substr($raw, -600));
+  $resumed = array_slice($calls(), $before);
+  web_test(count($resumed) >= 2 && $resumed[0]['checkpoint'] === true && $resumed[0]['run_lost'] === true && $scriptLeft() === [],
+    'host restart: the resumed turn starts from the checkpoint, which says the long check has no result');
+  web_test(array_map(static fn(array $r): array => [$r['command'], $r['status'], $r['exit_code']], $hostRuns())
+    === [[$long, 'error', null], [$long, 'done', 0]], 'host restart: the lost check stays lost, the new run of it passed: ' . json_encode($hostRuns()));
+  $stepsH = $stepsOf($runId);
+  web_test(array_column($stepsH, 'tool_name') === ['task_goals', 'pfile_write', 'prun', 'prun']
+    && array_column($stepsH, 'state') === ['verified', 'verified', 'error', 'verified'] && $runOf($h)[0]['status'] === 'completed',
+    'host restart: the resumed turn ran the check again as a new step, and the run completes: ' . json_encode($stepsH));
+  $progress = coreui_task_goals_progress($pdo, $uid, $h, $runId);
+  web_test(is_array($progress) && $progress['complete'] === true, 'host restart: the check goal is verified by its new run');
+  if (!$throwaway) {
+    $made = array_filter(array_map(static fn(string $l): array => json_decode($l, true),
+      file($dir . '/docker/runs.log', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: []),
+      static fn(array $l): bool => $l['name'] === 'ember-env-' . $workspace);
+    web_test(count($made) === 1 && ($envOf($workspace)[0]['state'] ?? '') === 'active' && is_file($envWork($workspace) . '/.spaet'),
+      'host restart: the new run of the check ran in the same environment, started again rather than made anew');
+  }
+  web_test(count($answersOf($h)) === 1 && array_keys($filesOf($workspace)) === ['index.html'],
+    'host restart: the turn has exactly one answer of Mara and the saved page only');
+  $summary[] = 'host restart during a long check (the restarted sandbox worker ended the lost command, its step was settled from '
+    . 'the run record, and the resumed turn ran the check again)';
+}
+
+if ($sandbox) {
+  // 0.9.40: where every command and server ran, from the stand-in's own note of each docker run line.
+  $lines = array_map(static fn(string $l): array => json_decode($l, true),
+    file($dir . '/docker/runs.log', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: []);
+  $detached = array_filter($lines, static fn(array $l): bool => $l['detached'] === true && str_starts_with($l['name'], 'ember-env-'));
+  web_test($lines !== [] && ($throwaway ? $detached === [] : count($detached) === count($lines)),
+    $throwaway ? 'every command and server ran in a sandbox of its own (docker run --rm), none in a lasting environment'
+      : 'every command and server ran in a lasting work environment (docker exec), none in a sandbox of its own: ' . json_encode($lines));
+}
 if (proc_get_status($streamServer)['running'] !== true) web_test(false, 'the stream server stays up for the whole test');
-$skipped = $sandbox ? '' : '; the sandbox check, the server preview, the lost check and the lost start were skipped: no Python with PyMySQL '
-  . 'for the sandbox worker here';
-echo 'CoreAI website acceptance: ' . implode('; ', $summary) . " OK (MariaDB {$version}, isolated database{$skipped})\n";
+$skipped = $sandbox ? '' : '; the sandbox check, the server preview, the lost check and the lost start' . ($throwaway ? '' : ' and the lasting '
+  . 'work environment') . ' were skipped: no Python with PyMySQL for the sandbox worker here';
+echo 'CoreAI website acceptance (' . $label . '): ' . implode('; ', $summary) . " OK (MariaDB {$version}, isolated database{$skipped})\n";

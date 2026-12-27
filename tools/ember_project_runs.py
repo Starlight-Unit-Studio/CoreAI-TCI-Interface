@@ -274,6 +274,37 @@ def claim_next_run(conn, pid):
         return cur.fetchone()
 
 
+def recover(conn, pid, stop, base=None):
+    """0.9.40 (#374): at a worker start, before any run, as the process manager does with its processes: a command an
+    earlier worker left running in a sandbox of its own ends now (docker ends neither it nor its container when the
+    worker dies), every run still marked running ends as worker_restart, so the step of a task that waits for it is
+    settled from its record at once, and the copies of project files such runs left in the work base are removed once
+    every leftover sandbox has stopped. stop(container) is tools/ember_py_worker.py stop_container. A command in a
+    lasting environment ends when the worker start pauses the environments (ember_project_env.pause_all).
+    Returns (runs ended, work folders removed)."""
+    try:
+        done = subprocess.run(["docker", "ps", "-aq", "--filter", "name=ember-run-"],
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=20)
+        leftovers = [x for x in done.stdout.decode("ascii", "ignore").split() if x]
+        listed = done.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        leftovers, listed = [], False
+    stopped = [bool(stop(container)) for container in leftovers]
+    with conn.cursor() as cur:
+        cur.execute("UPDATE %s SET status='error', error='worker_restart', finished_at=NOW() "
+                    "WHERE status='running' AND (worker_pid IS NULL OR worker_pid<>%%s)" % RUN_TABLE, (int(pid),))
+        ended = cur.rowcount
+    removed = 0
+    # Only a run's own folder (run_command: "run<id>_" from mkdtemp), never one a sandbox might still write to.
+    if base and listed and all(stopped) and os.path.isdir(base):
+        for name in sorted(os.listdir(base)):
+            path = os.path.join(base, name)
+            if re.match(r"^run\d{1,20}_[A-Za-z0-9_]{1,64}$", name) and os.path.isdir(path) and not os.path.islink(path):
+                shutil.rmtree(path, ignore_errors=True)
+                removed += 0 if os.path.exists(path) else 1
+    return ended, removed
+
+
 def load_files(conn, run):
     with conn.cursor() as cur:
         cur.execute("SELECT path, content FROM stu_console_project_files WHERE project_id=%s AND user_id=%s",

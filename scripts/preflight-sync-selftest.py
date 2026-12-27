@@ -326,12 +326,27 @@ def verify_ci(root: Path) -> list[str]:
         failures.append("CI: offline website acceptance wiring is not executed")
     if not re.search(r"(?m)^\s+COREUI_SELFTEST_DB_NAME=coreai_crash_ci_selftest COREUI_SELFTEST_DB_USER=\S+ "
                      r"COREUI_SELFTEST_DB_PASS=\S+ php scripts/website-acceptance-selftest\.php \| tee website\.out\s*$", job) \
-            or not re.search(r"(?m)^\s+grep -q 'lost worker during the sandbox check \(settled from the run record, resumed without "
-                             r"running it again\); lost worker during a development server start \(settled from the process record, "
-                             r"checked without a second start\) OK \(MariaDB \.\*, isolated database\)\$' website\.out\s*$", job) \
+            or not re.search(r"(?m)^\s+grep -q '\^CoreAI website acceptance \(lasting work environment\): \.\*lost worker during the "
+                             r"sandbox check \(settled from the run record, resumed without running it again\); lost worker during a "
+                             r"development server start \(settled from the process record, checked without a second start\); lasting "
+                             r"work environment \(a tool one command set up was used by the next and never became a project file; after "
+                             r"a reset the next command found only the saved page\); host restart during a long check \(the restarted "
+                             r"sandbox worker ended the lost command, its step was settled from the run record, and the resumed turn "
+                             r"ran the check again\) OK \(MariaDB \.\*, isolated database\)\$' website\.out\s*$", job) \
             or not re.search(r"(?m)^\s+set -euo pipefail\n\s+COREUI_SELFTEST_DB_NAME=coreai_crash_ci_selftest \S+ \S+ "
                              r"php scripts/website-acceptance-selftest\.php", job):
         failures.append("CI: the website acceptance does not run with the sandbox worker against the job's real MariaDB")
+    # 0.9.40: and a second pass with a fresh sandbox per command, which must use the sandbox worker as well.
+    if not re.search(r"(?m)^\s+COREUI_SELFTEST_DB_NAME=coreai_crash_ci_selftest COREUI_SELFTEST_DB_USER=\S+ "
+                     r"COREUI_SELFTEST_DB_PASS=\S+ php scripts/website-acceptance-selftest\.php --throwaway \| tee "
+                     r"website-throwaway\.out\s*$", job) \
+            or not re.search(r"(?m)^\s+grep -q '\^CoreAI website acceptance \(throwaway sandboxes\): \.\*lost worker during the "
+                             r"sandbox check \(settled from the run record, resumed without running it again\); lost worker during a "
+                             r"development server start \(settled from the process record, checked without a second start\); host "
+                             r"restart during a long check \(the restarted sandbox worker ended the lost command, its step was settled "
+                             r"from the run record, and the resumed turn ran the check again\) OK \(MariaDB \.\*, isolated "
+                             r"database\)\$' website-throwaway\.out\s*$", job):
+        failures.append("CI: the website acceptance with throwaway sandboxes does not run with the sandbox worker on the job's MariaDB")
     lint = re.search(r"(?ms)^      - name: PHP syntax of plan build and workflow regression contracts\n(.*?)(?=^      - )", ci)
     for file in ("api/console_task_journal.php", "api/project_runs_store.php", "api/project_file_tools.php",
                  "scripts/task-journal-crash-selftest.php", "scripts/website-acceptance-selftest.php",
@@ -619,7 +634,8 @@ def verify(root: Path, *, check_ci: bool = False) -> list[str]:
         # 0.9.30: the website acceptance runs in the same throwaway database; natively with the browser worker it
         # must have used the sandbox worker.
         website = "scripts/website-acceptance-selftest.php"
-        if website not in body or "*'Website acceptance verified in the throwaway database with the sandbox worker.'*" not in body \
+        if website not in body or ("*'Website acceptance verified in the throwaway database with the sandbox worker, in the lasting "
+                                   "work environment and in throwaway sandboxes.'*") not in body \
                 or "*'Website acceptance verified in the throwaway database without the sandbox worker.'*" not in body:
             failures.append(f"{rel}: website acceptance result not read from the crash helper in {mode} mode")
         if mode == "native" and ('elif [[ -z "$task_journal_worker" && "$task_journal_crash" == '
@@ -643,10 +659,18 @@ def verify(root: Path, *, check_ci: bool = False) -> list[str]:
                   # 0.9.30: the website acceptance in the same throwaway database.
                   "WEBSITE_TEST='scripts/website-acceptance-selftest.php'", "printf '%s\\n' \"$DB_PASS\" | run_website_test",
                   'COREUI_SELFTEST_WORKER_PYTHON="$python"', '[[ "$WORKER" == \'worker\' ]] && python="$PROJECT_ROOT/var/venv/bin/python"',
-                  "*'CoreAI website acceptance: '*' OK (MariaDB '*', isolated database'*",
-                  "if [[ \"$website_output\" == *'lost worker during the sandbox check'*', isolated database)'* ]]; then",
+                  # 0.9.40: two passes, the lasting work environment and throwaway sandboxes, both with the sandbox worker.
+                  "*'CoreAI website acceptance (lasting work environment): '*' OK (MariaDB '*', isolated database'*",
+                  "printf '%s\\n' \"$DB_PASS\" | run_website_test --throwaway 2>&1",
+                  "*'CoreAI website acceptance (throwaway sandboxes): '*' OK (MariaDB '*', isolated database'*",
+                  'php -d display_errors=stderr "$WEBSITE_TEST" "$@"', 'php -d display_errors=stderr "$PROJECT_ROOT/$WEBSITE_TEST" "$@"',
+                  "if [[ \"$website_output\" == *'lost worker during the sandbox check'*'; lasting work environment (a tool one command "
+                  "set up'*'; host restart during a long check'*', isolated database)'* \\",
+                  "&& \"$website_throwaway_output\" == *'lost worker during the sandbox check'*'; host restart during a long check'*', "
+                  "isolated database)'* ]]; then",
                   "if (( website_sandbox == 1 )); then",
-                  "printf 'Website acceptance verified in the throwaway database with the sandbox worker.\\n'",
+                  "printf 'Website acceptance verified in the throwaway database with the sandbox worker, in the lasting work environment "
+                  "and in throwaway sandboxes.\\n'",
                   "printf 'Website acceptance verified in the throwaway database without the sandbox worker.\\n'"):
         if token not in helper:
             failures.append(f"{crash_helper}: throwaway database contract missing: {token}")
@@ -668,7 +692,15 @@ def verify(root: Path, *, check_ci: bool = False) -> list[str]:
                   "web_test(count($sandboxRun()) === 1, 'lost check: the check ran once; the resume did not run it again');",
                   # 0.9.33: a worker lost during a development server start; the server is checked, never started twice.
                   "proc_terminate($startServer, 9);",
-                  "web_test(count($procRows()) === 1 && (int)$procRows()[0]['port'] === $previewPort,"):
+                  "web_test(count($procRows()) === 1 && (int)$procRows()[0]['port'] === $previewPort,",
+                  # 0.9.40: the lasting work environment by default (--throwaway for a fresh sandbox per command), the
+                  # stand-in's lasting containers, and a host restart that loses the sandbox worker during a check.
+                  "$throwaway = in_array('--throwaway', array_slice($argv, 1), true);",
+                  "define('STU_EMBER_ENV_ENABLED', \" . ($throwaway ? 'false' : 'true') . \");",
+                  "'WEB_ENV_ENABLED' => $throwaway ? 'false' : 'true'",
+                  "proc_terminate($worker, 9); // the sandbox worker and the chat's PHP worker die together, as in a host restart",
+                  "&& ($hostRuns()[0]['error'] ?? '') === 'worker_restart' && $hostRuns()[0]['exit_code'] === null,",
+                  "=== [[$long, 'error', null], [$long, 'done', 0]]"):
         if token not in website:
             failures.append(f"{website_test}: website acceptance contract missing: {token}")
     crash = (root / crash_test).read_text(encoding="utf-8") if (root / crash_test).is_file() else ""

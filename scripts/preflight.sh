@@ -1768,13 +1768,15 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
   # 0.9.37: also workers killed inside and right after keeping an image, settled from the image store's own marker.
   # 0.9.38: also workers killed right after handing a step to a browser task or a Deep Research plan.
   # 0.9.39: also workers killed inside and right after queueing a project build's writer job, settled from that job.
+  # 0.9.40: also a sandbox worker lost with the chat's worker during a command, and the website acceptance in the
+  # lasting work environment and in throwaway sandboxes, including a host restart during a check.
   task_journal_crash=''
   task_journal_worker=''
   if is_enabled "${COREUI_INSTALL_BROWSE:-0}" && service_running browse; then
     task_journal_worker='worker'
   fi
   if task_journal_crash="$(bash "$PROJECT_ROOT/scripts/task-journal-crash-preflight.sh" compose ${task_journal_worker:+"$task_journal_worker"} 2>&1)"; then
-    ok 'Task journal crash test: killed workers (also inside and after a project file write, the answer save, during a Core call, during a sandbox command, during a server start, inside and after a version step, the task goals, a Python job, an image and a build writer job, and right after a browser or research hand-off), reaper, file store, command, process, version, goals, Python, image, hand-off, build, read, answer receipt and model queue settlement, single takeover and finish rule verified on this MariaDB (throwaway database removed).'
+    ok 'Task journal crash test: killed workers (also inside and after a project file write, the answer save, during a Core call, during a sandbox command (also with its sandbox worker), during a server start, inside and after a version step, the task goals, a Python job, an image and a build writer job, and right after a browser or research hand-off), reaper, file store, command, process, version, goals, Python, image, hand-off, build, read, answer receipt and model queue settlement, single takeover and finish rule verified on this MariaDB (throwaway database removed).'
     if [[ -n "$task_journal_worker" ]]; then
       if [[ "$task_journal_crash" == *'Browser worker SQL verified in the throwaway database.'* ]]; then
         ok 'Browser worker SQL: every fixed statement of the Python workers and the task binding of browser and Deep Research jobs ran on this MariaDB (throwaway database removed).'
@@ -1782,8 +1784,8 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
         fail 'Browser worker SQL test did not report a result.'
       fi
     fi
-    if [[ "$task_journal_crash" == *'Website acceptance verified in the throwaway database with the sandbox worker.'* ]]; then
-      ok 'Website acceptance: in a normal chat and a project chat Mara sets the goals, writes and reads back the pages, runs the check and fetches the preview in one turn; a cancel ends the turn at once and keeps the saved files; workers lost during a Core call, during the check and during the server start resume from the saved checkpoint without a repeated step, verified through the real chat endpoints and the sandbox worker on this MariaDB (throwaway database removed).'
+    if [[ "$task_journal_crash" == *'Website acceptance verified in the throwaway database with the sandbox worker, in the lasting work environment and in throwaway sandboxes.'* ]]; then
+      ok 'Website acceptance: in a normal chat and a project chat Mara sets the goals, writes and reads back the pages, runs the check and fetches the preview in one turn; a cancel ends the turn at once and keeps the saved files; workers lost during a Core call, during the check and during the server start resume from the saved checkpoint without a repeated step; a tool one command sets up in the lasting work environment serves the next command and never becomes a project file, and a reset leaves only the saved files; after a host restart during a check the restarted sandbox worker ends the lost command and the resumed turn runs the check again; verified through the real chat endpoints and the sandbox worker, in the lasting work environment and in throwaway sandboxes, on this MariaDB (throwaway database removed).'
     elif [[ "$task_journal_crash" == *'Website acceptance verified in the throwaway database without the sandbox worker.'* ]]; then
       ok 'Website acceptance: in a normal chat and a project chat Mara sets the goals, writes and reads back the pages in one turn; a cancel ends the turn at once and keeps the saved files; a worker lost during a Core call resumes from the saved checkpoint without a repeated step, verified through the real chat endpoints on this MariaDB (throwaway database removed; the sandbox check and preview run in the native preflight with the browser worker).'
     else

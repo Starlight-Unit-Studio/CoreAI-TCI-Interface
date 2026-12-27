@@ -14,6 +14,8 @@
 # the real chat endpoints on PHP's own server, with a stand-in Core, including a cancel and lost workers. With
 # "worker" natively, its commands and preview go through the real sandbox worker with the browser worker's Python
 # runtime (a stand-in container runtime, never Docker); without it, the parts that need the sandbox are skipped.
+# 0.9.40: the website acceptance runs twice, in the lasting work environment of each workspace (the default) and
+# with --throwaway in a fresh sandbox per command; with the sandbox worker both passes must have used it.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -62,7 +64,7 @@ case "$MODE" in
     run_website_test() {
       compose exec -T php env COREUI_SELFTEST_DB=1 COREUI_SELFTEST_DB_NAME="$DB_NAME" \
         COREUI_SELFTEST_DB_USER="$DB_USER" COREUI_SELFTEST_DB_PASS_STDIN=1 \
-        php -d display_errors=stderr "$WEBSITE_TEST"
+        php -d display_errors=stderr "$WEBSITE_TEST" "$@"
     }
     ;;
   native)
@@ -85,7 +87,7 @@ case "$MODE" in
       [[ "$WORKER" == 'worker' ]] && python="$PROJECT_ROOT/var/venv/bin/python"
       runuser -u www-data -- env COREUI_SELFTEST_DB=1 COREUI_SELFTEST_DB_NAME="$DB_NAME" \
         COREUI_SELFTEST_DB_USER="$DB_USER" COREUI_SELFTEST_DB_PASS_STDIN=1 COREUI_SELFTEST_WORKER_PYTHON="$python" \
-        php -d display_errors=stderr "$PROJECT_ROOT/$WEBSITE_TEST"
+        php -d display_errors=stderr "$PROJECT_ROOT/$WEBSITE_TEST" "$@"
     }
     ;;
   *)
@@ -181,12 +183,25 @@ if (( website_status != 0 )); then
   printf '%s\n' "$website_output" | tail -n 12 >&2
   exit 1
 fi
-if [[ "$website_output" != *'CoreAI website acceptance: '*' OK (MariaDB '*', isolated database'* ]]; then
+if [[ "$website_output" != *'CoreAI website acceptance (lasting work environment): '*' OK (MariaDB '*', isolated database'* ]]; then
   say 'The website acceptance test did not run against the isolated database.'
   exit 1
 fi
+website_throwaway_output=''
+website_status=0
+website_throwaway_output="$(printf '%s\n' "$DB_PASS" | run_website_test --throwaway 2>&1)" || website_status=$?
+if (( website_status != 0 )); then
+  say "The website acceptance test with throwaway sandboxes failed (exit $website_status):"
+  printf '%s\n' "$website_throwaway_output" | tail -n 12 >&2
+  exit 1
+fi
+if [[ "$website_throwaway_output" != *'CoreAI website acceptance (throwaway sandboxes): '*' OK (MariaDB '*', isolated database'* ]]; then
+  say 'The website acceptance test with throwaway sandboxes did not run against the isolated database.'
+  exit 1
+fi
 website_sandbox=0
-if [[ "$website_output" == *'lost worker during the sandbox check'*', isolated database)'* ]]; then
+if [[ "$website_output" == *'lost worker during the sandbox check'*'; lasting work environment (a tool one command set up'*'; host restart during a long check'*', isolated database)'* \
+      && "$website_throwaway_output" == *'lost worker during the sandbox check'*'; host restart during a long check'*', isolated database)'* ]]; then
   website_sandbox=1
 fi
 
@@ -216,7 +231,7 @@ if [[ "$WORKER" == 'worker' ]]; then
   printf 'Browser worker SQL verified in the throwaway database.\n'
 fi
 if (( website_sandbox == 1 )); then
-  printf 'Website acceptance verified in the throwaway database with the sandbox worker.\n'
+  printf 'Website acceptance verified in the throwaway database with the sandbox worker, in the lasting work environment and in throwaway sandboxes.\n'
 else
   printf 'Website acceptance verified in the throwaway database without the sandbox worker.\n'
 fi

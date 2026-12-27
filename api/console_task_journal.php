@@ -768,9 +768,14 @@ function coreui_task_journal_run_marker(?string $proofJson): ?array {
 /**
  * #374 (0.9.30): what the sandbox's own record says about the run of a command claim: null while it is queued or
  * running (the claim stays open), else the receipt it settles to. A run whose record is gone has an unknown outcome.
+ * 0.9.40: the run store's own rule ends a run whose sandbox worker is gone first (coreui_pruns_reap: worker_lost once it
+ * runs longer than any live run may, no_worker once it waited too long), as a process's record is since 0.9.33, so a
+ * lost sandbox worker's command never keeps its claim open for ever. The store's own error code goes on the receipt.
  */
 function coreui_task_journal_run_outcome(PDO $pdo, int $uid, array $marker): ?array {
-  $q=$pdo->prepare('SELECT status,exit_code FROM stu_console_project_runs WHERE id=? AND user_id=? AND project_id=?');
+  if (!function_exists('coreui_pruns_reap')) require_once __DIR__ . '/project_runs_store.php';
+  coreui_pruns_reap($pdo, $uid, $marker['project_id']);
+  $q=$pdo->prepare('SELECT status,exit_code,error FROM stu_console_project_runs WHERE id=? AND user_id=? AND project_id=?');
   $q->execute([$marker['project_run_id'],$uid,$marker['project_id']]);
   $row=$q->fetch(PDO::FETCH_ASSOC);
   $base=['kind'=>'process','reconciled'=>'run_record','project_run_id'=>$marker['project_run_id']];
@@ -780,6 +785,8 @@ function coreui_task_journal_run_outcome(PDO $pdo, int $uid, array $marker): ?ar
   $exit=$status==='done' && $row['exit_code']!==null && is_numeric($row['exit_code']) ? (int)$row['exit_code'] : null;
   $proof=$base+['run_status'=>preg_match('/^[a-z_]{1,24}$/D',$status)===1 ? $status : 'error'];
   if ($exit!==null) $proof['exit_code']=$exit;
+  // Only the store's own codes (worker_lost, worker_restart, no_worker, timeout, ...), never the text of an error.
+  if (is_string($row['error']) && preg_match('/^[a-z_]{1,40}$/D',$row['error'])===1) $proof['run_error']=$row['error'];
   $proof['verified']=$exit===0;
   return ['state'=>$exit===0 ? 'verified' : 'error','proof'=>$proof];
 }
@@ -1837,6 +1844,15 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
       elseif ($type===COREUI_TASK_JOURNAL_RUN_TOOL && ($meta['reconciled']??'')==='run_not_started')
         $lines[]='Schritt '.(int)$receipt['step_no'].': prun nicht gestartet (Abbruch vor dem Start; '
           . 'bei Bedarf als neuen Schritt ausfuehren)';
+      elseif ($type===COREUI_TASK_JOURNAL_RUN_TOOL && ($meta['reconciled']??'')==='run_record'
+          && in_array($meta['run_error']??null,['worker_lost','worker_restart'],true) && !is_int($meta['exit_code']??null))
+        // #374 (0.9.40): the sandbox worker was lost while the command ran; the restart or the run store ended it.
+        $lines[]='Schritt '.(int)$receipt['step_no'].': prun ohne Ergebnis (der Sandbox-Dienst ging waehrend des Laufs verloren, '
+          . $meta['run_error'].'; der Befehl kann die Arbeitsumgebung teilweise veraendert haben; bei Bedarf als neuen Schritt '
+          . 'ausfuehren)';
+      elseif ($type===COREUI_TASK_JOURNAL_RUN_TOOL && ($meta['reconciled']??'')==='run_record' && ($meta['run_error']??null)==='no_worker')
+        $lines[]='Schritt '.(int)$receipt['step_no'].': prun nicht gestartet (kein Sandbox-Dienst hat den Lauf uebernommen, '
+          . 'no_worker; bei Bedarf als neuen Schritt ausfuehren)';
       elseif ($type===COREUI_TASK_JOURNAL_RUN_TOOL && ($meta['reconciled']??'')==='run_record')
         $lines[]='Schritt '.(int)$receipt['step_no'].': prun beendet '.(is_int($meta['exit_code']??null)
           ? 'mit Exitcode '.$meta['exit_code'] : 'ohne bestaetigten Exitcode')
