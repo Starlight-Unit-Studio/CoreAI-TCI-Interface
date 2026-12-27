@@ -261,3 +261,43 @@ Nach jeder Lieferung die Roadmap um Datum, PR/Commit und Ergebnis ergänzen. Neu
 
 Historische Übergabe vom 20.10.2026: P02 war der nächste Schritt. Download-Bug #29 blieb offen. Masterplan und Matrix waren gesichert; es waren durch die Roadmap noch keine Laufzeitfunktionen fertiggestellt, keine neue Migration vergeben und keine GitHub Actions ausgeführt.
 
+
+
+## Eigenständiger Bereich: Persönliche TCI-Agenten (dots-ähnlich)
+
+**Aufgenommen am 27.12.2026. Status: geplant, eigenständiger Produktbereich zusätzlich zum Globalchat.** Referenz: vom Betreiber bereitgestellter Bericht „ChatGPT dots – ausführlicher Bericht“ (Stand 27.12.2026). Die Referenz beschreibt ein Produktmuster, keine bereits implementierte CoreAI-Funktion und keine Vorgabe, fremde Software zu kopieren.
+
+### Produktziel und Abgrenzung
+
+CoreAI erhält einen eigenen, mobil vollständig bedienbaren Navigations- und Arbeitsbereich für **persönliche, persistente TCI-Agenten**. Der bestehende **Globalchat bleibt unverändert als eigenständiger Kommunikationsbereich** erhalten. Persönliche Agenten sind keine umbenannten Globalchat-Sitzungen und kein bloßer neuer Chat-Modus. Jeder Agent besitzt eine eigene Identität, dauerhaft verwaltete Aufgaben, agentbezogenen Kontext, Berechtigungen und eine nachvollziehbare Aktivitätsansicht. Die vorhandenen Cores, Werkzeuge, Konten, Entwicklungsumgebungen, Chat- und Projektfunktionen werden kontrolliert wiederverwendet, statt parallel dupliziert.
+
+### Geplante Funktionsblöcke
+
+1. **Agentenverwaltung und Oberfläche:** Agenten erstellen, benennen, konfigurieren, pausieren und entfernen; eigene Agentenübersicht und Detailansicht mit Gespräch, Status, offenen Entscheidungen und Aktivität. Smartphone-first, einschließlich Navigation und Freigaben ohne Desktop-PC.
+2. **Identität und Personalisierung:** Pro Agent eigener Name, Rolle, Avatar/optionales visuelles Erscheinungsbild, Arbeitsanweisungen und Zuständigkeitsbereich. Mara und bestehende TCI-Personas werden nicht automatisch umbenannt oder ersetzt.
+3. **Persistenter Aufgabenlebenszyklus:** Daueraufträge, geplante und ereignisabhängige Aufgaben, Wiederaufnahme nach Unterbrechungen, nachvollziehbare Checkpoints, Abbruch, Prioritätsänderungen und Ergebnisübergabe. Bereits erfolgte externe Aktionen werden durch Pausieren nicht rückgängig gemacht; unklare Seiteneffekte werden nicht blind wiederholt.
+4. **Agentengedächtnis und Kontext:** Agentbezogene Notizen, Präferenzen, Entscheidungen und Aufgabenstände mit Herkunft, Aktualität, Lösch- und Zugriffsregeln; ausdrücklich geregelter Zugriff auf bestehende accountbezogene Erinnerungen und Projektquellen, keine unkontrollierte Weitergabe zwischen Agenten oder Konten.
+5. **Proaktive Recherche und Beobachtung:** Hintergrundrecherche in explizit erlaubten Quellen standardmäßig lesend; Ergebnisse und Handlungsbedarf anzeigen. Schreibende, versendende oder sonst folgenschwere Aktionen benötigen gesonderte Werkzeugrechte und gegebenenfalls konkrete Freigabe.
+6. **Delegation und Arbeitsumgebungen:** Aufgaben an bestehende CoreAI-Werkzeuge, Entwicklungs- und Rechercheabläufe oder autorisierte Spezialagenten delegieren; Ergebnisse prüfen, Folgeschritte planen und Arbeitsstände belegen. Browser-/Cloud-Computer-Fähigkeiten nur soweit technisch vorhanden und gesondert berechtigt; keine Behauptung einer bereits vorhandenen isolierten Cloud-VM pro Agent.
+7. **Verbindungen und Kommunikationskanäle:** Bestehende Plugins, externe Dienste und spätere Kanäle über ein differenziertes Berechtigungsmodell anbinden. Chat, Benachrichtigungen und gegebenenfalls weitere Kanäle können denselben Agenten erreichen, ohne private Inhalte automatisch kanalübergreifend offenzulegen. Nicht vorhandene Integrationen bleiben separat geplante Erweiterungen.
+8. **Freigabe- und Datenschutz-Center:** Je Agent einsehbare Datenquellen, Werkzeugrechte, externe Übertragungen, Genehmigungsanfragen, Audit-Ereignisse und Widerrufsmöglichkeiten. Systemseitige Sicherheitsregeln haben Vorrang vor Agentenanweisungen.
+9. **Aktivität, Benachrichtigungen und Kosten:** Übersicht über laufende, wartende, abgeschlossene, gescheiterte und pausierte Arbeiten, Entscheidungen und Ressourcenverbrauch; echte Zustände statt simulierten Fortschritts. Grenzen und Verbrauch lokaler und externer Modelle transparent machen.
+
+### Technische Leitplanken und Abhängigkeiten
+
+- **Bestehende globale serielle Core-/Ollama-Modellwarteschlange strikt erhalten:** Mehrere Agenten dürfen organisatorisch parallel Aufgaben verwalten, aber niemals die bestehende Grenze von höchstens einer aktiven Modellinferenz umgehen; die bereits dokumentierte eng begrenzte TTS-Ausnahme bleibt unberührt.
+- Auf bestehende Orchestrierung **#374**, Browser-Schreibabläufe **#25**, Automationen **P21**, Skills/Plugins **P12-P14**, Gedächtnis **P17**, Kontorechte, Projekt-Workspaces und sichere Task-Receipts aufbauen. Offene Abhängigkeiten nicht als fertig ausgeben.
+- Datenbankmigrationen additiv, account- und agentbezogene Isolation, sichere Löschung, Update-Persistenz, CSRF-/PIN-/Rollenprüfung und nachvollziehbare Freigabe- und Wiederaufnahmelogik.
+- CPU-only-Server bleiben unterstützter Ausgangspunkt. Keine zwingende GPU, kein zwingender lokaler Desktop und keine automatische Bereitstellung eines kostenpflichtigen Cloud-Computers.
+- Bestehenden Globalchat, bestehende Chats/Projekte, Maras Persona, Modelfile, Core-Auswahl und Betreiberkonfiguration nicht ungefragt verändern.
+- Kein festes Releasedatum und keine Versionszusage vor Architekturabgleich, Aufwandsschätzung und separater Abnahme.
+
+### Abnahme in Etappen
+
+1. Eigenständige mobile Agentenoberfläche mit isolierter Identität und getrenntem Globalchat.
+2. Dauerhafte Aufgaben mit echten Zuständen, Checkpoints, Wiederaufnahme und nachvollziehbarer Aktivität.
+3. Agentbezogenes Gedächtnis, Berechtigungen und standardmäßig lesende proaktive Recherche.
+4. Kontrollierte Delegation, Freigaben und sichere Integrationen ohne Doppelaktionen.
+5. Mehragenten-, Restart-, Abbruch-, Rechte-, Mobil- und CPU-only-Tests; Prüfung der globalen seriellen Modellwarteschlange unter Last.
+
+**Dokumentationsregel:** Bis zur nachgewiesenen Implementierung ist dieser Bereich ausschließlich Roadmap. README und Capabilities dürfen ihn nicht als bereits verfügbar darstellen; Changelog-Einträge erst bei tatsächlicher Lieferung.
