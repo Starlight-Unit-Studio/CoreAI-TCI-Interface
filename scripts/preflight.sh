@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.42: a restarted sandbox worker ends the development servers a lost one ran and removes their copies of the project files.
+# CoreAI: TCI Interface 0.9.43: a work plan maps every part of the request to a goal or to its context, and a run with goals still unproven gets one follow-up before it finishes.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -1943,7 +1943,7 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
 
   task_goals_test=''
   if task_goals_test="$(compose exec -T php php scripts/task-goals-selftest.php 2>&1)"; then
-    ok 'Task goals: typed dependencies, current file revisions, check identities, stale-proof rejection and owner scope verified.'
+    ok 'Task goals: typed dependencies, every part of the request met by a goal or named as context, one follow-up before an unproven finish, current file revisions, check identities, stale-proof rejection and owner scope verified.'
   else
     fail "Task goals self-test failed: ${task_goals_test:-Unknown error}"
   fi

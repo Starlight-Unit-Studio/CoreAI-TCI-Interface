@@ -2230,7 +2230,8 @@ $lockFree = static function (array $contexts) use ($pdo, $modelLock, $ticketOf):
 
 // --- 0.9.35: the goals step and the reads outside the project -------------------------------------------------
 {
-  $goalsInput = ['version' => 1, 'goals' => [['id' => 'page', 'kind' => 'file', 'path' => 'index.html']]];
+  $goalsInput = ['version' => 2, 'goals' => [['id' => 'page', 'kind' => 'file', 'path' => 'index.html',
+    'covers' => ['Baue mir eine Startseite und teste sie']]]];
   $goalsTool = ['tool' => 'task_goals', 'input' => json_encode($goalsInput)];
   $goalsStep = static fn(int $n): array => $goalsTool + ['n' => $n, 'goals' => true, 'state' => 'success', 'result' => 'Auftragsziele gespeichert.'];
   $manifestOf = static fn(array $ctx): ?array => coreui_task_goals_load($pdo, $ctx['uid'], $ctx['session'], $ctx['run']);
@@ -2350,7 +2351,8 @@ $lockFree = static function (array $contexts) use ($pdo, $modelLock, $ticketOf):
   //     recorded as not saved again; a marker that does not match the saved goals blocks the resume.
   $o4 = $setup();
   $journal($o4, 'claim', [1, $goalsTool]);
-  $other = ['tool' => 'task_goals', 'input' => json_encode(['version' => 1, 'goals' => [['id' => 'about', 'kind' => 'file', 'path' => 'about.html']]])];
+  $other = ['tool' => 'task_goals', 'input' => json_encode(['version' => 2, 'goals' => [['id' => 'about', 'kind' => 'file', 'path' => 'about.html',
+    'covers' => ['eine Startseite']]]])];
   crash_test($kindOf($o4, 1) === 'goals_fence' && is_array(coreui_task_journal_goals_fence($o4['uid'], $o4['session'], $goalsTool))
     && coreui_task_journal_goals_fence($o4['uid'], $o4['session'], $other) === null
     && coreui_task_journal_goals_fence($o4['uid'] + 1, $o4['session'], $goalsTool) === null

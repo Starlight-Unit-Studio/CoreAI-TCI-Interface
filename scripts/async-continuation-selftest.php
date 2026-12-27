@@ -63,7 +63,8 @@ $newRun = static function (bool $goals = true) use ($pdo, $uid, &$sid, &$turnNo)
   acs_test(coreui_task_journal_begin($pdo, $uid, $sid, $run, $turn), 'the journal of the run begins');
   // The open goal: a check the browser task cannot fulfil (as a project run registers it before handing off).
   if ($goals) acs_test(coreui_task_goals_save($pdo, $uid, $sid, $run,
-    ['version'=>1, 'goals'=>[['id'=>'check', 'kind'=>'check', 'input'=>'npm test']]], ['prun'])['ok'] ?? true, 'goals saved');
+    ['version'=>2, 'goals'=>[['id'=>'check', 'kind'=>'check', 'input'=>'npm test', 'covers'=>['Lies die Doku und baue danach die Seite']]]],
+    ['prun'])['ok'] ?? true, 'goals saved');
   return ['run'=>$run, 'turn'=>$turn];
 };
 /** The agent loop hands a step to a browser task: the job row, its claim and binding, the run waits. */
@@ -372,7 +373,8 @@ try {
   $db->prepare("INSERT INTO stu_console_agent_runs (run_id,user_id,session_id,turn_id,run_key,status) VALUES (?,?,?,?,'base','running')")
     ->execute([$runId, $u, $s, $turn]);
   acs_test(coreui_task_journal_begin($db, $u, $s, $runId, $turn, 'chat'), 'MariaDB: the journal begins');
-  coreui_task_goals_save($db, $u, $s, $runId, ['version'=>1, 'goals'=>[['id'=>'check', 'kind'=>'check', 'input'=>'npm test']]], ['prun']);
+  coreui_task_goals_save($db, $u, $s, $runId, ['version'=>2, 'goals'=>[['id'=>'check', 'kind'=>'check', 'input'=>'npm test',
+    'covers'=>['Lies die Doku und baue die Seite']]]], ['prun']);
   $db->prepare("INSERT INTO stu_ember_browse_jobs (status,goal,channel,recipient_uid,session_id,trigger_message_id) VALUES ('queued','Lies die Doku','console',?,?,?)")
     ->execute([$u, $s, $turn]);
   $jobId = (int)$db->lastInsertId();

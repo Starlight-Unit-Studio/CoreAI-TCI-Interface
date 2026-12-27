@@ -1,3 +1,27 @@
+COREAI: TCI INTERFACE // REQUEST COVERAGE OF A WORK PLAN // 27.12.2026
+Source version: 0.9.43; base main 0.9.42 / PR #517. Issue #374, the last open checklist item: a registered plan was checked against its own goals only, so it could leave out part of the request, and a DONE with unproven goals ended the run without telling the Core what was missing.
+
+What changed:
+- api/console_task_goals.php: coreui_task_goals_parts (the request cut by structure: code blocks, lines, sentence ends incl. full-width; a part needs a letter; at most 60 parts, the middle of a long pasted text is one part), coreui_task_goals_span and coreui_task_goals_cover (version 2: goals quote their parts in covers, context names parts without a checkable result; refusals name the missing parts or the bad quote; only part numbers, count and a digest are stored), part status in coreui_task_goals_evaluate, coreui_task_goals_refusal, coreui_task_goals_parts_note, coreui_task_open_goals_repair, the menu example as version 2 for COREUI_TASK_GOALS_EXAMPLE.
+- api/console_task_goals_store.php: the save maps the plan onto the request read in its own transaction; progress adds the words of each part only for a matching map.
+- api/console_agent_loop.php: one follow-up per run when the Core wants to finish with goals unproven; the marker it then gives runs. api/chat.php: the journal event open_goals, the map note on a saved plan and the refusal text.
+- js/coreui-work-events.js and js/coreui-ui-lang-en.js: the two new work steps in Mara's words (German and English).
+- Tests: task-goals (new cases, summary line), website acceptance (quotes per scenario, stored map in scenario 1), work-events-ui, and version 2 plans in task-jobs, task-journal-crash and async-continuation. OK line of both preflights for the goals test updated.
+- README.md (current state), ROADMAP.md (#374 entry), docs/architecture/AGENT_TASK_CONTROL.md (new section, remaining scope, goals note).
+- Version 0.9.43 in VERSION, the HTML pages, js/console-gate.js, scripts/branding-license-selftest.py, README.md and line 2 of both preflights; cache-bust run. CHANGELOG.md, docs/changelogs-txt/CHANGELOG_0_9_43.txt and INDEX.txt.
+
+Tests (run here):
+- task-goals, task-jobs, stabilize-loop, work-events-ui and the English work step tests (ui-language-work, ui-language-work-ui, ui-language, ui-language-chat).
+- Deliberate faults in the new code: 29 of 29 caught. Removing the early version check of the save changed nothing (the same check runs where the plan is stored), so that duplicate check was removed.
+- On a scratch MariaDB 10.11.14: task-journal-crash, then both passes of the website acceptance in the same throwaway database, as CI runs them; async-continuation with its database part on all migrations.
+- The full local suite of 330 self-tests (PHP offline): 322 pass; the 8 that fail are the known ones of this container (no Python Playwright, the image service cannot start its processes here, no database for the Python worker and voice checks, no installation identity for the content origin) and failed for the same reasons in the earlier local runs before this change.
+- Gates: sync gate (plain and --ci), preflight-package, terminal-language, tci-language, terran-terminology, version-merge-check, branding-license, mara-handbook, api-allowlist, vision-management-removal, preflight-summary, preflight-update-guard, cache-bust --verify; php -l on the changed PHP files, node --check, bash -n on both preflights.
+
+For the operator:
+- After the merge: update the server and run both preflights again. The task goals line should now say that every part of the request is met by a goal or named as context.
+
+Known limits: the server checks that every part is mapped, not whether a goal really delivers it; a part named as context is not checked; several asks in one sentence form one part; a run without a plan keeps the earlier rules. A plan for every file-changing run is still open in #374.
+
 COREAI: TCI INTERFACE // DEVELOPMENT SERVER FOLDERS OF A LOST WORKER // 27.12.2026
 Source version: 0.9.42; base main 0.9.41 / PR #516. Issue #374, the known limit named in 0.9.40 and 0.9.41: after a lost sandbox worker the restarted one ended the development servers it found, but their copies of the project files (proc<id>_ under the work base) stayed on disk.
 

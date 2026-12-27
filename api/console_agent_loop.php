@@ -1058,6 +1058,8 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
   $doneUnverified = '';
   // #374 (0.8.49): the one follow-up for checks that failed in a run that changed files.
   $checksRepaired = false;
+  // #374 (0.9.43): one repair when the Core wants to finish while registered goals still have no current proof.
+  $goalsRepaired = false;
   // This is NOT a total-work limit. Only unsuccessful writes to the SAME
   // file are counted. Verified writes reset their own failure counter.
   $fileEditFailures = [];
@@ -1641,6 +1643,32 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
             continue;
           }
           // A blocker in the Core's words; a DONE or text again keeps the first answer, shown with the note.
+          if ($candidate['kind'] === 'blocked') $decision = $candidate;
+        }
+      }
+      // #374 (0.9.43): the run's registered goals have no current proof yet. Until now such a DONE ended the run as not
+      // confirmed without telling the Core what was missing; it is asked once, with the open goals and the parts of the
+      // request they leave open, for the tool marker that brings the proof (or the blocker). Nothing runs without its marker.
+      $openGoals = !$goalsRepaired && $journal !== null && !$cancelled()
+          && ($decision['kind'] === 'done' || ($decision['kind'] === 'invalid' && $proseAnswer !== ''))
+        ? $journal('open_goals', [], $used, null, null) : null;
+      $goalsRepair = is_array($openGoals) ? coreui_task_open_goals_repair($openGoals) : '';
+      if ($goalsRepair !== '') {
+        $goalsRepaired = true;
+        $record('model','info','Offene Auftragsziele vor dem Abschluss',
+          ['reason'=>'task_open_goals','step'=>$used,'count'=>count(array_filter((array)($openGoals['goals'] ?? []),
+            static fn($g): bool => is_array($g) && ($g['status'] ?? '') !== 'verified' && ($g['kind'] ?? '') !== 'barrier'))]);
+        $repair = $callModel($prompt . $goalsRepair);
+        if ($coreStop !== '') { $stopReason = $coreStop; break; }
+        if (is_string($repair) && !coreui_task_output_cut($callReport())) {
+          $candidate = $parseDecision($repair);
+          if ($candidate['kind'] === 'action' && $candidate['tool'] !== null) {
+            $record('model','success','Fehlender Nachweis wird geholt',
+              ['reason'=>'task_open_goals_step','step'=>$used]);
+            $tool = $candidate['tool'];
+            if ($route !== null) $tool = $route($tool);
+            continue;
+          }
           if ($candidate['kind'] === 'blocked') $decision = $candidate;
         }
       }

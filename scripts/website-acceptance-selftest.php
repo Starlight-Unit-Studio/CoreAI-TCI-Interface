@@ -748,7 +748,10 @@ $history = static function (string $sid) use ($http, $sidePort, $cid): array {
   return $data;
 };
 $write = static fn(string $path, string $body): string => "[DATEI_NEU: {$path}]\n{$body}\n[/DATEI_NEU]";
-$goals = static fn(array $goals): string => '[AUFTRAGSZIELE]' . json_encode(['version' => 1, 'goals' => $goals], JSON_UNESCAPED_SLASHES) . '[/AUFTRAGSZIELE]';
+// #374 (0.9.43): each goal quotes the words of the request it meets ($covers: goal id => quotes), as the menu asks.
+$goals = static fn(array $goals, array $covers): string => '[AUFTRAGSZIELE]' . json_encode(['version' => 2,
+  'goals' => array_map(static fn(array $g): array => $g + (isset($covers[$g['id']]) ? ['covers' => $covers[$g['id']]] : []), $goals)],
+  JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . '[/AUFTRAGSZIELE]';
 $done = static fn(string $text): string => "[COREUI_TASK_DONE]\n{$text}\n[/COREUI_TASK_DONE]";
 $page = "<!doctype html>\n<html lang=\"de\"><head><meta charset=\"utf-8\"><title>Sternwarte</title>"
   . "<link rel=\"stylesheet\" href=\"style.css\"></head>\n<body><h1>Sternwarte</h1><p id=\"zeit\"></p>"
@@ -772,7 +775,8 @@ $summary = [];
     $goalList[] = ['id' => 'test', 'kind' => 'check', 'input' => $check, 'depends_on' => ['seite_gelesen', 'stil_gelesen', 'skript_gelesen']];
     $goalList[] = ['id' => 'vorschau', 'kind' => 'http', 'input' => '/', 'depends_on' => ['test']];
   }
-  $steps = array_merge([$goals($goalList), $write('index.html', $page), $write('style.css', $style), $write('app.js', $appJs),
+  $steps = array_merge([$goals($goalList, ['seite' => ['Startseite'], 'stil' => ['Stylesheet'], 'skript' => ['Skript'],
+      'test' => ['pruefe sie'], 'vorschau' => ['zeig sie mir']]), $write('index.html', $page), $write('style.css', $style), $write('app.js', $appJs),
     '[DATEI: index.html]', '[DATEI: style.css]', '[DATEI: app.js]'],
     $sandbox ? ["[AUSFUEHREN: {$check}]", "[SERVER_STARTEN: {$devPort} python3 -m http.server {$devPort}]", '[SERVER_ABRUF: /]'] : [],
     [$done('Die Seite Sternwarte mit index.html, style.css und app.js ist gespeichert, gelesen'
@@ -807,6 +811,13 @@ $summary = [];
   web_test(is_array($progress) && $progress['present'] === true && $progress['complete'] === true
     && count(array_filter($progress['goals'], static fn(array $g): bool => $g['status'] === 'verified')) === count($progress['goals']),
     'normal chat: every goal is verified by a server receipt: ' . json_encode($progress));
+  // #374 (0.9.43): the plan was stored only with its map onto the request; the one sentence asked for is verified.
+  $mapA = json_decode((string)(coreui_task_goals_load($pdo, $uid, $a, (string)$runA[0]['run_id'])['manifest_json'] ?? ''), true) ?: [];
+  web_test(($mapA['version'] ?? 0) === 2 && ($mapA['request']['parts'] ?? 0) === 1 && ($mapA['request']['context'] ?? null) === []
+    && ($progress['parts'] ?? null) === [['id' => 'T1', 'status' => 'verified',
+      'goals' => $sandbox ? ['seite', 'stil', 'skript', 'test', 'vorschau'] : ['seite', 'stil', 'skript'],
+      'text' => 'Baue mir bitte eine kleine Website "Sternwarte" mit Startseite, Stylesheet und Skript, pruefe sie und zeig sie mir.']],
+    'normal chat: the request is one part, met by the goals that quote it and verified with them: ' . json_encode($progress['parts'] ?? null));
   $workspace = coreui_chat_workspace_id($pdo, $uid, $a);
   $filesA = $filesOf($workspace);
   web_test($workspace !== '' && array_keys($filesA) === ['app.js', 'index.html', 'style.css']
@@ -871,7 +882,8 @@ $contact = "<!doctype html>\n<html lang=\"de\"><head><meta charset=\"utf-8\"><ti
   . "<body><h1>Kontakt</h1><p>Schreib uns im Vereinsheim.</p></body></html>";
 $steps = [
   $goals([['id' => 'kontakt', 'kind' => 'file', 'path' => 'kontakt.html'],
-    ['id' => 'start_gelesen', 'kind' => 'readback', 'path' => 'index.html', 'depends_on' => ['kontakt']]]),
+    ['id' => 'start_gelesen', 'kind' => 'readback', 'path' => 'index.html', 'depends_on' => ['kontakt']]],
+    ['kontakt' => ['eine Kontaktseite hinzu'], 'start_gelesen' => ['verlinke sie auf der Startseite']]),
   $write('kontakt.html', $contact),
   "[DATEI_AENDERN: index.html]\n<<<<<<< SUCHEN\n<nav><a href=\"index.html\">Start</a></nav>\n=======\n"
     . "<nav><a href=\"index.html\">Start</a> <a href=\"kontakt.html\">Kontakt</a></nav>\n>>>>>>> ERSETZEN\n[/DATEI_AENDERN]",
@@ -955,7 +967,8 @@ $killPort = $freePort();
 $killServer = $serve($killPort, $dir . '/app.php');
 $script([
   $goals([['id' => 'seite', 'kind' => 'file', 'path' => 'index.html'], ['id' => 'stil', 'kind' => 'file', 'path' => 'style.css'],
-    ['id' => 'gelesen', 'kind' => 'readback', 'path' => 'index.html', 'depends_on' => ['seite', 'stil']]]),
+    ['id' => 'gelesen', 'kind' => 'readback', 'path' => 'index.html', 'depends_on' => ['seite', 'stil']]],
+    ['seite' => ['eine Startseite'], 'stil' => ['Stylesheet'], 'gelesen' => ['lies sie zur Kontrolle']]),
   $write('index.html', $page), $write('style.css', $style),
   '@@HOLD@@[DATEI: index.html]',
   // After the reconnect: the resumed turn's first reply, then the report.
@@ -1025,7 +1038,8 @@ if ($sandbox) {
   $check = 'sleep 2 && grep -q style.css index.html';
   $script([
     $goals([['id' => 'seite', 'kind' => 'file', 'path' => 'index.html'], ['id' => 'stil', 'kind' => 'file', 'path' => 'style.css'],
-      ['id' => 'test', 'kind' => 'check', 'input' => $check, 'depends_on' => ['seite', 'stil']]]),
+      ['id' => 'test', 'kind' => 'check', 'input' => $check, 'depends_on' => ['seite', 'stil']]],
+      ['seite' => ['eine Startseite'], 'stil' => ['Stylesheet'], 'test' => ['pruefe, dass sie es einbindet']]),
     $write('index.html', $page), $write('style.css', $style),
     "[AUSFUEHREN: {$check}]",
     // After the reconnect: the check is already confirmed from the sandbox's record, so the report follows.
@@ -1088,7 +1102,8 @@ if ($sandbox) {
   $previewPort = $freePort();
   $script([
     $goals([['id' => 'seite', 'kind' => 'file', 'path' => 'index.html'],
-      ['id' => 'vorschau', 'kind' => 'http', 'input' => '/', 'depends_on' => ['seite']]]),
+      ['id' => 'vorschau', 'kind' => 'http', 'input' => '/', 'depends_on' => ['seite']]],
+      ['seite' => ['eine Startseite'], 'vorschau' => ['zeig sie mir in der Vorschau']]),
     $write('index.html', $page),
     "[SERVER_STARTEN: {$previewPort} python3 -m http.server {$previewPort}]",
     // After the reconnect: the server already runs (named by its process record), so only its check follows.
@@ -1154,7 +1169,8 @@ if ($sandbox && !$throwaway) {
   $use = 'sh .werkzeuge/pruefe.sh index.html';
   $steps = [
     $goals([['id' => 'seite', 'kind' => 'file', 'path' => 'index.html'], ['id' => 'werkzeug', 'kind' => 'check', 'input' => $setup],
-      ['id' => 'pruefung', 'kind' => 'check', 'input' => $use, 'depends_on' => ['seite', 'werkzeug']]]),
+      ['id' => 'pruefung', 'kind' => 'check', 'input' => $use, 'depends_on' => ['seite', 'werkzeug']]],
+      ['seite' => ['eine Startseite'], 'werkzeug' => ['ein kleines Pruefwerkzeug'], 'pruefung' => ['pruefe die Seite damit']]),
     $write('index.html', $page),
     "[AUSFUEHREN: {$setup}]",
     "[AUSFUEHREN: {$use}]",
@@ -1227,7 +1243,8 @@ if ($sandbox) {
   $long = 'sleep 6 && touch .spaet && grep -q Sternwarte index.html';
   $script([
     $goals([['id' => 'seite', 'kind' => 'file', 'path' => 'index.html'],
-      ['id' => 'test', 'kind' => 'check', 'input' => $long, 'depends_on' => ['seite']]]),
+      ['id' => 'test', 'kind' => 'check', 'input' => $long, 'depends_on' => ['seite']]],
+      ['seite' => ['eine Startseite'], 'test' => ['pruefe sie gruendlich']]),
     $write('index.html', $page),
     "[AUSFUEHREN: {$long}]",
     // After the reconnect: the lost check has no result, so it runs again as a new step (a check that has not passed

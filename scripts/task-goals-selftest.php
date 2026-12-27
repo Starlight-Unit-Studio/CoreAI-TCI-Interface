@@ -132,8 +132,26 @@ $run=str_repeat('a',32);$sid='session_demo';
 $pdo->prepare("INSERT INTO stu_console_agent_runs VALUES (?,7,?,10,'running',NULL)")->execute([$run,$sid]);
 $pdo->prepare("INSERT INTO stu_console_task_journal VALUES (?,7,?,10,'running')")->execute([$run,$sid]);
 $pdo->prepare("INSERT INTO stu_chat_messages VALUES (10,7,?,'console','Check the requested output',NULL)")->execute([$sid]);
-$checkPlan=['version'=>1,'goals'=>[['id'=>'test','kind'=>'check','input'=>'npm test --private-value=fixture','label'=>'private-label-fixture']]];
+$checkPlan=['version'=>2,'goals'=>[['id'=>'test','kind'=>'check','input'=>'npm test --private-value=fixture','label'=>'private-label-fixture',
+  'covers'=>['Check the requested output']]]];
+// #374 (0.9.43): a new plan without a map onto the request is refused before anything is stored.
+try {
+  coreui_task_goals_save($pdo,7,$sid,$run,['version'=>1,'goals'=>[['id'=>'test','kind'=>'check','input'=>'npm test']]],$allowed);
+  goals_test(false,'a version 1 plan was saved');
+} catch (CoreuiTaskGoalsCoverage $e) {
+  goals_test($e->getMessage()==='task_goals_coverage_missing' && coreui_task_goals_load($pdo,7,$sid,$run)===null
+    && str_contains(coreui_task_goals_refusal($e),'version 2'), 'a version 1 plan is refused, nothing stored');
+}
+try {
+  coreui_task_goals_save($pdo,7,$sid,$run,['version'=>2,'goals'=>[['id'=>'test','kind'=>'check','input'=>'npm test','covers'=>['the output']]]],$allowed);
+  goals_test(false,'a plan quoting words of no request was saved');
+} catch (CoreuiTaskGoalsCoverage $e) {
+  goals_test($e->getMessage()==='task_goal_quote_missing' && coreui_task_goals_load($pdo,7,$sid,$run)===null, 'the quotes are checked against the stored request turn');
+}
 $saved=coreui_task_goals_save($pdo,7,$sid,$run,$checkPlan,$allowed);
+$progress=coreui_task_goals_progress($pdo,7,$sid,$run);
+goals_test(($progress['parts'] ?? null)===[['id'=>'T1','status'=>'open','goals'=>['test'],'text'=>'Check the requested output']],
+  'the stored map gives each part its status and words: ' . json_encode($progress));
 goals_test(coreui_task_goals_save($pdo,7,$sid,$run,$checkPlan,$allowed)===$saved, 'same manifest is idempotent');
 $dbRow=coreui_task_goals_load($pdo,7,$sid,$run);
 goals_test($dbRow!==null && !str_contains($dbRow['manifest_json'],'private-value') && !str_contains($dbRow['manifest_json'],'private-label-fixture'), 'SQL contains only a digest of command input');
@@ -143,9 +161,19 @@ $pdo->prepare('INSERT INTO stu_console_task_actions VALUES (1,?,7,?,?,?,\'verifi
   hash('sha256',"prun\nnpm test --private-value=fixture"),json_encode(['verified'=>true,'exit_code'=>0])]);
 goals_test(coreui_task_goals_progress($pdo,7,$sid,$run)['complete'], 'a matching durable typed receipt satisfies the stored goal');
 try {
-  coreui_task_goals_save($pdo,7,$sid,$run,['version'=>1,'goals'=>[['id'=>'replacement','kind'=>'check','input'=>'echo fake']]],$allowed);
+  coreui_task_goals_save($pdo,7,$sid,$run,['version'=>2,'goals'=>[['id'=>'replacement','kind'=>'check','input'=>'echo fake',
+    'covers'=>['Check the requested output']]]],$allowed);
   goals_test(false,'a model removed or changed a registered obligation');
 } catch(RuntimeException $e) { goals_test($e->getMessage()==='task_goals_locked','registered goals are immutable'); }
+// #374 (0.9.43): a stored map whose parts no longer match the request (other cutting rules after an update) keeps its
+// status but shows no words; the words come only from the request the map was made for.
+$row=$pdo->query('SELECT manifest_json FROM stu_console_task_goals')->fetch(PDO::FETCH_ASSOC);
+$tampered=json_decode((string)$row['manifest_json'],true); $tampered['request']['parts_sha256']=str_repeat('0',64);
+$tamperedJson=json_encode($tampered,JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE);
+$pdo->prepare('UPDATE stu_console_task_goals SET manifest_json=?,manifest_sha256=?')->execute([$tamperedJson,hash('sha256',$tamperedJson)]);
+$hidden=coreui_task_goals_progress($pdo,7,$sid,$run);
+goals_test(($hidden['parts'] ?? null)===[['id'=>'T1','status'=>'verified','goals'=>['test']]], 'parts of another cutting show no words: ' . json_encode($hidden));
+$pdo->prepare('UPDATE stu_console_task_goals SET manifest_json=?,manifest_sha256=?')->execute([$row['manifest_json'],hash('sha256',(string)$row['manifest_json'])]);
 $pdo->exec("UPDATE stu_chat_messages SET message='Changed source request' WHERE id=10");
 goals_test(coreui_task_goals_progress($pdo,7,$sid,$run)===null, 'changed source turn invalidates old goal evidence');
 $pdo->exec("UPDATE stu_chat_messages SET message='Check the requested output' WHERE id=10");
@@ -162,6 +190,14 @@ if (!function_exists('ember_strip_stray_tool_markers')) {
 goals_test(trim(ember_strip_stray_tool_markers($marker))===''
   && ember_strip_stray_tool_markers("```json\n".$marker."\n```") === "```json\n".$marker."\n```",
   'unexecuted goal data never leaks into a public reply; quoted examples stay inert');
+// #374 (0.9.43): the goals tool tells the Core each part with its goals, a refusal names what is missing, and the journal
+// gives the loop the open goals of an unfinished plan.
+goals_test(str_contains($chat,"\$source = coreui_task_goals_source(\$pdo,\$uid,\$sessionId,\$run);\n      return ['text'=>'Auftragsziele gespeichert.")
+  && str_contains($chat,". (\$source !== null ? coreui_task_goals_parts_note(\$manifest,(string)\$source['message']) : ''),")
+  && str_contains($chat,"return ['text'=>coreui_task_goals_refusal(\$e),'state'=>'error','reason'=>'task_goals_invalid','proof'=>[]];")
+  && str_contains($chat,"try { \$goals=coreui_task_goals_progress(\$pdo,\$consoleUid,\$sid,\$runId); }\n            catch (Throwable \$e) { return null; }\n"
+    . "            return is_array(\$goals) && !empty(\$goals['present']) && empty(\$goals['complete']) ? \$goals : null;"),
+  'the chat wires the map note, the refusal text and the open goals');
 // 0.9.31 (#374): the example the Core sees is a valid plan whose check fits its own files. A live run copied the old
 // example's "npm test" for a static page without a package.json, so the check could only fail.
 $menu=coreui_task_goals_menu();
@@ -169,10 +205,166 @@ $example=coreui_task_goals_extract(substr($menu,0,strpos($menu,'[/AUFTRAGSZIELE]
 $exampleGoals=is_string($example) ? json_decode($example,true) : null;
 $exampleManifest=is_array($exampleGoals) ? coreui_task_goals_normalise($exampleGoals,$allowed) : null;
 $exampleById=is_array($exampleManifest) ? array_column($exampleManifest['goals'],null,'id') : [];
+// #374 (0.9.43): the example is a version 2 plan whose quotes meet every part of the request it names.
+$exampleMap=is_array($exampleGoals) && is_array($exampleManifest) ? coreui_task_goals_cover($exampleGoals,$exampleManifest,COREUI_TASK_GOALS_EXAMPLE) : null;
+goals_test(is_array($exampleMap) && $exampleMap['request']['parts']===2 && $exampleMap['request']['context']===['T2']
+  && str_contains($menu,'«'.COREUI_TASK_GOALS_EXAMPLE.'»') && str_contains($menu,'jeder Teil einem Ziel oder dem Kontext zugeordnet'),
+  'the example plan maps its own request: ' . json_encode($exampleMap));
 goals_test(($exampleById['test']['input_sha256'] ?? '')===hash('sha256',"prun\npython -m unittest -v")
   && ($exampleById['testdatei']['path'] ?? '')==='test_seite.py' && in_array('testdatei',$exampleById['test']['depends_on'] ?? [],true)
   && !str_contains($example,'npm test')
   && str_contains($menu,'npm test nur mit einer package.json, die ein test-Skript hat')
   && str_contains($menu,'eine statische Seite pruefst du mit einem eigenen kleinen Test, der ihre Dateien einliest'),
   'the example plan is valid, checks its own test file and names when npm test fits: ' . $menu);
-echo "CoreAI task goals: typed dependencies, current file revisions, check identity, stale-proof rejection, grants and receipt isolation OK\n";
+// --- #374 (0.9.43): the plan's map onto the person's request -------------------------------------------------------
+$partTexts = static fn(string $r): array => array_column(coreui_task_goals_parts($r)['parts'], 'text', 'id');
+goals_test($partTexts("Baue mir eine Seite.  Teste sie!\nDanke?") === ['T1'=>'Baue mir eine Seite.','T2'=>'Teste sie!','T3'=>'Danke?'],
+  'a request is cut after a sentence end and at line breaks, white space counts as one space: ' . json_encode($partTexts("Baue mir eine Seite.  Teste sie!\nDanke?")));
+goals_test($partTexts("Erstelle:\n- index.html\n1. Teste es.\n***\n42") === ['T1'=>'Erstelle:','T2'=>'- index.html','T3'=>'Teste es.'],
+  'a part needs a letter: a list number, a rule line or a bare number asks for nothing: ' . json_encode($partTexts("Erstelle:\n- index.html\n1. Teste es.\n***\n42")));
+goals_test($partTexts("Mach das:\n```js\nconsole.log(1);\n\nfoo();\n```\nUnd fertig.") === ['T1'=>'Mach das:','T2'=>'```js console.log(1); foo(); ```','T3'=>'Und fertig.'],
+  'a fenced code block is one part, with no cut inside it');
+goals_test($partTexts("ページを作って。テストして！") === ['T1'=>'ページを作って。','T2'=>'テストして！']
+  && $partTexts("Version 2.5 in index.html bitte") === ['T1'=>'Version 2.5 in index.html bitte'],
+  'full-width sentence ends cut without a space; a dot inside a number or word does not cut');
+goals_test(coreui_task_goals_parts('')['parts'] === [] && coreui_task_goals_parts("\xff\xfe")['parts'] === [], 'an empty or invalid request has no parts');
+// A long pasted text: the first 30 and the last 29 parts stay, everything between them is one part, so the map stays
+// bounded and the request's first and last lines (where it names what it wants) keep parts of their own.
+$longLines = ['Uebersetze diesen Text ins Englische:'];
+for ($i = 1; $i <= 2000; $i++) $longLines[] = "Zeile {$i} mit Text";
+$longLines[] = 'Speichere es als en.txt.';
+$longRequest = implode("\n", $longLines);
+$long = coreui_task_goals_parts($longRequest)['parts'];
+goals_test(count($long) === COREUI_TASK_GOALS_MAX_PARTS && COREUI_TASK_GOALS_MAX_PARTS === 60
+  && $long[0]['text'] === 'Uebersetze diesen Text ins Englische:' && $long[29]['text'] === 'Zeile 29 mit Text'
+  && str_starts_with($long[30]['text'], 'Zeile 30 mit Text Zeile 31 mit Text') && str_ends_with($long[30]['text'], 'Zeile 1972 mit Text')
+  && $long[31]['text'] === 'Zeile 1973 mit Text' && $long[59]['text'] === 'Speichere es als en.txt.' && $long[59]['id'] === 'T60',
+  'a request of 2,002 lines is cut into 60 parts, the middle one holding the lines between: ' . json_encode([count($long), $long[30]['id']]));
+$request = "Baue mir eine Startseite\nmit Kontaktformular. Teste sie und zeig sie mir. Danke!";
+$plan = static fn(array $goals, ?array $context = null): array => ['version'=>2,'goals'=>$goals] + ($context === null ? [] : ['context'=>$context]);
+$refused = static function (array $input, string $why) use ($allowed, $request): CoreuiTaskGoalsCoverage {
+  try { coreui_task_goals_cover($input, coreui_task_goals_normalise($input, $allowed), $request); }
+  catch (CoreuiTaskGoalsCoverage $e) { return $e; }
+  goals_test(false, $why);
+};
+$base = [['id'=>'seite','kind'=>'file','path'=>'index.html','covers'=>['eine Startseite','Kontaktformular']],
+  ['id'=>'test','kind'=>'check','input'=>'python -m unittest -v','covers'=>['Teste sie']],
+  ['id'=>'vorschau','kind'=>'http','input'=>'/','covers'=>["zeig sie\nmir"]]];
+$mapped = coreui_task_goals_cover($plan($base, ['Danke']), coreui_task_goals_normalise($plan($base, ['Danke']), $allowed), $request);
+$mappedById = array_column($mapped['goals'], null, 'id');
+goals_test($mapped['version'] === 2 && $mapped['request']['parts'] === 4 && $mapped['request']['context'] === ['T4']
+  && $mappedById['seite']['covers'] === ['T1','T2'] && $mappedById['test']['covers'] === ['T3'] && $mappedById['vorschau']['covers'] === ['T3']
+  && !isset($mappedById['__current_files']['covers']),
+  'every part is met: quotes become part numbers, a quote with another line break still matches: ' . json_encode($mapped));
+goals_test(!str_contains(json_encode($mapped, JSON_UNESCAPED_UNICODE), 'Startseite') && !str_contains(json_encode($mapped, JSON_UNESCAPED_UNICODE), 'Danke'),
+  'the stored plan keeps part numbers and a digest, never the quoted words');
+$e = $refused($plan($base), 'a plan that leaves "Danke!" out was accepted');
+goals_test($e->getMessage() === 'task_goals_coverage_incomplete' && $e->detail['parts'] === [['id'=>'T4','text'=>'Danke!']]
+  && str_contains(coreui_task_goals_refusal($e), 'T4 «Danke!»'), 'a part met by no goal and not named as context is refused with its words');
+$noForm = $base; $noForm[0]['covers'] = ['eine Startseite'];
+$e = $refused($plan($noForm, ['Danke']), 'a plan without the contact form was accepted');
+goals_test($e->detail['parts'] === [['id'=>'T2','text'=>'mit Kontaktformular.']], 'a requested part the goals do not meet is named: ' . json_encode($e->detail));
+$e = $refused($plan([['id'=>'test','kind'=>'check','input'=>'x','covers'=>['sie']]], ['Danke']), 'an ambiguous quote was accepted');
+goals_test($e->getMessage() === 'task_goal_quote_ambiguous' && str_contains(coreui_task_goals_refusal($e), '«sie» steht mehrmals'), 'a quote that occurs twice is refused');
+$e = $refused($plan([['id'=>'seite','kind'=>'file','path'=>'index.html','covers'=>['eine Startseite mit Galerie']]]), 'an invented quote was accepted');
+goals_test($e->getMessage() === 'task_goal_quote_missing' && str_contains(coreui_task_goals_refusal($e), 'nicht woertlich'), 'a quote not in the request is refused');
+foreach ([[''], ['...'], [7], ['from'=>'Baue'], [['from'=>'Baue']], [['from'=>'Baue','to'=>'Danke','extra'=>1]], []] as $bad) {
+  $e = $refused($plan([['id'=>'seite','kind'=>'file','path'=>'index.html','covers'=>$bad]], ['Danke']), 'a malformed quote list was accepted: ' . json_encode($bad));
+  goals_test($e->getMessage() === 'task_goal_quote_invalid', 'a malformed quote list is refused as such: ' . json_encode($bad));
+}
+$e = $refused($plan([['id'=>'seite','kind'=>'file','path'=>'index.html']], ['Baue mir','Kontaktformular','Teste sie','Danke']), 'a plan meeting nothing was accepted');
+goals_test($e->getMessage() === 'task_goals_coverage_empty', 'a plan whose goals meet no part of the request is refused');
+$range = $plan([['id'=>'seite','kind'=>'file','path'=>'index.html','covers'=>[['from'=>'Baue mir','to'=>'zeig sie mir.']]]], ['Danke']);
+goals_test(array_column(coreui_task_goals_cover($range, coreui_task_goals_normalise($range, $allowed), $request)['goals'], 'covers', 'id')['seite'] === ['T1','T2','T3'],
+  'a range from one passage to another meets every part in between');
+$longPlan = $plan([['id'=>'datei','kind'=>'file','path'=>'en.txt','covers'=>['Uebersetze diesen Text', 'Speichere es als en.txt']]],
+  [['from'=>'Zeile 1 mit Text', 'to'=>'Zeile 2000 mit Text']]);
+$longMap = coreui_task_goals_cover($longPlan, coreui_task_goals_normalise($longPlan, $allowed), $longRequest);
+goals_test($longMap['request']['parts'] === 60 && $longMap['goals'][0]['covers'] === ['T1','T60'] && count($longMap['request']['context']) === 58,
+  'a range maps the pasted lines as context, the goal meets the first and the last line');
+$both = $plan($base, ['Danke', 'Teste sie']);
+goals_test(coreui_task_goals_cover($both, coreui_task_goals_normalise($both, $allowed), $request)['request']['context'] === ['T4'],
+  'a part met by a goal stays a deliverable even when it is also named as context');
+$listRequest = "Erstelle:\n- index.html\n1. Teste es.";
+$listPlan = $plan([['id'=>'seite','kind'=>'file','path'=>'index.html','covers'=>['1.']]]);
+try { coreui_task_goals_cover($listPlan, coreui_task_goals_normalise($listPlan, $allowed), $listRequest); goals_test(false, 'a quote of a list number met a part'); }
+catch (CoreuiTaskGoalsCoverage $e) { goals_test($e->getMessage() === 'task_goal_quote_no_part', 'a quote that meets no part with words is refused'); }
+goals_test(coreui_task_goals_cover($plan([['id'=>'f','kind'=>'file','path'=>'a.html']]), coreui_task_goals_normalise($plan([['id'=>'f','kind'=>'file','path'=>'a.html']]), $allowed), '')['request']['parts'] === 0,
+  'a request without parts (only an attachment) needs no quote');
+foreach ([['version'=>1,'goals'=>[['id'=>'a','kind'=>'file','path'=>'index.html','covers'=>['x']]]], ['version'=>1,'goals'=>[['id'=>'a','kind'=>'file','path'=>'index.html']],'context'=>['x']],
+    ['version'=>3,'goals'=>[['id'=>'a','kind'=>'file','path'=>'index.html']]]] as $bad) {
+  try { coreui_task_goals_normalise($bad, $allowed); goals_test(false, 'covers or context outside version 2 accepted: ' . json_encode($bad)); }
+  catch (InvalidArgumentException $expected) {}
+}
+// Each part's status follows the goals that meet it.
+$fileProof = ['file_path'=>'index.html','file_sha256'=>$sha,'file_revision'=>1];
+$state = coreui_task_goals_evaluate($mapped, [$receipt(1,'pfile_write',$fileProof)], $files);
+goals_test(!$state['complete'] && array_column($state['parts'], 'status', 'id') === ['T1'=>'verified','T2'=>'verified','T3'=>'open','T4'=>'context']
+  && array_column($state['parts'], 'goals', 'id')['T3'] === ['test','vorschau'],
+  'a part is verified once every goal meeting it is, context stays context: ' . json_encode($state['parts']));
+$state = coreui_task_goals_evaluate($mapped, [$receipt(1,'pfile_write',$fileProof),$receipt(2,'prun',['exit_code'=>0],'python -m unittest -v')], $files);
+goals_test(array_column($state['goals'], 'status', 'id')['test'] === 'verified' && array_column($state['parts'], 'status', 'id')['T3'] === 'open',
+  'a part stays open while one of the goals meeting it has no proof (the test passed, the preview is missing)');
+$state = coreui_task_goals_evaluate($mapped, [$receipt(1,'pfile_write',$fileProof),$receipt(2,'prun',['exit_code'=>0],'python -m unittest -v'),
+  $receipt(3,'pserver_fetch',['http_code'=>200],'/')], $files);
+goals_test($state['complete'] && array_column($state['parts'], 'status', 'id') === ['T1'=>'verified','T2'=>'verified','T3'=>'verified','T4'=>'context'],
+  'with every proof all requested parts are verified');
+goals_test(!isset(coreui_task_goals_evaluate($manifest, $receipts, $files)['parts']), 'a version 1 plan of an earlier run has no part status');
+goals_test(str_contains(coreui_task_goals_parts_note($mapped, $request), "T3 «Teste sie und zeig sie mir.»: test, vorschau")
+  && str_contains(coreui_task_goals_parts_note($mapped, $request), 'T4 «Danke!»: Kontext')
+  && coreui_task_goals_parts_note($mapped, $request . ' Noch etwas.') === '' && coreui_task_goals_parts_note($manifest, $request) === '',
+  'the saved plan names each part with its goals, only for the request it was made for');
+// The Core's one repair when it wants to finish with open goals.
+$open = coreui_task_goals_evaluate($mapped, [$receipt(1,'pfile_write',$fileProof),$receipt(2,'prun',['exit_code'=>1],'python -m unittest -v','error')], $files);
+$open['parts'][2]['text'] = 'Teste sie und zeig sie mir.';
+$repairText = coreui_task_open_goals_repair($open);
+goals_test(str_contains($repairText, "- test (Pruefung): zuletzt fehlgeschlagen\n- vorschau (Vorschau): wartet auf ein offenes Ziel davor")
+  && str_contains($repairText, 'noch offen: T3 «Teste sie und zeig sie mir.»') && !str_contains($repairText, '__checks')
+  && !str_contains($repairText, '- seite') && str_contains($repairText, '[COREUI_TASK_BLOCKED]') && !preg_match('~Model|\x{2013}|\x{2014}~u', $repairText),
+  'the repair names the open goals with their reason and the open parts, not verified goals or server barriers: ' . $repairText);
+goals_test(coreui_task_open_goals_repair($state) === '' && coreui_task_open_goals_repair([]) === '', 'nothing open, no repair');
+// The real loop asks once, runs the marker the Core then gives, and finishes only on the journal's word.
+require_once $root . '/api/project_file_tools.php';
+$loopCase = static function (array $answers, bool $offerGoals) {
+  $prompts = []; $titles = []; $ran = []; $proven = false;
+  $loop = coreui_agent_loop_run('[AUSFUEHREN: ls]', ['tool'=>'prun','input'=>'ls'], 'Auftrag',
+    ['pfile_read','pfile_write','pfile_edit','prun'], 0,
+    static function (string $prompt) use (&$prompts, &$answers): string { $prompts[] = $prompt; return (string)array_shift($answers); },
+    static function (array $tool) use (&$ran, &$proven): array {
+      $ran[] = $tool['input'];
+      if ($tool['input'] === 'python -m unittest -v') $proven = true;
+      return ['text'=>"Exitcode 0",'state'=>'success','reason'=>'process_result','proof'=>['exit_code'=>0]];
+    },
+    static function (string $kind, string $state, string $title, array $meta) use (&$titles): void { $titles[] = $title; },
+    static fn(): bool => false, null, null, null,
+    static function (string $event, array $tool, int $step, ?string $text, ?string $state, array $proof = []) use (&$proven, $offerGoals): mixed {
+      if ($event === 'claim') return ['status'=>'claimed'];
+      if ($event === 'finish') return true;
+      if ($event === 'can_finish') return $proven;
+      if ($event === 'open_goals') return $offerGoals && !$proven ? ['present'=>true,'complete'=>false,
+        'goals'=>[['id'=>'test','status'=>'open','reason'=>'proof_missing','kind'=>'check']],
+        'parts'=>[['id'=>'T1','status'=>'open','goals'=>['test'],'text'=>'Teste sie.']]] : null;
+      return false;
+    });
+  return [$loop, $prompts, $titles, $ran];
+};
+$doneBlock = static fn(string $t): string => COREUI_TASK_DONE_OPEN . $t . COREUI_TASK_DONE_CLOSE;
+[$loop, $prompts, $titles, $ran] = $loopCase([$doneBlock('Fertig.'), '[AUSFUEHREN: python -m unittest -v]', $doneBlock('Fertig und geprueft.')], true);
+$asked = array_values(array_filter($prompts, static fn(string $p): bool => str_contains($p, 'diese Auftragsziele haben noch keinen aktuellen Nachweis')));
+goals_test($loop['outcome'] === 'completed' && count($asked) === 1 && str_contains($asked[0], "- test (Pruefung): noch kein aktueller Nachweis")
+  && str_contains($asked[0], 'T1 «Teste sie.»') && $ran === ['ls','python -m unittest -v']
+  && in_array('Offene Auftragsziele vor dem Abschluss', $titles, true) && in_array('Fehlender Nachweis wird geholt', $titles, true),
+  'a DONE with open goals is answered once with them; the marker the Core then gives runs and the run finishes: '
+    . json_encode([$loop['outcome'], $ran, $titles], JSON_UNESCAPED_UNICODE));
+[$loop, $prompts, $titles, $ran] = $loopCase([$doneBlock('Fertig.'), $doneBlock('Fertig, wirklich.'), $doneBlock('Fertig!')], true);
+goals_test($loop['outcome'] !== 'completed' && count(array_filter($prompts, static fn(string $p): bool => str_contains($p, 'diese Auftragsziele haben noch'))) === 1
+  && $ran === ['ls'], 'a second DONE without the proof gets no second repair and the run is not completed: ' . json_encode([$loop['outcome'], $ran]));
+// Asked once, the Core runs another command that proves nothing and says DONE again: no second question.
+[$loop, $prompts, $titles, $ran] = $loopCase([$doneBlock('Fertig.'), '[AUSFUEHREN: ls -la]', $doneBlock('Jetzt fertig.'), '[AUSFUEHREN: pwd]', $doneBlock('Fertig!')], true);
+goals_test($loop['outcome'] !== 'completed' && $ran === ['ls','ls -la']
+  && count(array_filter($prompts, static fn(string $p): bool => str_contains($p, 'diese Auftragsziele haben noch'))) === 1,
+  'the repair is asked once per run, also after a step that proves nothing: ' . json_encode([$loop['outcome'], $ran]));
+[$loop, $prompts, $titles, $ran] = $loopCase([$doneBlock('Fertig.')], false);
+goals_test($loop['outcome'] !== 'completed' && count($prompts) === 1 && !in_array('Offene Auftragsziele vor dem Abschluss', $titles, true),
+  'without open goals (or a journal that does not know them) nothing changes');
+echo "CoreAI task goals: typed dependencies, every part of the request met by a goal or named as context, part status, one repair before an unproven finish, current file revisions, check identity, stale-proof rejection, grants and receipt isolation OK\n";

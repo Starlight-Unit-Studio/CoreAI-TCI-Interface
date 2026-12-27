@@ -1434,6 +1434,8 @@
     'Meine erste Antwort war kein Schritt, den ich direkt ausführen kann. Ich bereite sie mit dem vollen Kontext neu vor.': 'My first answer was not a step I can run directly. I am preparing it again with the full context.',
     'Eine Prüfung ist nach einer Änderung fehlgeschlagen und seitdem nicht bestanden. Bevor ich abschließe, führe ich sie erneut aus oder nenne, was mich blockiert.': 'A check failed after a change and has not passed since. Before I finish, I run it again or name what is blocking me.',
     'Ich führe die offene Prüfung jetzt erneut aus. Erst wenn sie bestanden ist, gilt der Auftrag als abgeschlossen.': 'I am running the open check again now. Only when it passes does the task count as finished.',
+    'Für einige der Ziele, die ich für diesen Auftrag festgelegt habe, fehlt noch der Nachweis. Bevor ich abschließe, hole ich ihn oder nenne, was mich blockiert.': 'Some of the goals I set for this task still have no proof. Before I finish, I get it or name what is blocking me.',
+    'Ich hole jetzt den fehlenden Nachweis. Erst wenn alle Ziele nachgewiesen sind, gilt der Auftrag als abgeschlossen.': 'I am getting the missing proof now. Only when every goal is proven does the task count as finished.',
     'Der Abschluss steht noch aus.': 'It has not finished yet.',
     'Der Abschluss ist nicht bestätigt; weitere technische Angaben stehen im Detail.': 'Its end is not confirmed; more technical information is in the details.',
     'Darauf kann der weitere Ablauf aufbauen.': 'The next steps can build on it.',
@@ -1482,6 +1484,8 @@
     'Ich plane den Arbeitsschritt neu': 'I am planning the work step again',
     'Offene Prüfung vor dem Abschluss': 'Open check before finishing',
     'Ich wiederhole die offene Prüfung': 'I am repeating the open check',
+    'Offene Ziele vor dem Abschluss': 'Open goals before finishing',
+    'Ich hole den fehlenden Nachweis': 'I am getting the missing proof',
     'Arbeitsanleitung geladen': 'Work instructions loaded',
     // Stored step titles (api/*.php and the browser worker).
     'Abschluss nach sechs Aenderungen derselben Datei angefordert': 'Finish requested after six changes to the same file',
