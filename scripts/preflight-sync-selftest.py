@@ -249,6 +249,13 @@ def verify_ci(root: Path) -> list[str]:
             failures.append(f"CI: context consumer regression is not executed: {test}")
     if not re.search(r"apt-get install[^\n]*\bffmpeg\b", ci):
         failures.append("CI: ffmpeg must be installed so voice/audio regression cannot skip")
+    # 0.9.41: the sandbox worker self-tests run with a temporary folder that cannot run programs, as on a hardened host.
+    noexec_step = ("sudo mount -t tmpfs -o rw,noexec,nosuid,nodev,size=128m tmpfs /mnt/coreai-noexec-tmp",
+                   "grep -q ' /mnt/coreai-noexec-tmp tmpfs [^ ]*noexec' /proc/mounts",
+                   "for test in project-runs-worker project-procs-worker project-env-worker; do",
+                   'TMPDIR=/mnt/coreai-noexec-tmp python3 "scripts/$test-selftest.py"')
+    if any(token not in ci for token in noexec_step):
+        failures.append("CI: the sandbox worker self-tests must run with a temporary folder mounted noexec")
     if not re.search(r"(?m)^\s+python3 scripts/preflight-sync-selftest\.py --ci\s*$", ci):
         failures.append("CI: repository preflight contract must run with --ci")
     package_test = "scripts/preflight-package-selftest.py"
@@ -617,6 +624,14 @@ def verify(root: Path, *, check_ci: bool = False) -> list[str]:
         text = (root / rel).read_text(encoding="utf-8")
         if "EXEC_TMP = exec_tmp_base(ROOT)" not in text or re.search(r"tempfile\.(?:TemporaryDirectory|mkdtemp)\((?![^)]*dir=EXEC_TMP)", text):
             failures.append(f"{rel}: temporary folders for stand-in programs must use exec_tmp_base")
+    # 0.9.41: the 0.9.40 runs worker test put a stand-in docker from /tmp on PATH and failed on such a host; the
+    # sandbox worker self-tests run in CI with a temporary folder that cannot run programs, and stand in for docker
+    # inside the test process.
+    # (The workflow step is checked in verify_ci: an installed release has no .github.)
+    for rel in ("scripts/project-runs-worker-selftest.py", "scripts/project-procs-worker-selftest.py",
+                "scripts/project-env-worker-selftest.py"):
+        if re.search(r'os\.environ\["PATH"\]\s*=', (root / rel).read_text(encoding="utf-8")):
+            failures.append(f"{rel}: stand-in programs on PATH must not come from a temporary folder")
 
     # 0.8.50 (#374): both preflights kill real workers in the middle of a task against the host's own
     # MariaDB, always in a throwaway *_selftest database that is dropped again, never the CoreAI database.

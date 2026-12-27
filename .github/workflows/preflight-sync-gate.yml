@@ -368,6 +368,16 @@ jobs:
           COREUI_SELFTEST_DB=0 php scripts/account-erasure-ledger-selftest.php
           node scripts/device-storage-selftest.cjs
           php scripts/site-icon-selftest.php
+      - name: Sandbox worker self-tests with a temporary folder that cannot run programs, as on a hardened host
+        run: |
+          set -eu
+          sudo mkdir -p /mnt/coreai-noexec-tmp
+          sudo mount -t tmpfs -o rw,noexec,nosuid,nodev,size=128m tmpfs /mnt/coreai-noexec-tmp
+          sudo chmod 1777 /mnt/coreai-noexec-tmp
+          grep -q ' /mnt/coreai-noexec-tmp tmpfs [^ ]*noexec' /proc/mounts
+          for test in project-runs-worker project-procs-worker project-env-worker; do
+            TMPDIR=/mnt/coreai-noexec-tmp python3 "scripts/$test-selftest.py"
+          done
   operations-browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

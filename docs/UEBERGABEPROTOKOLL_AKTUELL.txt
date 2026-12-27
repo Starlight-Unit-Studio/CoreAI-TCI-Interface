@@ -1,3 +1,28 @@
+COREAI: TCI INTERFACE // SANDBOX WORKER SELF-TESTS ON A NOEXEC /TMP // 27.12.2026
+Source version: 0.9.41; base main 0.9.40 / PR #515. The operator's preflight on the production server stopped after the 0.9.40 update with one failed check: "Project runs worker-self-test: Project runs FAIL: an unconfirmed sandbox stop ends the runs and keeps every work folder".
+
+What was wrong:
+- scripts/project-runs-worker-selftest.py (0.9.40 block) wrote a stand-in docker program into tempfile.mkdtemp() and put that folder first on PATH. The production host mounts /tmp noexec (as scripts/lib/exec-tmp.sh and scripts/lib/coreai_exec_tmp.py already describe since 0.8.37). The stand-in could not run, the real docker was found next on PATH, it listed no ember-run- containers, and the check saw no stop call. CoreAI's own code (tools/ember_project_runs.py recover, tools/ember_py_worker.py) is unchanged and was not at fault.
+- CI did not catch it: its runners have an executable /tmp, and the three sandbox worker self-tests were not run in CI.
+
+What changed:
+- scripts/project-runs-worker-selftest.py: the recover check replaces ember_project_runs.subprocess.run inside the test process (restored afterwards), records the exact docker ps call, and adds the case of a failed listing (runs end, every work folder kept). No program is written.
+- .github/workflows/preflight-sync-gate.yml: new step in the preflight-sync-gate job that mounts a tmpfs with noexec at /mnt/coreai-noexec-tmp, confirms it in /proc/mounts and runs project-runs-worker, project-procs-worker and project-env-worker with TMPDIR there.
+- scripts/preflight-sync-selftest.py: verify_ci requires that step (only with --ci, because an installed release has no .github); the plain gate refuses a stand-in program put on PATH (os.environ["PATH"] =) in those three tests.
+- Version 0.9.41 in VERSION, the HTML pages, js/console-gate.js, scripts/branding-license-selftest.py, README.md and line 2 of both preflights; cache-bust run. CHANGELOG.md, docs/changelogs-txt/CHANGELOG_0_9_41.txt and INDEX.txt.
+
+Tests (run here):
+- The runs worker self-test with TMPDIR on a tmpfs mounted noexec: the 0.9.40 version fails with the operator's message word for word; the new version passes there and with a normal temporary folder. The three tests of the new CI step pass with that folder.
+- Deliberate faults in recover: 6 of 7 caught; leaving out the link check has no effect because shutil.rmtree refuses a link itself, and the test confirms the folder behind the link is kept.
+- The sync gate fails when the CI step loses noexec or TMPDIR, and on the 0.9.40 runs worker test; scripts/preflight-package-selftest.py passes (no .github in the export).
+- With the noexec temporary folder, on a scratch MariaDB 10.11.14: scripts/task-journal-crash-selftest.php, then both passes of scripts/website-acceptance-selftest.php in the same throwaway database, as CI runs them.
+- Gates: sync gate (plain and --ci), preflight-package, terminal-language, tci-language, terran-terminology, version-merge-check, branding-license, mara-handbook, api-allowlist, vision-management-removal, preflight-summary, preflight-update-guard, cache-bust --verify; bash -n on both preflights, py_compile, the workflow YAML parse.
+
+For the operator:
+- After the merge: update the server and run both preflights again. The line "Project execution worker self-test passed." should appear, and the website acceptance line should name both passes.
+
+Known limits: unchanged from 0.9.40 (the folders of a lost worker's processes, proc<id>_, stay in the work base; complete semantic coverage of every requested outcome is still open in #374).
+
 COREAI: TCI INTERFACE // WEBSITE TASKS IN THE LASTING WORK ENVIRONMENT // 27.12.2026
 Source version: 0.9.40; base main 0.9.39 / PR #514. The operator asked to continue with the next stage of #374: the website acceptance in the lasting work environment, the last item open after 0.9.39.
 
