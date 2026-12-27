@@ -104,7 +104,7 @@ foreach (['reads','artifact','scope','source','owner','citations','failure','can
   jobs_source($pdo,$kind,$id,$run);
   $pdo->prepare('UPDATE stu_console_agent_runs SET response_message_id=900 WHERE run_id=?')->execute([$run]);
   if ($fault==='obligation') coreui_task_goals_save($pdo,7,$sid,$run,
-    ['version'=>1,'goals'=>[['id'=>'test','kind'=>'check','input'=>'private exact test']]],['prun']);
+    ['version'=>2,'goals'=>[['id'=>'test','kind'=>'check','input'=>'private exact test','covers'=>['Private original request']]]],['prun']);
   coreui_agent_run_transition($pdo,7,$sid,$run,'running','completed');
   jobs_done($pdo,$kind,$id);
   switch($fault) {
@@ -176,7 +176,8 @@ foreach (['named','hidden','stale','foreign','missing'] as $i=>$mode) {
     $pdo->prepare("INSERT INTO stu_console_project_files VALUES (?,?,?,'index.html','actual file content',19,?,1,'2026-12-06')")
       ->execute(['file-'.$i,$pid,$owner,$sha]);
   }
-  coreui_task_goals_save($pdo,7,$sid,$run,['version'=>1,'goals'=>[['id'=>'file','kind'=>'file','path'=>'index.html']]],['pfile_read','pfile_write']);
+  coreui_task_goals_save($pdo,7,$sid,$run,['version'=>2,'goals'=>[['id'=>'file','kind'=>'file','path'=>'index.html',
+    'covers'=>['Private original request']]]],['pfile_read','pfile_write']);
   coreui_task_journal_seed_requirements($pdo,7,$sid,$run,[['kind'=>'file','path'=>'Index.html','origin'=>'user_turn']]);
   $tool=['tool'=>'pfile_write','input'=>'index.html'];
   jobs_test(coreui_task_journal_claim($pdo,7,$sid,$run,1,$tool)['status']==='claimed','native file action claimed');

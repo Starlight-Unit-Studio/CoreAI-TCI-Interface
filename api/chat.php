@@ -6078,12 +6078,15 @@ function ember_agent_run_tool(PDO $pdo, array $tool, string $channel, int $uid, 
       // #374 (0.9.35): under the open claim of this step, so a lost worker's goals are settled from the store.
       $fence = function_exists('coreui_task_journal_goals_fence') ? coreui_task_journal_goals_fence($uid,$sessionId,$tool) : null;
       $manifest = coreui_task_goals_save($pdo,$uid,$sessionId,$run,$input,$allowed,$fence);
+      // #374 (0.9.43): which part of the request each goal meets, in the request's own words.
+      $source = coreui_task_goals_source($pdo,$uid,$sessionId,$run);
       return ['text'=>'Auftragsziele gespeichert. Der Server verlangt die aktuellen Nachweise fuer alle Ziele: '
-        . json_encode($manifest,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),
+        . json_encode($manifest,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES)
+        . ($source !== null ? coreui_task_goals_parts_note($manifest,(string)$source['message']) : ''),
         'state'=>'success','reason'=>'task_goals_saved','proof'=>[]];
     } catch (Throwable $e) {
-      return ['text'=>'Der Arbeitsplan konnte nicht bestaetigt werden. Nur erlaubte Ziele mit passenden Abhaengigkeiten fuer die aktive Aufgabe verwenden.',
-        'state'=>'error','reason'=>'task_goals_invalid','proof'=>[]];
+      // #374 (0.9.43): a refused map names the parts of the request or the quote to fix.
+      return ['text'=>coreui_task_goals_refusal($e),'state'=>'error','reason'=>'task_goals_invalid','proof'=>[]];
     }
   }
   if ($tool['tool'] === 'document') {
@@ -7874,6 +7877,12 @@ AKTUELLER ABSENDER (WICHTIG): {$senderChar['name']} [{$senderChar['id']}]
             return coreui_task_journal_claim($pdo,$consoleUid,$sid,$runId,$step,$tool);
           if ($event==='can_finish')
             return coreui_task_journal_can_finish($pdo,$consoleUid,$sid,$runId);
+          // #374 (0.9.43): registered goals without current proof, for the Core's one repair before it finishes.
+          if ($event==='open_goals') {
+            try { $goals=coreui_task_goals_progress($pdo,$consoleUid,$sid,$runId); }
+            catch (Throwable $e) { return null; }
+            return is_array($goals) && !empty($goals['present']) && empty($goals['complete']) ? $goals : null;
+          }
           if ($event!=='finish' || !is_string($result) || !is_string($state)) return false;
           $proof=$actual;
           if ($state==='success'

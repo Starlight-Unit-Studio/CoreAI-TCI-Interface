@@ -818,4 +818,17 @@ for (const sentence of [
   'Ich führe die offene Prüfung jetzt erneut aus. Erst wenn sie bestanden ist, gilt der Auftrag als abgeschlossen.',
 ]) assert(openChecks.textContent.includes(sentence), 'open check step told plainly: ' + sentence);
 assert(!/wurde dokumentiert|Modell|Pruefung/.test(openChecks.textContent), 'no generic note, no "Modell" and no ASCII title');
+// #374 (0.9.43): goals without proof before the end of a run.
+assert.equal(work.displayTitle('Offene Auftragsziele vor dem Abschluss'), 'Offene Ziele vor dem Abschluss');
+assert.equal(work.displayTitle('Fehlender Nachweis wird geholt'), 'Ich hole den fehlenden Nachweis');
+const openGoals = work.create({events:[
+  {id:1311,kind:'model',state:'info',title:'Offene Auftragsziele vor dem Abschluss',meta:{reason:'task_open_goals',step:4,count:2}},
+  {id:1312,kind:'model',state:'success',title:'Fehlender Nachweis wird geholt',meta:{reason:'task_open_goals_step',step:4}},
+],expanded:true});
+for (const sentence of [
+  'Für einige der Ziele, die ich für diesen Auftrag festgelegt habe, fehlt noch der Nachweis. Bevor ich abschließe, hole ich ihn oder nenne, was mich blockiert.',
+  'Ich hole jetzt den fehlenden Nachweis. Erst wenn alle Ziele nachgewiesen sind, gilt der Auftrag als abgeschlossen.',
+  'Offene Ziele vor dem Abschluss', 'Ich hole den fehlenden Nachweis',
+]) assert(openGoals.textContent.includes(sentence), 'open goals step told plainly: ' + sentence);
+assert(!/wurde dokumentiert|Model|Auftragsziele vor|wird geholt/.test(openGoals.textContent), 'no generic note, no Core called a model and no server title');
 console.log('CoreAI work events: an announced command and its correction told in Mara\'s words OK');

@@ -418,6 +418,12 @@
           + 'führe ich sie erneut aus oder nenne, was mich blockiert.';
       case 'Offene Pruefung wird erneut ausgefuehrt':
         return 'Ich führe die offene Prüfung jetzt erneut aus. Erst wenn sie bestanden ist, gilt der Auftrag als abgeschlossen.';
+      // #374 (0.9.43): goals I fixed for the task still have no current proof when I want to finish.
+      case 'Offene Auftragsziele vor dem Abschluss':
+        return 'Für einige der Ziele, die ich für diesen Auftrag festgelegt habe, fehlt noch der Nachweis. Bevor ich abschließe, '
+          + 'hole ich ihn oder nenne, was mich blockiert.';
+      case 'Fehlender Nachweis wird geholt':
+        return 'Ich hole jetzt den fehlenden Nachweis. Erst wenn alle Ziele nachgewiesen sind, gilt der Auftrag als abgeschlossen.';
       // 0.6.39 (P20.5): Mara's images.
       case 'Bild erzeugt':
         return 'Das Bild ist fertig und hängt an meiner Antwort.';
@@ -749,7 +755,10 @@
     'Erste Antwort nicht als Arbeitsschritt uebernommen':'Ich plane den Arbeitsschritt neu',
     // #374 (0.8.49): open checks before the end of a run.
     'Offene Pruefung vor dem Abschluss':'Offene Prüfung vor dem Abschluss',
-    'Offene Pruefung wird erneut ausgefuehrt':'Ich wiederhole die offene Prüfung'
+    'Offene Pruefung wird erneut ausgefuehrt':'Ich wiederhole die offene Prüfung',
+    // #374 (0.9.43): open goals before the end of a run.
+    'Offene Auftragsziele vor dem Abschluss':'Offene Ziele vor dem Abschluss',
+    'Fehlender Nachweis wird geholt':'Ich hole den fehlenden Nachweis'
   };
   function displayTitle(title) {
     var text = String(title || '');

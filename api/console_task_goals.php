@@ -3,13 +3,19 @@ declare(strict_types=1);
 
 /** Typed obligations are a verification plan, never authorization to execute a tool. */
 function coreui_task_goals_normalise(array $input, array $allowed): array {
-  if (array_diff(array_keys($input), ['version','goals']) !== [] || ($input['version'] ?? null) !== 1
+  // #374 (0.9.43): version 2 adds "covers" on a goal and "context" for the whole plan (coreui_task_goals_cover());
+  // the graph itself is the same in both versions.
+  $version = $input['version'] ?? null;
+  if (!in_array($version, [1,2], true)
+      || array_diff(array_keys($input), $version === 2 ? ['version','goals','context'] : ['version','goals']) !== []
       || !is_array($input['goals'] ?? null) || !array_is_list($input['goals']) || $input['goals'] === []) {
     throw new InvalidArgumentException('task_goals_invalid');
   }
   $nodes = [];
   foreach ($input['goals'] as $goal) {
-    if (!is_array($goal) || array_diff(array_keys($goal), ['id','kind','path','input','label','depends_on']) !== []) {
+    $fields = ['id','kind','path','input','label','depends_on'];
+    if ($version === 2) $fields[] = 'covers';
+    if (!is_array($goal) || array_diff(array_keys($goal), $fields) !== []) {
       throw new InvalidArgumentException('task_goal_fields_invalid');
     }
     $id = $goal['id'] ?? null;
@@ -77,6 +83,176 @@ function coreui_task_goals_normalise(array $input, array $allowed): array {
   return ['version'=>1,'goals'=>$ordered];
 }
 
+/** #374 (0.9.43): a refused coverage map, with the parts of the request or the quote the Core has to fix. */
+final class CoreuiTaskGoalsCoverage extends InvalidArgumentException {
+  public function __construct(string $code, public readonly array $detail = []) { parent::__construct($code); }
+}
+
+/** #374 (0.9.43): the most parts a request is cut into (coreui_task_goals_parts()). */
+const COREUI_TASK_GOALS_MAX_PARTS = 60;
+
+/** #374 (0.9.43): text compared with every run of white space as one space. */
+function coreui_task_goals_norm(string $text): string {
+  return trim((string)preg_replace('~[\s\p{Z}]+~u', ' ', $text));
+}
+
+/**
+ * #374 (0.9.43): the parts of a person's request, cut by its structure only, never by the words of a language:
+ * a fenced code block is one part; other text is cut at line breaks and after a sentence end (. ! ? ; or an
+ * ellipsis followed by a space, or a full-width 。！？； directly). A part needs a letter; a bullet, a number or
+ * punctuation alone asks for nothing. 'text' is the request with every run of white space as one space and its
+ * parts joined by one space; each part has its byte range in it. At most COREUI_TASK_GOALS_MAX_PARTS parts: beyond
+ * that, the parts between the first 30 and the last 29 form one part.
+ */
+function coreui_task_goals_parts(string $request): array {
+  $request = str_replace(["\r\n", "\r"], "\n", $request);
+  if (preg_match('//u', $request) !== 1) return ['text'=>'','parts'=>[]];
+  $sentences = static fn(string $chunk): array => preg_split('~\n+|(?<=[.!?;\x{2026}])[ \t\x{00A0}]+|(?<=[\x{3002}\x{FF01}\x{FF1F}\x{FF1B}])~u',
+    $chunk, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+  $pieces = []; $offset = 0;
+  preg_match_all('~```[\s\S]*?(?:```|\z)~u', $request, $blocks, PREG_OFFSET_CAPTURE);
+  foreach ($blocks[0] as [$block, $at]) {
+    array_push($pieces, ...$sentences(substr($request, $offset, $at - $offset)));
+    $pieces[] = $block;
+    $offset = $at + strlen($block);
+  }
+  array_push($pieces, ...$sentences(substr($request, $offset)));
+  $text = ''; $parts = [];
+  foreach ($pieces as $piece) {
+    $norm = coreui_task_goals_norm($piece);
+    if ($norm === '') continue;
+    if ($text !== '') $text .= ' ';
+    $start = strlen($text);
+    $text .= $norm;
+    if (preg_match('~\p{L}~u', $norm) === 1) $parts[] = ['start'=>$start, 'end'=>strlen($text), 'text'=>$norm];
+  }
+  // A long pasted text stays a bounded map: the first and the last parts (where a request names what it wants) stay
+  // parts of their own, everything between them is one part.
+  if (count($parts) > COREUI_TASK_GOALS_MAX_PARTS) {
+    $head = intdiv(COREUI_TASK_GOALS_MAX_PARTS, 2); $tail = COREUI_TASK_GOALS_MAX_PARTS - $head - 1;
+    $from = $parts[$head]['start']; $to = $parts[count($parts) - $tail - 1]['end'];
+    $parts = array_merge(array_slice($parts, 0, $head), [['start'=>$from, 'end'=>$to, 'text'=>substr($text, $from, $to - $from)]],
+      array_slice($parts, -$tail));
+  }
+  foreach ($parts as $i => $part) $parts[$i] = ['id'=>'T' . ($i + 1)] + $part;
+  return ['text'=>$text, 'parts'=>$parts];
+}
+
+/** #374 (0.9.43): the digest of a request's parts, so a stored map is used only with the parts it was made for. */
+function coreui_task_goals_parts_sha(array $parts): string {
+  return hash('sha256', json_encode(array_column($parts, 'text'), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+}
+
+/**
+ * #374 (0.9.43): the byte range of one quote in the request text: an exact passage that occurs once, or
+ * {"from": passage, "to": passage} from the first one (which occurs once) to the end of the next "to" after it.
+ */
+function coreui_task_goals_span(string $text, mixed $item): array {
+  $find = static function (mixed $quote, int $from, bool $once) use ($text): array {
+    $q = is_string($quote) && preg_match('//u', $quote) === 1 ? coreui_task_goals_norm($quote) : '';
+    if ($q === '' || preg_match('~[\p{L}\p{N}]~u', $q) !== 1) throw new CoreuiTaskGoalsCoverage('task_goal_quote_invalid');
+    $at = strpos($text, $q, $from);
+    if ($at === false) throw new CoreuiTaskGoalsCoverage('task_goal_quote_missing', ['quote'=>$q]);
+    if ($once && strpos($text, $q, $at + 1) !== false) throw new CoreuiTaskGoalsCoverage('task_goal_quote_ambiguous', ['quote'=>$q]);
+    return [$at, $at + strlen($q)];
+  };
+  if (is_array($item)) {
+    if (array_diff(array_keys($item), ['from','to']) !== [] || !array_key_exists('from', $item) || !array_key_exists('to', $item)) {
+      throw new CoreuiTaskGoalsCoverage('task_goal_quote_invalid');
+    }
+    [$start, $fromEnd] = $find($item['from'], 0, true);
+    return [$start, $find($item['to'], $fromEnd, false)[1]];
+  }
+  return $find($item, 0, true);
+}
+
+/**
+ * #374 (0.9.43): the plan's map onto the person's request. Every part of the request (coreui_task_goals_parts) is
+ * met by a goal that quotes it in "covers" or is named in "context" as asking for no checkable result (a greeting,
+ * background, a question answered in the reply); at least one part is met by a goal. The Core's quotes are
+ * checked against the request and stored only as part numbers; the decision which part a goal meets stays the
+ * Core's, the server makes sure that none is left out. Refused with the parts or the quote to fix.
+ */
+function coreui_task_goals_cover(array $input, array $manifest, string $request): array {
+  if (($input['version'] ?? null) !== 2) throw new CoreuiTaskGoalsCoverage('task_goals_coverage_missing');
+  ['text'=>$text, 'parts'=>$parts] = coreui_task_goals_parts($request);
+  $resolve = static function (mixed $list) use ($text, $parts): array {
+    if (!is_array($list) || !array_is_list($list) || $list === []) throw new CoreuiTaskGoalsCoverage('task_goal_quote_invalid');
+    $ids = [];
+    foreach ($list as $item) {
+      [$start, $end] = coreui_task_goals_span($text, $item);
+      $hit = [];
+      foreach ($parts as $part) if ($part['start'] < $end && $start < $part['end']) $hit[] = $part['id'];
+      if ($hit === []) throw new CoreuiTaskGoalsCoverage('task_goal_quote_no_part', ['quote'=>substr($text, $start, $end - $start)]);
+      array_push($ids, ...$hit);
+    }
+    return array_values(array_unique($ids));
+  };
+  $byGoal = []; $covered = [];
+  foreach ($input['goals'] as $goal) {
+    if (!is_array($goal) || !array_key_exists('covers', $goal)) continue;
+    $byGoal[(string)$goal['id']] = $resolve($goal['covers']);
+    foreach ($byGoal[(string)$goal['id']] as $id) $covered[$id] = true;
+  }
+  $context = ($input['context'] ?? []) === [] ? [] : $resolve($input['context']);
+  $missing = [];
+  foreach ($parts as $part) {
+    if (!isset($covered[$part['id']]) && !in_array($part['id'], $context, true)) $missing[] = ['id'=>$part['id'], 'text'=>$part['text']];
+  }
+  if ($missing !== []) throw new CoreuiTaskGoalsCoverage('task_goals_coverage_incomplete', ['parts'=>$missing]);
+  if ($parts !== [] && $covered === []) throw new CoreuiTaskGoalsCoverage('task_goals_coverage_empty');
+  $order = array_flip(array_column($parts, 'id'));
+  $sort = static function (array $ids) use ($order): array { usort($ids, static fn(string $a, string $b): int => $order[$a] <=> $order[$b]); return $ids; };
+  foreach ($manifest['goals'] as &$node) {
+    if (isset($byGoal[$node['id']])) $node['covers'] = $sort($byGoal[$node['id']]);
+  }
+  unset($node);
+  return ['version'=>2, 'goals'=>$manifest['goals'], 'request'=>['parts'=>count($parts),
+    'parts_sha256'=>coreui_task_goals_parts_sha($parts),
+    'context'=>$sort(array_values(array_filter($context, static fn(string $id): bool => !isset($covered[$id]))))]];
+}
+
+/** #374 (0.9.43): the Core's words for a refused plan, naming what to fix (pure). */
+function coreui_task_goals_refusal(Throwable $e): string {
+  $quote = static fn(string $q): string => '«' . (mb_strlen($q) > 160 ? mb_substr($q, 0, 160) . '…' : $q) . '»';
+  $detail = $e instanceof CoreuiTaskGoalsCoverage ? $e->detail : [];
+  return match ($e->getMessage()) {
+    'task_goals_coverage_missing' => 'Die Auftragsziele wurden nicht gespeichert: Der Server verlangt version 2 mit "covers" '
+      . '(woertliche Zitate der Teile deines Auftrags, die ein Ziel erfuellt) und "context" (Teile ohne pruefbares Ergebnis). '
+      . 'Lege sie wie im Beispiel erneut fest.',
+    'task_goals_coverage_incomplete' => 'Die Auftragsziele wurden nicht gespeichert: Diese Teile des Auftrags sind keinem Ziel '
+      . 'und nicht dem Kontext zugeordnet: ' . implode('; ', array_map(static fn(array $p): string => $p['id'] . ' ' . $quote($p['text']),
+        $detail['parts'] ?? [])) . '. Zitiere jeden Teil in "covers" des Ziels, das ihn erfuellt, oder in "context", wenn er kein '
+      . 'pruefbares Ergebnis verlangt, und lege die Ziele erneut fest.',
+    'task_goals_coverage_empty' => 'Die Auftragsziele wurden nicht gespeichert: Kein Ziel erfuellt einen Teil des Auftrags. '
+      . 'Zitiere in "covers" die Teile, die das Ziel erfuellt.',
+    'task_goal_quote_missing' => 'Die Auftragsziele wurden nicht gespeichert: Das Zitat ' . $quote((string)($detail['quote'] ?? ''))
+      . ' steht nicht woertlich im Auftrag. Zitiere den Auftrag genau.',
+    'task_goal_quote_ambiguous' => 'Die Auftragsziele wurden nicht gespeichert: Das Zitat ' . $quote((string)($detail['quote'] ?? ''))
+      . ' steht mehrmals im Auftrag. Zitiere mehr Worte, damit es eindeutig ist.',
+    'task_goal_quote_no_part' => 'Die Auftragsziele wurden nicht gespeichert: Das Zitat ' . $quote((string)($detail['quote'] ?? ''))
+      . ' trifft keinen Teil des Auftrags mit Worten. Zitiere die Worte des Teils.',
+    'task_goal_quote_invalid' => 'Die Auftragsziele wurden nicht gespeichert: "covers" und "context" brauchen eine Liste woertlicher '
+      . 'Zitate (Text mit Worten) oder {"from":"Anfang","to":"Ende"} fuer einen langen Abschnitt.',
+    default => 'Der Arbeitsplan konnte nicht bestaetigt werden. Nur erlaubte Ziele mit passenden Abhaengigkeiten fuer die aktive Aufgabe verwenden.',
+  };
+}
+
+/** #374 (0.9.43): the request's parts and the goals that meet them, for the Core after a saved plan (pure). */
+function coreui_task_goals_parts_note(array $manifest, string $request): string {
+  if (!is_array($manifest['request'] ?? null)) return '';
+  $parts = coreui_task_goals_parts($request)['parts'];
+  if ($parts === [] || !hash_equals((string)$manifest['request']['parts_sha256'], coreui_task_goals_parts_sha($parts))) return '';
+  $map = [];
+  foreach ((array)$manifest['goals'] as $goal) foreach ((array)($goal['covers'] ?? []) as $id) $map[$id][] = (string)$goal['id'];
+  $lines = [];
+  foreach ($parts as $part) {
+    $text = mb_strlen($part['text']) > 160 ? mb_substr($part['text'], 0, 160) . '…' : $part['text'];
+    $lines[] = $part['id'] . ' «' . $text . '»: ' . (isset($map[$part['id']]) ? implode(', ', $map[$part['id']]) : 'Kontext');
+  }
+  return "\nTeile des Auftrags und ihre Ziele:\n" . implode("\n", $lines);
+}
+
 /** Evaluate only server receipts and current owner-scoped file facts, never model status prose. */
 function coreui_task_goals_evaluate(array $manifest, array $receipts, array $files): array {
   $byFile=[]; $byCall=[];
@@ -90,14 +266,16 @@ function coreui_task_goals_evaluate(array $manifest, array $receipts, array $fil
   foreach ((array)($manifest['goals'] ?? []) as $goal) {
     $id = (string)($goal['id'] ?? '');
     $state = ['id'=>$id,'status'=>'open','step'=>0,'reason'=>'proof_missing'];
+    // #374 (0.9.43): what the goal is, for the Core's repair and the resumed run (server-owned fields only).
+    $what = ['kind'=>(string)($goal['kind'] ?? '')] + (isset($goal['path']) ? ['path'=>(string)$goal['path']] : []);
     $after = 0;
     foreach ((array)($goal['depends_on'] ?? []) as $dep) {
       if (($states[$dep]['status'] ?? '') !== 'verified') { $state['reason'] = 'dependency_open'; break; }
       $after = max($after, (int)$states[$dep]['step']);
     }
-    if ($state['reason'] === 'dependency_open') { $states[$id] = $state; continue; }
+    if ($state['reason'] === 'dependency_open') { $states[$id] = $state + $what; continue; }
     if (($goal['kind'] ?? '') === 'barrier') {
-      $states[$id]=['id'=>$id,'status'=>'verified','step'=>$after,'reason'=>'dependencies_verified']; continue;
+      $states[$id]=['id'=>$id,'status'=>'verified','step'=>$after,'reason'=>'dependencies_verified'] + $what; continue;
     }
     $candidates=in_array($goal['kind'] ?? '', ['file','readback'], true)
       ? ($byFile[(string)($goal['path'] ?? '')] ?? [])
@@ -132,10 +310,56 @@ function coreui_task_goals_evaluate(array $manifest, array $receipts, array $fil
       }
       if ($pass && (!in_array($kind, ['file','readback'], true) || $state['status'] !== 'verified')) $state = ['id'=>$id,'status'=>'verified','step'=>(int)$receipt['step_no'],'reason'=>'server_receipt'];
     }
-    $states[$id] = $state;
+    $states[$id] = $state + $what;
   }
   $complete = $states !== [] && count(array_filter($states, static fn(array $s): bool => $s['status'] === 'verified')) === count($states);
-  return ['complete'=>$complete,'goals'=>array_values($states)];
+  $result = ['complete'=>$complete,'goals'=>array_values($states)];
+  // #374 (0.9.43): each part of the request: verified once every goal that meets it is, context when the Core
+  // named it as asking for no checkable result, open otherwise.
+  $request = $manifest['request'] ?? null;
+  if (is_array($request)) {
+    $map = [];
+    foreach ((array)($manifest['goals'] ?? []) as $goal) foreach ((array)($goal['covers'] ?? []) as $part) $map[(string)$part][] = (string)$goal['id'];
+    $context = array_flip(array_map('strval', (array)($request['context'] ?? [])));
+    $result['parts'] = [];
+    for ($i = 1, $n = max(0, (int)($request['parts'] ?? 0)); $i <= $n; $i++) {
+      $part = 'T' . $i; $goals = $map[$part] ?? [];
+      $open = array_filter($goals, static fn(string $g): bool => ($states[$g]['status'] ?? '') !== 'verified');
+      $result['parts'][] = ['id'=>$part, 'status'=>$goals === [] ? (isset($context[$part]) ? 'context' : 'open')
+        : ($open === [] ? 'verified' : 'open'), 'goals'=>$goals];
+    }
+  }
+  return $result;
+}
+
+/**
+ * #374 (0.9.43): the Core's instruction when it wants to finish while registered goals have no current proof (pure).
+ * $progress is coreui_task_goals_progress(); part texts are there only when they still fit the stored map.
+ */
+function coreui_task_open_goals_repair(array $progress): string {
+  $kinds = ['file'=>'Datei', 'readback'=>'Datei gelesen', 'check'=>'Pruefung', 'http'=>'Vorschau'];
+  $why = ['proof_missing'=>'noch kein aktueller Nachweis', 'dependency_open'=>'wartet auf ein offenes Ziel davor',
+    'latest_proof_failed'=>'zuletzt fehlgeschlagen'];
+  $lines = [];
+  foreach ((array)($progress['goals'] ?? []) as $goal) {
+    if (!is_array($goal) || ($goal['status'] ?? '') === 'verified' || !isset($kinds[$goal['kind'] ?? ''])) continue;
+    $lines[] = '- ' . $goal['id'] . ' (' . $kinds[$goal['kind']] . (isset($goal['path']) ? ': ' . $goal['path'] : '') . '): '
+      . ($why[$goal['reason'] ?? ''] ?? 'noch kein aktueller Nachweis');
+  }
+  if ($lines === []) return '';
+  $parts = [];
+  foreach ((array)($progress['parts'] ?? []) as $part) {
+    if (is_array($part) && ($part['status'] ?? '') === 'open') {
+      $parts[] = $part['id'] . (isset($part['text']) ? ' «' . $part['text'] . '»' : '');
+    }
+  }
+  return "\n\n[CoreAI] Du willst den Auftrag abschliessen, aber diese Auftragsziele haben noch keinen aktuellen Nachweis:\n"
+    . implode("\n", $lines) . "\n"
+    . ($parts !== [] ? 'Damit sind diese Teile des Auftrags noch offen: ' . implode('; ', $parts) . ".\n" : '')
+    . 'Liefere jetzt den naechsten Werkzeugmarker, der den fehlenden Nachweis bringt: die Datei schreiben oder lesen, '
+    . 'die festgelegte Pruefung mit genau ihrem Befehl ausfuehren oder die Vorschau abrufen. Die Ziele selbst bleiben, '
+    . 'wie sie festgelegt sind. Kannst du eines mit den erlaubten Werkzeugen nicht erreichen, antworte mit '
+    . '[COREUI_TASK_BLOCKED] und nenne die Ursache.\n';
 }
 
 function coreui_task_goals_frame(string $reply): string {
@@ -150,15 +374,24 @@ function coreui_task_goals_extract(string $reply): ?string {
   return trim($m[1]);
 }
 
+/** #374 (0.9.43): the request the menu's example plan is made for. */
+const COREUI_TASK_GOALS_EXAMPLE = 'Baue mir eine Startseite, teste sie und zeig sie mir. Danke!';
+
 function coreui_task_goals_menu(): string {
   // 0.9.31 (#374): the example's check was "npm test". A live run copied it for a static page without a
   // package.json, so its check could only fail. The example now checks its own files with a small test of its own.
-  return '[AUFTRAGSZIELE]{"version":1,"goals":[{"id":"datei","kind":"file","path":"index.html","label":"Seite gespeichert"},'
-    . '{"id":"testdatei","kind":"file","path":"test_seite.py","label":"Abnahmetest gespeichert"},'
+  // #374 (0.9.43): version 2, with the map onto the request ("covers", "context"); the example fits COREUI_TASK_GOALS_EXAMPLE.
+  return '[AUFTRAGSZIELE]{"version":2,"goals":[{"id":"datei","kind":"file","path":"index.html","covers":["eine Startseite"]},'
+    . '{"id":"testdatei","kind":"file","path":"test_seite.py"},'
     . '{"id":"lesen","kind":"readback","path":"index.html","depends_on":["datei"]},'
-    . '{"id":"test","kind":"check","input":"python -m unittest -v","depends_on":["lesen","testdatei"]},'
-    . '{"id":"vorschau","kind":"http","input":"/","depends_on":["test"]}]}[/AUFTRAGSZIELE] '
-    . 'legt vor der Ausfuehrung die pruefbaren Ziele dieses Nutzerauftrags fest (Beispiel anpassen). '
+    . '{"id":"test","kind":"check","input":"python -m unittest -v","depends_on":["lesen","testdatei"],"covers":["teste sie"]},'
+    . '{"id":"vorschau","kind":"http","input":"/","depends_on":["test"],"covers":["zeig sie mir"]}],"context":["Danke"]}[/AUFTRAGSZIELE] '
+    . 'legt vor der Ausfuehrung die pruefbaren Ziele dieses Nutzerauftrags fest (Beispiel fuer den Auftrag «'
+    . COREUI_TASK_GOALS_EXAMPLE . '», anpassen). '
+    . 'In "covers" zitierst du woertlich die Teile des Auftrags, die das Ziel erfuellt (kurz, aber eindeutig; fuer einen langen '
+    . 'Abschnitt {"from":"erste Worte","to":"letzte Worte"}), in "context" die Teile, die kein pruefbares Ergebnis verlangen '
+    . '(ein Gruss, Hintergrund, eine Frage, die du im Text beantwortest). Der Server teilt den Auftrag in Saetze und Zeilen und '
+    . 'speichert die Ziele nur, wenn jeder Teil einem Ziel oder dem Kontext zugeordnet ist. '
     . 'Der Pruefbefehl muss zu den Dateien des Projekts passen: npm test nur mit einer package.json, die ein test-Skript hat; '
     . 'eine statische Seite pruefst du mit einem eigenen kleinen Test, der ihre Dateien einliest (wie test_seite.py oben). '
     . 'Nur erforderliche Ziele, alle benoetigten Abhaengigkeiten; neue Ziele erteilen keine Werkzeugfreigabe. '
