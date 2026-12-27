@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.40: website tasks are accepted in the lasting work environment and in throwaway sandboxes, and a command whose sandbox worker was lost too is ended and settled from its run record.
+# CoreAI: TCI Interface 0.9.41: the sandbox worker self-tests also pass where /tmp cannot run programs, and CI runs them that way.
 set -Eeuo pipefail
 IFS=$'\n\t'
 

@@ -7,6 +7,7 @@
 Offline: safe paths, the file digest, clipping, the docker line (the same walls as Mara's
 Python), staging into a work directory, and the hook in tools/ember_py_worker.py.
 0.9.40: a worker start ends the runs, run sandboxes and run work folders an earlier worker left behind.
+0.9.41: that check stands in for docker inside this process, so it also passes where /tmp is mounted noexec.
 With Docker and the image ember-py:2 present, real runs: passing and failing unittest with the
 real output and exit code, a timeout, a cancel, no writes outside the work directory, and the
 work directory removed afterwards. Without Docker those runs are skipped and named.
@@ -109,12 +110,10 @@ check("import ember_project_runs" in worker and "ember_project_runs.claim_next_r
       "the worker takes project runs after Python jobs")
 
 # 0.9.40 (#374): at a worker start the runs an earlier worker left behind end, their own sandboxes first, and the
-# copies of project files they left in the work base are removed once every leftover sandbox has stopped.
+# copies of project files they left in the work base are removed once every leftover sandbox has stopped. The docker
+# call is stood in for inside this process: a hardened host mounts /tmp noexec, so no stand-in program is written there.
 fake = tempfile.mkdtemp(prefix="coreai-runs-recover-")
 try:
-    with open(os.path.join(fake, "docker"), "w") as fh:
-        fh.write("#!/bin/sh\n[ \"$*\" = \"ps -aq --filter name=ember-run-\" ] && printf 'c1\\nc2\\n'\nexit 0\n")
-    os.chmod(os.path.join(fake, "docker"), 0o700)
     base = os.path.join(fake, "base")
     keep = ["job7_abc", "proc3_def", "envs", "run9", "notes.txt"]
     for name in ["run7_x1y2", "run12_ab_c"] + keep[:4]:
@@ -141,21 +140,31 @@ try:
         def cursor(self):
             return RecoverCursor()
 
-    def recover_with(stop_result):
+    def recover_with(stop_result, listing=0):
         del events[:]
-        path = os.environ.get("PATH", "")
-        os.environ["PATH"] = fake + os.pathsep + path
+
+        def docker(argv, **kwargs):
+            events.append(("docker", list(argv)))
+            out = b"c1\nc2\n" if listing == 0 else b""
+            return subprocess.CompletedProcess(argv, listing, out, b"")
+
+        real = runs.subprocess.run
+        runs.subprocess.run = docker
         try:
             return runs.recover(RecoverConn(), 4242, lambda c: events.append(("stop", c)) or stop_result, base)
         finally:
-            os.environ["PATH"] = path
+            runs.subprocess.run = real
 
     sql = ("sql", "UPDATE stu_console_project_runs SET status='error', error='worker_restart', finished_at=NOW() "
            "WHERE status='running' AND (worker_pid IS NULL OR worker_pid<>%s)", (4242,))
-    check(recover_with(False) == (2, 0) and events == [("stop", "c1"), ("stop", "c2"), sql]
+    listed = ("docker", ["docker", "ps", "-aq", "--filter", "name=ember-run-"])
+    check(recover_with(True, listing=1) == (2, 0) and events == [listed, sql]
+          and sorted(os.listdir(base)) == sorted(keep + ["run7_x1y2", "run12_ab_c", "run8_link"]),
+          "a failed sandbox listing ends the runs and keeps every work folder: %r" % events)
+    check(recover_with(False) == (2, 0) and events == [listed, ("stop", "c1"), ("stop", "c2"), sql]
           and sorted(os.listdir(base)) == sorted(keep + ["run7_x1y2", "run12_ab_c", "run8_link"]),
           "an unconfirmed sandbox stop ends the runs and keeps every work folder: %r" % events)
-    check(recover_with(True) == (2, 2) and events == [("stop", "c1"), ("stop", "c2"), sql]
+    check(recover_with(True) == (2, 2) and events == [listed, ("stop", "c1"), ("stop", "c2"), sql]
           and sorted(os.listdir(base)) == sorted(keep + ["run8_link"]) and os.path.isdir(os.path.join(fake, "outside")),
           "a worker start ends the earlier worker's run sandboxes, then its running runs, then their work folders only: %r"
           % sorted(os.listdir(base)))

@@ -1,0 +1,15 @@
+COREAI: TCI INTERFACE // 0.9.41
+
+## 0.9.41 - Sandbox worker self-tests on a host whose /tmp cannot run programs
+
+- The 0.9.40 check of `ember_project_runs.recover` in `scripts/project-runs-worker-selftest.py` failed in the operator's preflight: it wrote a stand-in `docker` program into a temporary folder and put that folder first on `PATH`. A hardened host mounts `/tmp` with `noexec`, so that program could not run and the real `docker` was found instead; it listed no leftover sandboxes, the check saw no stop, and the preflight stopped with "an unconfirmed sandbox stop ends the runs and keeps every work folder". CoreAI itself was not affected: the worker's recovery at its start is unchanged.
+- **The check stands in for the docker call inside the test process** and writes no program anywhere. It also checks the exact listing call, and a new case: when the sandbox listing fails, the runs still end and every work folder is kept.
+- **CI runs the sandbox worker self-tests as on such a host** (`.github/workflows/preflight-sync-gate.yml`): `project-runs-worker`, `project-procs-worker` and `project-env-worker` run with `TMPDIR` on a tmpfs mounted `noexec`, and the step confirms the mount first. The sync gate (`scripts/preflight-sync-selftest.py`) requires that step with `--ci`, and refuses a stand-in program put on `PATH` in those three tests. An installed release has no `.github`, so the step is checked in CI only.
+- Tests run here:
+  - the self-test with `TMPDIR` on a tmpfs mounted `noexec`: the 0.9.40 version fails with the operator's message, word for word; the new version passes there and with a normal temporary folder. The three tests of the new CI step pass with that folder, run here as the step runs them.
+  - deliberate faults in `recover`, 6 of 7 caught: work folders removed after a failed listing or after an unconfirmed stop, the wrong container filter, leftover sandboxes not stopped, the listing result ignored, other work folders removed. Leaving out the link check changes nothing, because `shutil.rmtree` refuses a link itself; the test confirms the folder behind the link is kept.
+  - the sync gate fails when the CI step loses `noexec` or `TMPDIR`, and on the 0.9.40 version of the runs worker test; the packaged preflight contract passes without `.github`.
+  - with that `noexec` temporary folder, on a scratch MariaDB 10.11.14: the crash test, then both website acceptance passes, in one throwaway database, as CI runs them.
+  - gates: sync gate (plain and `--ci`), preflight-package, terminal-language, tci-language, terran-terminology, version-merge-check, branding-license, mara-handbook, api-allowlist, vision-management-removal, preflight-summary, preflight-update-guard and cache-bust `--verify`; `bash -n` on both preflights, `py_compile` on the changed Python files, the workflow YAML parse.
+- Known limits: unchanged from 0.9.40. Both preflights on the production server are still to be run after the merge.
+- No change to CoreAI's own code, migrations, installer, updater, Docker image or Modelfile.
