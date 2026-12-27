@@ -1060,6 +1060,8 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
   $checksRepaired = false;
   // #374 (0.9.43): one repair when the Core wants to finish while registered goals still have no current proof.
   $goalsRepaired = false;
+  // #374 (0.9.44): one request for the plan when the Core wants to finish a run that changed files without one.
+  $goalsAsked = false;
   // This is NOT a total-work limit. Only unsuccessful writes to the SAME
   // file are counted. Verified writes reset their own failure counter.
   $fileEditFailures = [];
@@ -1646,6 +1648,30 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
           if ($candidate['kind'] === 'blocked') $decision = $candidate;
         }
       }
+      // #374 (0.9.44): the run wrote or changed project files and registered no goals, so it cannot finish
+      // (coreui_task_journal_can_finish). The Core is asked once, with the parts of the request, for the plan; the goals
+      // tool then checks its map and the open goals below ask for the proof that is still missing.
+      $missingGoals = !$goalsAsked && $journal !== null && in_array('task_goals', $allowed, true) && !$cancelled()
+          && ($decision['kind'] === 'done' || ($decision['kind'] === 'invalid' && $proseAnswer !== ''))
+        ? $journal('goals_missing', [], $used, null, null) : null;
+      if (is_array($missingGoals)) {
+        $goalsAsked = true;
+        $record('model','info','Auftragsziele fehlen vor dem Abschluss',
+          ['reason'=>'task_goals_missing','step'=>$used,'count'=>count((array)($missingGoals['parts'] ?? []))]);
+        $repair = $callModel($prompt . coreui_task_goals_missing_repair($missingGoals));
+        if ($coreStop !== '') { $stopReason = $coreStop; break; }
+        if (is_string($repair) && !coreui_task_output_cut($callReport())) {
+          $candidate = $parseDecision($repair);
+          if ($candidate['kind'] === 'action' && $candidate['tool'] !== null) {
+            $record('model','success','Auftragsziele werden nachgereicht',
+              ['reason'=>'task_goals_missing_step','step'=>$used]);
+            $tool = $candidate['tool'];
+            if ($route !== null) $tool = $route($tool);
+            continue;
+          }
+          if ($candidate['kind'] === 'blocked') $decision = $candidate;
+        }
+      }
       // #374 (0.9.43): the run's registered goals have no current proof yet. Until now such a DONE ended the run as not
       // confirmed without telling the Core what was missing; it is asked once, with the open goals and the parts of the
       // request they leave open, for the tool marker that brings the proof (or the blocker). Nothing runs without its marker.
@@ -1772,8 +1798,14 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
         . 'Der Auftrag ist deshalb unterbrochen. Bereits gespeicherte Änderungen sind im Projekt verfügbar.';
     } elseif ($stopReason === 'task_prose_unverified'
         || ($stopReason === 'task_completion_unverified' && $doneUnverified !== '')) {
+      // #374 (0.9.44): the note names a missing plan or goals without proof, when that is why.
+      $goalsWhy = '';
+      if ($journal !== null) {
+        if (is_array($journal('goals_missing', [], $used, null, null))) $goalsWhy = 'missing';
+        elseif (is_array($journal('open_goals', [], $used, null, null))) $goalsWhy = 'open';
+      }
       $out = coreui_task_unverified_answer($stopReason === 'task_prose_unverified' ? $proseUnverified : $doneUnverified,
-        coreui_task_open_checks($steps));
+        coreui_task_open_checks($steps), $goalsWhy);
     } elseif ($stopReason === 'task_blocked' && $blockedReason !== '') {
       $out = $blockedReason . "\n\n" . 'Der Projektauftrag ist deshalb unterbrochen. Bereits bestaetigte Projektdateien bleiben gespeichert.';
     } elseif ($stopReason === 'model_empty_after_tool') {

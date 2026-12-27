@@ -1997,6 +1997,11 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
       $lines[]='[COREAI_VERIFICATION_GOALS]' . (string)$manifest['manifest_json']
         . "\n" . json_encode($goals,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR)
         . '[/COREAI_VERIFICATION_GOALS]';
+    } else {
+      // #374 (0.9.44): the run already wrote or changed files without a plan. The resumed Core is asked for it here, as a
+      // resumed run's first DONE gets no request of its own (the work loop asks once).
+      $missing=coreui_task_goals_missing($pdo,$uid,$session,$run);
+      if ($missing!==null) $lines[]=trim(coreui_task_goals_missing_repair($missing));
     }
   } catch(Throwable $e) { return ''; }
   return "[COREAI_SERVER_CHECKPOINT]\n"
@@ -2088,7 +2093,8 @@ function coreui_task_journal_can_finish(PDO $pdo, int $uid, string $session, str
   $s=$pdo->prepare('SELECT COUNT(*) AS total,'
     . "COALESCE(SUM(state='verified'),0) AS verified,"
     . "COALESCE(SUM(state IN ('claimed','uncertain')),0) AS pending,"
-    . "COALESCE(SUM(tool_name IN ('web','archive','skill','browse','research','python','image')),0) AS research "
+    . "COALESCE(SUM(tool_name IN ('web','archive','skill','browse','research','python','image')),0) AS research,"
+    . "COALESCE(SUM(state='verified' AND tool_name IN ('pfile_write','pfile_edit')),0) AS changed "
     . 'FROM stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=?');
   $s->execute([$run,$uid,$session]);
   $row=$s->fetch(PDO::FETCH_ASSOC) ?: [];
@@ -2099,6 +2105,10 @@ function coreui_task_journal_can_finish(PDO $pdo, int $uid, string $session, str
   try { $goals = coreui_task_goals_progress($pdo,$uid,$session,$run); }
   catch (Throwable $e) { return false; }
   if ($goals === null || !$goals['complete']) return false;
+  // #374 (0.9.44): a run that wrote or changed project files is finished only with registered goals, the plan that maps
+  // every part of the request (0.9.43) and whose goals have current proof. Until now such a run without a plan finished
+  // on the files named in the request and the checks that failed in it.
+  if (empty($goals['present']) && (int)($row['changed']??0)>0) return false;
   // Stabilize 0.8.33: a run that only searched, looked up or loaded a guide made no project files;
   // file names in its question ("Was ist neu in Node.js 24?") are no deliverables of it.
   if ((int)($row['research']??0)===(int)$row['total']) return true;

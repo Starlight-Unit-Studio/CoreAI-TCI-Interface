@@ -79,7 +79,11 @@ final class SljStatement extends PDOStatement {
         'verified'=>count(array_filter($rows, static fn(array $r): bool => $r['state'] === 'verified')),
         'pending'=>count(array_filter($rows, static fn(array $r): bool => in_array($r['state'], ['claimed', 'uncertain'], true))),
         'research'=>count(array_filter($rows, static fn(array $r): bool
-          => in_array($r['tool_name'], ['web', 'archive', 'skill', 'browse', 'python', 'image'], true)))]];
+          => in_array($r['tool_name'], ['web', 'archive', 'skill', 'browse', 'research', 'python', 'image'], true))),
+        // #374 (0.9.44): the verified writes and edits of the run, like MariaDB.
+        'changed'=>count(array_filter($rows, static fn(array $r): bool
+          => $r['state'] === 'verified' && in_array($r['tool_name'], ['pfile_write', 'pfile_edit'], true)))]];
+      slj_test(str_contains($this->sql, 'AS changed '), 'the fake sums the columns of the real query');
     } elseif (str_contains($this->sql, 'SELECT step_no,tool_name,input_sha256,state FROM stu_console_task_actions')
         && str_ends_with(rtrim($this->sql), 'ORDER BY step_no')) {
       // #374 (0.8.49): the stored checks and changes of a run, in step order.
@@ -88,6 +92,14 @@ final class SljStatement extends PDOStatement {
         if (in_array($row['tool_name'], ['prun', 'pserver_fetch', 'pfile_write', 'pfile_edit'], true))
           $this->rows[] = ['step_no'=>$n, 'tool_name'=>$row['tool_name'], 'input_sha256'=>$row['input_sha256'], 'state'=>$row['state']];
       }
+    } elseif (str_contains($this->sql, 'SELECT COUNT(*) FROM stu_console_task_actions')
+        && str_contains($this->sql, "AND state='verified' AND tool_name IN ('pfile_write','pfile_edit')")) {
+      // #374 (0.9.44): the verified writes and edits of a run, for coreui_task_goals_missing().
+      $this->rows = [[count(array_filter($db->actions[$p[0]] ?? [], static fn(array $r): bool
+        => $r['state'] === 'verified' && in_array($r['tool_name'], ['pfile_write', 'pfile_edit'], true)))]];
+    } elseif (str_contains($this->sql, 'JOIN stu_chat_messages m ON m.id=j.turn_id')) {
+      // The request turn of the run (coreui_task_goals_source()); the fake stores no plan.
+      if (isset($db->journal[$p[0]])) $this->rows = [['turn_id'=>23, 'message'=>$db->request, 'status'=>'running', 'cancel_requested_at'=>null]];
     } elseif (str_contains($this->sql, "state IN ('claimed','uncertain')")) {
       foreach ($db->actions[$p[0]] ?? [] as $n => $row) {
         if (in_array($row['state'], ['claimed', 'uncertain'], true)) { $this->rows = [['step_no'=>$n, 'state'=>$row['state'], 'tool_name'=>$row['tool_name']]]; break; }
@@ -105,6 +117,7 @@ final class SljStatement extends PDOStatement {
 }
 final class SljPDO extends PDO {
   public array $journal = [], $actions = [];
+  public string $request = '';
   private bool $tx = false;
   public function __construct() {}
   public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): PDOStatement|false { return new SljStatement($this, $query); }
@@ -123,6 +136,7 @@ function slj_run(string $goal, array $start, array $replies, callable $result, a
   $db = new SljPDO();
   slj_test(coreui_task_journal_begin($db, 7, 'session_demo', $run, 23, 'chat'), 'journal begins');
   $db->journal[$run]['requirements_json'] = json_encode(coreui_task_journal_requirements_from_goal($goal));
+  $db->request = $goal;
   $events = [];
   $loop = coreui_agent_loop_run('x', $start, 'BASIS', $allowed, 0,
     static function (string $p) use (&$replies): ?string { return array_shift($replies); },
@@ -132,6 +146,9 @@ function slj_run(string $goal, array $start, array $replies, callable $result, a
     static function (string $e, array $tool, int $step, ?string $res, ?string $state) use ($db, $run): mixed {
       if ($e === 'claim') return coreui_task_journal_claim($db, 7, 'session_demo', $run, $step, $tool);
       if ($e === 'can_finish') return coreui_task_journal_can_finish($db, 7, 'session_demo', $run);
+      // #374 (0.9.44): the journal's answers as in api/chat.php (before, these events fell through to finish).
+      if ($e === 'goals_missing') return coreui_task_goals_missing($db, 7, 'session_demo', $run);
+      if ($e === 'open_goals') return null;
       return coreui_task_journal_finish($db, 7, 'session_demo', $run, $step, $tool, (string)$state, (string)$res);
     }, static fn(string $t): string => $t);
   return ['loop'=>$loop, 'db'=>$db, 'run'=>$run, 'events'=>$events];
@@ -212,11 +229,15 @@ $checks = static function (array $t) use (&$runs): string {
 $r = slj_run('Bitte die Tests reparieren', ['tool'=>'pfile_write', 'input'=>"app.js\nlet a = 1;"],
   ['[AUSFUEHREN: npm test]', '[AUSFUEHREN: ls]', $done('Alles bestanden.'), '[AUSFUEHREN: npm test]', $done('npm test bestanden.')],
   $checks, $project);
-slj_test(($r['loop']['outcome'] ?? '') === 'completed' && $r['loop']['out'] === 'npm test bestanden.'
+// #374 (0.9.44): the run wrote app.js, so after the rerun it still needs its registered goals: it is not completed and
+// the answer names the missing plan (task-goals-selftest.php checks the request for the plan and a run finishing with one).
+slj_test(($r['loop']['outcome'] ?? '') !== 'completed'
+    && str_starts_with((string)$r['loop']['out'], "npm test bestanden.\n\nIch habe in diesem Auftrag Projektdateien geändert, aber keine Auftragsziele festgelegt")
     && ($r['db']->actions[$r['run']][2]['state'] ?? '') === 'error' && ($r['db']->actions[$r['run']][4]['state'] ?? '') === 'verified'
     && coreui_task_journal_open_checks($r['db'], 7, 'session_demo', $r['run']) === []
-    && coreui_task_journal_can_finish($r['db'], 7, 'session_demo', $r['run']),
-  '#374: the follow-up reruns the failed test and the journal confirms the finished run: ' . json_encode($r['loop']));
+    && !coreui_task_journal_can_finish($r['db'], 7, 'session_demo', $r['run'])
+    && coreui_task_goals_missing($r['db'], 7, 'session_demo', $r['run']) === ['parts'=>[['id'=>'T1', 'text'=>'Bitte die Tests reparieren']]],
+  '#374: the follow-up reruns the failed test; the run that changed a file still needs its plan: ' . json_encode($r['loop']));
 // A resumed run: the failed test is only in the stored receipts (steps 1 and 2 before the restart). The resumed
 // loop sees only its own passing step; the journal still refuses to finish.
 $db = new SljPDO(); $run = str_repeat('f', 32);
@@ -241,4 +262,4 @@ slj_test(($resumed['outcome'] ?? '') === 'interrupted' && ($resumed['reason'] ??
     && is_array($stored) && count($stored) === 1 && $stored[0]['step'] === 2,
   '#374: a check that failed before a restart keeps the resumed run open: ' . json_encode($resumed));
 
-echo "CoreAI stabilize journal: info steps and impossible deliverables no longer block a finished run, open checks OK\n";
+echo "CoreAI stabilize journal: info steps and impossible deliverables no longer block a finished run, open checks, a plan for a run that changed files OK\n";

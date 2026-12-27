@@ -831,4 +831,17 @@ for (const sentence of [
   'Offene Ziele vor dem Abschluss', 'Ich hole den fehlenden Nachweis',
 ]) assert(openGoals.textContent.includes(sentence), 'open goals step told plainly: ' + sentence);
 assert(!/wurde dokumentiert|Model|Auftragsziele vor|wird geholt/.test(openGoals.textContent), 'no generic note, no Core called a model and no server title');
+// #374 (0.9.44): a run that changed files without goals, before its end.
+assert.equal(work.displayTitle('Auftragsziele fehlen vor dem Abschluss'), 'Ziele fehlen vor dem Abschluss');
+assert.equal(work.displayTitle('Auftragsziele werden nachgereicht'), 'Ich lege die Ziele fest');
+const missingGoals = work.create({events:[
+  {id:1321,kind:'model',state:'info',title:'Auftragsziele fehlen vor dem Abschluss',meta:{reason:'task_goals_missing',step:3,count:2}},
+  {id:1322,kind:'model',state:'success',title:'Auftragsziele werden nachgereicht',meta:{reason:'task_goals_missing_step',step:3}},
+],expanded:true});
+for (const sentence of [
+  'Ich habe Projektdateien geändert, aber noch nicht festgelegt, welche Ergebnisse ich prüfen muss. Bevor ich abschließe, lege ich die Ziele fest oder nenne, was mich blockiert.',
+  'Ich lege jetzt die Ziele des Auftrags fest. Erst wenn sie nachgewiesen sind, gilt der Auftrag als abgeschlossen.',
+  'Ziele fehlen vor dem Abschluss', 'Ich lege die Ziele fest',
+]) assert(missingGoals.textContent.includes(sentence), 'missing goals step told plainly: ' + sentence);
+assert(!/wurde dokumentiert|Model|Auftragsziele fehlen|nachgereicht/.test(missingGoals.textContent), 'no generic note, no Core called a model and no server title');
 console.log('CoreAI work events: an announced command and its correction told in Mara\'s words OK');

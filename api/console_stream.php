@@ -760,8 +760,17 @@ try {
         $GLOBALS['COREUI_AGENT_TASK_OUTCOME']='interrupted';
         // #374 (0.8.49): Mara's DONE text with the note and the checks still open in the stored receipts
         // (before, a generic sentence replaced it).
+        // #374 (0.9.44): with a missing plan or goals without proof named, when that is why.
+        $goalsWhy='';
+        try {
+          if (coreui_task_goals_missing($pdo,(int)$uid,$sessionId,$agentRunId)!==null) $goalsWhy='missing';
+          else {
+            $goalsNow=coreui_task_goals_progress($pdo,(int)$uid,$sessionId,$agentRunId);
+            if (is_array($goalsNow) && !empty($goalsNow['present']) && empty($goalsNow['complete'])) $goalsWhy='open';
+          }
+        } catch (Throwable $e) { $goalsWhy=''; }
         $reply=coreui_task_unverified_answer((string)$decision['text'],
-          coreui_task_journal_open_checks($pdo,(int)$uid,$sessionId,$agentRunId) ?? []);
+          coreui_task_journal_open_checks($pdo,(int)$uid,$sessionId,$agentRunId) ?? [],$goalsWhy);
       }
     } elseif ($decision['kind']==='blocked') {
       $GLOBALS['COREUI_AGENT_TASK_OUTCOME']='interrupted';
