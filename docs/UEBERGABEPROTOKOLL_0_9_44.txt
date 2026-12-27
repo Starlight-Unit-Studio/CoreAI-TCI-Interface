@@ -16,7 +16,7 @@ Tests (run here):
 - task-goals, task-journal, stabilize-loop-journal, agent-loop, stabilize-loop, task-jobs, async-continuation, website-acceptance (offline), work-events-ui and the English work step tests.
 - Deliberate faults in the new code: 22 of 22 caught (21 offline, the resumed run's checkpoint request by the MariaDB crash test).
 - On a scratch MariaDB 10.11.14: task-journal-crash, then both passes of the website acceptance in the same throwaway database, as CI runs them; async-continuation with its database part on all migrations.
-- The full local suite of 330 self-tests (PHP offline): SUITEPENDING.
+- The full local suite of 330 self-tests (PHP offline): 322 pass; the 8 that fail are the known ones of this container (no Python Playwright, the image service cannot start its processes here, no database for the Python worker and voice checks, no installation identity for the content origin) and failed for the same reasons in the earlier local runs before this change.
 - Gates: sync gate (plain and --ci), preflight-package, terminal-language, tci-language, terran-terminology, version-merge-check, branding-license, mara-handbook, api-allowlist, vision-management-removal, preflight-summary, preflight-update-guard, cache-bust --verify; php -l on the changed PHP files, node --check, bash -n on both preflights.
 
 For the operator:
