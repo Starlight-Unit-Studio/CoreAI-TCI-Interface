@@ -205,10 +205,14 @@ const COREUI_TASK_JOURNAL_STORE_TOOLS = ['pfile_write','pfile_edit'];
 const COREUI_TASK_JOURNAL_PLAN_TOOL = 'plan';
 
 /**
- * #374 (0.9.28): the project writer's build of a saved plan. Its Python job may outlive a lost worker, so its
- * claim is never settled: an open build blocks every resume, and a verified one is never built again.
+ * #374 (0.9.28): the project writer's build of a saved plan. A verified one is never built again.
+ * #374 (0.9.39): its claim is fenced like a Python step's. The project writer's job is queued under it
+ * (coreui_console_py_enqueue with coreui_task_journal_build_fence), and the job queue records the job and the requested
+ * file names on the claim in the same transaction, so a lost worker's build is settled later from that job's own record
+ * and files (coreui_task_journal_build_outcome), never built a second time. A build names at most this many files.
  */
 const COREUI_TASK_JOURNAL_BUILD_TOOL = 'plan_build';
+const COREUI_TASK_JOURNAL_BUILD_MAX_FILES = 256;
 
 /**
  * #374 (0.9.30): a command in the project's sandbox (api/project_runs_store.php). Its run outlives a lost worker in
@@ -294,9 +298,12 @@ function coreui_task_journal_claim(PDO $pdo, int $uid, string $session, string $
   $pyFenced=$tool['tool']===COREUI_TASK_JOURNAL_PY_TOOL;
   // #374 (0.9.37): the image step too; the image store records each image it keeps on the claim.
   $imageFenced=$tool['tool']===COREUI_TASK_JOURNAL_IMAGE_TOOL;
+  // #374 (0.9.39): the build step too; the job queue records the project writer's job on the claim.
+  $buildFenced=$tool['tool']===COREUI_TASK_JOURNAL_BUILD_TOOL;
   $claimKind=$fenced ? 'store_fence' : ($planFenced ? 'plan_fence' : ($runFenced ? 'run_fence'
     : ($procFenced ? 'proc_fence' : ($vcsFenced ? 'vcs_fence' : ($goalsFenced ? 'goals_fence'
-    : ($pyFenced ? 'py_fence' : ($imageFenced ? 'image_fence' : ($readClaim ? 'read_claim' : null))))))));
+    : ($pyFenced ? 'py_fence' : ($imageFenced ? 'image_fence' : ($buildFenced ? 'build_fence'
+    : ($readClaim ? 'read_claim' : null)))))))));
   try {
     $insert=$pdo->prepare(
       'INSERT IGNORE INTO stu_console_task_actions '
@@ -331,6 +338,9 @@ function coreui_task_journal_claim(PDO $pdo, int $uid, string $session, string $
         'step'=>$step,'sha256'=>$hash];
       // The images of exactly this step in this request carry the claim (coreui_task_journal_image_fence).
       if ($imageFenced) $GLOBALS['COREUI_TASK_IMAGE_FENCE']=['uid'=>$uid,'session'=>$session,'run'=>$run,
+        'step'=>$step,'sha256'=>$hash];
+      // The project writer's job of exactly this build in this request carries the claim (coreui_task_journal_build_fence).
+      if ($buildFenced) $GLOBALS['COREUI_TASK_BUILD_FENCE']=['uid'=>$uid,'session'=>$session,'run'=>$run,
         'step'=>$step,'sha256'=>$hash];
       return ['status'=>'claimed','sha256'=>$hash];
     }
@@ -525,6 +535,9 @@ function coreui_task_journal_finish(PDO $pdo, int $uid, string $session, string 
     $fence=$GLOBALS['COREUI_TASK_IMAGE_FENCE'] ?? null;
     if (is_array($fence) && ($fence['run'] ?? '')===$run && ($fence['step'] ?? 0)===$step)
       unset($GLOBALS['COREUI_TASK_IMAGE_FENCE']);
+    $fence=$GLOBALS['COREUI_TASK_BUILD_FENCE'] ?? null;
+    if (is_array($fence) && ($fence['run'] ?? '')===$run && ($fence['step'] ?? 0)===$step)
+      unset($GLOBALS['COREUI_TASK_BUILD_FENCE']);
     return true;
   } catch (Throwable $e) {
     if ($outer) $pdo->exec('ROLLBACK TO SAVEPOINT coreui_task_journal_step');
@@ -1250,6 +1263,175 @@ function coreui_task_journal_next_step(PDO $pdo, int $uid, string $session, stri
 }
 
 /**
+ * #374 (0.9.28, kept in the journal since 0.9.39): what a build delivered, from the project writer's files (pure): its
+ * job, the files, how many of the requested ones are missing, one SHA-256 over "name:sha256" lines and whether one is
+ * partial. The live build (api/console_native_tools.php) and the settlement of a lost worker's build use the same one.
+ */
+function coreui_task_journal_build_files_receipt(int $jobId, array $files, array $requested): array {
+  $lines=[];
+  $names=[];
+  $partial=false;
+  foreach ($files as $file) {
+    $name=is_array($file) ? (string)($file['name'] ?? '') : '';
+    $lines[]=$name.':'.(is_array($file) ? (string)($file['sha256'] ?? '') : '');
+    $names[strtolower($name)]=true;
+    if (!is_array($file) || !empty($file['partial'])) $partial=true;
+  }
+  $missing=0;
+  foreach ($requested as $name) if (!isset($names[strtolower((string)$name)])) $missing++;
+  return ['artifact_kind'=>'project_build','job_id'=>max(0,$jobId),'file_count'=>count($files),
+    'requested_count'=>count($requested),'missing'=>$missing,
+    'artifact_sha256'=>$files!==[] ? hash('sha256',implode("\n",$lines)) : '','partial'=>$partial];
+}
+
+/** #374 (0.9.28): a build is verified only with its job's files, every requested one among them, none partial (pure). */
+function coreui_task_journal_build_verified(array $receipt): bool {
+  return (int)($receipt['job_id'] ?? 0)>0 && (int)($receipt['file_count'] ?? 0)>0
+    && ($receipt['missing'] ?? 1)===0 && ($receipt['partial'] ?? true)===false
+    && preg_match('/^[a-f0-9]{64}$/D',(string)($receipt['artifact_sha256'] ?? ''))===1;
+}
+
+/**
+ * #374 (0.9.39): the requested file names of a build as a list, or null when they cannot be recorded on its claim: at
+ * least one, at most COREUI_TASK_JOURNAL_BUILD_MAX_FILES, each a flat source file name as the build request allows it.
+ */
+function coreui_task_journal_build_names($names): ?array {
+  if (!is_array($names) || !array_is_list($names) || $names===[]
+      || count($names)>COREUI_TASK_JOURNAL_BUILD_MAX_FILES) return null;
+  foreach ($names as $name) {
+    if (!is_string($name)
+        || preg_match('~^[A-Za-z0-9][A-Za-z0-9._-]{0,90}\.(?:html?|css|js|json|txt|md|svg|py)$~iD',$name)!==1) return null;
+  }
+  return $names;
+}
+
+/**
+ * #374 (0.9.39): records the file names of the build request on its open claim's fence, right after the claim and
+ * before the project writer starts; the job queue writes them on the claim with the writer's job
+ * (coreui_task_journal_build_commit), so a lost worker's build is checked against them. False without that claim or
+ * with names it cannot record: then nothing may be built.
+ */
+function coreui_task_journal_build_request(int $uid, string $session, array $tool, array $requested): bool {
+  $fence=$GLOBALS['COREUI_TASK_BUILD_FENCE'] ?? null;
+  $names=coreui_task_journal_build_names(array_values($requested));
+  if (!is_array($fence) || $names===null || ($fence['uid'] ?? null)!==$uid || ($fence['session'] ?? null)!==$session
+      || ($tool['tool'] ?? null)!==COREUI_TASK_JOURNAL_BUILD_TOOL || !is_string($fence['sha256'] ?? null)
+      || !hash_equals($fence['sha256'],coreui_task_journal_tool_sha($tool))) return false;
+  $GLOBALS['COREUI_TASK_BUILD_FENCE']['requested']=$names;
+  return true;
+}
+
+/**
+ * #374 (0.9.39): the open build claim of this request for exactly this build request, with its requested file names,
+ * or null. Only the project writer of the build that claimed it gets it (same account, chat and SHA-256 of tool and
+ * input), so no other job goes under it. 'kind' tells the job queue it is a build's fence.
+ */
+function coreui_task_journal_build_fence(int $uid, string $session, array $tool): ?array {
+  $fence=$GLOBALS['COREUI_TASK_BUILD_FENCE'] ?? null;
+  if (!is_array($fence) || ($fence['uid'] ?? null)!==$uid || ($fence['session'] ?? null)!==$session
+      || ($tool['tool'] ?? null)!==COREUI_TASK_JOURNAL_BUILD_TOOL || !is_string($fence['run'] ?? null)
+      || !is_int($fence['step'] ?? null) || $fence['step']<=0 || !is_string($fence['sha256'] ?? null)
+      || !hash_equals($fence['sha256'],coreui_task_journal_tool_sha($tool))
+      || coreui_task_journal_build_names($fence['requested'] ?? null)===null) return null;
+  return ['kind'=>'build']+$fence;
+}
+
+/**
+ * #374 (0.9.39): first inside the job queue's transaction, before the project writer's job is queued. Locks the open
+ * build claim; a claim that is no longer open (settled after a lost worker, finished) or already has its job refuses
+ * the queue, so one build never queues a second writer job. A settlement that holds the lock first makes this wait.
+ */
+function coreui_task_journal_build_lock(PDO $pdo, array $fence): void {
+  if (!$pdo->inTransaction() || !coreui_task_journal_valid_ref((int)($fence['uid'] ?? 0),
+      (string)($fence['session'] ?? ''),(string)($fence['run'] ?? ''))) throw new RuntimeException('task_step_closed');
+  $q=$pdo->prepare('SELECT id FROM stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? '
+    . "AND step_no=? AND tool_name=? AND input_sha256=? AND state='claimed' AND proof_kind='build_fence' FOR UPDATE");
+  $q->execute([(string)$fence['run'],(int)$fence['uid'],(string)$fence['session'],(int)$fence['step'],
+    COREUI_TASK_JOURNAL_BUILD_TOOL,(string)$fence['sha256']]);
+  if ($q->fetchColumn()===false) throw new RuntimeException('task_step_closed');
+}
+
+/**
+ * #374 (0.9.39): the job queue's own receipt of a build, written in the same transaction as the writer's job: the job's
+ * id and the requested file names, never sources or paths. The claim stays 'claimed' (the worker's receipt follows
+ * with coreui_task_journal_finish).
+ */
+function coreui_task_journal_build_commit(PDO $pdo, array $fence, int $jobId): void {
+  $names=coreui_task_journal_build_names($fence['requested'] ?? null);
+  if ($names===null) throw new RuntimeException('task_step_closed');
+  $json=json_encode(['build'=>['job_id'=>$jobId,'requested'=>$names]],
+    JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+  if (coreui_task_journal_build_marker($json)===null) throw new RuntimeException('task_step_closed');
+  $q=$pdo->prepare("UPDATE stu_console_task_actions SET proof_kind='build_commit',proof_json=?,updated_at=NOW(3) "
+    . "WHERE run_id=? AND user_id=? AND session_id=? AND step_no=? AND tool_name=? AND input_sha256=? "
+    . "AND state='claimed' AND proof_kind='build_fence'");
+  $q->execute([$json,(string)$fence['run'],(int)$fence['uid'],(string)$fence['session'],(int)$fence['step'],
+    COREUI_TASK_JOURNAL_BUILD_TOOL,(string)$fence['sha256']]);
+  if ($q->rowCount()!==1) throw new RuntimeException('task_step_closed');
+}
+
+/** #374 (0.9.39): the job queue's receipt on a build claim, or null when it is not a valid one. */
+function coreui_task_journal_build_marker(?string $proofJson): ?array {
+  $meta=json_decode((string)$proofJson,true);
+  $build=is_array($meta) ? ($meta['build'] ?? null) : null;
+  if (!is_array($build) || !is_int($build['job_id'] ?? null) || $build['job_id']<=0) return null;
+  $names=coreui_task_journal_build_names($build['requested'] ?? null);
+  return $names===null ? null : ['job_id'=>$build['job_id'],'requested'=>$names];
+}
+
+/**
+ * #374 (0.9.39): what the project writer's job and its files say about a lost worker's build, inside the settlement's
+ * transaction: null while its job may still run for someone (the claim stays open), else the receipt it settles to.
+ * A job still queued is withdrawn, so it never writes files for a request that is gone; one running past the limit ends
+ * without a result, as a live request that stopped waiting would end it. A finished job's files are checked as the
+ * live build checks them (coreui_console_artifact_prepare_job: the job's turn and revision, still current, and every
+ * file's size and SHA-256): verified only with every requested file among them and none partial. A job whose record
+ * is gone has an unknown outcome. Nothing is built again here.
+ */
+function coreui_task_journal_build_outcome(PDO $pdo, int $uid, string $session, array $marker): ?array {
+  $base=['kind'=>'artifact','artifact_kind'=>'project_build','job_id'=>$marker['job_id'],
+    'requested_count'=>count($marker['requested'])];
+  $q=$pdo->prepare('SELECT status,trigger_message_id,trigger_revision FROM stu_ember_py_jobs '
+    . "WHERE id=? AND recipient_uid=? AND session_id=? AND channel='console' FOR UPDATE");
+  $q->execute([$marker['job_id'],$uid,$session]);
+  $row=$q->fetch(PDO::FETCH_ASSOC);
+  if (!is_array($row)) return ['state'=>'uncertain','proof'=>['reconciled'=>'build_record_missing']+$base
+    +['file_count'=>0,'verified'=>false]];
+  $status=(string)$row['status'];
+  if ($status==='queued' || $status==='running') {
+    $end=$pdo->prepare("UPDATE stu_ember_py_jobs SET status='error',error='worker_lost',finished_at=NOW() "
+      . "WHERE id=? AND recipient_uid=? AND session_id=? AND channel='console' AND (status='queued' "
+      . 'OR (status=\'running\' AND created_at < DATE_SUB(NOW(), INTERVAL ? SECOND)))');
+    $end->execute([$marker['job_id'],$uid,$session,COREUI_TASK_JOURNAL_PY_SETTLE_SECONDS]);
+    if ($end->rowCount()!==1) return null;
+    // Withdrawn before the Python worker took it: the writer never ran.
+    if ($status==='queued') return ['state'=>'error','proof'=>['reconciled'=>'build_not_started']+$base
+      +['file_count'=>0,'verified'=>false]];
+    return ['state'=>'error','proof'=>['reconciled'=>'build_record']+$base+['file_count'=>0,'missing'=>count($marker['requested']),
+      'partial'=>false,'build_status'=>'error','build_error'=>'worker_lost','verified'=>false]];
+  }
+  $files=[];
+  $readable=true;
+  try {
+    if (!function_exists('coreui_console_artifact_prepare_job')) require_once __DIR__ . '/console_artifact_store.php';
+    $files=array_values((array)coreui_console_artifact_prepare_job($pdo,$uid,$session,(int)$row['trigger_message_id'],
+      (int)$row['trigger_revision'],$marker['job_id'])['files']);
+  } catch (PDOException $e) {
+    throw $e; // the settlement rolls back and the claim stays open
+  } catch (Throwable $e) {
+    $readable=false; // a changed turn, a changed or missing file: no files of this build count
+  }
+  $receipt=coreui_task_journal_build_files_receipt($marker['job_id'],$files,$marker['requested']);
+  $verified=$readable && coreui_task_journal_build_verified($receipt);
+  $proof=['reconciled'=>'build_record']+$base+['file_count'=>$receipt['file_count'],'missing'=>$receipt['missing'],
+    'partial'=>$receipt['partial'],'build_status'=>$status==='done' ? 'done' : 'error'];
+  if ($receipt['artifact_sha256']!=='') $proof['artifact_sha256']=$receipt['artifact_sha256'];
+  if (!$readable) $proof['build_files']='unavailable';
+  $proof['verified']=$verified;
+  return ['state'=>$verified ? 'verified' : 'error','proof'=>$proof];
+}
+
+/**
  * #374 (0.9.28): the verified builds of a run, in step order, from their receipts: job, file count and one SHA-256
  * over the delivered files. With $inputSha only the builds of exactly that build request. Empty when there are
  * none or the receipts cannot be read. The caller checks the job's files are still kept and unchanged.
@@ -1289,7 +1471,7 @@ function coreui_task_journal_builds(PDO $pdo, int $uid, string $session, string 
  * claims (processes, versions, writes from before 0.9.22) stay open and keep blocking any resume.
  * #374 (0.9.28): the plan store's plan steps the same way: a plan claim with the store's marker keeps the versions
  * it committed (confirmed when the last one is complete, else an error receipt of the kept draft, counted in
- * 'drafts'); one without it saved nothing. A build claim is never settled here.
+ * 'drafts'); one without it saved nothing.
  * #374 (0.9.30): a sandbox command from its run's own record: exit code 0 confirms it, another exit code or an end
  * without one is an error receipt (counted in 'failed'), a claim the run store never marked queued nothing
  * ('not_saved'), and a run still queued or running keeps its claim open until a later call. A run whose record is
@@ -1299,6 +1481,11 @@ function coreui_task_journal_builds(PDO $pdo, int $uid, string $session, string 
  * check was not confirmed are error receipts (counted in 'failed'), a claim the process store never marked did nothing
  * ('not_saved'), and a process that still decides keeps its claim open. A reading step that did not finish changed
  * nothing: it becomes an error receipt counted in 'not_saved'. Nothing is started, sent, stopped or read again here.
+ * #374 (0.9.39): a build step from its project writer's job and files (coreui_task_journal_build_outcome): a build
+ * whose finished job kept every requested file, none partial, is a verified receipt that is never built again; one
+ * with files missing or partial, or a job ended without a result, is an error receipt (counted in 'failed'); a claim
+ * without the job queue's marker, or with its job still queued (withdrawn here), built nothing ('not_saved'); a job
+ * that still runs for someone keeps the claim open, and one whose record is gone stays uncertain.
  * Returns the counts, or null when nothing could be settled.
  */
 function coreui_task_journal_reconcile_store(PDO $pdo, int $uid, string $session, string $run): ?array {
@@ -1313,7 +1500,7 @@ function coreui_task_journal_reconcile_store(PDO $pdo, int $uid, string $session
     $async=$q->fetchColumn()==='interrupted' ? " OR (proof_kind IS NULL AND tool_name IN ('browse','research'))" : '';
     $probe=$pdo->prepare('SELECT 1 FROM stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? '
       . "AND state='claimed' AND (proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit','run_fence','run_commit',"
-      . "'proc_fence','proc_commit','vcs_fence','vcs_commit','goals_fence','goals_commit','py_fence','py_commit','image_fence','image_commit','read_claim')"
+      . "'proc_fence','proc_commit','vcs_fence','vcs_commit','goals_fence','goals_commit','py_fence','py_commit','image_fence','image_commit','build_fence','build_commit','read_claim')"
       . $async . ") LIMIT 1");
     $probe->execute([$run,$uid,$session]);
     if ($probe->fetchColumn()===false) return $none;
@@ -1322,7 +1509,7 @@ function coreui_task_journal_reconcile_store(PDO $pdo, int $uid, string $session
       . "WHERE run_id=? AND user_id=? AND session_id=? AND state='claimed' "
       . "AND (proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit','run_fence','run_commit',"
       . "'proc_fence','proc_commit','vcs_fence','vcs_commit','goals_fence','goals_commit','py_fence','py_commit','image_fence','image_commit',"
-      . "'read_claim')" . $async . ") ORDER BY step_no FOR UPDATE");
+      . "'build_fence','build_commit','read_claim')" . $async . ") ORDER BY step_no FOR UPDATE");
     $q->execute([$run,$uid,$session]);
     $open=$q->fetchAll(PDO::FETCH_ASSOC) ?: [];
     $q=$pdo->prepare('SELECT status FROM stu_console_task_journal WHERE run_id=? AND user_id=? AND session_id=? FOR UPDATE');
@@ -1418,6 +1605,20 @@ function coreui_task_journal_reconcile_store(PDO $pdo, int $uid, string $session
         $proofKind='artifact';
         $ok=$proof['verified'];
         $counter=$ok ? 'verified' : ($marker===null ? 'not_saved' : 'failed');
+      } elseif ($kind==='build_fence' || $kind==='build_commit') {
+        // #374 (0.9.39): a build is settled from its project writer's job and files, never built again. Without the
+        // job queue's marker no writer job was queued; a job that may still run for someone keeps the claim open.
+        $marker=$kind==='build_commit' ? coreui_task_journal_build_marker($row['proof_json']) : null;
+        if ($kind==='build_commit' && $marker===null) throw new RuntimeException('task_build_marker_invalid');
+        $outcome=$marker!==null ? coreui_task_journal_build_outcome($pdo,$uid,$session,$marker)
+          : ['state'=>'error','proof'=>['kind'=>'artifact','artifact_kind'=>'project_build','reconciled'=>'build_not_started',
+            'file_count'=>0,'verified'=>false]];
+        if ($outcome===null) continue;
+        $state=$outcome['state'];
+        $proof=$outcome['proof'];
+        $proofKind='artifact';
+        $ok=$state==='verified';
+        $counter=$ok ? 'verified' : (($proof['reconciled'] ?? '')==='build_not_started' ? 'not_saved' : 'failed');
       } elseif ($kind==='goals_fence' || $kind==='goals_commit') {
         // #374 (0.9.35): the goals store saves the manifest and writes its marker in one transaction: with the marker
         // the run's goals are the ones it names, without it this step fixed none. Never saved again here.
@@ -1595,6 +1796,7 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
   // #374 (0.9.36): and the Python steps settled from their job's record.
   // #374 (0.9.37): and the image steps settled from the image store's marker.
   // #374 (0.9.38): and the browser and research steps settled from their job's record.
+  // #374 (0.9.39): and the build steps settled from their project writer's job and files.
   $q=$pdo->prepare("SELECT step_no,tool_name,state,proof_kind,proof_json FROM "
     . "stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? "
     . "AND (state='verified' OR (state='error' AND proof_kind='file' "
@@ -1612,7 +1814,8 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
     . "OR proof_json LIKE '%\"reconciled\":\"py_record\"%')) "
     . "OR (state='error' AND tool_name='image' AND proof_kind='artifact' AND proof_json LIKE '%\"reconciled\":\"image_%') "
     . "OR (state='error' AND tool_name IN ('browse','research') AND proof_kind='async_job' "
-    . "AND proof_json LIKE '%\"reconciled\":\"async_record\"%')) "
+    . "AND proof_json LIKE '%\"reconciled\":\"async_record\"%') "
+    . "OR (state='error' AND tool_name='plan_build' AND proof_kind='artifact' AND proof_json LIKE '%\"reconciled\":\"build_%')) "
     . "ORDER BY step_no DESC LIMIT 64");
   $q->execute([$run,$uid,$session]);
   $receipts=array_reverse($q->fetchAll(PDO::FETCH_ASSOC) ?: []);
@@ -1697,6 +1900,23 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
         $lines[]='Schritt '.(int)$receipt['step_no'].': '.$type.' '.$end.' ('.$job.', ohne Bericht; aus ihrem Auftrag; '
           . 'nicht von selbst erneut starten, die Person entscheidet)';
       }
+      // #374 (0.9.39): a build step settled from its project writer's job and files after a lost worker.
+      elseif ($type===COREUI_TASK_JOURNAL_BUILD_TOOL && ($meta['reconciled']??'')==='build_not_started')
+        $lines[]='Schritt '.(int)$receipt['step_no'].': plan_build nicht gestartet (Abbruch vor dem Start des Projekt-Writers, '
+          . 'mit diesem Schritt keine Projektdateien erstellt; bei Bedarf als neuen Schritt bauen)';
+      elseif ($type===COREUI_TASK_JOURNAL_BUILD_TOOL && ($meta['reconciled']??'')==='build_record' && is_int($meta['job_id']??null)) {
+        $job='Projekt-Writer-Auftrag '.$meta['job_id'];
+        if (($meta['build_error']??'')==='worker_lost')
+          $why=$job.' ohne Antwort im Zeitlimit, keine Projektdateien bestaetigt';
+        elseif (($meta['build_files']??'')==='unavailable')
+          $why='die Dateien von '.$job.' sind nicht mehr pruefbar oder gehoeren zu einer geaenderten Nachricht';
+        elseif (is_int($meta['missing']??null) && $meta['missing']>0 && is_int($meta['requested_count']??null))
+          $why=$job.': '.$meta['missing'].' von '.$meta['requested_count'].' angefragten Dateien fehlen';
+        else
+          $why=$job.': Dateien nur als Teilergebnis';
+        $lines[]='Schritt '.(int)$receipt['step_no'].': plan_build nicht bestaetigt ('.$why.'; nichts zum Download vorgemerkt; '
+          . 'bei Bedarf als neuen Schritt bauen)';
+      }
       continue;
     }
     $line='Schritt '.(int)$receipt['step_no'].': '.$type.' bestaetigt';
@@ -1708,6 +1928,9 @@ function coreui_task_journal_resume_context(PDO $pdo,int $uid,string $session,
       $line.=', Planversion v'.$meta['plan_version'].(($meta['plan_complete']??null)===true ? ' (vollstaendig)' : '');
     if ($type===COREUI_TASK_JOURNAL_BUILD_TOOL && is_int($meta['file_count']??null) && $meta['file_count']>0)
       $line.=', '.$meta['file_count'].' Projektdateien zum Download vorgemerkt (nicht erneut bauen)';
+    // #374 (0.9.39): a build confirmed by its project writer's job and files after a lost worker.
+    if ($type===COREUI_TASK_JOURNAL_BUILD_TOOL && ($meta['reconciled']??'')==='build_record' && is_int($meta['job_id']??null))
+      $line.=', aus Projekt-Writer-Auftrag '.$meta['job_id'].' nach einem Abbruch';
     if ($type===COREUI_TASK_JOURNAL_RUN_TOOL && ($meta['reconciled']??'')==='run_record' && ($meta['exit_code']??null)===0)
       $line.=', Exitcode 0 aus dem Sandbox-Lauf (nicht erneut ausfuehren)';
     // #374 (0.9.33): a process step confirmed by its process's record after a lost worker.

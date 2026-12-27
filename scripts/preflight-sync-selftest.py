@@ -728,7 +728,17 @@ def verify(root: Path, *, check_ci: bool = False) -> list[str]:
                   "'the step stays open while the research still runs'",
                   "'a plan whose reply was saved stays as the person sees it, and the run waits for it'",
                   "'a report the browser task saved confirms its step and is handed to the run\\'s continuation'",
-                  "'a settled browser step is no hand-off: the continued run ends as lost, without the old report as its answer'"):
+                  "'a settled browser step is no hand-off: the continued run ends as lost, without the old report as its answer'",
+                  # 0.9.39: a project build settled from its writer job's own record and files, never built twice.
+                  "in_array($hang, ['build_open', 'build_hold'], true)", "in_array($hang, ['build_open', 'build_done'], true)",
+                  "'hang' => 'build_open'", "'hang' => 'build_done'", "'hang' => 'build_hold'",
+                  "'no writer job goes under the build claim for another account, as a Python step or without its names'",
+                  "'the queued writer job of the lost worker is withdrawn and the build settled as not built'",
+                  "'while the writer runs, its build stays open and blocks the resume'",
+                  "'the confirmed build is a verified build of exactly this request, so it is reused and never built again'",
+                  "'a writer job past the limit ends without a result and the build is failed'",
+                  "'a build whose writer job is gone stays uncertain and blocks the resume'",
+                  "'the settlement waits for the writer job in flight'"):
         if token not in crash:
             failures.append(f"{crash_test}: crash test contract missing: {token}")
 

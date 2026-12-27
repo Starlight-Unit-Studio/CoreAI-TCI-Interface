@@ -140,6 +140,8 @@ function coreui_console_artifact_require_turn(PDO $pdo, int $uid, string $sessio
  * $fence is the open python claim of the task step (coreui_task_journal_py_fence): it is locked first, and the job's
  * id is recorded on it in the same transaction, so a lost worker's step is settled from the job's own record and one
  * claim never queues a second job. Without a fence nothing is checked.
+ * #374 (0.9.39): or the open build claim of a native build (coreui_task_journal_build_fence, 'kind' build): the project
+ * writer's job is recorded on it with the requested file names, so a lost worker's build is settled from the job.
  */
 function coreui_console_py_enqueue(PDO $pdo, string $code, int $uid, string $sessionId, int $triggerId, int $triggerRevision,
     ?array $fence = null): int {
@@ -147,17 +149,20 @@ function coreui_console_py_enqueue(PDO $pdo, string $code, int $uid, string $ses
   if ($outer) $pdo->exec('SAVEPOINT coreui_py_enqueue');
   else $pdo->beginTransaction();
   try {
+    $build = $fence !== null && ($fence['kind'] ?? null) === 'build';
     if ($fence !== null) {
-      if (!function_exists('coreui_task_journal_py_lock') || ($fence['uid'] ?? null) !== $uid
-          || ($fence['session'] ?? null) !== $sessionId) throw new RuntimeException('task_step_closed');
-      coreui_task_journal_py_lock($pdo, $fence);
+      if (!function_exists($build ? 'coreui_task_journal_build_lock' : 'coreui_task_journal_py_lock')
+          || ($fence['uid'] ?? null) !== $uid || ($fence['session'] ?? null) !== $sessionId) throw new RuntimeException('task_step_closed');
+      if ($build) coreui_task_journal_build_lock($pdo, $fence);
+      else coreui_task_journal_py_lock($pdo, $fence);
     }
     coreui_console_artifact_require_turn($pdo, $uid, $sessionId, $triggerId, $triggerRevision, true);
     $st = $pdo->prepare("INSERT INTO stu_ember_py_jobs (status,code,channel,trigger_user_id,recipient_uid,session_id,trigger_message_id,trigger_revision) VALUES ('queued',?,'console',?,?,?,?,?)");
     $st->execute([$code, $uid, $uid, $sessionId, $triggerId, $triggerRevision]);
     $jobId = (int)$pdo->lastInsertId();
     if ($jobId <= 0) throw new RuntimeException('python_enqueue_failed');
-    if ($fence !== null) coreui_task_journal_py_commit($pdo, $fence, $jobId);
+    if ($build) coreui_task_journal_build_commit($pdo, $fence, $jobId);
+    elseif ($fence !== null) coreui_task_journal_py_commit($pdo, $fence, $jobId);
     if ($outer) $pdo->exec('RELEASE SAVEPOINT coreui_py_enqueue');
     else $pdo->commit();
     return $jobId;

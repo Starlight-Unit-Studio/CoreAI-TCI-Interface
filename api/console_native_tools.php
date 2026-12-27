@@ -738,27 +738,16 @@ function coreui_native_plan_step_finish(PDO $pdo, int $uid, string $sessionId, $
  * the requested ones are missing, one SHA-256 over "name:sha256" lines and whether one is partial.
  */
 function coreui_native_build_files_receipt(int $jobId, array $files, array $requested): array {
-  $lines = [];
-  $names = [];
-  $partial = false;
-  foreach ($files as $file) {
-    $name = is_array($file) ? (string)($file['name'] ?? '') : '';
-    $lines[] = $name . ':' . (is_array($file) ? (string)($file['sha256'] ?? '') : '');
-    $names[strtolower($name)] = true;
-    if (!is_array($file) || !empty($file['partial'])) $partial = true;
-  }
-  $missing = 0;
-  foreach ($requested as $name) if (!isset($names[strtolower((string)$name)])) $missing++;
-  return ['artifact_kind'=>'project_build','job_id'=>max(0,$jobId),'file_count'=>count($files),
-    'requested_count'=>count($requested),'missing'=>$missing,
-    'artifact_sha256'=>$files !== [] ? hash('sha256',implode("\n",$lines)) : '','partial'=>$partial];
+  // #374 (0.9.39): the journal's, so the settlement of a lost worker's build counts the same way. It is loaded here
+  // when this file runs without it; without a request's own run the tools still work without receipts.
+  if (!function_exists('coreui_task_journal_build_files_receipt')) require_once __DIR__ . '/console_task_journal.php';
+  return coreui_task_journal_build_files_receipt($jobId,$files,$requested);
 }
 
 /** #374 (0.9.28): a build is verified only with its job's files, every requested one among them, none partial (pure). */
 function coreui_native_build_verified(array $receipt): bool {
-  return (int)($receipt['job_id'] ?? 0) > 0 && (int)($receipt['file_count'] ?? 0) > 0
-    && ($receipt['missing'] ?? 1) === 0 && ($receipt['partial'] ?? true) === false
-    && preg_match('/^[a-f0-9]{64}$/D',(string)($receipt['artifact_sha256'] ?? '')) === 1;
+  if (!function_exists('coreui_task_journal_build_verified')) require_once __DIR__ . '/console_task_journal.php';
+  return coreui_task_journal_build_verified($receipt);
 }
 
 /** #374 (0.9.28): the files this build delivered for the turn (the writer's pending downloads, never kept ones). */
@@ -1019,10 +1008,16 @@ function coreui_native_tool_apply(
   // #374 (0.9.28): a resumed run's verified build of exactly this request is never built a second time.
   $reused = coreui_native_build_reuse($pdo,$uid,$sessionId,$turnId,$request);
   if ($reused !== null) return $reused;
-  // The build is one journaled step, claimed before the writer starts. Its Python job may outlive a lost worker,
-  // so its claim is never settled afterwards: an open build blocks every resume (no second build of it).
+  // The build is one journaled step, claimed before the writer starts. #374 (0.9.39): its claim is fenced. The
+  // requested file names go on the claim's fence and the job queue records the writer's job with them on the claim,
+  // so a lost worker's build is settled later from that job's own record and files, never built a second time.
   $buildStep = coreui_native_step_claim($pdo,$uid,$sessionId,'plan_build',$request);
   if ($buildStep === false) return coreui_native_step_refused();
+  if (is_array($buildStep) && !coreui_task_journal_build_request($uid,$sessionId,$buildStep['tool'],$requestedFiles)) {
+    coreui_task_journal_finish($pdo,$uid,$sessionId,$buildStep['run'],$buildStep['step'],$buildStep['tool'],'error',
+      'build not started 0 files',coreui_native_build_files_receipt(0,[],$requestedFiles));
+    return coreui_native_step_refused();
+  }
   if (function_exists('coreui_work_record')) {
     coreui_work_record($pdo,'tool','info','Mara hat selbst den Projekt-Writer aufgerufen',
       ['reason'=>'model_requested_project_build']);
@@ -1055,6 +1050,7 @@ function coreui_native_tool_apply(
     coreui_task_journal_finish($pdo,$uid,$sessionId,$buildStep['run'],$buildStep['step'],$buildStep['tool'],
       $built ? 'success' : 'error',
       'build ' . ($built ? 'verified' : 'incomplete') . ' ' . (int)$receipt['file_count'] . ' files',$receipt);
+    unset($GLOBALS['COREUI_TASK_BUILD_FENCE']); // no job of this request goes under the claim after its receipt
   }
   if (!$built) coreui_native_task_open('build_incomplete');
   if ($failed) return 'Der Projektauftrag konnte nicht abgeschlossen werden. Es wird kein Download vorgetaeuscht.';

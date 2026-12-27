@@ -88,6 +88,50 @@ foreach ([
 psj_test(coreui_task_journal_plan_marker(null) === null && coreui_task_journal_plan_marker('{') === null
   && coreui_task_journal_plan_marker(json_encode($marker)) === null, 'no marker without its plan object');
 
+// 3b. 0.9.39: the requested names a build claim records, and the job queue's marker with the writer's job.
+$bmarker = ['job_id'=>9, 'requested'=>['index.html', 'style.css', 'main.js']];
+psj_test(coreui_task_journal_build_marker(json_encode(['build'=>$bmarker + ['source'=>'<html>']])) === $bmarker,
+  'a valid build marker, without anything else it carries');
+$many = static fn(int $count): array => array_map(static fn(int $n): string => 'a' . str_repeat('b', 87) . sprintf('%03d', $n) . '.json',
+  range(1, $count));
+foreach ([
+  'no job' => ['job_id'=>0] + $bmarker,
+  'job as text' => ['job_id'=>'9'] + $bmarker,
+  'no names' => ['requested'=>[]] + $bmarker,
+  'a path' => ['requested'=>['../index.html']] + $bmarker,
+  'a server file' => ['requested'=>['index.php']] + $bmarker,
+  'names as a map' => ['requested'=>['a'=>'index.html']] + $bmarker,
+  'a name as a number' => ['requested'=>[7]] + $bmarker,
+  'too many names' => ['requested'=>$many(COREUI_TASK_JOURNAL_BUILD_MAX_FILES + 1)] + $bmarker,
+] as $why => $bad) {
+  psj_test(coreui_task_journal_build_marker(json_encode(['build'=>array_replace($bmarker, $bad)])) === null,
+    'an invalid build marker is refused: ' . $why);
+}
+psj_test(coreui_task_journal_build_marker(null) === null && coreui_task_journal_build_marker(json_encode($bmarker)) === null,
+  'no build marker without its build object');
+$most = $many(COREUI_TASK_JOURNAL_BUILD_MAX_FILES);
+$mostJson = json_encode(['build'=>['job_id'=>PHP_INT_MAX, 'requested'=>$most]], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+psj_test(COREUI_TASK_JOURNAL_BUILD_MAX_FILES === 256 && strlen($most[0]) === 96 && coreui_task_journal_build_names($most) === $most
+  && coreui_task_journal_build_marker($mostJson) === ['job_id'=>PHP_INT_MAX, 'requested'=>$most] && strlen($mostJson) < 65535,
+  'the most and longest names a build may name are all kept on its claim (' . strlen($mostJson) . ' bytes of 65535)');
+$GLOBALS['COREUI_TASK_BUILD_FENCE'] = ['uid'=>5, 'session'=>str_repeat('a', 32), 'run'=>str_repeat('b', 32), 'step'=>3,
+  'sha256'=>coreui_task_journal_tool_sha($build)];
+psj_test(coreui_task_journal_build_fence(5, str_repeat('a', 32), $build) === null, 'a build claim without its names gives no fence');
+psj_test(!coreui_task_journal_build_request(5, str_repeat('a', 32), $build, $many(COREUI_TASK_JOURNAL_BUILD_MAX_FILES + 1))
+  && !coreui_task_journal_build_request(6, str_repeat('a', 32), $build, $requestedNames = ['index.html', 'main.js'])
+  && !coreui_task_journal_build_request(5, str_repeat('a', 32), ['tool'=>'plan_build', 'input'=>'anders'], $requestedNames)
+  && !coreui_task_journal_build_request(5, str_repeat('a', 32), ['tool'=>'python', 'input'=>$build['input']], $requestedNames)
+  && coreui_task_journal_build_fence(5, str_repeat('a', 32), $build) === null,
+  'names are recorded only for the claim of exactly this build, and never more than it may name');
+psj_test(coreui_task_journal_build_request(5, str_repeat('a', 32), $build, ['x'=>'index.html', 'y'=>'main.js'])
+  && coreui_task_journal_build_fence(5, str_repeat('a', 32), $build) === ['kind'=>'build'] + $GLOBALS['COREUI_TASK_BUILD_FENCE']
+  && $GLOBALS['COREUI_TASK_BUILD_FENCE']['requested'] === ['index.html', 'main.js']
+  && coreui_task_journal_build_fence(6, str_repeat('a', 32), $build) === null
+  && coreui_task_journal_build_fence(5, str_repeat('a', 32), ['tool'=>'plan_build', 'input'=>'anders']) === null
+  && coreui_task_journal_py_fence(5, str_repeat('a', 32), ['tool'=>'python', 'input'=>$build['input']]) === null,
+  'with its names the build claim gives its fence, only to exactly this build');
+unset($GLOBALS['COREUI_TASK_BUILD_FENCE']);
+
 // 4. What a build delivered, and when it counts as verified.
 $file = static fn(string $name, string $hash, bool $partial = false): array => ['storage_key'=>'7/' . str_repeat('d', 32), 'name'=>$name,
   'size_bytes'=>10, 'sha256'=>$hash, 'mime_type'=>'text/plain', 'partial'=>$partial];
@@ -163,6 +207,17 @@ psj_test($at('$reused = coreui_native_build_reuse($pdo,$uid,$sessionId,$turnId,$
   && $at('$response = $build($request);') < $at('$receipt = coreui_native_build_receipt($uid,$sessionId,$turnId,$requestedFiles);')
   && $at('$built = $answered && coreui_native_build_verified($receipt);') < $at("if (!\$built) coreui_native_task_open('build_incomplete');"),
   'a build reuses first, then is claimed, runs, and is verified from its own files');
+// 0.9.39: the requested names go on the build claim's fence after the claim and before the writer; without them
+// nothing is built, and the project writer's job is queued under that fence (one job, no repair job after it).
+psj_test($at("\$buildStep = coreui_native_step_claim(\$pdo,\$uid,\$sessionId,'plan_build',\$request);")
+    < $at("if (is_array(\$buildStep) && !coreui_task_journal_build_request(\$uid,\$sessionId,\$buildStep['tool'],\$requestedFiles)) {")
+  && $at("if (is_array(\$buildStep) && !coreui_task_journal_build_request(\$uid,\$sessionId,\$buildStep['tool'],\$requestedFiles)) {")
+    < $at("      'build not started 0 files',coreui_native_build_files_receipt(0,[],\$requestedFiles));\n    return coreui_native_step_refused();")
+  && $at("      'build not started 0 files',coreui_native_build_files_receipt(0,[],\$requestedFiles));\n    return coreui_native_step_refused();")
+    < $at('$response = $build($request);')
+  && $at("    unset(\$GLOBALS['COREUI_TASK_BUILD_FENCE']); // no job of this request goes under the claim after its receipt")
+    > $at('$built = $answered && coreui_native_build_verified($receipt);'),
+  'a build records its requested names on the claim before the writer runs, and drops the fence after its receipt');
 psj_test(substr_count($apply, "coreui_native_task_open('build_incomplete');") === 3 && substr_count($apply, "coreui_native_task_open('plan_incomplete');") === 3,
   'every unbuilt and every unfinished end leaves the work open');
 $store = $read('api/console_plan_store.php');
@@ -179,6 +234,14 @@ psj_test(str_contains($takeover, 'coreui_native_build_restore($pdo,(int)$uid,$se
 psj_test(str_contains($stream, "if (\$reply === '' && (coreui_console_artifact_pending((int)\$uid, \$sessionId, \$afterId)\n      || coreui_console_artifact_resumed((int)\$uid, \$sessionId, \$afterId))) {"),
   'an empty reply with kept files still names its downloads');
 $chat = $read('api/chat.php');
+psj_test(str_contains($chat, "      \$buildFence = \$nativeSourceProject && function_exists('coreui_task_journal_build_fence')\n"
+    . "        ? coreui_task_journal_build_fence(\$consoleUid, (string)\$consoleSessionId, ['tool'=>'plan_build','input'=>\$userMsg]) : null;\n"
+    . "      \$pyRes = ember_py_run(\$pdo, \$pyCode, \$channel, (int)(\$senderChar['user_id'] ?? 0), \$consoleSessionId, \$triggerMessageId,\n"
+    . "        \$triggerRevision, \$buildFence);")
+  && substr_count($chat, 'coreui_task_journal_build_fence(') === 1
+  && str_contains($read('api/console_artifact_store.php'), "    if (\$build) coreui_task_journal_build_commit(\$pdo, \$fence, \$jobId);\n"
+    . "    elseif (\$fence !== null) coreui_task_journal_py_commit(\$pdo, \$fence, \$jobId);"),
+  'only the native build\'s project writer is queued under the build claim, and the queue records it there');
 psj_test(str_contains($chat, "?? coreui_console_artifact_resumed(\$uid, (string)\$sessionId, (int)\$replyToId)) : null;")
   && str_contains($chat, "if (\$pendingArtifacts !== null) unset(\$GLOBALS['COREUI_PENDING_ARTIFACTS'], \$GLOBALS['COREUI_RESUMED_ARTIFACTS']);")
   && str_contains($chat, "  // work-loop tool it chose. The loop starts from it; the same first call is not made again.\n  unset(\$GLOBALS['COREUI_PENDING_ARTIFACTS']);\n"),
@@ -191,15 +254,17 @@ $journal = $read('api/console_task_journal.php');
 // 0.9.36: and the Python step's fence.
 // 0.9.37: and the image step's fence.
 // 0.9.38: and, once the run is interrupted, the browser and research steps bound to their job.
+// 0.9.39: and the build step's fence.
 psj_test(str_contains($journal, "AND state='claimed' AND (proof_kind IN ('store_fence','store_commit','plan_fence','plan_commit','run_fence','run_commit',\"\n"
-    . "      . \"'proc_fence','proc_commit','vcs_fence','vcs_commit','goals_fence','goals_commit','py_fence','py_commit','image_fence','image_commit','read_claim')\"\n"
+    . "      . \"'proc_fence','proc_commit','vcs_fence','vcs_commit','goals_fence','goals_commit','py_fence','py_commit','image_fence','image_commit','build_fence','build_commit','read_claim')\"\n"
     . "      . \$async . \") LIMIT 1\");")
   && str_contains($journal, "\$async=\$q->fetchColumn()==='interrupted' ? \" OR (proof_kind IS NULL AND tool_name IN ('browse','research'))\" : '';")
   && str_contains($journal, "OR (state='error' AND tool_name='plan' AND proof_kind='artifact') \"\n")
   && str_contains($journal, "\"ORDER BY step_no DESC LIMIT 64\");")
   && str_contains($journal, "\$claimKind=\$fenced ? 'store_fence' : (\$planFenced ? 'plan_fence' : (\$runFenced ? 'run_fence'\n"
     . "    : (\$procFenced ? 'proc_fence' : (\$vcsFenced ? 'vcs_fence' : (\$goalsFenced ? 'goals_fence'\n"
-    . "    : (\$pyFenced ? 'py_fence' : (\$imageFenced ? 'image_fence' : (\$readClaim ? 'read_claim' : null))))))));")
+    . "    : (\$pyFenced ? 'py_fence' : (\$imageFenced ? 'image_fence' : (\$buildFenced ? 'build_fence'\n"
+    . "    : (\$readClaim ? 'read_claim' : null)))))))));")
   && str_contains($journal, "\"SELECT j.run_id,j.user_id,j.session_id,?,?,?,'claimed',? \"")
   && str_contains($journal, '$insert->execute([$step,$tool[\'tool\'],$hash,$claimKind,$run,$uid,$session]);'),
   'the journal fences plan claims, settles them and names them at a resume');
