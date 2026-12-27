@@ -1,5 +1,26 @@
 # CoreAI: TCI Interface
 
+## 0.9.42 - A restarted sandbox worker also clears the development servers a lost one ran
+
+- Issue #374, the known limit 0.9.40 named: when the sandbox worker was lost (for example in a host restart) while development servers ran in sandboxes of their own, the restarted worker already ended their sandboxes and marked their processes as `worker_restart`, but each process's copy of the project files (`proc<id>_` under the work base) stayed on disk.
+- **The process manager clears them at its start** (`ProcManager.recover` in `tools/ember_project_procs.py`, run once in the process thread before it starts any process of its own):
+  - every leftover `ember-proc-` sandbox is stopped, and every process still `running` of another worker ends as `worker_restart`, as before;
+  - once docker could list the sandboxes and every stop was confirmed, the processes' own work folders are removed; a failed listing or an unconfirmed stop keeps every folder, and so does a process of the worker's own;
+  - only folders named like a process's own (`proc<id>_`) are touched, never those of commands, Python jobs, the lasting environments or links. A process in a lasting environment has no such folder.
+  - the worker log names only the numbers: `[procs] Processes left by an earlier worker ended: N; their work folders removed: M.`
+- Tests:
+  - `scripts/project-procs-worker-selftest.py`: the recovery with docker stood in for inside the test process (no program written to a temporary folder) and a stand-in database: a failed listing, an unconfirmed stop and a process of its own keep every folder; a confirmed restart removes only the two process folders and logs the numbers; a second start finds nothing more. The process manager's loop runs for real with a stand-in connection and recovers once, before its first round.
+  - `scripts/website-acceptance-selftest.php`, scenario 8 (host restart during a long check), in both passes: the development servers of the earlier scenarios still run before the restart (in throwaway sandboxes each with its own sandbox and folder, in the lasting work environment in their environments with no folder); after the restart every one ends as `worker_restart`, no process sandbox and no process folder is left, and the worker log names the numbers. The summary line, the CI check of both passes, the sync gate and the OK line of both preflights name it.
+- Tests run here:
+  - `scripts/project-procs-worker-selftest.py` with the 0.9.42 cases; with `TMPDIR` on a tmpfs mounted `noexec`, also `project-runs-worker` and `project-env-worker`, as the CI step runs them.
+  - Deliberate faults in `ProcManager.recover`, run without cached bytecode: 12 of 13 caught (folders removed after a failed listing, after an unconfirmed stop or beside a process of its own, the wrong container filter, leftover sandboxes not stopped, the listing result ignored, other work folders removed, removed folders not counted, no log line, recovery never called, called on every round or called after the first start). Leaving out the link check has no effect because `shutil.rmtree` refuses a link itself, and the test confirms the folder behind the link is kept.
+  - On a scratch MariaDB 10.11.14: `scripts/task-journal-crash-selftest.php`, then both passes of `scripts/website-acceptance-selftest.php` in the same throwaway database, as CI runs them. With the 0.9.41 process code scenario 8 fails in both passes (throwaway: two `proc<id>_` folders left; lasting: no log line); with the new code both pass, and the two CI grep lines of the workflow match their output.
+  - The full local suite of 330 self-tests (PHP offline): 322 pass; the 8 that fail are the known ones of this container (no Python Playwright, no image service or voice database, no installation identity for the content origin) and failed for the same reasons in the earlier local runs before this change.
+  - Gates: sync gate (plain and `--ci`), preflight-package, terminal-language, tci-language, terran-terminology, version-merge-check, branding-license, mara-handbook, api-allowlist, vision-management-removal, preflight-summary, preflight-update-guard, cache-bust `--verify`; `php -l` on the changed PHP file, `py_compile`, `bash -n` on both preflights, the workflow YAML parse.
+- Known limits: the acceptance test still uses a stand-in Core and a stand-in container runtime (never Docker); MariaDB 11.4 and 11.8 run in CI only.
+- Still open in #374: complete semantic coverage of every requested outcome beyond the registered task goals, and both preflights on the production server after the merge.
+- No migration, installer, updater, Docker image or Modelfile change.
+
 ## 0.9.41 - Sandbox worker self-tests on a host whose /tmp cannot run programs
 
 - The 0.9.40 check of `ember_project_runs.recover` in `scripts/project-runs-worker-selftest.py` failed in the operator's preflight: it wrote a stand-in `docker` program into a temporary folder and put that folder first on `PATH`. A hardened host mounts `/tmp` with `noexec`, so that program could not run and the real `docker` was found instead; it listed no leftover sandboxes, the check saw no stop, and the preflight stopped with "an unconfirmed sandbox stop ends the runs and keeps every work folder". CoreAI itself was not affected: the worker's recovery at its start is unchanged.
