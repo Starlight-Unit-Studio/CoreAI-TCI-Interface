@@ -6,6 +6,7 @@
 
 Offline: safe paths, the file digest, clipping, the docker line (the same walls as Mara's
 Python), staging into a work directory, and the hook in tools/ember_py_worker.py.
+0.9.40: a worker start ends the runs, run sandboxes and run work folders an earlier worker left behind.
 With Docker and the image ember-py:2 present, real runs: passing and failing unittest with the
 real output and exit code, a timeout, a cancel, no writes outside the work directory, and the
 work directory removed afterwards. Without Docker those runs are skipped and named.
@@ -106,6 +107,63 @@ check("import ember_project_runs" in worker and "ember_project_runs.claim_next_r
       and "ember_project_runs.process_run(conn, cfg, run, work_base(cfg), stop_container)" in worker
       and worker.index("job = claim_next_job(conn)") < worker.index("ember_project_runs.claim_next_run"),
       "the worker takes project runs after Python jobs")
+
+# 0.9.40 (#374): at a worker start the runs an earlier worker left behind end, their own sandboxes first, and the
+# copies of project files they left in the work base are removed once every leftover sandbox has stopped.
+fake = tempfile.mkdtemp(prefix="coreai-runs-recover-")
+try:
+    with open(os.path.join(fake, "docker"), "w") as fh:
+        fh.write("#!/bin/sh\n[ \"$*\" = \"ps -aq --filter name=ember-run-\" ] && printf 'c1\\nc2\\n'\nexit 0\n")
+    os.chmod(os.path.join(fake, "docker"), 0o700)
+    base = os.path.join(fake, "base")
+    keep = ["job7_abc", "proc3_def", "envs", "run9", "notes.txt"]
+    for name in ["run7_x1y2", "run12_ab_c"] + keep[:4]:
+        os.makedirs(os.path.join(base, name, "work"))
+        open(os.path.join(base, name, "work", "index.html"), "w").close()
+    open(os.path.join(base, "notes.txt"), "w").close()
+    os.makedirs(os.path.join(fake, "outside"))
+    os.symlink(os.path.join(fake, "outside"), os.path.join(base, "run8_link"))
+    events = []
+
+    class RecoverCursor(object):
+        rowcount = 2
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def execute(self, sql, args=None):
+            events.append(("sql", sql, args))
+
+    class RecoverConn(object):
+        def cursor(self):
+            return RecoverCursor()
+
+    def recover_with(stop_result):
+        del events[:]
+        path = os.environ.get("PATH", "")
+        os.environ["PATH"] = fake + os.pathsep + path
+        try:
+            return runs.recover(RecoverConn(), 4242, lambda c: events.append(("stop", c)) or stop_result, base)
+        finally:
+            os.environ["PATH"] = path
+
+    sql = ("sql", "UPDATE stu_console_project_runs SET status='error', error='worker_restart', finished_at=NOW() "
+           "WHERE status='running' AND (worker_pid IS NULL OR worker_pid<>%s)", (4242,))
+    check(recover_with(False) == (2, 0) and events == [("stop", "c1"), ("stop", "c2"), sql]
+          and sorted(os.listdir(base)) == sorted(keep + ["run7_x1y2", "run12_ab_c", "run8_link"]),
+          "an unconfirmed sandbox stop ends the runs and keeps every work folder: %r" % events)
+    check(recover_with(True) == (2, 2) and events == [("stop", "c1"), ("stop", "c2"), sql]
+          and sorted(os.listdir(base)) == sorted(keep + ["run8_link"]) and os.path.isdir(os.path.join(fake, "outside")),
+          "a worker start ends the earlier worker's run sandboxes, then its running runs, then their work folders only: %r"
+          % sorted(os.listdir(base)))
+finally:
+    shutil.rmtree(fake, ignore_errors=True)
+check("ended, removed = ember_project_runs.recover(conn, os.getpid(), stop_container, work_base(cfg))" in worker
+      and worker.index("ember_project_env.pause_all(conn") < worker.index("ember_project_runs.recover(conn")
+      < worker.index("while not _STOP:"), "the worker ends an earlier worker's runs at its start, after the environments paused")
 
 
 # --- Real runs in the sandbox (Docker and ember-py:2) ------------------------------------------

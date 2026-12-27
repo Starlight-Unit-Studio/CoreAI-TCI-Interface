@@ -31,6 +31,9 @@ declare(strict_types=1);
 // 0.9.39: also workers killed inside and right after queueing a project build's writer job (the real queue of
 // api/console_artifact_store.php under the build claim): a queued job is withdrawn, a running one keeps the step open
 // up to the limit, and a finished one is settled from its job and its checked files and never built again.
+// 0.9.40: also a sandbox worker lost together with the chat's worker while the command runs: the run store's own rule
+// ends the run (worker_lost, or no_worker for a run nobody took) and its step is settled from that record with the
+// reason, as a restarted sandbox worker's own end of the run (worker_restart) is.
 if (PHP_SAPI !== 'cli') exit(1);
 $root = dirname(__DIR__);
 require_once $root . '/api/console_agent_runs.php';
@@ -3473,6 +3476,88 @@ require_once $root . '/api/console_native_tools.php';
     RecursiveIteratorIterator::CHILD_FIRST);
   foreach ($files as $item) $item->isDir() ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
   @rmdir($pyWork);
+}
+
+// --- 0.9.40: a command whose sandbox worker is lost as well ---------------------------------------------------------
+{
+  $runState = static function (int $id) use ($pdo): array {
+    $q = $pdo->prepare('SELECT status, error FROM stu_console_project_runs WHERE id=?');
+    $q->execute([$id]);
+    return $q->fetch() ?: [];
+  };
+  // A chat whose page is confirmed and whose command (step 2) went to the sandbox under its claim.
+  $lostCommand = static function () use ($setup, $project, $pdo, $journal, $page, $test): array {
+    $ctx = $setup();
+    $ctx['project'] = $project($ctx);
+    coreui_pfiles_write($pdo, $ctx['uid'], $ctx['project'], 'index.html', '<h1>Hallo Welt</h1>', 'create');
+    $journal($ctx, 'claim', [1, $page]);
+    $journal($ctx, 'finish', [1, $page, 'success', 'Datei index.html angelegt (Stand 1, 20 Bytes).', ['file_revision' => 1,
+      'file_sha256' => hash('sha256', '<h1>Hallo Welt</h1>')]]);
+    $journal($ctx, 'claim', [2, $test]);
+    $ctx['project_run'] = (int)coreui_pruns_enqueue($pdo, $ctx['uid'], $ctx['project'], 'npm test', $ctx['session'],
+      coreui_task_journal_run_fence($ctx['uid'], $ctx['session'], $test))['id'];
+    unset($GLOBALS['COREUI_TASK_RUN_FENCE']);
+    return $ctx;
+  };
+
+  // 65. The sandbox worker dies with the chat's worker while the command runs (a host restart): the run stays running in
+  //     its record. While a live run could still be at work its step stays open; afterwards the run store's own rule ends
+  //     the run as worker_lost and the step is settled as an error receipt with that reason. The command never runs again.
+  $l = $lostCommand();
+  // The sandbox worker's own claim of the run (tools/ember_project_runs.py claim_next_run); then it is gone.
+  $pdo->prepare("UPDATE stu_console_project_runs SET status='running', started_at=NOW(), worker_pid=4343 WHERE id=?")
+    ->execute([$l['project_run']]);
+  $age($l, 600);
+  coreui_agent_run_reap_stale($pdo, $l['uid'], $l['session']);
+  crash_test($journal($l, 'reconcile_store') === ['verified' => 0, 'not_saved' => 0, 'drafts' => 0, 'failed' => 0]
+    && ($actions($l)[2]['state'] ?? '') === 'claimed' && $runState($l['project_run']) === ['status' => 'running', 'error' => null],
+    'a command run that a live sandbox worker could still finish keeps its step open');
+  // Older than any live run may be: the run limit and the run store's 120 seconds of slack (coreui_pruns_reap).
+  $pdo->prepare('UPDATE stu_console_project_runs SET started_at=DATE_SUB(NOW(), INTERVAL ? SECOND) WHERE id=?')
+    ->execute([COREUI_PRUNS_RUN_SECONDS + 130, $l['project_run']]);
+  crash_test($journal($l, 'reconcile_store') === ['verified' => 0, 'not_saved' => 0, 'drafts' => 0, 'failed' => 1]
+    && ($actions($l)[2]['state'] ?? '') === 'error' && $runState($l['project_run']) === ['status' => 'error', 'error' => 'worker_lost'],
+    'the settlement ends the lost sandbox worker\'s run by the run store\'s own rule and settles its step as failed');
+  $proof = json_decode((string)($actions($l)[2]['proof_json'] ?? ''), true);
+  crash_test(($proof['reconciled'] ?? '') === 'run_record' && ($proof['run_status'] ?? '') === 'error' && ($proof['run_error'] ?? '') === 'worker_lost'
+    && !array_key_exists('exit_code', $proof) && ($proof['verified'] ?? null) === false && ($proof['project_run_id'] ?? 0) === $l['project_run'],
+    'its receipt names the run and the store\'s reason, without an exit code: ' . json_encode($proof));
+  $safe = $journal($l, 'resume_check');
+  crash_test($safe === ['safe' => true, 'last_step' => 2, 'last_verified_step' => 1, 'checkpoint_version' => 1],
+    'the run can resume from its confirmed page: ' . json_encode($safe));
+  crash_test(str_contains($journal($l, 'resume_context'), 'Schritt 2: prun ohne Ergebnis (der Sandbox-Dienst ging waehrend des Laufs '
+    . 'verloren, worker_lost; der Befehl kann die Arbeitsumgebung teilweise veraendert haben; bei Bedarf als neuen Schritt ausfuehren)')
+    && $runsOf($l, $l['project']) === 1,
+    'the resumed Core learns the command has no result and may run it as a new step; the settlement ran nothing');
+
+  // 66. A restarted sandbox worker ended the run itself (tools/ember_project_runs.py recover): it is settled at once.
+  $r2 = $lostCommand();
+  $pdo->prepare("UPDATE stu_console_project_runs SET status='running', started_at=NOW(), worker_pid=4343 WHERE id=?")
+    ->execute([$r2['project_run']]);
+  $pdo->prepare("UPDATE stu_console_project_runs SET status='error', error='worker_restart', finished_at=NOW() "
+    . "WHERE status='running' AND (worker_pid IS NULL OR worker_pid<>?) AND id=?")->execute([5151, $r2['project_run']]);
+  $age($r2, 600);
+  coreui_agent_run_reap_stale($pdo, $r2['uid'], $r2['session']);
+  crash_test($journal($r2, 'reconcile_store') === ['verified' => 0, 'not_saved' => 0, 'drafts' => 0, 'failed' => 1]
+    && (json_decode((string)($actions($r2)[2]['proof_json'] ?? ''), true)['run_error'] ?? '') === 'worker_restart'
+    && str_contains($journal($r2, 'resume_context'), 'Schritt 2: prun ohne Ergebnis (der Sandbox-Dienst ging waehrend des Laufs '
+      . 'verloren, worker_restart;'),
+    'a run the restarted sandbox worker ended is settled at once, with that reason');
+
+  // 67. No sandbox worker took the command at all: past the queue's limit the run store ends it as no_worker, and the
+  //     resumed Core learns it never started.
+  $q3 = $lostCommand();
+  $age($q3, 600);
+  coreui_agent_run_reap_stale($pdo, $q3['uid'], $q3['session']);
+  crash_test($journal($q3, 'reconcile_store') === ['verified' => 0, 'not_saved' => 0, 'drafts' => 0, 'failed' => 0]
+    && $runState($q3['project_run']) === ['status' => 'queued', 'error' => null], 'a queued run within the queue\'s limit keeps its step open');
+  $pdo->prepare('UPDATE stu_console_project_runs SET created_at=DATE_SUB(NOW(), INTERVAL ? SECOND) WHERE id=?')
+    ->execute([COREUI_PRUNS_QUEUE_SECONDS + 10, $q3['project_run']]);
+  crash_test($journal($q3, 'reconcile_store') === ['verified' => 0, 'not_saved' => 0, 'drafts' => 0, 'failed' => 1]
+    && $runState($q3['project_run']) === ['status' => 'error', 'error' => 'no_worker']
+    && str_contains($journal($q3, 'resume_context'), 'Schritt 2: prun nicht gestartet (kein Sandbox-Dienst hat den Lauf uebernommen, '
+      . 'no_worker; bei Bedarf als neuen Schritt ausfuehren)'),
+    'a run no sandbox worker took ends as no_worker and the resumed Core learns it never started');
 }
 
 echo "CoreAI task journal crash: worker killed during a tool, inside the checkpoint, between steps, inside and after a "
