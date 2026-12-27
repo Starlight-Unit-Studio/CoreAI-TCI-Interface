@@ -7,6 +7,8 @@
 Offline: the docker line (the walls of the runs, stdin open, an init), the request line for a
 development server, reading its answer, the digest, the sync plan, files written in one step,
 the end states and the hook in tools/ember_py_worker.py.
+0.9.42: a worker start ends the processes and process sandboxes an earlier worker left behind, then removes their
+work folders once every leftover sandbox has stopped (docker stood in for inside this process).
 With Docker and the image ember-py:2 present, real processes: input reaches the program and
 its output comes back in order, the exit code of a program that ends by itself, "Beenden" with
 the real exit code of SIGTERM, a development server answers from inside the container (page,
@@ -122,6 +124,91 @@ worker = open(os.path.join(ROOT, "tools", "ember_py_worker.py"), encoding="utf-8
 check("import ember_project_procs" in worker and "ember_project_procs.ProcManager(" in worker
       and "threading.Thread(target=manager.run" in worker and "procs.join(60)" in worker
       and '"STU_EMBER_PROJECT_PROC_IDLE": "300"' in worker, "the worker runs the process manager in a thread")
+
+# 0.9.42 (#374): at a worker start the processes an earlier worker left behind end, their own sandboxes first, and the
+# copies of project files they had in the work base are removed once every leftover sandbox has stopped. The docker
+# call is stood in for inside this process: a hardened host mounts /tmp noexec, so no stand-in program is written there.
+fake = tempfile.mkdtemp(prefix="coreai-procs-recover-")
+try:
+    base = os.path.join(fake, "base")
+    keep = ["run7_abc", "job7_abc", "envs", "proc9", "notes.txt"]
+    for name in ["proc7_x1y2", "proc12_ab_c"] + keep[:4]:
+        os.makedirs(os.path.join(base, name, "work"))
+        open(os.path.join(base, name, "work", "index.html"), "w").close()
+    open(os.path.join(base, "notes.txt"), "w").close()
+    os.makedirs(os.path.join(fake, "outside"))
+    os.symlink(os.path.join(fake, "outside"), os.path.join(base, "proc8_link"))
+    events = []
+    logged = []
+
+    class RecoverCursor(object):
+        rowcount = 2
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def execute(self, sql, args=None):
+            events.append(("sql", sql, args))
+
+    class RecoverConn(object):
+        def cursor(self):
+            return RecoverCursor()
+
+    def recover_with(stop_result, listing=0, running=None):
+        del events[:]
+        del logged[:]
+
+        def docker(argv, **kwargs):
+            events.append(("docker", list(argv)))
+            return subprocess.CompletedProcess(argv, listing, b"c1\nc2\n" if listing == 0 else b"", b"")
+
+        manager = procs.ProcManager(None, {}, base, lambda c: events.append(("stop", c)) or stop_result, 4242,
+                                    log=logged.append)
+        if running:
+            manager.procs[1] = running
+        real = procs.subprocess.run
+        procs.subprocess.run = docker
+        try:
+            return manager.recover(RecoverConn())
+        finally:
+            procs.subprocess.run = real
+
+    listed = ("docker", ["docker", "ps", "-aq", "--filter", "name=ember-proc-"])
+    sql = ("sql", "UPDATE stu_console_project_procs SET status='error', error='worker_restart', finished_at=NOW() "
+           "WHERE status='running' AND (worker_pid IS NULL OR worker_pid<>%s)", (4242,))
+    every = sorted(keep + ["proc7_x1y2", "proc12_ab_c", "proc8_link"])
+    check(recover_with(True, listing=1) == (2, 0) and events == [listed, sql] and sorted(os.listdir(base)) == every,
+          "a failed sandbox listing ends the processes and keeps every work folder: %r" % events)
+    check(recover_with(False) == (2, 0) and events == [listed, ("stop", "c1"), ("stop", "c2"), sql]
+          and sorted(os.listdir(base)) == every
+          and logged == ["[procs] Processes left by an earlier worker ended: 2; their work folders removed: 0."],
+          "an unconfirmed sandbox stop ends the processes and keeps every work folder: %r %r" % (events, logged))
+    check(recover_with(True, running=object()) == (2, 0) and sorted(os.listdir(base)) == every,
+          "with a process of its own the worker removes no folder")
+    check(recover_with(True) == (2, 2) and events == [listed, ("stop", "c1"), ("stop", "c2"), sql]
+          and sorted(os.listdir(base)) == sorted(keep + ["proc8_link"]) and os.path.isdir(os.path.join(fake, "outside"))
+          and logged == ["[procs] Processes left by an earlier worker ended: 2; their work folders removed: 2."],
+          "a worker start ends the earlier worker's process sandboxes, then its running processes, then their work "
+          "folders only: %r %r" % (sorted(os.listdir(base)), logged))
+    check(recover_with(True) == (2, 0) and sorted(os.listdir(base)) == sorted(keep + ["proc8_link"]),
+          "a second start finds nothing more to remove")
+finally:
+    shutil.rmtree(fake, ignore_errors=True)
+order = []
+loop = procs.ProcManager(lambda: object(), {}, tempfile.gettempdir(), lambda c: True, 4242, log=order.append)
+loop.recover = lambda conn: order.append("recover")
+loop.step = lambda conn: order.append("step")
+tick = procs.TICK_IDLE
+procs.TICK_IDLE = 0
+try:
+    loop.run(lambda: order.count("step") >= 3)
+finally:
+    procs.TICK_IDLE = tick
+check(order == ["recover", "step", "step", "step"], "the process manager recovers once, before it starts any process of "
+      "its own: %r" % order)
 
 
 # --- Real processes in the sandbox (Docker and ember-py:2) -----------------------------------------
