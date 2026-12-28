@@ -14,7 +14,7 @@ What changed:
 Tests (run here):
 - task-goals, stabilize-loop-journal, work-events-ui, ui-language-work and the 51 self-tests that read the work loop, the task goals or the work view: all pass. task-journal-crash on a local MariaDB: passes.
 - Deliberate faults in the new code: 35 of 35 caught (one survived at first and is now caught by a new case).
-- SUITE_LINE
+- The full local suite of 332 self-tests (PHP offline): 324 pass; the 8 that fail are the known ones of this container (no Python Playwright, the image service cannot start its processes here, no database for the Python worker and voice checks, no installation identity for the content origin) and failed for the same reasons before this change.
 - Gates: sync gate (plain and --ci), preflight-package, terminal-language, tci-language, terran-terminology, version-merge-check, branding-license, mara-handbook, api-allowlist, preflight-summary, preflight-update-guard, cache-bust --verify; php -l on every changed PHP file, node --check, bash -n on both preflights.
 
 For the operator:
