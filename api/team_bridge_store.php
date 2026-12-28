@@ -312,6 +312,72 @@ function coreui_team_bridge_settings_save(PDO $pdo, int $actorUid, int $level, a
   return coreui_team_bridge_settings($pdo);
 }
 
+/** How many log rows the Inhaber sees at once in Admin Core. */
+const COREUI_TEAM_BRIDGE_ADMIN_LOG_ROWS = 50;
+/** How many accounts the Inhaber can choose from at once (the opened one is always among them). */
+const COREUI_TEAM_BRIDGE_ADMIN_ACCOUNTS = 500;
+
+/**
+ * The Inhaber's view in Admin Core (level 0 only): the setting as it is stored, the accounts it may open
+ * (real accounts, no guests), and for the opened account its participants and its newest log rows with a
+ * count per result over the last 24 hours. Numbers, names of participants and reason codes only; never a
+ * text, a subject, a key or a checksum. Reading it changes nothing and logs nothing.
+ */
+function coreui_team_bridge_admin_state(PDO $pdo, int $level): array {
+  if ($level !== 0) coreui_team_bridge_fail('owner_only', 403);
+  $settings = coreui_team_bridge_settings($pdo);
+  $opened = $settings['accounts'][0] ?? null;
+  // The first 500 real accounts, and the opened one always (it may come later in a large installation).
+  $accounts = array_map(static fn(array $row): array => ['user_id' => (int)$row['id'], 'username' => (string)$row['username']],
+    coreui_team_bridge_rows($pdo, 'SELECT id, username FROM stu_users WHERE is_guest = 0 AND (id <= (SELECT MAX(id) FROM '
+      . '(SELECT id FROM stu_users WHERE is_guest = 0 ORDER BY id LIMIT ' . COREUI_TEAM_BRIDGE_ADMIN_ACCOUNTS . ') AS lim) OR id = ?) ORDER BY id', [$opened ?? 0]));
+  $participants = [];
+  $log = [];
+  $counts = ['ok' => 0, 'replayed' => 0, 'refused' => 0];
+  if ($opened !== null) {
+    foreach (coreui_team_bridge_rows($pdo,
+        'SELECT id, user_id, alias, kind, transport, role, is_test, enabled FROM stu_team_bridge_agents WHERE user_id = ? ORDER BY id', [$opened]) as $row) {
+      $participants[] = coreui_team_bridge_agent_out($row);
+    }
+    foreach (coreui_team_bridge_rows($pdo,
+        'SELECT l.id, l.agent_id, a.alias, l.action, l.resource, l.resource_id, l.result, l.reason, l.occurred_at FROM stu_team_bridge_audit l '
+          . 'LEFT JOIN stu_team_bridge_agents a ON a.id = l.agent_id AND a.user_id = l.user_id '
+          . 'WHERE l.user_id = ? ORDER BY l.id DESC LIMIT ' . COREUI_TEAM_BRIDGE_ADMIN_LOG_ROWS, [$opened]) as $row) {
+      $log[] = ['log_id' => (int)$row['id'], 'agent_id' => $row['agent_id'] === null ? null : (int)$row['agent_id'],
+        'alias' => $row['alias'] === null ? null : (string)$row['alias'], 'action' => (string)$row['action'],
+        'resource' => (string)$row['resource'], 'resource_id' => $row['resource_id'] === null ? null : (int)$row['resource_id'],
+        'result' => (string)$row['result'], 'reason' => (string)$row['reason'], 'occurred_at' => (string)$row['occurred_at']];
+    }
+    foreach (coreui_team_bridge_rows($pdo,
+        'SELECT result, COUNT(*) AS n FROM stu_team_bridge_audit WHERE user_id = ? AND occurred_at > NOW(3) - INTERVAL 1 DAY GROUP BY result', [$opened]) as $row) {
+      if (isset($counts[$row['result']])) $counts[$row['result']] = (int)$row['n'];
+    }
+  }
+  return ['setting' => ['valid' => $settings['valid'], 'accounts' => $settings['accounts'], 'paused' => $settings['paused'], 'limits' => $settings['limits']],
+    'defaults' => COREUI_TEAM_BRIDGE_DEFAULT_LIMITS, 'bounds' => COREUI_TEAM_BRIDGE_LIMIT_BOUNDS,
+    'accounts' => $accounts, 'participants' => $participants, 'log' => $log, 'log_counts' => $counts];
+}
+
+/**
+ * The Inhaber's form in Admin Core: account_id (a number, or null to close the bridge), paused (true or
+ * false) and the three limits as numbers. Anything else, or a value of another type, is refused before
+ * anything is saved; the service itself checks the account and the bounds again.
+ */
+function coreui_team_bridge_admin_save(PDO $pdo, int $actorUid, int $level, mixed $in): array {
+  if ($level !== 0 || $actorUid <= 0) coreui_team_bridge_fail('owner_only', 403);
+  if (!is_array($in) || array_is_list($in) && $in !== []) coreui_team_bridge_fail('invalid_settings', 422);
+  foreach (array_keys($in) as $key) {
+    if (!in_array($key, ['account_id', 'paused', 'limits'], true)) coreui_team_bridge_fail('invalid_settings', 422);
+  }
+  $account = $in['account_id'] ?? null;
+  if ($account !== null && (!is_int($account) || $account <= 0)) coreui_team_bridge_fail('invalid_settings', 422);
+  $limits = $in['limits'] ?? [];
+  if (!is_array($limits) || array_is_list($limits) && $limits !== []) coreui_team_bridge_fail('invalid_settings', 422);
+  coreui_team_bridge_settings_save($pdo, $actorUid, $level,
+    ['accounts' => $account === null ? [] : [$account], 'paused' => $in['paused'] ?? false, 'limits' => $limits]);
+  return coreui_team_bridge_admin_state($pdo, $level);
+}
+
 /**
  * The account deletion (api/account_delete.php): its number leaves the setting in the same transaction.
  * Its bridge rows go with the account row (ON DELETE CASCADE).
