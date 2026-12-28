@@ -381,6 +381,22 @@ function coreui_account_export_build(PDO $pdo, int $uid): array {
       'SELECT day,model,thinking,calls,prompt_tokens,output_tokens FROM stu_usage_daily WHERE user_id=? ORDER BY day,model,thinking', [$uid]) : [],
     // 0.6.86: Settings > Konto: the @handle and the plan an Inhaber or Admin chose.
     'account_page' => ['username' => coreui_username_get($pdo, $uid), 'plan' => coreui_plan_get($pdo, $uid)],
+    // 0.9.52: the account's team bridge: its participants, threads, messages, confirmations and log.
+    'team_bridge' => [
+      'participants' => coreui_export_rows($pdo,
+        'SELECT id,alias,kind,transport,role,is_test,enabled,created_at,disabled_at FROM stu_team_bridge_agents WHERE user_id=? ORDER BY id', [$uid]),
+      'threads' => coreui_export_rows($pdo,
+        'SELECT id,subject,state,created_by_agent,created_at,updated_at,closed_at FROM stu_team_bridge_threads WHERE user_id=? ORDER BY id', [$uid]),
+      'members' => coreui_export_rows($pdo,
+        'SELECT thread_id,agent_id,permission,joined_at FROM stu_team_bridge_members WHERE user_id=? ORDER BY thread_id,agent_id', [$uid]),
+      'messages' => coreui_export_rows($pdo,
+        'SELECT id,thread_id,sender_id,body,request_id,reply_to_id,created_at FROM stu_team_bridge_messages WHERE user_id=? ORDER BY id', [$uid]),
+      'receipts' => coreui_export_rows($pdo,
+        'SELECT message_id,recipient_id,delivered_at,read_at,acknowledged_at FROM stu_team_bridge_receipts WHERE user_id=? '
+          . 'ORDER BY message_id,recipient_id', [$uid]),
+      'log' => coreui_export_rows($pdo,
+        'SELECT agent_id,action,resource,resource_id,result,reason,occurred_at FROM stu_team_bridge_audit WHERE user_id=? ORDER BY id', [$uid]),
+    ],
     // 0.9.0: data the interface keeps for the browser and records of the older chat parts.
     'other' => [
       'stored_values' => coreui_export_rows($pdo, 'SELECT k,value,updated_at FROM stu_kv WHERE user_id=? ORDER BY k', [$uid]),

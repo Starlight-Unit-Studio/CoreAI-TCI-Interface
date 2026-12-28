@@ -390,6 +390,18 @@ try {
     $put('stu_user_log', ['user_id' => $u, 'event_type' => 'x', 'event_note' => "{$tag}-log"], 'user_id = ?', [$u]);
     $put('stu_profile_photos', ['user_id' => $u, 'character_id' => $c, 'status' => 'approved', 'review_note' => "{$tag}-photo",
       'reviewed_by_user_id' => $isMe ? $boss : $uid], 'user_id = ?', [$u]);
+    // 0.9.52: the team bridge: the account itself, a synthetic test TCI, a thread, a message with its receipt, a log row.
+    $bridgeMe = $put('stu_team_bridge_agents', ['user_id' => $u, 'alias' => "{$tag}-me", 'kind' => 'person', 'transport' => 'session', 'role' => 'owner'],
+      'user_id = ?', [$u]);
+    $bridgeTci = $put('stu_team_bridge_agents', ['user_id' => $u, 'alias' => "{$tag}-tci", 'kind' => 'tci', 'transport' => 'test', 'role' => 'member', 'is_test' => 1]);
+    $bridgeThread = $put('stu_team_bridge_threads', ['user_id' => $u, 'subject' => "{$tag}-bthread", 'created_by_agent' => $bridgeMe], 'user_id = ?', [$u]);
+    $put('stu_team_bridge_members', ['thread_id' => $bridgeThread, 'agent_id' => $bridgeMe, 'user_id' => $u, 'permission' => 'write'], 'user_id = ?', [$u]);
+    $put('stu_team_bridge_members', ['thread_id' => $bridgeThread, 'agent_id' => $bridgeTci, 'user_id' => $u, 'permission' => 'read']);
+    $bridgeMessage = $put('stu_team_bridge_messages', ['user_id' => $u, 'thread_id' => $bridgeThread, 'sender_id' => $bridgeMe, 'body' => "{$tag}-bmsg",
+      'body_sha256' => $h("bm{$u}"), 'request_id' => "rq{$s}"], 'user_id = ?', [$u]);
+    $put('stu_team_bridge_receipts', ['message_id' => $bridgeMessage, 'recipient_id' => $bridgeTci, 'user_id' => $u, 'delivered_at' => $now], 'user_id = ?', [$u]);
+    $put('stu_team_bridge_audit', ['user_id' => $u, 'agent_id' => $bridgeMe, 'action' => 'message_send', 'resource' => 'message',
+      'resource_id' => $bridgeMessage, 'result' => 'ok', 'reason' => "{$tag}-r"], 'user_id = ?', [$u]);
   }
   // What only names the account as the one who acted on another account's rows.
   $muteBy = $ins('stu_chat_mutes', ['channel' => 'global', 'character_id' => "co_{$s}", 'character_name' => "{$O}-muted2", 'muted_by_user_id' => $uid,
@@ -479,6 +491,8 @@ try {
     'stu_chat_presence' => "{$M}-here", 'stu_chat_media' => "{$M}-shared", 'stu_chat_mutes' => "{$M}-muted", 'stu_ember_reputation' => "{$M}-rep",
     'stu_user_log' => "{$M}-log", 'stu_profile_photos' => "{$M}-photo", 'stu_mail_messages' => "{$M}-mail", 'stu_mail_participants' => "{$M}-thread",
     'stu_mail_threads' => "{$M}-alone",
+    'stu_team_bridge_agents' => "{$M}-tci", 'stu_team_bridge_threads' => "{$M}-bthread", 'stu_team_bridge_members' => '"permission":"read"',
+    'stu_team_bridge_messages' => "{$M}-bmsg", 'stu_team_bridge_receipts' => '"delivered_at":"' . $now, 'stu_team_bridge_audit' => "{$M}-r",
   ];
   foreach ($map as $table => $entry) {
     if ($entry['export'] === '') continue;

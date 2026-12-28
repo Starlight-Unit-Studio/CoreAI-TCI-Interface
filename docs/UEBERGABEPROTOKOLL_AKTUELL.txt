@@ -1,3 +1,30 @@
+COREAI: TCI INTERFACE // TEAM BRIDGE: STORAGE AND MESSAGE RULES // 28.12.2026
+Source version: 0.9.52; base main 0.9.51 / PR #526. Start of the team bridge, phase 1A of the operator's work order: the tables and the server rules every later way into the bridge will use. No page, no REST or MCP access, no external connection yet; the bridge stays closed for every account.
+
+What changed:
+- database/migrations/072_team_bridge.sql: six new tables (participants, threads, members, messages, receipts, log), every row bound to one account and deleted with it; links between the tables carry the account number, so the database refuses rows of another account. No existing table changed.
+- api/team_bridge_store.php: the message service. Identity only from the caller's proof; opening by the owner for one account; separate rights for read, write, confirm and manage; one message per request key (another text under the same key: 409); receipts only forward, reading changes none; pages without gaps; limits 8 KiB, 50 per read, 10 send attempts per minute (owner-adjustable within bounds); kill switch and a switch per participant; another account's records look like missing ones (404); a log without text.
+- api/account_data_map.php, api/account_export_store.php (section team_bridge), api/account_delete.php (the account leaves the opening), api/audit_retention.php (the bridge log follows the audit retention choice).
+- Tests: new scripts/team-bridge-selftest.php; scripts/account-data-map-selftest.php and scripts/audit-retention-selftest.php extended. Registered in both preflights, the sync gate and CI (offline and on the database job's MariaDB, migration 072 applied twice).
+- README.md (current state under "Not yet complete").
+- Version 0.9.52 in VERSION, the HTML pages, js/console-gate.js, scripts/branding-license-selftest.py, README.md and line 2 of both preflights; cache-bust run.
+
+Tests (run here):
+- New test offline and on MariaDB 10.11 (three runs with two connections, no test row left); migration 072 on a fresh database and again; direct SQL: the database refuses rows of another account, a second own participant, a key used twice and receipts out of order, and an account deletion leaves no bridge row.
+- Deliberate faults: 12 of 12 caught.
+- Also on MariaDB: account-data-map, account-delete, account-lifecycle, account-orphans, account-erasure-ledger, account-file-erasure, core-context-memory, audit-retention.
+- The full local suite of 333 self-tests (PHP offline): 325 pass. The other 8 need what this container does not have, the same 8 as in 0.9.51.
+- Gates: sync gate (plain and --ci), preflight-package, terminal-language, tci-language, terran-terminology, version-merge-check, branding-license, mara-handbook, api-allowlist, preflight-summary, preflight-update-guard, cache-bust --verify, php -l.
+- Not run here: the two preflights on a real server.
+
+For the operator:
+- After the merge: update the server and run both preflights again. The update applies migration 072 by itself. The preflights now also run the team bridge test on the server's database inside a transaction that is rolled back (synthetic test accounts and participants, nothing stays).
+- Nothing changes in the interface yet: the bridge is closed, and there is no page for it.
+
+Plan: the limits and the kill switch moved into this version, because they must hold for every way in. Next: 0.9.53 REST access for a participant with its own key, 0.9.54 the page and the Admin Core part, 0.9.55 the acceptance test with two synthetic participants. A real external TCI (over MCP, OAuth or another external service) needs its own approval.
+Known limits: one account at a time; reads are logged once a minute per participant and thread, so a TCI that reads more often leaves fewer log rows than reads.
+No installer, updater, Docker image, Modelfile, queue, global chat, persona, memory or Core routing change.
+
 COREAI: TCI INTERFACE // WORK STEPS SHOW THEIR NAMES WITH UMLAUTS // 28.12.2026
 Source version: 0.9.51; base main 0.9.50 / PR #525. From the first live run: the work steps showed names such as "Projektdatei aendern" and "Arbeitsentscheidung ohne gueltigen Steuerstatus", because the work store keeps step names in plain letters only.
 

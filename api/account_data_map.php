@@ -165,6 +165,17 @@ const COREUI_ACCOUNT_DATA_MAP = [
   'stu_alliances' => ['link' => ['created_by_user_id', 'created_by_character_id'], 'export' => '', 'delete' => 'unlinked',
     'note' => 'A group shared with others; it stays without the link to its founder.'],
 
+  // 0.9.52: the account's team bridge (migration 072). Every row belongs to the account and goes with it.
+  'stu_team_bridge_agents' => ['link' => ['user_id'], 'export' => 'team_bridge.participants', 'delete' => 'cascade',
+    'note' => 'The account itself and the TCIs it let in, under the names it gave them; never a key or token.'],
+  'stu_team_bridge_threads' => ['link' => ['user_id'], 'export' => 'team_bridge.threads', 'delete' => 'cascade'],
+  'stu_team_bridge_members' => ['link' => ['user_id'], 'export' => 'team_bridge.members', 'delete' => 'cascade'],
+  'stu_team_bridge_messages' => ['link' => ['user_id'], 'export' => 'team_bridge.messages', 'delete' => 'cascade',
+    'note' => 'Without the checksum of the text; the text itself is in the copy.'],
+  'stu_team_bridge_receipts' => ['link' => ['user_id'], 'export' => 'team_bridge.receipts', 'delete' => 'cascade'],
+  'stu_team_bridge_audit' => ['link' => ['user_id'], 'export' => 'team_bridge.log', 'delete' => 'cascade',
+    'note' => 'Numbers, actions and reason codes only, no text; kept as the owner\'s choice for the administration log says.'],
+
   // Nothing about a person.
   'stu_app_settings' => ['link' => [], 'export' => '', 'delete' => 'none', 'note' => 'Settings of the installation.'],
   'stu_schema_migrations' => ['link' => [], 'export' => '', 'delete' => 'none', 'note' => 'Applied database migrations.'],

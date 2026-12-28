@@ -11,7 +11,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPECTED_VERSION = "0.9.51"
+EXPECTED_VERSION = "0.9.52"
 PUBLIC_PAGES = (
     "index.html",
     "login.html",
