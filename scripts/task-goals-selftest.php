@@ -194,7 +194,8 @@ goals_test(trim(ember_strip_stray_tool_markers($marker))===''
 // gives the loop the open goals of an unfinished plan.
 goals_test(str_contains($chat,"\$source = coreui_task_goals_source(\$pdo,\$uid,\$sessionId,\$run);\n      return ['text'=>'Auftragsziele gespeichert.")
   && str_contains($chat,". (\$source !== null ? coreui_task_goals_parts_note(\$manifest,(string)\$source['message']) : ''),")
-  && str_contains($chat,"return ['text'=>coreui_task_goals_refusal(\$e),'state'=>'error','reason'=>'task_goals_invalid','proof'=>[]];")
+  && str_contains($chat,"return ['text'=>coreui_task_goals_refusal(\$e),'state'=>'error','reason'=>coreui_task_goals_refusal_reason(\$e),'proof'=>[]];")
+  && str_contains($chat,"if (!is_array(\$input)) throw new CoreuiTaskGoalsRefusal('task_goals_object_invalid');")
   && str_contains($chat,"try { \$goals=coreui_task_goals_progress(\$pdo,\$consoleUid,\$sid,\$runId); }\n            catch (Throwable \$e) { return null; }\n"
     . "            return is_array(\$goals) && !empty(\$goals['present']) && empty(\$goals['complete']) ? \$goals : null;"),
   'the chat wires the map note, the refusal text and the open goals');
@@ -599,4 +600,77 @@ goals_test($loop['outcome'] !== 'completed' && $drafts47($prompts) === [] && $fo
 goals_test($loop['outcome'] !== 'completed' && $ran === ['prun'] && $form47($events) === [[1,'done']]
   && str_contains((string)$loop['out'], 'Ich kann nicht sagen, welcher Teil zu welchem Ziel gehoert.'),
   'a blocker in answer to the draft ends the run with the Core\'s reason: ' . json_encode([$loop['outcome'], $loop['out']], JSON_UNESCAPED_UNICODE));
-echo "CoreAI task goals: typed dependencies, every part of the request met by a goal or named as context, part status, a plan for every run that changes files, one request for a missing plan, the form of a reply without goals, one second request with a plan drafted from the proven steps, goals after text or in a code fence, one repair before an unproven finish, current file revisions, check identity, stale-proof rejection, grants and receipt isolation OK\n";
+// #374 (0.9.50): a live run sent the same plan three times and got one general refusal each time ("Der Arbeitsplan konnte
+// nicht bestaetigt werden ..."), which named nothing it could correct, until the run ended without progress. Every
+// refusal of the plan's form now has its own code, which the step shows as its reason, and names the goal, the field
+// and the value the server read; refusals a plan cannot fix say so.
+$general = coreui_task_goals_refusal(new InvalidArgumentException('unknown_code'));
+$refused = static function (mixed $bad, array $tools) use ($allowed): Throwable {
+  try {
+    $plan = is_string($bad) ? json_decode($bad, true, 512, JSON_THROW_ON_ERROR) : $bad;
+    if (!is_array($plan)) throw new CoreuiTaskGoalsRefusal('task_goals_object_invalid');
+    coreui_task_goals_normalise($plan, $tools === [] ? $allowed : $tools);
+  } catch (Throwable $e) { return $e; }
+  return new RuntimeException('accepted');
+};
+$v2 = static fn(array $goals, array $extra = []): array => ['version'=>2, 'goals'=>$goals] + $extra;
+$file = ['id'=>'seite','kind'=>'file','path'=>'index.html'];
+$cases = [
+  ['{"version":2,"goals":[{"id":"seite","kind":"file","path":"index.html"},]}', [], 'task_goals_json_invalid', ['kein gueltiges JSON', 'Syntax error', 'ohne Komma nach dem letzten Eintrag']],
+  ['"nur Text"', [], 'task_goals_object_invalid', ['muss ein JSON-Objekt sein']],
+  [['version'=>'2','goals'=>[$file]], [], 'task_goals_version_invalid', ['"version" muss die Zahl 2 sein', 'gefunden: «2»']],
+  [['goals'=>[$file]], [], 'task_goals_version_invalid', ['gefunden: kein "version"']],
+  [$v2([$file], ['auftrag'=>'Website']), [], 'task_goals_fields_invalid', ['nur "version", "goals", "context" erlaubt, nicht "auftrag"']],
+  [['version'=>1,'goals'=>[$file],'context'=>['Danke']], [], 'task_goals_fields_invalid', ['nur "version", "goals" erlaubt, nicht "context"']],
+  [$v2([]), [], 'task_goals_list_invalid', ['"goals" muss eine nicht leere Liste']],
+  [$v2([$file, 'script.js']), [], 'task_goal_object_invalid', ['Ziel 2 ist kein Objekt']],
+  [$v2([$file + ['description'=>'Startseite', 'status'=>'neu']]), [], 'task_goal_fields_invalid', ['Ziel 1 «seite» hat Felder, die es nicht gibt: "description", "status"', '"covers"']],
+  [['version'=>1,'goals'=>[$file + ['covers'=>['x']]]], [], 'task_goal_fields_invalid', ['"covers"', 'Ein Ziel hat nur "id", "kind", "path", "input", "label", "depends_on".']],
+  [$v2([['id'=>'index.html','kind'=>'file','path'=>'index.html']]), [], 'task_goal_id_invalid', ['Ziel 1: "id" muss mit einem Buchstaben beginnen', 'gefunden: «index.html»']],
+  [$v2([['kind'=>'file','path'=>'index.html']]), [], 'task_goal_id_invalid', ['gefunden: keine "id"']],
+  [$v2([$file, $file]), [], 'task_goal_id_duplicate', ['Ziel 2 «seite»', 'hat schon ein anderes Ziel']],
+  [$v2([['id'=>'test','kind'=>'test','input'=>'python -m unittest']]), [], 'task_goal_kind_invalid', ['Ziel 1 «test»', '"kind" muss "file", "readback", "check" oder "http" sein (gefunden: «test»)']],
+  [$v2([$file + ['label'=>"zwei\nZeilen"]]), [], 'task_goal_label_invalid', ['Ziel 1 «seite»: "label"']],
+  [$v2([$file + ['depends_on'=>'test']]), [], 'task_goal_dependencies_invalid', ['"depends_on" muss eine Liste', 'gefunden: «test»']],
+  [$v2([$file + ['depends_on'=>['seite']]]), [], 'task_goal_dependencies_invalid', ['nicht die eigene']],
+  [$v2([$file + ['depends_on'=>['tests']]]), [], 'task_goal_dependency_missing', ['Ziel «seite» haengt von «tests» ab, aber kein Ziel hat diese "id"']],
+  [$v2([$file + ['depends_on'=>['b']], ['id'=>'b','kind'=>'file','path'=>'x.css','depends_on'=>['seite']]]), [], 'task_goal_cycle', ['im Kreis']],
+  [$v2([$file + ['input'=>'cat index.html']]), [], 'task_goal_input_extra', ['Ziel 1 «seite»: Ein Ziel der Art "file" oder "readback" hat nur "path"']],
+  [$v2([['id'=>'seite','kind'=>'readback']]), [], 'task_goal_path_missing', ['braucht "path"']],
+  [$v2([['id'=>'seite','kind'=>'file','path'=>'../geheim.html']]), [], 'task_goal_path_invalid', ['«../geheim.html» ist kein Pfad im Projekt']],
+  [$v2([['id'=>'seite','kind'=>'file','path'=>'programm.exe']]), [], 'task_goal_path_type', ['«programm.exe» hat keine Dateiendung']],
+  [$v2([['id'=>'test','kind'=>'check']]), [], 'task_goal_input_missing', ['den Pruefbefehl']],
+  [$v2([['id'=>'test','kind'=>'check','input'=>"python -m unittest\necho ok"]]), [], 'task_goal_input_lines', ['eine einzige Zeile']],
+  [$v2([['id'=>'vorschau','kind'=>'http','input'=>'/','path'=>'index.html']]), [], 'task_goal_path_extra', ['Ziel 1 «vorschau»: Ein Ziel der Art "check" oder "http" hat nur "input"']],
+  [$v2([['id'=>'test','kind'=>'check','input'=>'python -m unittest -v']]), ['pfile_read'], 'task_goal_tool_unavailable', ['Ziel 1 «test»: Ein Ziel der Art "check" ist in diesem Auftrag nicht moeglich']],
+  [$v2([$file]), ['prun'], 'task_goal_tool_unavailable', ['Ein Ziel der Art "file"']],
+];
+foreach ($cases as [$bad, $tools, $code, $words]) {
+  $e = $refused($bad, $tools);
+  $text = coreui_task_goals_refusal($e);
+  $missing = array_values(array_filter($words, static fn(string $w): bool => !str_contains($text, $w)));
+  goals_test(coreui_task_goals_refusal_reason($e) === $code && $text !== $general && $missing === []
+    && preg_match('~Model|\x{2013}|\x{2014}~u', $text) !== 1,
+    'a refused plan has its own reason and names what to fix: ' . json_encode([$code, coreui_task_goals_refusal_reason($e), $missing, $text], JSON_UNESCAPED_UNICODE));
+}
+// The same set of plans is refused as before; only the words changed. A valid plan of every kind still passes.
+$validAll = $v2([$file, ['id'=>'lesen','kind'=>'readback','path'=>'index.html','depends_on'=>['seite'],'label'=>'Gelesen'],
+  ['id'=>'test','kind'=>'check','input'=>'python -m unittest -v','covers'=>['teste sie']], ['id'=>'vorschau','kind'=>'http','input'=>'/']], ['context'=>['Danke']]);
+goals_test(count(coreui_task_goals_normalise($validAll, $allowed)['goals']) === 6, 'a valid plan of every kind is still accepted with its barriers');
+// Refusals a plan cannot fix say so; an unknown error keeps the general words and reason, and never shows its own text.
+$locked = coreui_task_goals_refusal(new RuntimeException('task_goals_locked'));
+$inactive = coreui_task_goals_refusal(new RuntimeException('task_goals_run_inactive'));
+$db = new PDOException('SQLSTATE[HY000]: General error: geheim');
+goals_test(str_contains($locked, 'schon festgelegt und lassen sich nicht mehr aendern') && str_contains($locked, 'Lege keine neuen Ziele fest')
+  && coreui_task_goals_refusal_reason(new RuntimeException('task_goals_locked')) === 'task_goals_locked'
+  && str_contains($inactive, 'Lege sie nicht erneut fest') && coreui_task_goals_refusal(new RuntimeException('task_step_closed')) === $inactive
+  && coreui_task_goals_refusal_reason($db) === 'task_goals_invalid' && coreui_task_goals_refusal($db) === $general
+  && !str_contains(coreui_task_goals_refusal($db), 'geheim') && coreui_task_goals_refusal_reason(new Error('task_goal_cycle')) === 'task_goals_invalid'
+  && coreui_task_goals_refusal_reason(new InvalidArgumentException('Task goals: <b>')) === 'task_goals_invalid',
+  'a stored plan, an ended run and an unknown error each have their own words; no error text reaches the reason or the Core');
+// A value the Core sent is shown short, on one line and as valid text.
+$long = coreui_task_goals_refusal($refused($v2([['id'=>'seite','kind'=>str_repeat('x', 200) . "\n<b>"]]), []));
+goals_test(str_contains($long, '«' . str_repeat('x', 60) . '…»') && !str_contains($long, "\n") && preg_match('//u', $long) === 1,
+  'a long or multi-line value is shown cut to one line: ' . $long);
+
+echo "CoreAI task goals: typed dependencies, every refused plan with its own reason naming the goal, field and value to fix, every part of the request met by a goal or named as context, part status, a plan for every run that changes files, one request for a missing plan, the form of a reply without goals, one second request with a plan drafted from the proven steps, goals after text or in a code fence, one repair before an unproven finish, current file revisions, check identity, stale-proof rejection, grants and receipt isolation OK\n";

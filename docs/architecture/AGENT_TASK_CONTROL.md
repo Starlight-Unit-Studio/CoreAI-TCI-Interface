@@ -338,6 +338,17 @@ Until 0.9.48 `coreui_agent_run_active_snapshot()` offered a run whose worker was
 
 `task-journal-crash-selftest.php` covers the offer and its reasons on MariaDB, and the order of the server checks offline; `website-acceptance-selftest.php` covers the reload, a reconnect without the tap, a refused tap and the tap through the real endpoints; `failed-turn-history-ui-selftest.cjs` and `stabilize-frontend-selftest.cjs` cover the row, the tap and the stream address.
 
+### A refused plan says what to fix (0.9.50)
+
+In the first live run the Core sent the same plan three times and got one general refusal each time ("Der Arbeitsplan konnte nicht bestaetigt werden ..."). It named nothing the Core could correct, and the third identical result ended the task as `no_progress`. Every step showed the reason `task_goals_invalid`.
+
+- `coreui_task_goals_normalise()` throws `CoreuiTaskGoalsRefusal` with its own code for each check of the plan's form, and the detail the Core needs: the goal's place in `goals`, its id (when it is a valid one), the field and the value. The codes are `task_goals_object_invalid`, `task_goals_version_invalid`, `task_goals_fields_invalid`, `task_goals_list_invalid`, `task_goal_object_invalid`, `task_goal_fields_invalid`, `task_goal_id_invalid`, `task_goal_id_duplicate`, `task_goal_kind_invalid`, `task_goal_label_invalid`, `task_goal_dependencies_invalid`, `task_goal_dependency_missing`, `task_goal_cycle`, `task_goal_tool_unavailable`, `task_goal_path_missing`, `task_goal_path_invalid`, `task_goal_path_type`, `task_goal_path_extra`, `task_goal_input_missing`, `task_goal_input_extra` and `task_goal_input_lines`; a block that is no JSON is `task_goals_json_invalid`. The set of refused plans is unchanged.
+- `coreui_task_goals_refusal()` words each code with that detail; a value is shown cut to 60 characters on one line. Goals already stored for the run (`task_goals_locked`) and an ended run or step (`task_goals_run_inactive`, `task_step_closed`) tell the Core not to send the plan again. Any other error keeps the general words and never shows its own text.
+- `coreui_task_goals_refusal_reason()` gives the step its reason: the code for codes of the goals store, `task_goals_invalid` for anything else. The work view shows it as "Grund".
+- An unchanged plan sent again is still the same tool result, so the loop's repeat rule (`no_progress`) still ends a task that cannot move.
+
+`task-goals-selftest.php` covers every code with its words, the plans that still pass, and the unknown errors; `website-acceptance-selftest.php` covers a refused plan through the real endpoints: the step's reason, the refusal in the Core's next call, the corrected plan and the finished task.
+
 ### User interface
 
 Both live response and chat history can include the server-owned task status, latest verified step and checkpoint revision. Existing chat messages and work-event logs stay intact; one stalled worker is never converted into a fake successful answer.

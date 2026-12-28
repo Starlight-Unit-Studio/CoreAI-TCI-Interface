@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.49: an interrupted task continues from its last confirmed step only when the person taps Continue (Fortsetzen in the German interface) in its row; reopening the chat starts nothing by itself.
+# CoreAI: TCI Interface 0.9.50: a refused task plan names the goal, the field and the value to fix, and the step shows its own reason, so Mara can correct the plan instead of sending it again.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -1507,7 +1507,7 @@ if command -v php >/dev/null 2>&1; then
 
   task_goals_test=''
   if task_goals_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/task-goals-selftest.php" 2>&1)"; then
-    ok 'Task goals: typed dependencies, every part of the request met by a goal or named as context, a plan for every run that changes files, one request for a missing plan, the form of a reply without goals, a second request with a plan drafted from the proven steps, goals after text or in a code fence, one follow-up before an unproven finish, current file revisions, check identities, stale-proof rejection and owner scope verified.'
+    ok 'Task goals: typed dependencies, every refused plan with its own reason naming the goal, field and value to fix, every part of the request met by a goal or named as context, a plan for every run that changes files, one request for a missing plan, the form of a reply without goals, a second request with a plan drafted from the proven steps, goals after text or in a code fence, one follow-up before an unproven finish, current file revisions, check identities, stale-proof rejection and owner scope verified.'
   else
     fail "Task goals self-test failed: ${task_goals_test:-Unknown error}"
   fi

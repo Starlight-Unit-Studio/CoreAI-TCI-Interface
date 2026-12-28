@@ -6074,7 +6074,7 @@ function ember_agent_run_tool(PDO $pdo, array $tool, string $channel, int $uid, 
     if ($channel !== 'console') return ['text'=>'Auftragsziele sind nur im privaten Chat verfuegbar.','state'=>'error','reason'=>'task_goals_not_allowed'];
     try {
       $input = json_decode((string)$tool['input'],true,512,JSON_THROW_ON_ERROR);
-      if (!is_array($input)) throw new InvalidArgumentException('task_goals_invalid');
+      if (!is_array($input)) throw new CoreuiTaskGoalsRefusal('task_goals_object_invalid');
       $run = (string)($GLOBALS['COREUI_WORK_CONTEXT']['agent_run_id'] ?? '');
       $allowed = ember_agent_allowed_tools($uid,$sessionId,false);
       // #374 (0.9.35): under the open claim of this step, so a lost worker's goals are settled from the store.
@@ -6088,7 +6088,8 @@ function ember_agent_run_tool(PDO $pdo, array $tool, string $channel, int $uid, 
         'state'=>'success','reason'=>'task_goals_saved','proof'=>[]];
     } catch (Throwable $e) {
       // #374 (0.9.43): a refused map names the parts of the request or the quote to fix.
-      return ['text'=>coreui_task_goals_refusal($e),'state'=>'error','reason'=>'task_goals_invalid','proof'=>[]];
+      // #374 (0.9.50): every refusal names the goal, the field and the value, and its own code is the step's reason.
+      return ['text'=>coreui_task_goals_refusal($e),'state'=>'error','reason'=>coreui_task_goals_refusal_reason($e),'proof'=>[]];
     }
   }
   if ($tool['tool'] === 'document') {

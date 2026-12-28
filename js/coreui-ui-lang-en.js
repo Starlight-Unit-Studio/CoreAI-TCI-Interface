@@ -1455,6 +1455,8 @@
     'Der weitere Verlauf zeigt, welches Ergebnis folgte.': 'The following steps show what came of it.',
     // Notes the server writes before and after a tool step.
     'Ich halte fest, welche Ergebnisse ich pruefen muss.': 'I am noting which results I have to check.',
+    // 0.9.50: the same note with its umlaut; the line above stays for steps saved before.
+    'Ich halte fest, welche Ergebnisse ich prüfen muss.': 'I am noting which results I have to check.',
     'Ich lese oder durchsuche den Anhang.': 'I am reading or searching the attachment.',
     'Ich lese die Ausgabe des laufenden Prozesses.': 'I am reading the output of the running process.',
     'Ich beende den laufenden Prozess.': 'I am stopping the running process.',

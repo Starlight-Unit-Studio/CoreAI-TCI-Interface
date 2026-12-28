@@ -279,6 +279,9 @@ file_put_contents($dir . '/calls.jsonl', json_encode(['n' => $n, 'work' => $work
   'run_record' => str_contains($prompt, 'prun bestaetigt, Exitcode 0 aus dem Sandbox-Lauf (nicht erneut ausfuehren)'),
   'proc_record' => str_contains($prompt, 'HTTP nicht geprueft (aus dem Prozessprotokoll; nicht erneut starten, mit [SERVER_ABRUF: /] pruefen)'),
   'run_lost' => str_contains($prompt, 'prun ohne Ergebnis (der Sandbox-Dienst ging waehrend des Laufs verloren, worker_restart'),
+  // #374 (0.9.50): a refused plan reaches the Core with what to fix, never with the general words.
+  'goal_refusal' => str_contains($prompt, 'Ziel 1: "id" muss mit einem Buchstaben beginnen') && str_contains($prompt, 'gefunden: «index.html»'),
+  'general_refusal' => str_contains($prompt, 'Der Arbeitsplan konnte nicht bestaetigt werden'),
   'tail' => substr($prompt, -600), 'reply' => substr($reply, 0, 80)]) . "\n", FILE_APPEND);
 flock($fp, LOCK_UN);
 if ($reply === '@@EMPTY@@') { http_response_code(500); $json(['error' => 'the test script has no reply left']); return; }
@@ -1325,13 +1328,16 @@ if ($sandbox) {
     && ($hostRuns()[0]['error'] ?? '') === 'worker_restart' && $hostRuns()[0]['exit_code'] === null,
     'host restart: the restarted sandbox worker ends the run it did not finish (worker_restart, no exit code): ' . json_encode($hostRuns()));
   web_test(!$inSandbox(), 'host restart: the lost command no longer runs after the restart');
-  web_test($waitFor(static function () use ($servers, $liveServers): bool {
+  // 0.9.50: the restarted worker ends the rows first and removes the folders after that, then writes its log line, so
+  // the wait covers all three; a check right after the rows once found the second of two folders still being removed.
+  web_test($waitFor(static function () use ($servers, $liveServers, $serverFolders, $dir): bool {
     $ended = array_filter($servers(), static fn(array $r): bool => in_array($r['id'], $liveServers, true)
       && $r['status'] === 'error' && $r['error'] === 'worker_restart');
-    return count($ended) === count($liveServers);
-  }, 20) && (glob($dir . '/py/proc*') ?: []) === [] && (glob($dir . '/docker/ember-proc-*.pid') ?: []) === []
-    && str_contains((string)file_get_contents($dir . '/worker.log'), sprintf('[procs] Processes left by an earlier worker ended: %d; '
-      . 'their work folders removed: %d.', count($liveServers), count($serverFolders))),
+    return count($ended) === count($liveServers)
+      && (glob($dir . '/py/proc*') ?: []) === [] && (glob($dir . '/docker/ember-proc-*.pid') ?: []) === []
+      && str_contains((string)file_get_contents($dir . '/worker.log'), sprintf('[procs] Processes left by an earlier worker ended: %d; '
+        . 'their work folders removed: %d.', count($liveServers), count($serverFolders)));
+  }, 20),
     'host restart: the restarted sandbox worker ended the servers the lost one ran (worker_restart) and removed their copies '
     . 'of the files: ' . json_encode([$servers(), glob($dir . '/py/*') ?: []]));
   if ($throwaway) {
@@ -1386,6 +1392,46 @@ if ($sandbox) {
   $summary[] = 'host restart during a long check (the restarted sandbox worker ended the lost command and the lost servers and left '
     . 'none of their work folders behind, the step of the command was settled from the run record, and the resumed turn ran the check '
     . 'again)';
+}
+
+// --- 9. (0.9.50) A refused plan names what to fix; Mara corrects it and the task finishes ---------------------------
+// A live run sent the same plan three times and got one general refusal each time, until the run ended without
+// progress. The refusal now names the goal, the field and the value, and the step shows its own reason.
+{
+  $b = $chatOf('Leuchtturm');
+  $bad = '[AUFTRAGSZIELE]' . json_encode(['version' => 2, 'goals' => [['id' => 'index.html', 'kind' => 'file', 'path' => 'index.html',
+    'covers' => ['Startseite']]]], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . '[/AUFTRAGSZIELE]';
+  $good = $goals([['id' => 'seite', 'kind' => 'file', 'path' => 'index.html'],
+    ['id' => 'seite_gelesen', 'kind' => 'readback', 'path' => 'index.html', 'depends_on' => ['seite']]], ['seite' => ['Startseite']]);
+  $steps = [$bad, $good, $write('index.html', $page), '[DATEI: index.html]', $done('Die Startseite Leuchtturm ist gespeichert und gelesen.')];
+  $script($steps);
+  $turn = $send($b, 'Baue mir bitte eine Startseite "Leuchtturm".');
+  [$code, $raw] = $http($streamPort, 'GET', substr($streamUrl($streamPort, $cid, $b, $turn), strlen("http://127.0.0.1:{$streamPort}")));
+  $list = $events($raw);
+  $doneEvents = $named($list, 'done');
+  web_test($code === 200 && count($doneEvents) === 1 && $named($list, 'error') === []
+    && ($doneEvents[0]['agent_task']['status'] ?? '') === 'completed'
+    && str_contains((string)$doneEvents[0]['text'], 'Die Startseite Leuchtturm ist gespeichert und gelesen.'),
+    'refused plan: after the corrected plan the task ends completed with its report: ' . substr($raw, -600));
+  $reasons = array_values(array_filter(array_map(static fn($w): string => (string)($w['event']['meta']['reason'] ?? $w['meta']['reason'] ?? ''),
+    $named($list, 'work')), static fn(string $r): bool => str_starts_with($r, 'task_goal')));
+  web_test(in_array('task_goal_id_invalid', $reasons, true) && in_array('task_goals_saved', $reasons, true) && !in_array('task_goals_invalid', $reasons, true),
+    'refused plan: the refused step shows its own reason, the corrected one is saved: ' . json_encode($reasons));
+  $workCalls = array_values(array_filter($calls(), static fn(array $c): bool => $c['work']));
+  web_test(count($workCalls) === count($steps) && $scriptLeft() === [] && ($workCalls[1]['goal_refusal'] ?? false) === true
+    && array_filter($workCalls, static fn(array $c): bool => !empty($c['general_refusal'])) === [],
+    'refused plan: the Core\'s next call names the goal and the value to fix, and no call has the general words: '
+    . json_encode(array_map(static fn(array $c): array => [$c['n'], $c['goal_refusal'] ?? null, $c['general_refusal'] ?? null], $workCalls)));
+  $runB = $runOf($b);
+  $stepsB = count($runB) === 1 ? $stepsOf((string)$runB[0]['run_id']) : [];
+  web_test(count($runB) === 1 && $runB[0]['status'] === 'completed' && array_column($stepsB, 'tool_name') === ['task_goals', 'task_goals', 'pfile_write', 'pfile_read']
+    && $stepsB[0]['state'] !== 'verified' && array_unique(array_column(array_slice($stepsB, 1), 'state')) === ['verified'],
+    'refused plan: the journal holds the refused plan as unconfirmed and the corrected plan, the file and its readback as verified: ' . json_encode($stepsB));
+  $progressB = coreui_task_goals_progress($pdo, $uid, $b, (string)($runB[0]['run_id'] ?? ''));
+  web_test(is_array($progressB) && $progressB['complete'] === true && array_column($progressB['goals'], 'id') !== []
+    && !in_array('index.html', array_column($progressB['goals'], 'id'), true),
+    'refused plan: only the corrected plan is stored, and every goal of it is verified: ' . json_encode($progressB));
+  $summary[] = 'refused plan (the refusal names the goal and the value to fix, Mara corrects the plan and the task finishes)';
 }
 
 if ($sandbox) {

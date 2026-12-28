@@ -1,0 +1,24 @@
+COREAI: TCI INTERFACE // A REFUSED TASK PLAN SAYS WHAT TO FIX // 28.12.2026
+Source version: 0.9.50; base main 0.9.49 / PR #524. Issue #374, from the first live run: Mara sent the same task plan three times, and each time the server answered with one general refusal ("Der Arbeitsplan konnte nicht bestaetigt werden ..."). It named nothing she could correct, so the third identical result ended the task as no_progress before script.js was written. Every step showed the reason task_goals_invalid, whatever the mistake was.
+
+What changed:
+- api/console_task_goals.php: coreui_task_goals_normalise throws CoreuiTaskGoalsRefusal with its own code for each check of the plan's form and the goal, the field and the value; coreui_task_goals_refusal words each code (also a block that is no JSON, goals already set, an ended task); coreui_task_goals_refusal_reason gives the step its reason. The set of refused plans is unchanged.
+- api/chat.php: the goals tool uses the specific refusal and reason; a block that is no object has its own code.
+- api/console_agent_loop.php and js/coreui-ui-lang-en.js: "prüfen", "bestätigte" and "ausgeführten" in Mara's visible words; the English entry for the old note stays for steps saved before.
+- Tests: task-goals, website-acceptance (MariaDB, a new case with a refused and a corrected plan) and agent-loop extended. Both preflights name the new checks in their task goals result line; the CI job of the website acceptance expects the new case in both runs, checked by the sync gate.
+- scripts/website-acceptance-selftest.php, host restart case: the test now waits until the restarted sandbox worker has also removed the lost servers' work folders and written its log line, not only ended their rows (a CI run once found the second of two folders still being removed). Shown with a 2 second pause put into the worker: the old test failed the same way, the new one passed.
+- README.md (current state), ROADMAP.md (#374 entry), docs/architecture/AGENT_TASK_CONTROL.md (new section).
+- Version 0.9.50 in VERSION, the HTML pages, js/console-gate.js, scripts/branding-license-selftest.py, README.md and line 2 of both preflights; cache-bust run. CHANGELOG.md, docs/changelogs-txt/CHANGELOG_0_9_50.txt and its INDEX line.
+
+Tests (run here):
+- The changed tests pass: scripts/task-goals-selftest.php, scripts/agent-loop-selftest.php, and scripts/website-acceptance-selftest.php on a local MariaDB with the sandbox worker, with the lasting work environment and with throwaway sandboxes; also on the local MariaDB scripts/task-journal-crash-selftest.php, scripts/async-continuation-selftest.php, scripts/plan-step-journal-selftest.php and scripts/run-state-history-selftest.php.
+- Deliberate faults in the new code: 16 of 16 caught. The note's umlaut survived at first; scripts/agent-loop-selftest.php now checks it. The acceptance case was also run with a refusal that falls back to the general words, and fails as it should.
+- The full local suite of 332 self-tests (PHP offline): 324 pass. The other 8 need what this container does not have, the same 8 as in 0.9.49: Playwright for Python (browse-image), the c2pa module and a writable installation identity folder (the three content origin tests), a process group for the image worker (image-service), and a database for the Python worker and the two voice checks.
+- Gates: sync gate (plain and --ci), preflight-package, terminal-language, tci-language, terran-terminology, version-merge-check, branding-license, mara-handbook, api-allowlist, preflight-summary, preflight-update-guard, cache-bust --verify, the English chat texts and the work view.
+
+For the operator:
+- After the merge: update the server and run both preflights again. Their task goals line names the new checks.
+- When a plan is refused now, the details of the step show its own reason (for example task_goal_id_invalid), and Mara gets the goal, the field and the value to fix.
+- Then repeat the live run (tests 1 to 3).
+
+Known limits: the exact mistake of the live run's plan is not known (the general words hid it); the next live run shows it in the step's reason. A Core that sends the same refused plan unchanged three times still ends the task as no_progress, as before. No migration, installer, updater, Docker image or Modelfile change.

@@ -346,8 +346,9 @@ def verify_ci(root: Path) -> list[str]:
                              r"work environment \(a tool one command set up was used by the next and never became a project file; after "
                              r"a reset the next command found only the saved page\); host restart during a long check \(the restarted "
                              r"sandbox worker ended the lost command and the lost servers and left none of their work folders behind, "
-                             r"the step of the command was settled from the run record, and the resumed turn ran the check again\) OK "
-                             r"\(MariaDB \.\*, isolated database\)\$' website\.out\s*$", job) \
+                             r"the step of the command was settled from the run record, and the resumed turn ran the check again\); "
+                             r"refused plan \(the refusal names the goal and the value to fix, Mara corrects the plan and the task "
+                             r"finishes\) OK \(MariaDB \.\*, isolated database\)\$' website\.out\s*$", job) \
             or not re.search(r"(?m)^\s+set -euo pipefail\n\s+COREUI_SELFTEST_DB_NAME=coreai_crash_ci_selftest \S+ \S+ "
                              r"php scripts/website-acceptance-selftest\.php", job):
         failures.append("CI: the website acceptance does not run with the sandbox worker against the job's real MariaDB")
@@ -360,7 +361,8 @@ def verify_ci(root: Path) -> list[str]:
                              r"development server start \(settled from the process record, checked without a second start\); host "
                              r"restart during a long check \(the restarted sandbox worker ended the lost command and the lost servers "
                              r"and left none of their work folders behind, the step of the command was settled from the run record, "
-                             r"and the resumed turn ran the check again\) OK \(MariaDB \.\*, isolated database\)\$' "
+                             r"and the resumed turn ran the check again\); refused plan \(the refusal names the goal and the value to "
+                             r"fix, Mara corrects the plan and the task finishes\) OK \(MariaDB \.\*, isolated database\)\$' "
                              r"website-throwaway\.out\s*$", job):
         failures.append("CI: the website acceptance with throwaway sandboxes does not run with the sandbox worker on the job's MariaDB")
     lint = re.search(r"(?ms)^      - name: PHP syntax of plan build and workflow regression contracts\n(.*?)(?=^      - )", ci)

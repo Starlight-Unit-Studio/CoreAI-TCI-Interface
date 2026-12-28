@@ -89,6 +89,13 @@ foreach (['web', 'browse', 'python', 'archive'] as $tool) {
 loop_test(coreui_agent_step_note(['tool'=>'web', 'input'=>"Ollama\n gemma4"]) === 'Ich suche nach: Ollama gemma4', 'public note');
 loop_test(coreui_agent_step_note(['tool'=>'web', 'input'=>'https://evil.example/x']) === null
   && coreui_agent_step_note(['tool'=>'python', 'input'=>'x=1']) === null, 'no links or code as note');
+// 0.9.50: Mara's visible words keep their umlauts (a live run showed "pruefen" and "bestaetigte").
+$loopSource = (string)file_get_contents(dirname(__DIR__) . '/api/console_agent_loop.php');
+loop_test(coreui_agent_step_note(['tool'=>'task_goals', 'input'=>'{"version":2}']) === 'Ich halte fest, welche Ergebnisse ich prüfen muss.'
+  && substr_count($loopSource, 'Bereits bestätigte Projektdateien bleiben gespeichert.') === 2
+  && str_contains($loopSource, "'Der Core hat nach einem ausgeführten Werkzeugschritt keine auswertbare Folgeantwort geliefert. '")
+  && !str_contains($loopSource, 'bestaetigte Projektdateien') && !str_contains($loopSource, 'ausgefuehrten Werkzeugschritt'),
+  'the goals note and the closing texts of an unfinished project task are written with umlauts');
 
 // Public prose may precede a real project tool, but it never authorizes it.
 $visibleNote = 'Ich habe die Dateien gelesen und pruefe jetzt die naechste Aenderung.';
@@ -710,7 +717,7 @@ $blockLoop=coreui_agent_loop_run('[DATEI: assets/site.css]',
   static function(string $kind,string $state,string $title,array $meta):void {},static fn():bool=>false);
 loop_test(($blockLoop['outcome']??'')==='interrupted' && ($blockLoop['reason']??'')==='task_blocked'
   && str_starts_with((string)$blockLoop['out'],'Der Ordner assets ist schreibgeschuetzt.')
-  && str_contains((string)$blockLoop['out'],'Bereits bestaetigte Projektdateien bleiben gespeichert.'),
+  && str_contains((string)$blockLoop['out'],'Bereits bestätigte Projektdateien bleiben gespeichert.'),
   'a declared blocker is shown in Mara\'s words: ' . json_encode($blockLoop));
 
 $missingExecution = "Rick, die technische Pruefung fehlt, weil in dieser Sitzung kein ausführbares Projektwerkzeug verfügbar ist.";

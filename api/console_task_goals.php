@@ -1,47 +1,76 @@
 <?php
 declare(strict_types=1);
 
+/**
+ * #374 (0.9.50): a refused plan with what the Core has to change: the goal (its place in "goals" and its id), the field
+ * and the value found. A live run sent the same plan three times and got one general refusal each time, which said
+ * nothing it could correct, until the run ended without progress.
+ */
+final class CoreuiTaskGoalsRefusal extends InvalidArgumentException {
+  public function __construct(string $code, public readonly array $detail = []) { parent::__construct($code); }
+}
+
 /** Typed obligations are a verification plan, never authorization to execute a tool. */
 function coreui_task_goals_normalise(array $input, array $allowed): array {
   // #374 (0.9.43): version 2 adds "covers" on a goal and "context" for the whole plan (coreui_task_goals_cover());
   // the graph itself is the same in both versions.
+  // #374 (0.9.50): each refusal has its own code and names the goal, the field and the value (coreui_task_goals_refusal()).
   $version = $input['version'] ?? null;
-  if (!in_array($version, [1,2], true)
-      || array_diff(array_keys($input), $version === 2 ? ['version','goals','context'] : ['version','goals']) !== []
-      || !is_array($input['goals'] ?? null) || !array_is_list($input['goals']) || $input['goals'] === []) {
-    throw new InvalidArgumentException('task_goals_invalid');
+  if (!in_array($version, [1,2], true)) {
+    throw new CoreuiTaskGoalsRefusal('task_goals_version_invalid', ['value'=>$input['version'] ?? null, 'present'=>array_key_exists('version', $input)]);
+  }
+  $topFields = $version === 2 ? ['version','goals','context'] : ['version','goals'];
+  $extra = array_values(array_diff(array_keys($input), $topFields));
+  if ($extra !== []) throw new CoreuiTaskGoalsRefusal('task_goals_fields_invalid', ['fields'=>$extra, 'allowed'=>$topFields]);
+  if (!is_array($input['goals'] ?? null) || !array_is_list($input['goals']) || $input['goals'] === []) {
+    throw new CoreuiTaskGoalsRefusal('task_goals_list_invalid');
   }
   $nodes = [];
-  foreach ($input['goals'] as $goal) {
+  foreach ($input['goals'] as $at => $goal) {
     $fields = ['id','kind','path','input','label','depends_on'];
     if ($version === 2) $fields[] = 'covers';
-    if (!is_array($goal) || array_diff(array_keys($goal), $fields) !== []) {
-      throw new InvalidArgumentException('task_goal_fields_invalid');
-    }
+    $where = ['goal'=>$at + 1];
+    if (!is_array($goal) || array_is_list($goal) && $goal !== []) throw new CoreuiTaskGoalsRefusal('task_goal_object_invalid', $where);
     $id = $goal['id'] ?? null;
+    if (is_string($id) && preg_match('~^[a-zA-Z][a-zA-Z0-9_-]{0,63}$~D', $id) === 1) $where['id'] = $id;
+    $extra = array_values(array_diff(array_keys($goal), $fields));
+    if ($extra !== []) throw new CoreuiTaskGoalsRefusal('task_goal_fields_invalid', $where + ['fields'=>$extra, 'allowed'=>$fields]);
     $kind = $goal['kind'] ?? null;
     $label = $goal['label'] ?? '';
-    if (!is_string($id) || preg_match('~^[a-zA-Z][a-zA-Z0-9_-]{0,63}$~D', $id) !== 1 || str_starts_with($id, '__') || isset($nodes[$id])
-        || !in_array($kind, ['file','readback','check','http'], true)
-        || !is_string($label) || preg_match('//u', $label) !== 1 || mb_strlen($label) > 240
-        || preg_match('~[\x00-\x1f\x7f<>]~u', $label) === 1) throw new InvalidArgumentException('task_goal_invalid');
+    if (!isset($where['id']) || str_starts_with((string)$id, '__')) {
+      throw new CoreuiTaskGoalsRefusal('task_goal_id_invalid', ['goal'=>$at + 1, 'value'=>$id, 'present'=>array_key_exists('id', $goal)]);
+    }
+    if (isset($nodes[$id])) throw new CoreuiTaskGoalsRefusal('task_goal_id_duplicate', $where);
+    if (!in_array($kind, ['file','readback','check','http'], true)) {
+      throw new CoreuiTaskGoalsRefusal('task_goal_kind_invalid', $where + ['value'=>$kind, 'present'=>array_key_exists('kind', $goal)]);
+    }
+    if (!is_string($label) || preg_match('//u', $label) !== 1 || mb_strlen($label) > 240
+        || preg_match('~[\x00-\x1f\x7f<>]~u', $label) === 1) throw new CoreuiTaskGoalsRefusal('task_goal_label_invalid', $where);
     $deps = $goal['depends_on'] ?? [];
-    if (!is_array($deps) || !array_is_list($deps)) throw new InvalidArgumentException('task_goal_dependencies_invalid');
+    if (!is_array($deps) || !array_is_list($deps)) throw new CoreuiTaskGoalsRefusal('task_goal_dependencies_invalid', $where + ['value'=>$deps]);
     foreach ($deps as $dep) {
       if (!is_string($dep) || $dep === $id || preg_match('~^[a-zA-Z][a-zA-Z0-9_-]{0,63}$~D', $dep) !== 1) {
-        throw new InvalidArgumentException('task_goal_dependencies_invalid');
+        throw new CoreuiTaskGoalsRefusal('task_goal_dependencies_invalid', $where + ['value'=>$dep, 'self'=>$dep === $id]);
       }
     }
     $labels=['file'=>'Datei vorhanden','readback'=>'Dateistand gelesen','check'=>'Pruefung bestanden','http'=>'Vorschau erreichbar'];
     $node = ['id'=>$id,'kind'=>$kind,'label'=>$labels[$kind],'depends_on'=>array_values(array_unique($deps))];
+    $where['kind'] = $kind;
     if (in_array($kind, ['file','readback'], true)) {
-      if (!in_array('pfile_read', $allowed, true) || !is_string($goal['path'] ?? null)
-          || isset($goal['input'])) throw new InvalidArgumentException('task_goal_not_allowed');
-      $node['path'] = coreui_pfiles_path($goal['path']);
+      if (!in_array('pfile_read', $allowed, true)) throw new CoreuiTaskGoalsRefusal('task_goal_tool_unavailable', $where);
+      if (isset($goal['input'])) throw new CoreuiTaskGoalsRefusal('task_goal_input_extra', $where);
+      if (!is_string($goal['path'] ?? null)) throw new CoreuiTaskGoalsRefusal('task_goal_path_missing', $where);
+      try { $node['path'] = coreui_pfiles_path($goal['path']); }
+      catch (InvalidArgumentException $e) {
+        throw new CoreuiTaskGoalsRefusal($e->getMessage() === 'unsupported_type' ? 'task_goal_path_type' : 'task_goal_path_invalid',
+          $where + ['value'=>$goal['path']]);
+      }
     } else {
       $tool = $kind === 'check' ? 'prun' : 'pserver_fetch';
-      if (!in_array($tool, $allowed, true) || !is_string($goal['input'] ?? null)
-          || trim($goal['input']) === '' || preg_match('~[\x00\r\n]~', $goal['input']) === 1 || isset($goal['path'])) throw new InvalidArgumentException('task_goal_not_allowed');
+      if (!in_array($tool, $allowed, true)) throw new CoreuiTaskGoalsRefusal('task_goal_tool_unavailable', $where);
+      if (isset($goal['path'])) throw new CoreuiTaskGoalsRefusal('task_goal_path_extra', $where);
+      if (!is_string($goal['input'] ?? null) || trim($goal['input']) === '') throw new CoreuiTaskGoalsRefusal('task_goal_input_missing', $where);
+      if (preg_match('~[\x00\r\n]~', $goal['input']) === 1) throw new CoreuiTaskGoalsRefusal('task_goal_input_lines', $where);
       // Input is used only to establish identity; commands/output are not journal metadata.
       $node['tool'] = $tool;
       $node['input_sha256'] = hash('sha256', $tool . "\n" . trim($goal['input']));
@@ -70,7 +99,7 @@ function coreui_task_goals_normalise(array $input, array $allowed): array {
     $indegree[$id]=count($node['depends_on']);
     if ($indegree[$id]===0) $queue[]=$id;
     foreach ($node['depends_on'] as $dep) {
-      if (!isset($nodes[$dep])) throw new InvalidArgumentException('task_goal_dependency_missing');
+      if (!isset($nodes[$dep])) throw new CoreuiTaskGoalsRefusal('task_goal_dependency_missing', ['id'=>$id, 'value'=>$dep]);
       $children[$dep][]=$id;
     }
   }
@@ -79,7 +108,7 @@ function coreui_task_goals_normalise(array $input, array $allowed): array {
     $id=$queue[$i]; $ordered[]=$nodes[$id];
     foreach ($children[$id] ?? [] as $child) if (--$indegree[$child]===0) $queue[]=$child;
   }
-  if (count($ordered)!==count($nodes)) throw new InvalidArgumentException('task_goal_cycle');
+  if (count($ordered)!==count($nodes)) throw new CoreuiTaskGoalsRefusal('task_goal_cycle');
   return ['version'=>1,'goals'=>$ordered];
 }
 
@@ -215,7 +244,22 @@ function coreui_task_goals_cover(array $input, array $manifest, string $request)
 /** #374 (0.9.43): the Core's words for a refused plan, naming what to fix (pure). */
 function coreui_task_goals_refusal(Throwable $e): string {
   $quote = static fn(string $q): string => '«' . (mb_strlen($q) > 160 ? mb_substr($q, 0, 160) . '…' : $q) . '»';
-  $detail = $e instanceof CoreuiTaskGoalsCoverage ? $e->detail : [];
+  $detail = $e instanceof CoreuiTaskGoalsCoverage || $e instanceof CoreuiTaskGoalsRefusal ? $e->detail : [];
+  // #374 (0.9.50): a value the Core sent, short and on one line, so it sees what the server read.
+  $shown = static function (mixed $value): string {
+    $text = is_string($value) && preg_match('//u', $value) === 1 ? $value
+      : (string)(json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) ?: '?');
+    $text = trim((string)preg_replace('~[\x00-\x1f\x7f]+~u', ' ', $text));
+    return '«' . (mb_strlen($text) > 60 ? mb_substr($text, 0, 60) . '…' : $text) . '»';
+  };
+  $names = static fn(array $list): string => implode(', ', array_map(static fn(mixed $f): string => '"' . (string)$f . '"', $list));
+  $goal = 'Ziel ' . (int)($detail['goal'] ?? 0) . (isset($detail['id']) ? ' ' . $shown($detail['id']) : '');
+  $none = 'Die Auftragsziele wurden nicht gespeichert: ';
+  $again = ' Korrigiere das und lege die Ziele erneut fest.';
+  if ($e instanceof JsonException) {
+    return $none . 'Der Block ist kein gueltiges JSON (' . $shown($e->getMessage()) . '). Sende genau ein JSON-Objekt, '
+      . 'ohne Kommentare und ohne Komma nach dem letzten Eintrag.' . $again;
+  }
   return match ($e->getMessage()) {
     'task_goals_coverage_missing' => 'Die Auftragsziele wurden nicht gespeichert: Der Server verlangt version 2 mit "covers" '
       . '(woertliche Zitate der Teile deines Auftrags, die ein Ziel erfuellt) und "context" (Teile ohne pruefbares Ergebnis). '
@@ -234,8 +278,61 @@ function coreui_task_goals_refusal(Throwable $e): string {
       . ' trifft keinen Teil des Auftrags mit Worten. Zitiere die Worte des Teils.',
     'task_goal_quote_invalid' => 'Die Auftragsziele wurden nicht gespeichert: "covers" und "context" brauchen eine Liste woertlicher '
       . 'Zitate (Text mit Worten) oder {"from":"Anfang","to":"Ende"} fuer einen langen Abschnitt.',
+    // #374 (0.9.50): the plan's own form, with the goal and the value found.
+    'task_goals_object_invalid' => $none . 'Der Block muss ein JSON-Objekt sein: {"version":2,"goals":[...],"context":[...]}.' . $again,
+    'task_goals_version_invalid' => $none . '"version" muss die Zahl 2 sein, ohne Anfuehrungszeichen (gefunden: '
+      . (!empty($detail['present']) ? $shown($detail['value'] ?? null) : 'kein "version"') . ').' . $again,
+    'task_goals_fields_invalid' => $none . 'Auf oberster Ebene sind nur ' . $names((array)($detail['allowed'] ?? [])) . ' erlaubt, nicht '
+      . $names((array)($detail['fields'] ?? [])) . '.' . $again,
+    'task_goals_list_invalid' => $none . '"goals" muss eine nicht leere Liste von Zielen sein.' . $again,
+    'task_goal_object_invalid' => $none . $goal . ' ist kein Objekt mit "id" und "kind".' . $again,
+    'task_goal_fields_invalid' => $none . $goal . ' hat Felder, die es nicht gibt: ' . $names((array)($detail['fields'] ?? []))
+      . '. Ein Ziel hat nur ' . $names((array)($detail['allowed'] ?? [])) . '.' . $again,
+    'task_goal_id_invalid' => $none . $goal . ': "id" muss mit einem Buchstaben beginnen und darf nur Buchstaben, Ziffern, "_" und "-" '
+      . 'enthalten, hoechstens 64 Zeichen (gefunden: ' . (!empty($detail['present']) ? $shown($detail['value'] ?? null) : 'keine "id"') . ').' . $again,
+    'task_goal_id_duplicate' => $none . $goal . ': Diese "id" hat schon ein anderes Ziel. Jedes Ziel braucht eine eigene "id".' . $again,
+    'task_goal_kind_invalid' => $none . $goal . ': "kind" muss "file", "readback", "check" oder "http" sein (gefunden: '
+      . (!empty($detail['present']) ? $shown($detail['value'] ?? null) : 'kein "kind"') . ').' . $again,
+    'task_goal_label_invalid' => $none . $goal . ': "label" muss ein kurzer Text in einer Zeile sein, ohne spitze Klammern und '
+      . 'hoechstens 240 Zeichen.' . $again,
+    'task_goal_dependencies_invalid' => $none . $goal . ': "depends_on" muss eine Liste der "id"s anderer Ziele sein'
+      . (!empty($detail['self']) ? ', nicht die eigene' : '') . ' (gefunden: ' . $shown($detail['value'] ?? null) . ').' . $again,
+    'task_goal_dependency_missing' => $none . 'Ziel ' . $shown($detail['id'] ?? '') . ' haengt von ' . $shown($detail['value'] ?? '')
+      . ' ab, aber kein Ziel hat diese "id".' . $again,
+    'task_goal_cycle' => $none . 'Die Ziele haengen in "depends_on" im Kreis voneinander ab. Kein Ziel darf ueber andere Ziele von '
+      . 'sich selbst abhaengen.' . $again,
+    'task_goal_tool_unavailable' => $none . $goal . ': Ein Ziel der Art "' . (string)($detail['kind'] ?? '') . '" ist in diesem Auftrag '
+      . 'nicht moeglich, weil das Werkzeug fuer seinen Nachweis nicht verfuegbar ist. Lass es weg.' . $again,
+    'task_goal_path_missing' => $none . $goal . ': Ein Ziel der Art "file" oder "readback" braucht "path" mit dem Pfad der Datei '
+      . 'im Projekt.' . $again,
+    'task_goal_input_extra' => $none . $goal . ': Ein Ziel der Art "file" oder "readback" hat nur "path", kein "input".' . $again,
+    'task_goal_path_invalid' => $none . $goal . ': ' . $shown($detail['value'] ?? '') . ' ist kein Pfad im Projekt (relativ, ohne '
+      . '"..", hoechstens acht Ordner tief).' . $again,
+    'task_goal_path_type' => $none . $goal . ': ' . $shown($detail['value'] ?? '') . ' hat keine Dateiendung, die das Projekt '
+      . 'speichert.' . $again,
+    'task_goal_path_extra' => $none . $goal . ': Ein Ziel der Art "check" oder "http" hat nur "input", kein "path".' . $again,
+    'task_goal_input_missing' => $none . $goal . ': Ein Ziel der Art "check" braucht in "input" den Pruefbefehl, ein Ziel der Art '
+      . '"http" den Pfad der Vorschau wie "/".' . $again,
+    'task_goal_input_lines' => $none . $goal . ': "input" muss eine einzige Zeile sein.' . $again,
+    // #374 (0.9.50): refusals the plan cannot fix; the Core must not send it again.
+    'task_goals_locked' => 'Fuer diesen Auftrag sind die Ziele schon festgelegt und lassen sich nicht mehr aendern. Lege keine neuen '
+      . 'Ziele fest, sondern erfuelle die festgelegten und weise sie mit den Werkzeugen nach.',
+    'task_goals_run_inactive', 'task_step_closed' => 'Die Auftragsziele wurden nicht gespeichert, weil dieser Auftrag oder sein '
+      . 'Arbeitsschritt schon beendet ist. Lege sie nicht erneut fest.',
     default => 'Der Arbeitsplan konnte nicht bestaetigt werden. Nur erlaubte Ziele mit passenden Abhaengigkeiten fuer die aktive Aufgabe verwenden.',
   };
+}
+
+/**
+ * #374 (0.9.50): the reason a refused plan's step shows in the details: its own code, so a screenshot of the work
+ * timeline names what was refused; the general reason only for an error this file does not know (pure).
+ */
+function coreui_task_goals_refusal_reason(Throwable $e): string {
+  if ($e instanceof JsonException) return 'task_goals_json_invalid';
+  $code = $e->getMessage();
+  return $e instanceof InvalidArgumentException || $e instanceof RuntimeException
+    ? (preg_match('~\A(?:task_goals?_[a-z0-9_]{1,40}|task_step_closed)\z~D', $code) === 1 ? $code : 'task_goals_invalid')
+    : 'task_goals_invalid';
 }
 
 /** #374 (0.9.43): the request's parts and the goals that meet them, for the Core after a saved plan (pure). */

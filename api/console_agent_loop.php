@@ -226,7 +226,7 @@ function coreui_agent_step_note(array $tool): ?string {
   $input = trim((string)preg_replace('~\s+~u', ' ', (string)$tool['input']));
   if ($tool['tool'] === 'python' || $input === '') return null;
   // 0.7.91: markers without text say what happens; an input line may be private (a password) and is not shown.
-  $fixed = ['task_goals'=>'Ich halte fest, welche Ergebnisse ich pruefen muss.', 'document'=>'Ich lese oder durchsuche den Anhang.', 'pproc_output'=>'Ich lese die Ausgabe des laufenden Prozesses.', 'pproc_stop'=>'Ich beende den laufenden Prozess.',
+  $fixed = ['task_goals'=>'Ich halte fest, welche Ergebnisse ich prüfen muss.', 'document'=>'Ich lese oder durchsuche den Anhang.', 'pproc_output'=>'Ich lese die Ausgabe des laufenden Prozesses.', 'pproc_stop'=>'Ich beende den laufenden Prozess.',
     'pproc_input'=>'Ich schicke eine Eingabe an den laufenden Prozess.'];
   if (isset($fixed[(string)$tool['tool']])) return $fixed[(string)$tool['tool']];
   $prefix = ['web'=>'Ich suche nach: ', 'archive'=>'Ich schaue im Archiv nach: ', 'browse'=>'Ich recherchiere auf Webseiten: ',
@@ -1851,14 +1851,14 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
       $out = coreui_task_unverified_answer($stopReason === 'task_prose_unverified' ? $proseUnverified : $doneUnverified,
         coreui_task_open_checks($steps), $goalsWhy);
     } elseif ($stopReason === 'task_blocked' && $blockedReason !== '') {
-      $out = $blockedReason . "\n\n" . 'Der Projektauftrag ist deshalb unterbrochen. Bereits bestaetigte Projektdateien bleiben gespeichert.';
+      $out = $blockedReason . "\n\n" . 'Der Projektauftrag ist deshalb unterbrochen. Bereits bestätigte Projektdateien bleiben gespeichert.';
     } elseif ($stopReason === 'model_empty_after_tool') {
-      $out = 'Der Core hat nach einem ausgefuehrten Werkzeugschritt keine auswertbare Folgeantwort geliefert. '
+      $out = 'Der Core hat nach einem ausgeführten Werkzeugschritt keine auswertbare Folgeantwort geliefert. '
         . 'Der Projektauftrag ist deshalb noch nicht abgeschlossen. Bereits gespeicherte Dateien bleiben erhalten. '
         . 'Die technischen Details stehen im Arbeitsweg.';
     } else {
       $out = 'Der Projektauftrag ist noch nicht abgeschlossen (Grund: ' . $stopReason
-        . '). Bereits bestaetigte Projektdateien bleiben gespeichert. '
+        . '). Bereits bestätigte Projektdateien bleiben gespeichert. '
         . 'Ich behaupte weder bestandene Tests noch einen laufenden Server ohne Werkzeugnachweis.';
     }
   } elseif ($out !== '' && coreui_agent_next_tool($out, $allowed) !== null) {
