@@ -6,6 +6,7 @@ What changed:
 - api/chat.php: the goals tool uses the specific refusal and reason; a block that is no object has its own code.
 - api/console_agent_loop.php and js/coreui-ui-lang-en.js: "prüfen", "bestätigte" and "ausgeführten" in Mara's visible words; the English entry for the old note stays for steps saved before.
 - Tests: task-goals, website-acceptance (MariaDB, a new case with a refused and a corrected plan) and agent-loop extended. Both preflights name the new checks in their task goals result line; the CI job of the website acceptance expects the new case in both runs, checked by the sync gate.
+- scripts/website-acceptance-selftest.php, host restart case: the test now waits until the restarted sandbox worker has also removed the lost servers' work folders and written its log line, not only ended their rows (a CI run once found the second of two folders still being removed). Shown with a 2 second pause put into the worker: the old test failed the same way, the new one passed.
 - README.md (current state), ROADMAP.md (#374 entry), docs/architecture/AGENT_TASK_CONTROL.md (new section).
 - Version 0.9.50 in VERSION, the HTML pages, js/console-gate.js, scripts/branding-license-selftest.py, README.md and line 2 of both preflights; cache-bust run. CHANGELOG.md, docs/changelogs-txt/CHANGELOG_0_9_50.txt and its INDEX line.
 

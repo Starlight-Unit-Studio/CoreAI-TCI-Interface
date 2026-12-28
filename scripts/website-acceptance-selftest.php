@@ -1328,13 +1328,16 @@ if ($sandbox) {
     && ($hostRuns()[0]['error'] ?? '') === 'worker_restart' && $hostRuns()[0]['exit_code'] === null,
     'host restart: the restarted sandbox worker ends the run it did not finish (worker_restart, no exit code): ' . json_encode($hostRuns()));
   web_test(!$inSandbox(), 'host restart: the lost command no longer runs after the restart');
-  web_test($waitFor(static function () use ($servers, $liveServers): bool {
+  // 0.9.50: the restarted worker ends the rows first and removes the folders after that, then writes its log line, so
+  // the wait covers all three; a check right after the rows once found the second of two folders still being removed.
+  web_test($waitFor(static function () use ($servers, $liveServers, $serverFolders, $dir): bool {
     $ended = array_filter($servers(), static fn(array $r): bool => in_array($r['id'], $liveServers, true)
       && $r['status'] === 'error' && $r['error'] === 'worker_restart');
-    return count($ended) === count($liveServers);
-  }, 20) && (glob($dir . '/py/proc*') ?: []) === [] && (glob($dir . '/docker/ember-proc-*.pid') ?: []) === []
-    && str_contains((string)file_get_contents($dir . '/worker.log'), sprintf('[procs] Processes left by an earlier worker ended: %d; '
-      . 'their work folders removed: %d.', count($liveServers), count($serverFolders))),
+    return count($ended) === count($liveServers)
+      && (glob($dir . '/py/proc*') ?: []) === [] && (glob($dir . '/docker/ember-proc-*.pid') ?: []) === []
+      && str_contains((string)file_get_contents($dir . '/worker.log'), sprintf('[procs] Processes left by an earlier worker ended: %d; '
+        . 'their work folders removed: %d.', count($liveServers), count($serverFolders)));
+  }, 20),
     'host restart: the restarted sandbox worker ended the servers the lost one ran (worker_restart) and removed their copies '
     . 'of the files: ' . json_encode([$servers(), glob($dir . '/py/*') ?: []]));
   if ($throwaway) {
