@@ -93,9 +93,17 @@ $count = static function (string $sql, array $params = []) use ($pdo): int {
 // Every table's rows, so the end can show what changed and that everything is gone again.
 $tables = $pdo->query("SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE' ORDER BY table_name")
   ->fetchAll(PDO::FETCH_COLUMN);
-$snapshot = static function () use ($pdo, $tables): array {
+// The markers of CoreAI's own clean-up rounds: any signed-in request starts one at most every five minutes
+// (guest retention and audit retention) and notes when the next one is due, the first time by adding the
+// marker. They are not the bridge's writes, so neither the counts nor the contents below include them; the
+// retention choice itself is compared without the time of its next round.
+$cleanupMarkers = "'guest_retention_due', 'guest_retention_cursor', 'audit_retention_policy'";
+$snapshot = static function () use ($pdo, $tables, $cleanupMarkers): array {
   $out = [];
-  foreach ($tables as $table) $out[$table] = (int)$pdo->query('SELECT COUNT(*) FROM `' . str_replace('`', '', (string)$table) . '`')->fetchColumn();
+  foreach ($tables as $table) {
+    $where = $table === 'stu_app_settings' ? " WHERE k NOT IN ({$cleanupMarkers})" : '';
+    $out[$table] = (int)$pdo->query('SELECT COUNT(*) FROM `' . str_replace('`', '', (string)$table) . '`' . $where)->fetchColumn();
+  }
   return $out;
 };
 // The content of every table, without the rows of this run's own accounts: rows of anyone else must stay
@@ -105,7 +113,7 @@ foreach ($pdo->query('SELECT table_name, column_name FROM information_schema.col
     ->fetchAll(PDO::FETCH_NUM) as [$table, $column]) {
   $columns[(string)$table][] = (string)$column;
 }
-$digest = static function (array $exclude) use ($pdo, $tables, $columns): array {
+$digest = static function (array $exclude) use ($pdo, $tables, $columns, $cleanupMarkers): array {
   $ids = $exclude === [] ? '0' : implode(',', array_map('intval', $exclude));
   $out = [];
   foreach ($tables as $table) {
@@ -115,10 +123,8 @@ $digest = static function (array $exclude) use ($pdo, $tables, $columns): array 
     $where = match (true) {
       $table === 'stu_users' => "id NOT IN ({$ids})",
       $table === 'stu_admin_audit' => "actor_user_id NOT IN ({$ids})",
-      // The bridge's own setting, and the three markers of CoreAI's own clean-up rounds: any signed-in request
-      // starts one at most every five minutes (guest retention and audit retention) and notes when the next
-      // one is due. They are not the bridge's writes; the retention choice itself is compared below.
-      $table === 'stu_app_settings' => "k NOT IN ('" . COREUI_TEAM_BRIDGE_SETTING . "', 'guest_retention_due', 'guest_retention_cursor', 'audit_retention_policy')",
+      // The bridge's own setting (compared on its own at the end) and the clean-up markers above.
+      $table === 'stu_app_settings' => "k NOT IN ('" . COREUI_TEAM_BRIDGE_SETTING . "', {$cleanupMarkers})",
       in_array('user_id', $cols, true) => "user_id NOT IN ({$ids})",
       default => '1',
     };

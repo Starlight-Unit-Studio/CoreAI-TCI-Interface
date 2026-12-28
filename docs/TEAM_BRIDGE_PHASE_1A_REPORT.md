@@ -56,7 +56,7 @@ Both only create new tables (`CREATE TABLE IF NOT EXISTS`) and record themselves
 | `scripts/team-bridge-selftest.php` | The message service on real rows (rolled back) and with two connections at the same moment | Offline and on MariaDB 10.11: pass |
 | `scripts/team-bridge-api-selftest.php` | Keys, scopes, expiry, revocation, rotation, no managing by a key, locked accounts, throttling of wrong keys, real HTTP requests | On MariaDB 10.11: pass |
 | `scripts/team-bridge-ui-selftest.cjs` | The page and the Admin Core card in a browser, with stand-ins for the server | Pass (0.9.54) |
-| `scripts/team-bridge-acceptance-selftest.php` | The acceptance list below, end to end over real HTTP in a test database | On MariaDB 10.11: pass, after its last change 25 rounds in a row together with the two other bridge tests (one round in five with a clean-up round of CoreAI due) |
+| `scripts/team-bridge-acceptance-selftest.php` | The acceptance list below, end to end over real HTTP in a test database | On MariaDB 10.11: pass, after its last change 25 rounds in a row together with the two other bridge tests (with CoreAI's clean-up markers missing, due and not due), and on a fresh database built like the CI one |
 | `scripts/account-data-map-selftest.php`, `scripts/account-lifecycle-selftest.php`, `scripts/audit-retention-selftest.php` | The bridge's tables in the data map, export, deletion and retention | On MariaDB 10.11: pass |
 
 Deliberate faults, each in a copy of the code: 21 of 23 caught by the page test (0.9.54), 17 of 19 by the acceptance test (0.9.55). The faults not caught each remove one of two checks that do the same work; the second check still stops them.
