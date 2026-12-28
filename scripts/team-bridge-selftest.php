@@ -9,7 +9,7 @@ declare(strict_types=1);
 // With a database (api/config.local.php, or COREUI_SELFTEST_DB=1 with COREUI_DB_* set): two synthetic test
 // participants ("Test Alpha", "Test Beta") and the account itself, inside a transaction that is rolled back:
 // rights, the same send only once, conflicts, receipts that only move forward, reading without changes,
-// pages without gaps or repeats, the limits, the kill switch, a participant switched off, a closed thread,
+// pages without gaps or repeats, the limits (a repeated send too), the kill switch, a participant switched off, a closed thread,
 // another account that stays out of reach, a log without text, the copy and the deletion.
 // Only in a database whose name ends in _test or _selftest (CI, a throwaway test database), never in a
 // production one: two real connections at the same moment, which needs committed rows (removed at the end).
@@ -124,6 +124,14 @@ foreach (['ollama', 'http://', 'https://', '`'] as $text) bridge_test(stripos($c
 preg_match_all('~INSERT INTO stu_team_bridge_audit \(([^)]*)\)~', $store, $auditCols);
 bridge_test(count($auditCols[1]) === 1 && trim($auditCols[1][0]) === 'user_id, agent_id, action, resource, resource_id, result, reason',
   'the log row has numbers and codes only');
+// The limit per minute is asked once in a send, after the participant's lock and before the thread and the
+// request key, so a repeated send is refused over the limit like a new one.
+$sendAt = strpos($code, 'function coreui_team_bridge_send(');
+$sendCode = $sendAt === false ? '' : substr($code, $sendAt, (int)strpos($code, "\n}\n", $sendAt) - $sendAt);
+$limitAt = strpos($sendCode, "coreui_team_bridge_recent_sends(\$pdo, \$uid, \$actor['id']) >= \$limit) coreui_team_bridge_fail('rate_limited', 429);");
+bridge_test($limitAt !== false && substr_count($sendCode, 'coreui_team_bridge_recent_sends(') === 1
+  && strpos($sendCode, 'FOR UPDATE') < $limitAt && $limitAt < strpos($sendCode, 'coreui_team_bridge_visible_thread(')
+  && $limitAt < strpos($sendCode, 'WHERE user_id = ? AND sender_id = ? AND request_id = ?'), 'the limit comes before the repeat of a send');
 $migration = (string)file_get_contents($root . '/database/migrations/072_team_bridge.sql');
 preg_match('~CREATE TABLE IF NOT EXISTS stu_team_bridge_audit \((.*?)\) ENGINE~s', $migration, $auditTable);
 bridge_test(isset($auditTable[1]) && !preg_match('~\b(body|subject|alias|token|secret|request_id)\b~', $auditTable[1]), 'the log table has no column for text');
@@ -321,6 +329,22 @@ try {
   bridge_refused(static fn() => coreui_team_bridge_send($pdo, $a, $alphaId, $t, 'zu viel', 'rate-8'), 'rate_limited', 429, 'still limited');
   bridge_test($count('SELECT COUNT(*) FROM stu_team_bridge_messages WHERE user_id=? AND request_id LIKE ?', [$a, 'rate-%']) === 5, 'nothing saved over the limit');
   bridge_test(coreui_team_bridge_recent_sends($pdo, $a, $alphaId) === 10, 'refusals for the limit do not count');
+  // A repeat of an earlier send is no way around the limit: it is refused like a new send, before its key is
+  // looked at (so a conflicting repeat gets the same answer), and it saves and logs nothing else.
+  $logged = $count("SELECT COUNT(*) FROM stu_team_bridge_audit WHERE user_id=? AND agent_id=? AND action='message_send'", [$a, $alphaId]);
+  bridge_refused(static fn() => coreui_team_bridge_send($pdo, $a, $alphaId, $t, 'Hallo aus dem Test', 'r1'), 'rate_limited', 429, 'a repeated send over the limit');
+  bridge_refused(static fn() => coreui_team_bridge_send($pdo, $a, $alphaId, $t, 'Nachricht 1', 'rate-1'), 'rate_limited', 429, 'a repeat of the last send over the limit');
+  bridge_refused(static fn() => coreui_team_bridge_send($pdo, $a, $alphaId, $t, 'Hallo, anders', 'r1'), 'rate_limited', 429, 'a conflicting repeat over the limit');
+  bridge_test($count('SELECT COUNT(*) FROM stu_team_bridge_messages WHERE user_id=? AND request_id IN (?, ?)', [$a, 'r1', 'rate-1']) === 2
+    && $count("SELECT COUNT(*) FROM stu_team_bridge_audit WHERE user_id=? AND agent_id=? AND action='message_send' AND result='replayed'", [$a, $alphaId]) === 1
+    && $count("SELECT COUNT(*) FROM stu_team_bridge_audit WHERE user_id=? AND agent_id=? AND action='message_send'", [$a, $alphaId]) === $logged + 3
+    && coreui_team_bridge_recent_sends($pdo, $a, $alphaId) === 10, 'the repeats over the limit: refused and logged, nothing saved, still at the limit');
+  // A minute later (the log's times moved back, inside this transaction) the repeat gets its saved message again.
+  $pdo->prepare('UPDATE stu_team_bridge_audit SET occurred_at = occurred_at - INTERVAL 61 SECOND WHERE user_id = ? AND agent_id = ?')->execute([$a, $alphaId]);
+  bridge_test(coreui_team_bridge_recent_sends($pdo, $a, $alphaId) === 0, 'a minute later nothing counts any more');
+  $later = coreui_team_bridge_send($pdo, $a, $alphaId, $t, 'Hallo aus dem Test', 'r1');
+  bridge_test($later['replayed'] && $later['message']['message_id'] === $m1 && coreui_team_bridge_recent_sends($pdo, $a, $alphaId) === 1,
+    'a minute later the repeat gets the saved message, and counts');
 
   // Pages: every message once, in order, no gaps; a new message appears after the last cursor.
   $all = array_map('intval', $pdo->query("SELECT id FROM stu_team_bridge_messages WHERE thread_id={$t} ORDER BY id")->fetchAll(PDO::FETCH_COLUMN));

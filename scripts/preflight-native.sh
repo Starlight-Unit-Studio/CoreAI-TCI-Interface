@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.52: the team bridge's storage and message service (migration 072): rights, idempotent sending, forward-only receipts, limits, kill switch and account isolation, tested with synthetic participants; no transport is connected yet.
+# CoreAI: TCI Interface 0.9.53: the team bridge's REST access (api/team_bridge.php, migration 073): individual, short-lived and revocable participant keys with scopes, rotation, a throttle for wrong keys and no management by a key, tested with synthetic participants; no external TCI is connected yet.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -481,6 +481,7 @@ UI_FILES=(
   database/migrations/070_account_file_erasures.sql
   database/migrations/071_audit_retention_index.sql
   database/migrations/072_team_bridge.sql
+  database/migrations/073_team_bridge_tokens.sql
   api/console_task_journal.php
   scripts/task-journal-selftest.php
   scripts/task-goals-selftest.php
@@ -557,6 +558,10 @@ UI_FILES=(
   scripts/lib/erasure-ledger-test-dir.php
   api/team_bridge_store.php
   scripts/team-bridge-selftest.php
+  api/team_bridge.php
+  api/team_bridge_api.php
+  api/team_bridge_tokens.php
+  scripts/team-bridge-api-selftest.php
   api/site_icon.php
   api/site_icon_store.php
   scripts/site-icon-selftest.php
@@ -1709,6 +1714,16 @@ if command -v php >/dev/null 2>&1; then
     ok 'Team bridge: rights, idempotent sending, forward-only receipts, paging, limits, kill switch, account isolation, text-free log, copy and deletion verified (with rollback).'
   else
     fail "Team bridge self-test: ${team_bridge_test:-Unknown error}"
+  fi
+
+  # 0.9.53: the team bridge's REST access and the keys of its TCIs: issued, used, expired, revoked and
+  # replaced keys, scopes, no managing by a key, no sender field, kill switch, locked accounts, a log without
+  # keys, copy and deletion (on the database, rolled back; real HTTP requests only in a test database).
+  team_bridge_api_test=''
+  if team_bridge_api_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/team-bridge-api-selftest.php" 2>&1)"; then
+    ok 'Team bridge REST access: participant keys, scopes, expiry, revocation and rotation, no management by a key, kill switch, locked accounts, key-free log, copy and deletion verified (with rollback).'
+  else
+    fail "Team bridge REST access self-test: ${team_bridge_api_test:-Unknown error}"
   fi
 
   # 0.9.8 (#453): leftovers of deleted accounts: found from the data map, counted without account numbers,

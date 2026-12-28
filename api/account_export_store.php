@@ -396,6 +396,10 @@ function coreui_account_export_build(PDO $pdo, int $uid): array {
           . 'ORDER BY message_id,recipient_id', [$uid]),
       'log' => coreui_export_rows($pdo,
         'SELECT agent_id,action,resource,resource_id,result,reason,occurred_at FROM stu_team_bridge_audit WHERE user_id=? ORDER BY id', [$uid]),
+      // 0.9.53: the keys, without the checksum (a copy must never be a way in).
+      'keys' => coreui_export_rows($pdo,
+        'SELECT id,agent_id,hint,audience,scopes,created_at,expires_at,last_used_at,revoked_at,revoked_reason,replaced_by FROM stu_team_bridge_tokens '
+          . 'WHERE user_id=? ORDER BY id', [$uid]),
     ],
     // 0.9.0: data the interface keeps for the browser and records of the older chat parts.
     'other' => [
