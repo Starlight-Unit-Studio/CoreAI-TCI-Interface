@@ -1494,6 +1494,14 @@
     'Ich hole den fehlenden Nachweis': 'I am getting the missing proof',
     'Ziele fehlen vor dem Abschluss': 'Goals missing before finishing',
     'Ich lege die Ziele fest': 'I am setting the goals',
+    // #374 (0.9.47): a reply without goals and the plan drafted from the proven steps.
+    'Antwort ohne Ziele': 'Answer without goals',
+    'Ich bereite die Ziele vor': 'I am preparing the goals',
+    'Ich habe die Ziele dabei nicht festgelegt.': 'I did not set the goals in that answer.',
+    'Ich habe die Ziele auch mit der Vorlage nicht festgelegt.': 'I did not set the goals with the draft either.',
+    'Damit lege ich die Ziele jetzt fest und ordne ihnen die Teile deines Auftrags zu.': 'With it I am setting the goals now and assigning the parts of your request to them.',
+    'eine Abschlussmeldung': 'a finish message',
+    'Ziele': 'Goals',
     'Arbeitsanleitung geladen': 'Work instructions loaded',
     // Stored step titles (api/*.php and the browser worker).
     'Abschluss nach sechs Aenderungen derselben Datei angefordert': 'Finish requested after six changes to the same file',
@@ -4798,6 +4806,11 @@
     }],
     // 0.9.46: the form of a refused work decision after the reason a project run stopped.
     [/^Fehlertyp: ([^.()]+)\.$/, function (m, t) { return 'Error type: ' + t(m[1]) + '.'; }],
+    // #374 (0.9.47): the form of a reply without goals, and the size of the plan drafted from the proven steps.
+    [/^Form meiner Antwort: ([^.()]+)\.$/, function (m, t) { return 'Form of my answer: ' + t(m[1]) + '.'; }],
+    [/^Ich habe aus meinen bestätigten Schritten eine Vorlage mit (\d{1,4}) (Ziel|Zielen) vorbereitet\.$/, function (m) {
+      return 'From my confirmed steps I prepared a draft with ' + m[1] + (m[2] === 'Ziel' ? ' goal.' : ' goals.');
+    }],
     [/^Der Schritt „([^“]+)“ wurde erfolgreich abgeschlossen\.$/, function (m, t) { return 'The step “' + t(m[1]) + '” finished successfully.'; }],
     [/^Der Arbeitsschritt „([^“]+)“ wurde dokumentiert\.$/, function (m, t) { return 'The work step “' + t(m[1]) + '” was recorded.'; }],
     [/^Dateiänderung nicht gespeichert: ([^.\n]+)\.$/, function (m, t) { return 'File change not saved: ' + t(m[1]) + '.'; }],

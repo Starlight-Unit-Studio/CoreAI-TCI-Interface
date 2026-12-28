@@ -41,7 +41,11 @@ const COREUI_AGENT_FILE_CHANGE_PAUSE = 10;
 /** The tool Mara asks for next (pure), or null when she answers. */
 function coreui_agent_next_tool(string $reply, array $allowed): ?array {
   if (coreui_task_goals_attempt($reply)) {
-    return in_array('task_goals',$allowed,true) ? ['tool'=>'task_goals','input'=>coreui_task_goals_extract($reply) ?? 'invalid_task_goals'] : null;
+    if (!in_array('task_goals', $allowed, true)) return null;
+    // #374 (0.9.47): a block at the start followed by a sentence counts when the sentence holds no other tool.
+    $goals = coreui_task_goals_extract($reply)
+      ?? (coreui_agent_goals_alone($reply, $allowed) ? coreui_task_goals_embedded($reply) : null);
+    return ['tool'=>'task_goals', 'input'=>$goals ?? 'invalid_task_goals'];
   }
   $document = coreui_documents_parse($reply);
   if ($document['markers'] !== []) {
@@ -81,7 +85,23 @@ function coreui_agent_next_tool(string $reply, array $allowed): ?array {
     $goal = $checks['browse']($reply);
     if ($goal !== null && trim($goal) !== '') return ['tool'=>'web', 'input'=>trim($goal)];
   }
+  // #374 (0.9.47): a Core may put text before the goals block or the block in a code fence; until now only a block
+  // at the start of the reply counted. Exactly one complete block, with no other tool in the reply, counts now.
+  if (in_array('task_goals', $allowed, true) && ($goals = coreui_task_goals_embedded($reply)) !== null
+      && coreui_agent_goals_alone($reply, $allowed)) {
+    return ['tool'=>'task_goals', 'input'=>$goals];
+  }
   return null;
+}
+
+/**
+ * #374 (0.9.47): the reply holds nothing besides its goals block that could be a tool: no marker any parser takes and
+ * nothing shaped like a marker ("[AUSFUEHREN: ...]", "[/PY]"), even where its parser is not loaded (pure, fails closed).
+ */
+function coreui_agent_goals_alone(string $reply, array $allowed): bool {
+  $rest = coreui_task_goals_frame((string)preg_replace('~\[AUFTRAGSZIELE\][\s\S]*?\[/AUFTRAGSZIELE\]~u', ' ', $reply, 1));
+  return preg_match('~\[/?[A-ZÄÖÜ][A-ZÄÖÜ_]{1,40}(?:\s+[A-ZÄÖÜ_]{1,20}){0,3}\s*(?::|\])~u', $rest) !== 1
+    && coreui_agent_next_tool($rest, array_values(array_diff($allowed, ['task_goals']))) === null;
 }
 
 /**
@@ -1660,17 +1680,41 @@ function coreui_agent_loop_steps(string $out, ?array $tool, string $base, array 
           ['reason'=>'task_goals_missing','step'=>$used,'count'=>count((array)($missingGoals['parts'] ?? []))]);
         $repair = $callModel($prompt . coreui_task_goals_missing_repair($missingGoals));
         if ($coreStop !== '') { $stopReason = $coreStop; break; }
-        if (is_string($repair) && !coreui_task_output_cut($callReport())) {
-          $candidate = $parseDecision($repair);
-          if ($candidate['kind'] === 'action' && $candidate['tool'] !== null) {
-            $record('model','success','Auftragsziele werden nachgereicht',
-              ['reason'=>'task_goals_missing_step','step'=>$used]);
-            $tool = $candidate['tool'];
-            if ($route !== null) $tool = $route($tool);
-            continue;
+        // #374 (0.9.47): a live run's Core answered this request without goals and the run ended unconfirmed, with
+        // nothing saying what it had answered. The form of such a reply is recorded (its structure, never its text),
+        // and the Core is asked a second time with a plan drafted from the steps it has already proven.
+        $goalsReply = static function (mixed $reply) use ($parseDecision, $callReport): array {
+          if (!is_string($reply)) return ['kind'=>'invalid', 'text'=>'', 'tool'=>null, 'shape'=>'empty'];
+          if (coreui_task_output_cut($callReport())) return ['kind'=>'invalid', 'text'=>'', 'tool'=>null, 'shape'=>'output_truncated'];
+          return $parseDecision($reply);
+        };
+        $noGoals = static fn(array $candidate, mixed $reply, int $attempt): array => ['reason'=>'task_goals_unanswered',
+          'step'=>$used, 'attempt'=>$attempt, 'error_type'=>$candidate['kind'] === 'done' ? 'done' : (string)($candidate['shape'] ?? ''),
+          'content_chars'=>is_string($reply) ? strlen($reply) : 0];
+        $candidate = $goalsReply($repair);
+        $draft = null;
+        if (!in_array($candidate['kind'], ['action','blocked'], true)) {
+          $record('model','info','Antwort ohne Auftragsziele', $noGoals($candidate, $repair, 1));
+          $draft = !$cancelled() ? coreui_task_goals_draft((array)($missingGoals['files'] ?? []), $steps, $allowed) : null;
+          if ($draft !== null) {
+            $record('model','info','Zielvorlage aus bestaetigten Schritten',
+              ['reason'=>'task_goals_draft','step'=>$used,'goal_count'=>count($draft['goals'])]);
+            $repair = $callModel($prompt . coreui_task_goals_draft_repair($draft, $missingGoals));
+            if ($coreStop !== '') { $stopReason = $coreStop; break; }
+            $candidate = $goalsReply($repair);
+            if (!in_array($candidate['kind'], ['action','blocked'], true)) {
+              $record('model','info','Antwort ohne Auftragsziele', $noGoals($candidate, $repair, 2));
+            }
           }
-          if ($candidate['kind'] === 'blocked') $decision = $candidate;
         }
+        if ($candidate['kind'] === 'action' && $candidate['tool'] !== null) {
+          $record('model','success','Auftragsziele werden nachgereicht',
+            ['reason'=>$draft !== null ? 'task_goals_draft_step' : 'task_goals_missing_step','step'=>$used]);
+          $tool = $candidate['tool'];
+          if ($route !== null) $tool = $route($tool);
+          continue;
+        }
+        if ($candidate['kind'] === 'blocked') $decision = $candidate;
       }
       // #374 (0.9.43): the run's registered goals have no current proof yet. Until now such a DONE ended the run as not
       // confirmed without telling the Core what was missing; it is asked once, with the open goals and the parts of the

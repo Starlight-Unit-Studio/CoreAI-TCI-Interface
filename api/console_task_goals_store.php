@@ -86,13 +86,16 @@ function coreui_task_goals_load(PDO $pdo, int $uid, string $session, string $run
  * #374 (0.9.44): a run that wrote or changed project files (a verified pfile_write or pfile_edit receipt) and has
  * registered no goals. Returns the parts of its request with their words, for the Core's one request for the plan
  * before it finishes; null when the run changed no files, has a plan or cannot be read.
+ * #374 (0.9.47): also the files those receipts name that are still in the project, in the order they were first
+ * written, for the plan drafted from the proven steps (coreui_task_goals_draft()).
  */
 function coreui_task_goals_missing(PDO $pdo, int $uid, string $session, string $run): ?array {
   if (!coreui_task_journal_valid_ref($uid,$session,$run) || !coreui_task_goals_schema_ready($pdo)) return null;
-  $q = $pdo->prepare('SELECT COUNT(*) FROM stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? '
-    . "AND state='verified' AND tool_name IN ('pfile_write','pfile_edit')");
+  $q = $pdo->prepare('SELECT step_no,proof_json FROM stu_console_task_actions WHERE run_id=? AND user_id=? AND session_id=? '
+    . "AND state='verified' AND tool_name IN ('pfile_write','pfile_edit') ORDER BY step_no");
   $q->execute([$run,$uid,$session]);
-  if ((int)$q->fetchColumn() === 0 || coreui_task_goals_load($pdo,$uid,$session,$run) !== null) return null;
+  $writes = $q->fetchAll(PDO::FETCH_ASSOC) ?: [];
+  if ($writes === [] || coreui_task_goals_load($pdo,$uid,$session,$run) !== null) return null;
   $source = coreui_task_goals_source($pdo,$uid,$session,$run);
   if ($source === null) return null;
   $parts = [];
@@ -100,7 +103,18 @@ function coreui_task_goals_missing(PDO $pdo, int $uid, string $session, string $
     $text = $part['text'];
     $parts[] = ['id'=>$part['id'], 'text'=>mb_strlen($text) > 160 ? mb_substr($text, 0, 160) . '…' : $text];
   }
-  return ['parts'=>$parts];
+  $files = [];
+  foreach ($writes as $write) {
+    $proof = json_decode((string)($write['proof_json'] ?? ''), true);
+    $path = is_array($proof) && ($proof['verified'] ?? false) === true ? ($proof['file_path'] ?? null) : null;
+    if (is_string($path) && $path !== '' && !in_array($path, $files, true)) $files[] = $path;
+  }
+  // A file no longer in the project could never be proven; without the file list the receipts' paths stay.
+  try {
+    $current = function_exists('coreui_pfiles_task_files') ? array_column(coreui_pfiles_task_files($pdo,$uid,$session), 'path') : null;
+  } catch (Throwable $e) { $current = null; }
+  if (is_array($current)) $files = array_values(array_filter($files, static fn(string $f): bool => in_array($f, $current, true)));
+  return ['parts'=>$parts, 'files'=>$files];
 }
 
 /** Null means unverifiable storage; absence is distinct from a registered but incomplete manifest. */

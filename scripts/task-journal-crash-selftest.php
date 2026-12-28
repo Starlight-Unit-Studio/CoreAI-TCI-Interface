@@ -909,8 +909,12 @@ $unbound = ['tool' => 'browse', 'input' => 'Oeffne die Speisekarte des Cafes'];
   // #374 (0.9.44): the run wrote index.html, so with the test passed it still needs its registered goals; the missing
   // plan is found with the words of the request, and once the plan is stored the run can finish.
   crash_test($journal($b, 'open_checks') === [] && !$journal($b, 'can_finish')
-    && coreui_task_goals_missing($pdo, $b['uid'], $b['session'], $b['run']) === ['parts' => [['id' => 'T1', 'text' => 'Baue mir eine Startseite und teste sie']]],
-    'with the test passed the run that wrote a file still needs its plan, found with the words of its request');
+    // #374 (0.9.47): with the files of its verified writes that are still in the project. This chat has no project and
+    // its write receipt names no path, so there are none (the project case after the file store helpers has them).
+    && coreui_task_goals_missing($pdo, $b['uid'], $b['session'], $b['run']) === ['parts' => [['id' => 'T1', 'text' => 'Baue mir eine Startseite und teste sie']],
+      'files' => []],
+    'with the test passed the run that wrote a file still needs its plan, found with the words of its request: '
+      . json_encode(coreui_task_goals_missing($pdo, $b['uid'], $b['session'], $b['run']), JSON_UNESCAPED_UNICODE));
   coreui_task_goals_save($pdo, $b['uid'], $b['session'], $b['run'], ['version' => 2, 'goals' => [['id' => 'test', 'kind' => 'check',
     'input' => 'npm test', 'covers' => ['Baue mir eine Startseite und teste sie']]]], ['pfile_read', 'prun', 'pserver_fetch']);
   crash_test(coreui_task_goals_missing($pdo, $b['uid'], $b['session'], $b['run']) === null && $journal($b, 'can_finish'),
@@ -990,6 +994,32 @@ $revisions = static function (string $projectId, string $path) use ($pdo): int {
 };
 $about = ['tool' => 'pfile_write', 'input' => "about.html\n<p>Ueber uns</p>"];
 $aboutSha = hash('sha256', coreui_pftools_file_body('<p>Ueber uns</p>')); // the file tool saves text with its final line break
+
+// #374 (0.9.47): the files a run's verified writes left in its project, in the order they were first written, for the plan
+// drafted from its proven steps; a file removed from the project since is left out (it could never be proven).
+$dr = $setup();
+$drp = $project($dr);
+$drFiles = ['index.html' => '<h1>Hallo Welt</h1>', 'style.css' => 'h1 { color: teal; }'];
+$drStep = 0;
+foreach (['index.html', 'style.css', 'index.html'] as $drPath) {
+  $drSaved = coreui_pfiles_write($pdo, $dr['uid'], $drp, $drPath, $drFiles[$drPath], 'mara');
+  $drTool = ['tool' => 'pfile_write', 'input' => $drPath . "\n" . $drFiles[$drPath] . ($drStep === 2 ? "\n" : '')];
+  $drStep++;
+  $journal($dr, 'claim', [$drStep, $drTool]);
+  $drRow = $fileRow($dr, $drp, $drPath);
+  $journal($dr, 'finish', [$drStep, $drTool, 'success', 'Datei ' . $drPath . ' gespeichert.', ['file_path' => $drPath,
+    'file_revision' => (int)$drRow['revision'], 'file_sha256' => (string)$drRow['sha256']]]);
+}
+$drMissing = coreui_task_goals_missing($pdo, $dr['uid'], $dr['session'], $dr['run']);
+crash_test(($drMissing['files'] ?? null) === ['index.html', 'style.css']
+  && ($drMissing['parts'] ?? null) === [['id' => 'T1', 'text' => 'Baue mir eine Startseite und teste sie']],
+  'a run without a plan names the files its verified writes left in the project, once each, in the order first written: '
+    . json_encode($drMissing, JSON_UNESCAPED_UNICODE));
+crash_test(coreui_pfiles_delete($pdo, $dr['uid'], $drp, 'style.css')
+  && (coreui_task_goals_missing($pdo, $dr['uid'], $dr['session'], $dr['run'])['files'] ?? null) === ['index.html'],
+  'a file removed from the project since is not named');
+crash_test(coreui_task_goals_missing($pdo, $dr['uid'] + 100000, $dr['session'], $dr['run']) === null,
+  'another account gets no files of this run');
 $storeStep = static fn(array $tool, int $n): array => $tool + ['n' => $n, 'store' => true, 'state' => 'success', 'result' => 'Datei gespeichert.'];
 
 {

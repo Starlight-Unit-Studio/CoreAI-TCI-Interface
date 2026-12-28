@@ -337,6 +337,25 @@ for (const [reason, shown] of [
 }
 assert.equal(en(work.displayTitle('Projektauftrag ohne bestaetigten Abschluss unterbrochen')), 'Project task interrupted without a confirmed end');
 
+// 0.9.47 (#374): a reply without goals (its form) and the plan drafted from the proven steps, in English.
+for (const [meta, shown] of [
+  [{attempt: 1, error_type: 'done'}, 'I did not set the goals in that answer. Form of my answer: a finish message.'],
+  [{attempt: 2, error_type: 'prose_only'}, 'I did not set the goals with the draft either. Form of my answer: only text, without a tool marker or control block.'],
+  [{attempt: 1, error_type: 'empty'}, 'I did not set the goals in that answer. Form of my answer: an empty answer.'],
+  [{attempt: 2, error_type: 'output_truncated'}, 'I did not set the goals with the draft either. Form of my answer: an answer cut off at the output limit.'],
+]) {
+  const note = work.note({id: 2, kind: 'model', state: 'info', title: 'Antwort ohne Auftragsziele', meta: Object.assign({reason: 'task_goals_unanswered', step: 3}, meta)});
+  assert.ok(/^Ich /.test(note), 'told in Mara\'s words: ' + note);
+  assert.equal(en(note), shown, 'a reply without goals in English: ' + JSON.stringify(meta));
+}
+for (const [count, shown] of [[1, 'From my confirmed steps I prepared a draft with 1 goal.'], [5, 'From my confirmed steps I prepared a draft with 5 goals.']]) {
+  const note = work.note({id: 3, kind: 'model', state: 'info', title: 'Zielvorlage aus bestaetigten Schritten', meta: {reason: 'task_goals_draft', step: 3, goal_count: count}});
+  assert.equal(en(note), shown + ' With it I am setting the goals now and assigning the parts of your request to them.', 'the draft in English: ' + count);
+}
+assert.equal(en(work.displayTitle('Antwort ohne Auftragsziele')), 'Answer without goals');
+assert.equal(en(work.displayTitle('Zielvorlage aus bestaetigten Schritten')), 'I am preparing the goals');
+assert.equal(en('Ziele'), 'Goals', 'the detail label of the number of goals');
+
 // --- The page keeps what is not CoreAI's own text ---------------------------------------------
 const engineSrc = read('js/coreui-ui-language.js');
 for (const zone of ['.work-site-title', '.work-site-host', '.work-research-url', '.work-source-file', '.work-task-name', '.work-flow dd']) {

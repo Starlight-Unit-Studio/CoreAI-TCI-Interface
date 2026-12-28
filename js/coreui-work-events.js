@@ -9,6 +9,8 @@
   var DETAIL_LABELS = {
     model:'Core', job_id:'Job', exit_code:'Exitcode', duration_ms:'Laufzeit (ms)',
     error_type:'Fehlertyp', ollama_version:'Ollama-Version', file_name:'Datei', file_count:'Dateien', attempt:'Versuch',
+    // #374 (0.9.47)
+    goal_count:'Ziele',
     http_code:'HTTP', curl_errno:'Transportfehler', provider:'Anbindung', reason:'Grund', source:'Quelle', elapsed_ms:'Dauer (ms)',
     source_chars:'Quelltext (Zeichen)', eval_count:'Ausgabe-Tokens',
     prompt_eval_count:'Eingabe-Tokens', plan_version:'Planversion',
@@ -88,7 +90,9 @@
     // 0.8.17
     tool_unclosed:'ein Werkzeugblock ohne Schlussmarker',
     command_multiline:'ein mehrzeiliger AUSFUEHREN-Aufruf',
-    output_truncated:'eine an der Ausgabegrenze abgeschnittene Antwort'
+    output_truncated:'eine an der Ausgabegrenze abgeschnittene Antwort',
+    // #374 (0.9.47): a reply to the request for the plan that wanted to finish instead.
+    done:'eine Abschlussmeldung'
   };
 
   var IMAGE_PHASES = {
@@ -441,6 +445,16 @@
           + 'abschließe, lege ich die Ziele fest oder nenne, was mich blockiert.';
       case 'Auftragsziele werden nachgereicht':
         return 'Ich lege jetzt die Ziele des Auftrags fest. Erst wenn sie nachgewiesen sind, gilt der Auftrag als abgeschlossen.';
+      // #374 (0.9.47): my reply to that request held no goals (its form, never its text), and the draft from my proven steps.
+      case 'Antwort ohne Auftragsziele':
+        return (Number(event.meta.attempt) === 2 ? 'Ich habe die Ziele auch mit der Vorlage nicht festgelegt.'
+          : 'Ich habe die Ziele dabei nicht festgelegt.')
+          + (Object.prototype.hasOwnProperty.call(DECISION_SHAPES, event.meta.error_type)
+            ? ' Form meiner Antwort: ' + DECISION_SHAPES[event.meta.error_type] + '.' : '');
+      case 'Zielvorlage aus bestaetigten Schritten':
+        return 'Ich habe aus meinen bestätigten Schritten eine Vorlage mit '
+          + (Number(event.meta.goal_count) === 1 ? '1 Ziel' : Math.max(0, Number(event.meta.goal_count) || 0) + ' Zielen')
+          + ' vorbereitet. Damit lege ich die Ziele jetzt fest und ordne ihnen die Teile deines Auftrags zu.';
       // #374 (0.9.46): the end of a project run whose finish is not confirmed, by its reason.
       case 'Projektauftrag ohne bestaetigten Abschluss unterbrochen':
         // 0.8.15: a refused decision still names its form in words (its structure only, never the Core's text).
@@ -786,6 +800,9 @@
     // #374 (0.9.44): a run that changed files without goals, before its end.
     'Auftragsziele fehlen vor dem Abschluss':'Ziele fehlen vor dem Abschluss',
     'Auftragsziele werden nachgereicht':'Ich lege die Ziele fest',
+    // #374 (0.9.47)
+    'Antwort ohne Auftragsziele':'Antwort ohne Ziele',
+    'Zielvorlage aus bestaetigten Schritten':'Ich bereite die Ziele vor',
     // #374 (0.9.46)
     'Projektauftrag ohne bestaetigten Abschluss unterbrochen':'Projektauftrag ohne bestätigten Abschluss unterbrochen'
   };

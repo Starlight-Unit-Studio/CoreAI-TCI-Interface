@@ -383,6 +383,67 @@ function coreui_task_goals_missing_repair(array $missing): string {
     . 'die Ziele nicht festlegen, antworte mit [COREUI_TASK_BLOCKED] und nenne die Ursache.' . "\n";
 }
 
+/**
+ * #374 (0.9.47): a plan from the steps this run has already proven, for a Core that answered the request for its plan
+ * without one (pure). $files are the project files its verified writes and edits left (coreui_task_goals_missing());
+ * $steps are the loop's steps, of which the checks and preview calls whose latest run passed count. Version 2 without
+ * "covers": which part of the request a goal meets stays the Core's to say. Null when nothing is proven, or when the
+ * goals tool could not take a goal (its tool is not allowed in this run).
+ */
+function coreui_task_goals_draft(array $files, array $steps, array $allowed): ?array {
+  $goals = [];
+  $usable = static fn(string $text): bool => $text !== '' && mb_strlen($text) <= 512 && preg_match('//u', $text) === 1
+    && preg_match('~[\x00-\x1f\x7f]~', $text) !== 1 && stripos($text, 'AUFTRAGSZIELE') === false;
+  if (in_array('pfile_read', $allowed, true)) {
+    foreach (array_values(array_unique(array_filter($files, 'is_string'))) as $path) {
+      if ($usable($path)) $goals[] = ['id'=>'datei_' . (count($goals) + 1), 'kind'=>'file', 'path'=>$path];
+    }
+  }
+  $latest = [];
+  foreach ($steps as $step) {
+    $tool = is_array($step) ? (string)($step['tool'] ?? '') : '';
+    if (!in_array($tool, COREUI_TASK_CHECK_TOOLS, true) || !in_array($tool, $allowed, true)) continue;
+    $input = trim((string)($step['input'] ?? ''));
+    if (!$usable($input)) continue;
+    $outcome = (string)($step['outcome'] ?? '');
+    $passed = in_array((string)($step['state'] ?? ''), ['success','verified'], true)
+      && ($tool === 'prun' ? $outcome === 'Exitcode 0' : preg_match('~^HTTP [23]\d\d$~', $outcome) === 1);
+    // The latest run of a call decides, in the order of the latest runs.
+    unset($latest[$tool . "\n" . $input]);
+    $latest[$tool . "\n" . $input] = ['tool'=>$tool, 'input'=>$input, 'passed'=>$passed];
+  }
+  $count = ['check'=>0, 'http'=>0];
+  foreach ($latest as $call) {
+    if (!$call['passed']) continue;
+    $kind = $call['tool'] === 'prun' ? 'check' : 'http';
+    $goals[] = ['id'=>($kind === 'check' ? 'pruefung_' : 'vorschau_') . ++$count[$kind], 'kind'=>$kind, 'input'=>$call['input']];
+  }
+  return $goals !== [] ? ['version'=>2, 'goals'=>$goals] : null;
+}
+
+/**
+ * #374 (0.9.47): the second request for the plan, with the draft ready to send (pure). The Core only adds which goal
+ * meets which part of the request; $missing is coreui_task_goals_missing().
+ */
+function coreui_task_goals_draft_repair(array $draft, array $missing): string {
+  $parts = [];
+  foreach ((array)($missing['parts'] ?? []) as $part) {
+    if (is_array($part) && is_string($part['id'] ?? null) && is_string($part['text'] ?? null)) {
+      $parts[] = '- ' . $part['id'] . ' «' . $part['text'] . '»';
+    }
+  }
+  return "\n\n[CoreAI] Deine Antwort enthielt keine Auftragsziele, deshalb bleibt der Auftrag offen. CoreAI hat sie aus "
+    . 'deinen bestaetigten Schritten vorbereitet (geschriebene Dateien, bestandene Pruefungen, abgerufene Vorschau):' . "\n"
+    . '[AUFTRAGSZIELE]' . json_encode($draft, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . '[/AUFTRAGSZIELE]' . "\n"
+    . 'Antworte jetzt nur mit diesem Block. '
+    . ($parts !== [] ? 'Ergaenze darin die Zuordnung: Gib jedem Ziel, das einen Teil des Auftrags nachweist, "covers" mit dem '
+      . 'woertlichen Zitat dieses Teils, und setze Teile ohne pruefbares Ergebnis (ein Gruss, eine Frage) als Liste in '
+      . "\"context\". Diese Teile musst du zuordnen:\n" . implode("\n", $parts) . "\n"
+      : "Der Auftrag hat keinen Teil mit Worten, den du zuordnen musst.\n")
+    . 'Verlangt der Auftrag ein Ziel, das hier fehlt, ergaenze es; ein Ziel, das er nicht verlangt, darfst du entfernen. '
+    . 'Kannst du die Ziele nicht festlegen, antworte mit [COREUI_TASK_BLOCKED] und nenne die Ursache.' . "\n";
+}
+
 function coreui_task_goals_frame(string $reply): string {
   return trim((string)preg_replace('~\A\s*\[COREUI_PUBLIC_PROGRESS\][^\r\n]{1,480}\[/COREUI_PUBLIC_PROGRESS\]\s*~u','',trim($reply),1));
 }
@@ -392,7 +453,25 @@ function coreui_task_goals_attempt(string $reply): bool {
 function coreui_task_goals_extract(string $reply): ?string {
   $reply=coreui_task_goals_frame($reply);
   if (preg_match('~\A\s*\[AUFTRAGSZIELE\]([\s\S]+)\[/AUFTRAGSZIELE\]\s*\z~u', $reply, $m) !== 1) return null;
-  return trim($m[1]);
+  // #374 (0.9.47): JSON in a code fence inside the block.
+  return coreui_task_goals_unfence(trim($m[1]));
+}
+
+/** #374 (0.9.47): the JSON of a goals block without a code fence around it (pure). */
+function coreui_task_goals_unfence(string $json): string {
+  return preg_match('~\A```[A-Za-z]{0,12}[ \t]*\r?\n([\s\S]*?)\r?\n?[ \t]*```\z~', $json, $m) === 1 ? trim($m[1]) : $json;
+}
+
+/**
+ * #374 (0.9.47): the goals block of a reply that does not start with it: after a sentence, or in a code fence. Only a
+ * reply with exactly one opening and one closing marker, in that order, has one; its JSON loses a code fence around it.
+ * Null otherwise (pure). Goals stay a plan the server checks, never permission for a tool.
+ */
+function coreui_task_goals_embedded(string $reply): ?string {
+  if (substr_count($reply, '[AUFTRAGSZIELE]') !== 1 || substr_count($reply, '[/AUFTRAGSZIELE]') !== 1
+      || preg_match('~\[AUFTRAGSZIELE\]([\s\S]+?)\[/AUFTRAGSZIELE\]~u', $reply, $m) !== 1) return null;
+  $json = coreui_task_goals_unfence(trim($m[1]));
+  return $json !== '' ? $json : null;
 }
 
 /** #374 (0.9.43): the request the menu's example plan is made for. */
