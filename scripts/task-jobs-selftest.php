@@ -90,6 +90,28 @@ $task=coreui_task_journal_get($pdo,7,$sid,$run);
 jobs_test($task['status']==='completed' && (int)$task['checkpoint_version']===1 && (int)$task['last_verified_step']===1,'receipt and checkpoint are committed together');
 coreui_task_jobs_reconcile_job($pdo,7,'research',1);
 jobs_test((int)coreui_task_journal_get($pdo,7,$sid,$run)['checkpoint_version']===1,'duplicate notifications do not advance checkpoints or run tools');
+// #374 (0.9.45): with Mara's own plan reply (coreui_dr_reply_text) as its answer the run has not answered the request
+// yet. The verified research ends it as interrupted and takes the plan back as its answer, so it continues after it.
+$run=jobs_run($pdo); $GLOBALS['COREUI_WORK_CONTEXT']=['agent_run_id'=>$run];
+$id=coreui_dr_create($pdo,7,$sid,'Private plan query',['title'=>'Private plan title','steps'=>['Private plan step']],'local:fixture',null,45,null);
+unset($GLOBALS['COREUI_WORK_CONTEXT']);
+$plan=5000+$id;
+$pdo->prepare("INSERT INTO stu_chat_messages (id,user_id,session_id,channel,message,reply_to_id,character_id) VALUES (?,7,?,'console',?,?,'ember')")
+  ->execute([$plan,$sid,coreui_dr_reply_text($id,'Private plan title'),$turn]);
+jobs_test(coreui_dr_marker_id(coreui_dr_reply_text($id,'x'))===$id && coreui_task_jobs_research_plan_reply($pdo,7,$sid,$turn,$id)===$plan,
+  'the plan store\'s reply is found as the research\'s plan reply');
+jobs_test(coreui_agent_run_bind_response($pdo,7,$sid,$run,$plan) && coreui_agent_run_transition($pdo,7,$sid,$run,'running','completed')
+  && jobs_status($pdo,$run)==='waiting_tool','the plan reply waits for its research, as before');
+jobs_done($pdo,'research',$id);
+jobs_test(coreui_task_jobs_reconcile_job($pdo,7,'research',$id),'the research is reconciled');
+$row=coreui_agent_run_get($pdo,7,$sid,$run);
+$task=coreui_task_journal_get($pdo,7,$sid,$run);
+jobs_test($row['status']==='interrupted' && $row['error_code']==='async_research_continue' && empty($row['response_message_id'])
+  && $task['status']==='interrupted' && (int)$task['checkpoint_version']===1 && (int)$task['last_verified_step']===1,
+  'the verified research continues the run after its plan: '.json_encode([$row,$task]));
+coreui_task_jobs_reconcile_job($pdo,7,'research',$id);
+jobs_test(empty(coreui_agent_run_get($pdo,7,$sid,$run)['response_message_id']) && (int)coreui_task_journal_get($pdo,7,$sid,$run)['checkpoint_version']===1,
+  'a duplicate notification changes nothing');
 // Browser's exact, owned result is bound; another message or a prose-only DONE
 // cannot replace the artifact/read proof. A notification lost after DB commit
 // is recovered by the existing waiting-run reconciliation route.

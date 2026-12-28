@@ -1485,10 +1485,12 @@
     var finished = state.finishedRunsBySession && state.finishedRunsBySession[sessionId];
     if (finished && finished[finishedKey]) return false;
     var ownResults = asyncResultIds(run, turnId);
+    // #374 (0.9.45): the plan reply of the run's own Deep Research was its answer until the research was verified;
+    // a history loaded before that still names the run on it. It is one of the run's results now, no answer.
     if (records.some(function (row) {
-      return isEmberMsg(row) && ((row.agent_run && String(row.agent_run.id) === runId)
-        || (runKey === 'base' && Number(row.reply_to_id) === turnId && !row.generation
-          && ownResults.indexOf(Number(row.id)) < 0));
+      return isEmberMsg(row) && ownResults.indexOf(Number(row.id)) < 0
+        && ((row.agent_run && String(row.agent_run.id) === runId)
+          || (runKey === 'base' && Number(row.reply_to_id) === turnId && !row.generation));
     })) return false;
     var oldTurn = Number(state.pendingBySession[sessionId]) || 0;
     if (oldTurn > 0 && oldTurn !== turnId) return false;
@@ -2599,6 +2601,8 @@
     browse_result_missing:'Das Ergebnis der Browser-Aufgabe fehlt',
     async_source_missing:'Die Frage des Auftrags ist nicht mehr vorhanden',
     async_obligations_open:'Offene Prüfungen nach dem Werkzeugergebnis',
+    // #374 (0.9.45): the research is verified, the answer to the request follows (api/console_task_jobs.php).
+    async_research_continue:'Die Recherche ist fertig, die Antwort auf die Anfrage steht noch aus',
     async_worker_failed:'Die Hintergrundaufgabe ist fehlgeschlagen',
     async_cancelled:'Die Hintergrundaufgabe wurde abgebrochen',
     async_artifact_missing:'Das Ergebnis der Hintergrundaufgabe fehlt',

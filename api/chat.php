@@ -2805,6 +2805,8 @@ function ember_web_results_block(string $query, ?callable $onResults = null, ?ar
 // [WEB:] = schnelle Snippet-Suche (synchron). [BROWSE:] = tiefere Recherche (asynchron).
 // -------------------------------
 function ember_browse_enabled(): bool {
+  // #374 (0.9.45): a run that continues after its own Deep Research opens no browser task (api/console_stream.php).
+  if (!empty($GLOBALS['COREUI_TASK_RESEARCH_CONTINUED'])) return false;
   $configured = (bool)ember_cfg('STU_EMBER_BROWSE_ENABLED', true);
   $allowed = function_exists('coreui_runtime_tool_enabled')
     ? coreui_runtime_tool_enabled('browse', $configured) : $configured;

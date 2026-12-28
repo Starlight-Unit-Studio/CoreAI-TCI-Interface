@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.44: a run that writes or changes project files finishes only with a registered work plan, and a run without one is asked for it once before it finishes.
+# CoreAI: TCI Interface 0.9.45: after a verified Deep Research Mara reads her report and answers the request to the end, once, instead of ending the turn with the plan.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -1936,7 +1936,7 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
 
   task_jobs_test=''
   if task_jobs_test="$(compose exec -T php php scripts/task-jobs-selftest.php 2>&1)"; then
-    ok 'Async task journal: atomic claims, owned artifacts, typed reads, cancellation and result recovery verified.'
+    ok 'Async task journal: atomic claims, owned artifacts, typed reads, cancellation, result recovery and the continuation after a verified Deep Research verified.'
   else
     fail "Async task journal self-test failed: ${task_jobs_test:-Unknown error}"
   fi
@@ -2724,8 +2724,8 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
   async_continuation_test=''
   if async_continuation_test="$(compose exec -T php php -d display_errors=stderr -d log_errors=1 scripts/async-continuation-selftest.php 2>&1)"; then
     case "$async_continuation_test" in
-      *'OK (database)'*) ok 'Async continuation self-test passed on real database rows (rolled back).' ;;
-      *) ok 'Async continuation self-test passed (no database configured for its database part).' ;;
+      *'OK (database)'*) ok 'Async continuation self-test (also the answer after a verified Deep Research) passed on real database rows (rolled back).' ;;
+      *) ok 'Async continuation self-test (also the answer after a verified Deep Research) passed (no database configured for its database part).' ;;
     esac
   else
     async_continuation_exit=$?
@@ -3152,7 +3152,7 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     fi
     # 0.9.29 (#374): the chat page takes the server's continuation offer once and keeps the run's own reports open.
     if node "$PROJECT_ROOT/scripts/async-continuation-ui-selftest.cjs" >/dev/null 2>&1; then
-      ok 'Chat page: a run continues once after its browser report, which is no answer while it works.'
+      ok 'Chat page: a run continues once after its browser report or its research plan, which is no answer while it works.'
     else
       fail 'Chat page: async continuation self-test failed.'
     fi
