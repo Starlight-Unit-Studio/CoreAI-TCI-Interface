@@ -66,7 +66,7 @@ server {
         add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     }
 
-    location ~ ^/(?:app|index|login|protocols|settings)\.html$ {
+    location ~ ^/(?:app|index|login|protocols|settings|team)\.html$ {
         expires -1;
         try_files $uri =404;
     }

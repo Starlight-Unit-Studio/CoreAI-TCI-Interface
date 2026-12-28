@@ -9,6 +9,8 @@
 // Also checked: German figures and dates the English way, what people wrote and what a test run recorded
 // marked as written in the code and left as it is, the confirmation phrase staying German, and German staying
 // German. The page itself is checked in a browser by scripts/ui-language-admin-ui-selftest.cjs.
+// 0.9.54: also the team bridge page (team.html) with its scripts and the Admin Core card of the team bridge;
+// scripts/team-bridge-ui-selftest.cjs checks both in a browser.
 //   node scripts/ui-language-admin-selftest.cjs
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -107,23 +109,26 @@ function strings(file) {
 }
 
 
-// --- The Admin Core page -------------------------------------------------------------------------
-const page = read('admin/index.html');
-const bodyStart = page.indexOf('<body');
-const bodyEnd = page.indexOf('</body>');
-assert.ok(bodyStart > 0 && bodyEnd > bodyStart, 'the Admin Core page has a body');
-const blank = text => text.replace(/[^\n]/g, ' ');
-const body = page.slice(bodyStart, bodyEnd).replace(/<script[\s\S]*?<\/script>/g, blank).replace(/<style[\s\S]*?<\/style>/g, blank);
+// --- The Admin Core page and (0.9.54) the team bridge page -------------------------------------------
 const html = new Map();
-const addHtml = (raw, index) => {
-  const text = raw.replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
-  if (!text || (!/[A-Za-zÄÖÜäöüß]{2}/.test(text) && !german(text)) || html.has(text)) return;
-  html.set(text, 'admin/index.html:' + page.slice(0, bodyStart + index).split('\n').length);
-};
-for (const m of body.matchAll(/\b(?:placeholder|title|aria-label|alt)="([^"]+)"/g)) addHtml(m[1], m.index);
-for (const m of body.matchAll(/>([^<>]+)</g)) addHtml(m[1], m.index);
+const blank = text => text.replace(/[^\n]/g, ' ');
+const page = read('admin/index.html');
+for (const file of ['admin/index.html', 'team.html']) {
+  const source = read(file);
+  const bodyStart = source.indexOf('<body');
+  const bodyEnd = source.indexOf('</body>');
+  assert.ok(bodyStart > 0 && bodyEnd > bodyStart, file + ' has a body');
+  const body = source.slice(bodyStart, bodyEnd).replace(/<script[\s\S]*?<\/script>/g, blank).replace(/<style[\s\S]*?<\/style>/g, blank);
+  const addHtml = (raw, index) => {
+    const text = raw.replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!text || (!/[A-Za-zÄÖÜäöüß]{2}/.test(text) && !german(text)) || html.has(text)) return;
+    html.set(text, file + ':' + source.slice(0, bodyStart + index).split('\n').length);
+  };
+  for (const m of body.matchAll(/\b(?:placeholder|title|aria-label|alt)="([^"]+)"/g)) addHtml(m[1], m.index);
+  for (const m of body.matchAll(/>([^<>]+)</g)) addHtml(m[1], m.index);
+}
 // Names, brands, codes, examples in fields and words that read the same in English.
-const SAME_HTML = new Set(['Admin Core', 'ADMIN CORE', 'Start', 'Audit', 'Memory (global)', 'RAG-Lore', 'MEMORIES', 'ADMIN', 'ID', 'CORES',
+const SAME_HTML = new Set(['Admin Core', 'ADMIN CORE', 'Start', 'NAME', 'Audit', 'Memory (global)', 'RAG-Lore', 'MEMORIES', 'ADMIN', 'ID', 'CORES',
   'CAPTCHA', 'BROWSER', 'PYTHON', 'Terra-Net', 'COREAI: TCI INTERFACE', 'CoreAI: TCI Interface', 'OPTIONAL', 'PORT', 'SYSTEM', 'SCOPE',
   'GLOBAL', 'USER', 'CHARACTER', 'Starlight Unit Studios', 'STΛRLIɢHT UNIT STUDIOS', 'COREAI: TCI INTERFACE // N-73',
   'https://api.example.com/v1', 'tvly-…', 'smtp.example.com', 'coreai@example.com',
@@ -136,7 +141,9 @@ const SAME_HTML = new Set(['Admin Core', 'ADMIN CORE', 'Start', 'Audit', 'Memory
   // 0.9.15: the Deep Research card: its title, the MCP argument names and the placeholders.
   'Deep Research', 'query', 'text', 'search_query', 'https://mcp.example.com/mcp', 'search_web',
   // 0.9.16: the heading of its browser settings.
-  'Browser']);
+  'Browser',
+  // 0.9.54: the team bridge page's tile of Mara's chat.
+  'Chat']);
 const usedSameHtml = new Set();
 let htmlChecked = 0;
 for (const [text, where] of html) {
@@ -145,8 +152,8 @@ for (const [text, where] of html) {
     assert.ok(page.includes('<a href="../api/privacy_notice.php?lang=de" target="_blank" rel="noopener" lang="de">Datenschutz</a>'), 'German privacy link retains its own language');
     continue;
   }
-  // The version in the head of the page.
-  if (SAME_HTML.has(text) || /^COREAI: TCI INTERFACE \/\/ v\d+\.\d+\.\d+$/.test(text)) {
+  // The version in the head of the page (0.9.54: and in the team bridge page's chip).
+  if (SAME_HTML.has(text) || /^COREAI: TCI INTERFACE \/\/ (?:N-73 \/\/ )?v\d+\.\d+\.\d+$/.test(text)) {
     if (SAME_HTML.has(text)) usedSameHtml.add(text);
     assert.equal(en(text), text, where + ': the same in English: ' + text);
     continue;
@@ -333,7 +340,21 @@ const PARTS = {
   'Eigene Werte gespeichert am': ['Eigene Werte gespeichert am ' + WHEN + '.', 'Eigene Werte gespeichert am ' + WHEN + '. Werte aus api/config.local.php sind gesperrt.'],
   '(übergangen)': ['qwen3-coder:480b-cloud (übergangen)'],
   // 0.9.17: js/coreui-admin-browser-tasks.js, when the card cannot load.
-  'Browser-Aufgaben:': ['Browser-Aufgaben: Fehler: HTTP 500', 'Browser-Aufgaben: Die Sitzung ist abgelaufen. Bitte die Seite neu laden.']
+  'Browser-Aufgaben:': ['Browser-Aufgaben: Fehler: HTTP 500', 'Browser-Aufgaben: Die Sitzung ist abgelaufen. Bitte die Seite neu laden.'],
+  // 0.9.54: js/coreui-admin-team-bridge.js, the card's state, its counts and a log row without a name.
+  'ausgeführt,': ['Letzte 24 Stunden: 1 ausgeführt, 1 wiederholt, 2 abgelehnt.', 'Letzte 24 Stunden: 0 ausgeführt, 0 wiederholt, 0 abgelehnt.'],
+  'abgelehnt.': 'ausgeführt,',
+  'Nr.': ['Nr. 99'],
+  'Angehalten für Konto': ['Angehalten für Konto 5. Niemand sendet; das Konto liest weiter.'],
+  '. Niemand sendet; das Konto liest weiter.': 'Angehalten für Konto',
+  'Geöffnet für Konto': ['Geöffnet für Konto 1.'],
+  // 0.9.54: js/coreui-team-bridge.js, texts built around a subject, a name, a number or a date.
+  'Schreibe eine Nachricht an': ['Schreibe eine Nachricht an Test Abstimmung'],
+  'unbestätigt': ['2 unbestätigt'],
+  'Zuletzt aktiv:': ['Zuletzt aktiv: ' + WHEN],
+  '“ abschalten? Der Teilnehmer liest und schreibt dann nicht mehr, auch nicht mit seinem Schlüssel.':
+    ['„Test Beta“ abschalten? Der Teilnehmer liest und schreibt dann nicht mehr, auch nicht mit seinem Schlüssel.'],
+  'Gültig bis': ['Gültig bis ' + WHEN]
 };
 // German texts the page never shows, with the reason.
 const ID_PART = 'js/coreui-admin-websearch.js: the end of an element id (websearchTavilyForm, websearchOllamaStatus)';
@@ -349,7 +370,9 @@ const SAME = new Set(['ADMIN', 'Browser', 'Python', 'Limits', 'Plan', 'PLAN', 'E
   // 0.9.12: the lore sources and chunks in js/admin.js (its check had read them as a comment before).
   'CHUNKS', '// CHUNK']);
 const FILES = ['js/admin.js', 'js/coreui-admin-legal.js', 'js/coreui-uninstall-admin.js', 'js/coreui-image-ab.js', 'js/coreui-image-samples.js', 'js/coreui-voice-samples.js',
-  'js/coreui-admin-websearch.js', 'js/coreui-admin-mail.js', 'js/coreui-admin-deep-research.js', 'js/coreui-admin-browser-tasks.js'];
+  'js/coreui-admin-websearch.js', 'js/coreui-admin-mail.js', 'js/coreui-admin-deep-research.js', 'js/coreui-admin-browser-tasks.js',
+  // 0.9.54: the team bridge card, its shared texts and the team bridge page (team.html).
+  'js/coreui-admin-team-bridge.js', 'js/coreui-team-bridge-texts.js', 'js/coreui-team-bridge.js'];
 const usedParts = new Set();
 const usedNotShown = new Set();
 let checked = 0;

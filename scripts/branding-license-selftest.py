@@ -11,13 +11,14 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPECTED_VERSION = "0.9.53"
+EXPECTED_VERSION = "0.9.54"
 PUBLIC_PAGES = (
     "index.html",
     "login.html",
     "app.html",
     "settings.html",
     "protocols.html",
+    "team.html",
     "admin/index.html",
 )
 REQUIRED_FILES = (

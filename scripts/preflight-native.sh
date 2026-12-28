@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.53: the team bridge's REST access (api/team_bridge.php, migration 073): individual, short-lived and revocable participant keys with scopes, rotation, a throttle for wrong keys and no management by a key, tested with synthetic participants; no external TCI is connected yet.
+# CoreAI: TCI Interface 0.9.54: the team bridge page (team.html, built after the operator's reference) and its Admin Core card: conversations with a state per recipient, participants and keys shown once, the bridge opened, paused and limited by the owner, a log without text; tested with synthetic participants, no external TCI is connected yet.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -163,6 +163,7 @@ UI_FILES=(
   settings.html
   admin/index.html
   protocols.html
+  team.html
   css/console.css
   css/artifacts.css
   js/console-app.js
@@ -562,6 +563,10 @@ UI_FILES=(
   api/team_bridge_api.php
   api/team_bridge_tokens.php
   scripts/team-bridge-api-selftest.php
+  css/coreui-team.css
+  js/coreui-team-bridge.js
+  js/coreui-team-bridge-texts.js
+  js/coreui-admin-team-bridge.js
   api/site_icon.php
   api/site_icon_store.php
   scripts/site-icon-selftest.php
@@ -780,6 +785,7 @@ UI_FILES=(
   js/coreui-admin-browser-tasks.js
   scripts/browser-task-settings-selftest.php
   scripts/admin-browser-task-ui-selftest.cjs
+  scripts/team-bridge-ui-selftest.cjs
   scripts/failed-turn-history-ui-selftest.cjs
   tools/ember_browse_worker.py
   tools/coreai_worker_provider.py
@@ -1711,7 +1717,7 @@ if command -v php >/dev/null 2>&1; then
   # deletion (on the database, rolled back; no real TCI, no network).
   team_bridge_test=''
   if team_bridge_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/team-bridge-selftest.php" 2>&1)"; then
-    ok 'Team bridge: rights, idempotent sending, forward-only receipts, paging, limits, kill switch, account isolation, text-free log, copy and deletion verified (with rollback).'
+    ok 'Team bridge: rights, idempotent sending, forward-only receipts, paging, limits, kill switch, account isolation, text-free log, owner view and form in Admin Core, copy and deletion verified (with rollback).'
   else
     fail "Team bridge self-test: ${team_bridge_test:-Unknown error}"
   fi
@@ -2864,6 +2870,16 @@ if command -v php >/dev/null 2>&1; then
       fi
     else
       ok 'Browser task settings: UI test skipped (Playwright for Node.js is not installed).'
+    fi
+    # 0.9.54: the team bridge page and its Admin Core card; needs Playwright for Node.
+    if node -e "require('playwright')" >/dev/null 2>&1; then
+      if node "$PROJECT_ROOT/scripts/team-bridge-ui-selftest.cjs" >/dev/null 2>&1; then
+        ok 'Team bridge page: receipts per recipient, messages as text, one message per request key, keys shown once, paused/closed/unreachable states, owner card, English, phone verified in browser.'
+      else
+        fail 'Team bridge page: UI test failed.'
+      fi
+    else
+      ok 'Team bridge page: UI test skipped (Playwright for Node.js is not installed).'
     fi
     # 0.8.80: a failed run without a saved answer stays visible after a reload; needs Playwright for Node.
     if node -e "require('playwright')" >/dev/null 2>&1; then

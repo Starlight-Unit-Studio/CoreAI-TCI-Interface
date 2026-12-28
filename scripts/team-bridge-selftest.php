@@ -10,7 +10,8 @@ declare(strict_types=1);
 // participants ("Test Alpha", "Test Beta") and the account itself, inside a transaction that is rolled back:
 // rights, the same send only once, conflicts, receipts that only move forward, reading without changes,
 // pages without gaps or repeats, the limits (a repeated send too), the kill switch, a participant switched off, a closed thread,
-// another account that stays out of reach, a log without text, the copy and the deletion.
+// another account that stays out of reach, a log without text, the Inhaber's view and form in Admin Core
+// (0.9.54), the copy and the deletion.
 // Only in a database whose name ends in _test or _selftest (CI, a throwaway test database), never in a
 // production one: two real connections at the same moment, which needs committed rows (removed at the end).
 // No real TCI, no network, no Core.
@@ -158,6 +159,23 @@ bridge_test($forgetAt !== false && $forgetAt < strpos($delete, "'DELETE FROM stu
   'the account deletion takes the account out of the bridge first');
 bridge_test(str_contains((string)file_get_contents($root . '/api/audit_retention.php'), '$count+=coreui_audit_retention_bridge_tx($pdo,$cutoff);'),
   'the audit retention includes the bridge log');
+
+// 0.9.54: the Inhaber's view in Admin Core. Both actions are for the Inhaber (level 0) only, the save comes after
+// the CSRF check of every POST, and the view reads no text, subject, key or checksum of the bridge.
+$admin = (string)file_get_contents($root . '/api/admin.php');
+$getAt = strpos($admin, "if (\$action === 'team_bridge_settings') {");
+$saveAt = strpos($admin, "if (\$action === 'team_bridge_save') {");
+$csrfAt = strpos($admin, "\nstu_require_csrf();\n");
+$guard = "    if (\$actorLevel !== 0) stu_json(['ok' => false, 'error' => 'owner_only'], 403);";
+bridge_test($getAt !== false && $csrfAt !== false && $getAt < $csrfAt && str_starts_with(substr($admin, $getAt), "if (\$action === 'team_bridge_settings') {\n" . $guard),
+  'Admin Core reads the bridge for the Inhaber only');
+bridge_test($saveAt !== false && $saveAt > $csrfAt && str_contains(substr($admin, $saveAt, 200), "\n  if (\$actorLevel !== 0) stu_json(['ok' => false, 'error' => 'owner_only'], 403);")
+  && str_contains($admin, "coreui_team_bridge_admin_save(\$pdo, (int)\$actorId, \$actorLevel, \$body['team_bridge'] ?? null)"),
+  'Admin Core saves the bridge for the Inhaber only, after the CSRF check');
+$viewAt = strpos($code, 'function coreui_team_bridge_admin_state(');
+$viewCode = $viewAt === false ? '' : substr($code, $viewAt, (int)strpos($code, "\n}\n", $viewAt) - $viewAt);
+bridge_test($viewCode !== '' && !preg_match('~\b(body|subject|token|hash|secret|request_id)\b~i', $viewCode)
+  && !str_contains($viewCode, 'coreui_team_bridge_audit('), 'the Inhaber\'s view reads no text and logs nothing');
 
 $dbWanted = is_file($root . '/api/config.local.php') || getenv('COREUI_SELFTEST_DB') === '1';
 if (!$dbWanted) {
@@ -447,6 +465,47 @@ try {
   bridge_refused(static fn() => coreui_team_bridge_messages($pdo, $a, $alphaId, $t), 'bridge_closed', 403, 'the first account is closed now');
   coreui_team_bridge_settings_save($pdo, $boss, 0, ['accounts' => [$a]]);
 
+  // 0.9.54: the Inhaber's view in Admin Core: the setting, the accounts without guests, the participants and the
+  // newest log rows of the opened account, never a text; reading it logs nothing.
+  bridge_refused(static fn() => coreui_team_bridge_admin_state($pdo, 1), 'owner_only', 403, 'an administrator does not see the bridge');
+  // An account made after the guest: the guest lies inside the listed range and is still left out.
+  $later = $mkUser($pdo, "bridge-later-{$tag}@coreui.invalid", 4);
+  $logged = $count('SELECT COUNT(*) FROM stu_team_bridge_audit WHERE user_id=?', [$a]);
+  $view = coreui_team_bridge_admin_state($pdo, 0);
+  bridge_test($count('SELECT COUNT(*) FROM stu_team_bridge_audit WHERE user_id=?', [$a]) === $logged, 'reading the view logs nothing');
+  $listed = array_column($view['accounts'], 'user_id');
+  bridge_test($view['setting']['accounts'] === [$a] && $view['setting']['paused'] === false && in_array($a, $listed, true)
+    && in_array($later, $listed, true) && $guest < $later && !in_array($guest, $listed, true), 'the view: the opened account, no guest');
+  bridge_test(count($view['participants']) === 4 && in_array('Test Alpha', array_column($view['participants'], 'alias'), true), 'the view: the participants');
+  bridge_test(count($view['log']) === min(50, $logged) && $view['log'][0]['log_id'] > $view['log'][count($view['log']) - 1]['log_id']
+    && array_keys($view['log'][0]) === ['log_id', 'agent_id', 'alias', 'action', 'resource', 'resource_id', 'result', 'reason', 'occurred_at'],
+    'the view: the newest log rows first, numbers and codes only');
+  bridge_test(array_sum($view['log_counts']) === $count('SELECT COUNT(*) FROM stu_team_bridge_audit WHERE user_id=? AND occurred_at > NOW(3) - INTERVAL 1 DAY', [$a])
+    && $view['log_counts']['refused'] > 0, 'the view: the counts of the last day');
+  $viewJson = (string)json_encode($view, JSON_UNESCAPED_UNICODE);
+  bridge_test(!str_contains($viewJson, 'Hallo aus dem Test') && !str_contains($viewJson, $full) && !str_contains($viewJson, 'Synthetic test thread')
+    && !str_contains($viewJson, 'B-text-') && !str_contains($viewJson, 'ctb_'), 'the view holds no text, subject or key');
+  // The form: only the Inhaber, only known fields of the right type; null closes, the pause and the limits are kept.
+  $saved = $count("SELECT COUNT(*) FROM stu_admin_audit WHERE action_name='team_bridge_settings' AND actor_user_id=?", [$boss]);
+  bridge_refused(static fn() => coreui_team_bridge_admin_save($pdo, $boss, 1, ['account_id' => $a]), 'owner_only', 403, 'an administrator cannot save');
+  foreach ([['account_id' => (string)$a], ['account_id' => $a, 'extra' => 1], ['account_id' => $a, 'paused' => 'yes'], ['account_id' => $a, 'limits' => [5]],
+      ['account_id' => $a, 'limits' => ['sends_per_minute' => '5']], ['account_id' => $guest], ['account_id' => 0], [1, 2], 'x'] as $i => $bad) {
+    bridge_refused(static fn() => coreui_team_bridge_admin_save($pdo, $boss, 0, $bad), 'invalid_settings', 422, "a wrong form ({$i})");
+  }
+  bridge_test(coreui_team_bridge_settings($pdo)['accounts'] === [$a] && $count("SELECT COUNT(*) FROM stu_admin_audit WHERE action_name='team_bridge_settings' AND actor_user_id=?", [$boss]) === $saved,
+    'a wrong form changes nothing');
+  $view = coreui_team_bridge_admin_save($pdo, $boss, 0, ['account_id' => $a, 'paused' => true, 'limits' => ['sends_per_minute' => 5]]);
+  bridge_test($view['setting']['paused'] === true && $view['setting']['limits'] === ['body_bytes' => 8192, 'read_max' => 50, 'sends_per_minute' => 5]
+    && $count("SELECT COUNT(*) FROM stu_admin_audit WHERE action_name='team_bridge_settings' AND actor_user_id=?", [$boss]) === $saved + 1,
+    'the form pauses the bridge and sets a limit, logged with counts');
+  bridge_refused(static fn() => coreui_team_bridge_send($pdo, $a, $alphaId, $t, 'nach dem Anhalten', 'admin-paused'), 'bridge_paused', 503, 'paused from Admin Core');
+  $view = coreui_team_bridge_admin_save($pdo, $boss, 0, ['account_id' => null]);
+  bridge_test($view['setting']['accounts'] === [] && $view['participants'] === [] && $view['log'] === [], 'null closes the bridge; the view shows no account');
+  bridge_refused(static fn() => coreui_team_bridge_messages($pdo, $a, $alphaId, $t), 'bridge_closed', 403, 'closed from Admin Core');
+  coreui_team_bridge_admin_save($pdo, $boss, 0, ['account_id' => $a]);
+  bridge_test(coreui_team_bridge_settings($pdo)['paused'] === false && coreui_team_bridge_settings($pdo)['limits']['sends_per_minute'] === 10,
+    'a form without pause and limits opens with the defaults');
+
   // The copy: the account's bridge, nothing of the other account, no checksum.
   $copy = coreui_account_export_build($pdo, $a)['team_bridge'];
   bridge_test($inTx(), 'the copy left the test transaction open (test rows would stay)');
@@ -559,4 +618,4 @@ if (preg_match('~_(?:test|selftest)$~D', (string)STU_DB_NAME) === 1) {
     'the committed race rows are removed');
 }
 echo "CoreAI team bridge: rights, one message per key, conflicts, receipts forward only, reading without changes, pages, limits, kill switch, "
-  . "switched-off participant, closed thread, another account out of reach, log without text, copy and deletion OK (database, rolled back; race: {$raceDone})\n";
+  . "switched-off participant, closed thread, another account out of reach, log without text, Admin Core view and form, copy and deletion OK (database, rolled back; race: {$raceDone})\n";

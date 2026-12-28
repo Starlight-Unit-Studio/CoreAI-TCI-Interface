@@ -1218,6 +1218,8 @@ body.project-home-active .project-floating-menu {
   background:var(--panel-cx);outline:2px solid var(--line-strong);outline-offset:-2px;
 }
 .app-body .drawer #projectsNav #projectsNavList:empty {display:none}
+/* 0.9.54: the team bridge page, a link styled like the project entry above it. */
+.app-body .drawer #projectsNav a.sidebar-projects-link {text-decoration:none}
 .app-body .drawer #projectsNav .project-nav-locked {margin-top:8px}
 
 /* 0.7.99 Project Directory Holo pass.

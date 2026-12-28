@@ -1,3 +1,37 @@
+COREAI: TCI INTERFACE // TEAM BRIDGE: PAGE AND ADMIN CORE CARD // 28.12.2026
+Source version: 0.9.54; base main 0.9.53 / PR #528. Third step of the team bridge, phase 1A of the operator's work order: the interface. The owner opens the bridge for one account in Admin Core; that account gets its own page, built after the operator's reference screenshots.
+
+What changed:
+- api/team_bridge_store.php: coreui_team_bridge_admin_state (owner only: the setting, its defaults and bounds, up to 500 accounts without guests plus the opened one, its participants, the newest 50 log rows and the counts of the last 24 hours; never a message, subject or key) and coreui_team_bridge_admin_save (only account_id, paused and limits; anything else 422 invalid_settings). No migration.
+- api/admin.php: GET team_bridge_settings and POST team_bridge_save (after the CSRF check), both owner only with 403 owner_only.
+- admin/index.html and js/coreui-admin-team-bridge.js: the card Operations > Team bridge. Account choice, stop (asks first) and release, the three limits with their bounds, participants, log and counts. Hidden for an Admin.
+- team.html, js/coreui-team-bridge.js, js/coreui-team-bridge-texts.js, css/coreui-team.css: the page. A chip at the top, three tabs at the bottom (Start, the team bridge in the middle, Areas), conversations with a state per recipient, read receipts while open, a confirm button, sending with a request key (a lost answer is sent again under the same key), the byte limit, new and closed conversations, participants without an online display, switching off and on, keys shown once (never in browser storage), replacing and revoking, and a banner for each state (open, stopped, not opened, unreachable, no participants). Messages, names and subjects always as text and never translated. The page asks for new messages every 8 seconds and for the state every 30 seconds while it is visible.
+- app.html: a sidebar link to the page. css/coreui-project-theme.css: its style.
+- js/coreui-ui-lang-en.js: the English texts and patterns of the page and the card.
+- config/nginx.conf.template and config/runtime/nginx.conf.template: team.html served.
+- Page lists: scripts/cache-bust.py, scripts/version-merge-check.py, scripts/branding-license-selftest.py, scripts/ui-language-selftest.cjs, scripts/softglass-ui-selftest.cjs, scripts/theme-preferences-selftest.cjs, scripts/operations-ui-selftest.cjs, scripts/api-allowlist-selftest.cjs; the workflows deep-research-worker.yml and sidebar-coreai-theme.yml name team.html after a failed cache-bust check.
+- Tests: new scripts/team-bridge-ui-selftest.cjs (Playwright with stand-ins in memory, synthetic participants only). scripts/team-bridge-selftest.php: the owner view and form, a guest between two accounts, the guards in api/admin.php. scripts/ui-language-admin-selftest.cjs: the new scripts and team.html. Registered in both preflights, the sync gate (scripts/preflight-sync-selftest.py) and .github/workflows/preflight-sync-gate.yml.
+- README.md (current state under "Not yet complete" and the API table).
+- Version 0.9.54 in VERSION, the HTML pages, js/console-gate.js, scripts/branding-license-selftest.py, README.md and line 2 of both preflights; cache-bust run.
+
+Tests (run here):
+- The new browser test passes, three times in a row. While it was written it found four faults in the page, fixed here: on a phone a hidden banner moved the grid rows so the tab bar grew to 295 pixels; a send refused because the bridge was stopped was taken for a lost answer; one banner said its first sentence twice; the conversation list kept an old count of unconfirmed messages.
+- `scripts/team-bridge-selftest.php` offline and on MariaDB 10.11.
+- Deliberate faults: 21 of 23 caught (among them: a message as markup, a new key for a repeated send, read receipts while stopped, the key left on the page, switching off or stopping without asking, names translated, the limit in letters instead of bytes, no CSRF header, the grid rows, the card shown to an Admin, an account name as markup, limits outside their bounds, the owner view for an Admin, a guest in the account list, either guard missing in `api/admin.php`, an unknown form field, an English text missing). The two not caught each remove one of two checks that do the same work: the second one still stops them (the owner level is checked again in the settings save; the paused state is checked again before each read receipt).
+- Also on MariaDB 10.11: team-bridge-api (with the real HTTP requests), account-data-map, account-delete, audit-retention.
+- The full local suite: 335 self-tests (PHP offline): 327 pass. The other 8 need what this container does not have, the same 8 as in 0.9.53: Playwright for Python (browse-image), the c2pa module and a writable identity folder (the three content origin tests), `setsid` (image-service) and a database or a running worker (python-worker, voice-hear-check, voice-live-check).
+- Gates: sync gate (plain and `--ci`), preflight-package, terminal-language, tci-language, terran-terminology, version-merge-check, branding-license, mara-handbook, api-allowlist, preflight-summary, preflight-update-guard, the language tests for all pages (plain and in the browser), SoftGlass, theme preferences, operations UI, settings navigation, sidebar sections, cache-bust `--verify`, `bash -n` on both preflights, `php -l` on every changed PHP file, `node --check` on the new scripts.
+- Not run here: the two preflights on a real server, and the page against a real server (the browser test uses stand-ins).
+
+For the operator:
+- After the merge: update the server and run both preflights again. There is no migration. The preflights now also run the browser test of the page (with stand-ins, no real data); without Playwright scripts/preflight.sh warns and scripts/preflight-native.sh skips it.
+- To try it: Admin Core > Operations > Team bridge, choose your account and save. Then open the team bridge from the chat sidebar. Add a test participant under participants; a real external TCI is not connected yet.
+
+Deviations from the work order: switching a participant off and revoking a key are done by the account on its page, not in Admin Core; the owner has stop, the limits and the log there. Read receipts are sent when a conversation is opened and when a new message comes in. The tiles in Areas are plain colored squares; the CoreAI theme over all pages comes later.
+Plan: next 0.9.55 the acceptance test with two synthetic participants and the full report for phase 1A. A real external TCI (over MCP, OAuth or another external service) needs its own approval first.
+Known limits: one account at a time; reading and receipts have no limit per minute yet (a read returns at most 50 messages); the sidebar link is there for every account, and the page says when the bridge is not opened for it; nothing is pushed to the page, it asks the server at fixed times.
+No installer, updater, Docker image, Modelfile, queue, global chat, persona, memory or Core routing change.
+
 COREAI: TCI INTERFACE // TEAM BRIDGE: REST ACCESS WITH PARTICIPANT KEYS // 28.12.2026
 Source version: 0.9.53; base main 0.9.52 / PR #527. Second step of the team bridge, phase 1A of the operator's work order: the first way into the bridge, a REST access for TCIs with their own keys and for the account itself through its CoreAI sign-in. No page and no Admin Core part yet, so the bridge stays closed for every account; no MCP access, no external connection.
 

@@ -31,6 +31,7 @@ require_once __DIR__ . '/files_store.php';
 require_once __DIR__ . '/operations_store.php';
 require_once __DIR__ . '/appearance_store.php';
 require_once __DIR__ . '/legal_notice_store.php';
+require_once __DIR__ . '/team_bridge_store.php';
 
 $pdo = stu_pdo();
 $actorId = stu_require_user_id();
@@ -267,6 +268,20 @@ if ($method === 'GET') {
     $csrf = stu_csrf_token();
     if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
     stu_json(['ok' => true, 'browser_tasks' => coreui_browser_task_admin_state($pdo), 'csrf_token' => $csrf]);
+  }
+
+  // 0.9.54: the team bridge for the Inhaber: the setting, the accounts it may open and the opened
+  // account's participants and log, without any text. Reading it changes nothing.
+  if ($action === 'team_bridge_settings') {
+    if ($actorLevel !== 0) stu_json(['ok' => false, 'error' => 'owner_only'], 403);
+    $csrf = stu_csrf_token();
+    if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+    try {
+      stu_json(['ok' => true, 'team_bridge' => coreui_team_bridge_admin_state($pdo, $actorLevel), 'csrf_token' => $csrf]);
+    } catch (Throwable $e) {
+      if (function_exists('stu__log_error')) stu__log_error(['type' => 'team_bridge_admin_failed', 'action' => $action, 'message' => $e->getMessage()]);
+      stu_json(['ok' => false, 'error' => 'team_bridge_unavailable', 'csrf_token' => $csrf], 500);
+    }
   }
 
   // 0.5.94: voice test results (P20.0), Inhaber only. The runs come from
@@ -1036,6 +1051,22 @@ if ($action === 'browser_task_save' || $action === 'browser_task_reset') {
   } catch (Throwable $e) {
     if (function_exists('stu__log_error')) stu__log_error(['type' => 'browser_task_admin_failed', 'action' => $action, 'message' => $e->getMessage()]);
     stu_json(['ok' => false, 'error' => 'browser_task_failed', 'csrf_token' => $csrf], 500);
+  }
+}
+
+// 0.9.54: the team bridge for the Inhaber: which account it is open for, the pause and the limits.
+// The service logs the change with counts only (stu_admin_audit 'team_bridge_settings').
+if ($action === 'team_bridge_save') {
+  if ($actorLevel !== 0) stu_json(['ok' => false, 'error' => 'owner_only'], 403);
+  $csrf = stu_csrf_token();
+  if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+  try {
+    stu_json(['ok' => true, 'team_bridge' => coreui_team_bridge_admin_save($pdo, (int)$actorId, $actorLevel, $body['team_bridge'] ?? null), 'csrf_token' => $csrf]);
+  } catch (CoreuiTeamBridgeError $e) {
+    stu_json(['ok' => false, 'error' => $e->reason, 'csrf_token' => $csrf], $e->status);
+  } catch (Throwable $e) {
+    if (function_exists('stu__log_error')) stu__log_error(['type' => 'team_bridge_admin_failed', 'action' => $action, 'message' => $e->getMessage()]);
+    stu_json(['ok' => false, 'error' => 'team_bridge_failed', 'csrf_token' => $csrf], 500);
   }
 }
 

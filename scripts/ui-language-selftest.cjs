@@ -4,7 +4,7 @@
 // separate files. Without a browser: lookups (exact, capitals, signs around a text, patterns, the
 // German source untouched), the automatic choice (German browsers German, every other browser
 // English), every German text and label of app.html has its English text, the language file is
-// sound (no key twice, no German letters in an English text, only patterns), the six pages load
+// sound (no key twice, no German letters in an English text, only patterns), the seven pages load
 // the language file before the engine, the browser's own boxes show the translation, and the
 // preferences use the engine's choice. The page itself (chat content untouched, texts drawn later,
 // switching back) is checked in a browser by scripts/ui-language-en-ui-selftest.cjs.
@@ -140,8 +140,8 @@ for (const rule of locale.patterns) {
   assert.ok(typeof rule[1] === 'string' || typeof rule[1] === 'function', 'a pattern has a text or a function');
 }
 
-// The six pages load the English texts and then the engine.
-for (const file of ['index.html', 'login.html', 'app.html', 'settings.html', 'protocols.html', 'admin/index.html']) {
+// The seven pages (0.9.54: with team.html) load the English texts and then the engine.
+for (const file of ['index.html', 'login.html', 'app.html', 'settings.html', 'protocols.html', 'team.html', 'admin/index.html']) {
   const page = read(file);
   assert.match(page, /coreui-ui-language\.js\?v=\d{25}/, file + ' loads locale');
   assert.match(page, /coreui-ui-lang-en\.js\?v=\d{25}"><\/script>\s*<script src="[^"]*coreui-ui-language\.js/, file + ' loads the English texts first');
@@ -162,4 +162,4 @@ for (const file of ['scripts/preflight.sh', 'scripts/preflight-native.sh']) {
   assert.ok(text.includes('js/coreui-ui-lang-en.js'), file + ' requires the English texts');
   assert.ok(text.includes('scripts/ui-language-en-ui-selftest.cjs'), file + ' runs the browser test');
 }
-console.log('CoreAI UI languages: English/German toggle, browser detection, safe targeted text and six entrypoints OK');
+console.log('CoreAI UI languages: English/German toggle, browser detection, safe targeted text and seven entrypoints OK');
