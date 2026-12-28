@@ -1,3 +1,28 @@
+COREAI: TCI INTERFACE // THE ANSWER AFTER A DEEP RESEARCH // 28.12.2026
+Source version: 0.9.45; base main 0.9.44 / PR #519. Issue #374, the item on the continuation after a Deep Research result: Mara's plan reply was the answer of its turn, so a verified research ended the run with the plan, the rest of the request was never answered and the Core never read the report. The operator chose that Mara always goes on after a verified research.
+
+What changed:
+- api/console_task_jobs.php: coreui_task_jobs_research_plan_reply (Mara's reply to the turn that starts with the research's mark); coreui_task_jobs_results names it as the research's result reply; coreui_task_jobs_status (with the parent row) ends a base run whose answer is still that plan as interrupted, async_research_continue, with the plan to release; coreui_task_jobs_release_plan; the reconciliation releases in the same transaction; the hand-off adds the instruction to answer the request with the report while it is unchanged.
+- api/console_agent_runs.php: the end of the stream's turn releases the plan in the same transaction when the research was verified first.
+- api/console_stream.php: the continued run takes the Deep Research choice out of the request, opens no browser task and says so in the work view. api/chat.php: ember_browse_enabled is off in that run.
+- js/console-app.js and js/coreui-ui-lang-en.js: a plan reply named as the run's result is no answer; the reason text in German and English; the English work view text.
+- Tests: async-continuation (research cases offline and on MariaDB, wiring, summary lines), task-jobs (the plan store's own reply text), async-continuation-ui (a history that still shows the run on its plan). OK lines of both preflights for these tests updated.
+- README.md (current state), ROADMAP.md (#374 entry), docs/architecture/AGENT_TASK_CONTROL.md (new section, remaining scope).
+- Version 0.9.45 in VERSION, the HTML pages, js/console-gate.js, scripts/branding-license-selftest.py, README.md and line 2 of both preflights; cache-bust run. CHANGELOG.md, docs/changelogs-txt/CHANGELOG_0_9_45.txt and INDEX.txt.
+
+Tests (run here):
+- async-continuation, task-jobs, async-continuation-ui, task-journal, plan-step-journal, stabilize-loop-journal, external-provider, welcome-composer-ui, work-events-ui.
+- Deliberate faults in the new code: 34 of 34 caught by the offline tests.
+- On a scratch MariaDB 10.11.14: async-continuation with its database part on all migrations, task-journal-crash, then both passes of the website acceptance in the same throwaway database, as CI runs them.
+- The full local suite of 330 self-tests (PHP offline): 322 pass; the 8 that fail are the known ones of this container (no Python Playwright, the image service cannot start its processes here, no database for the Python worker and voice checks, no installation identity for the content origin) and failed for the same reasons in the earlier local runs before this change.
+- Gates: sync gate (plain and --ci), preflight-package, terminal-language, tci-language, terran-terminology, version-merge-check, branding-license, mara-handbook, api-allowlist, vision-management-removal, preflight-summary, preflight-update-guard, cache-bust --verify; php -l on the changed PHP files, node --check, bash -n on both preflights.
+
+For the operator:
+- After the merge: update the server and run both preflights again. The async continuation lines should now name the answer after a verified Deep Research.
+- Try it once: choose Deep Research in the + menu and ask something with an extra wish, for example "vergleiche drei Wege und sag mir, welcher zu mir passt". When the report is done, Mara writes a short answer under the research card, with the extra wish done. That is one more Core answer per research.
+
+Known limits: the continuation starts from the open or reopened chat; after a newer message of the person the turn keeps the plan as its reply; at most 12,000 characters of the report reach the Core; research runs that ended before 0.9.45 are not continued.
+
 COREAI: TCI INTERFACE // A PLAN FOR EVERY RUN THAT CHANGES FILES // 27.12.2026
 Source version: 0.9.44; base main 0.9.43 / PR #518. Issue #374, the item on a plan that every file-changing run has to register: a run without a registered plan kept the earlier completion rules, so a run that wrote files could finish without any check of what the request asked for.
 

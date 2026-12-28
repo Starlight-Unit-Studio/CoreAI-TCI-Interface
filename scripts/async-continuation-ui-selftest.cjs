@@ -1,5 +1,6 @@
 'use strict';
 // CoreAI 0.9.29 (#374): the chat page continues a run after the report of its own browser task.
+// 0.9.45: and after the plan reply of its own verified Deep Research, also from a history that still names the run on it.
 //   node scripts/async-continuation-ui-selftest.cjs
 // Runs the real recovery, fast poll and background poll of js/console-app.js in a VM with recorded stand-ins for the
 // network, the stream and the page: the server's offer is taken once per verified checkpoint and opens the
@@ -157,6 +158,37 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   sandbox.doBackgroundPoll(); await tick();
   assert.equal(state.pendingBySession[sessionId], undefined, 'without an offer the report ends the turn');
   assert.equal(calls.streams.length, 0);
+  // 5. (0.9.45) Deep Research: the plan reply was the run's answer until the research was verified. A history loaded
+  // before that still names the run on the plan; named by the server as the run's result it is no answer any more.
+  reset();
+  const planId = 90;
+  const planRow = {id: planId, message: '[[deep-research:12]] Ich habe einen Rechercheplan erstellt: Thema.', character_id: 'ember',
+    is_ember: true, reply_to_id: turnId, agent_run: {id: runId, status: 'waiting_tool'}};
+  state.messageCacheBySession[sessionId] = [state.messageCacheBySession[sessionId][0], planRow];
+  assert.equal(sandbox.recover(ses, {active_run: offer(1, {async_results: []})}), false,
+    'a reply bound to the run that the server does not name stays its answer');
+  assert.equal(sandbox.recover(ses, {active_run: offer(1, {async_results: [planId]})}), true,
+    'the plan reply the server names as the run\'s result does not stop its continuation');
+  assert.equal(state.pendingBySession[sessionId], turnId);
+  state.messageCacheBySession[sessionId].push({id: planId + 1, message: 'Andere Antwort', character_id: 'ember', is_ember: true,
+    reply_to_id: turnId + 5, agent_run: {id: runId, status: 'completed'}});
+  delete state.pendingBySession[sessionId];
+  assert.equal(sandbox.recover(ses, {active_run: offer(2, {async_results: [planId]})}), false,
+    'another reply bound to the run still is its answer');
+  reset();
+  state.messageCacheBySession[sessionId] = [state.messageCacheBySession[sessionId][0], planRow];
+  state.pendingBySession[sessionId] = turnId;
+  nextResponse = {ok: true, session_id: sessionId, messages: [planRow], active_run: offer(1, {async_results: [planId]})};
+  sandbox.doPoll(ses, turnId); await tick();
+  assert.equal(calls.streams.length, 1, 'the fast poll opens the continuation after the plan reply');
+  assert.equal(calls.cleared, 0, 'and the plan reply did not end the turn');
+  reset();
+  state.messageCacheBySession[sessionId] = [state.messageCacheBySession[sessionId][0], planRow];
+  state.pendingBySession[sessionId] = turnId;
+  nextResponse = {ok: true, session_id: sessionId, messages: [planRow], active_run: offer(1, {async_results: [planId]})};
+  sandbox.doBackgroundPoll(); await tick();
+  assert.equal(calls.streams.length, 1, 'the background poll opens it too');
+  assert.equal(state.pendingBySession[sessionId], turnId);
   console.log('CoreAI async continuation (chat page): the offer is taken once per checkpoint in both polls and after a reload, '
-    + 'the run\'s own reports are no answer while it works, without an offer as before OK');
+    + 'the run\'s own reports and its research plan reply are no answer while it works, without an offer as before OK');
 })().catch(error => { console.error(error); process.exit(1); });

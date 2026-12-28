@@ -349,6 +349,7 @@ $agentRunId = '';
 $preselectedBuildHandled = false;
 // #374 (0.9.29): the report of its own browser task a resumed run continues after (0 = none).
 $asyncContinuedFrom = 0;
+$asyncResearchContinued = false;
 
 try {
   // Idempotenz: Hat ein frueherer Request fuer GENAU diesen Turn schon geantwortet?
@@ -466,8 +467,17 @@ try {
           // #374 (0.9.29): and the verified results of its browser and research jobs, read from their own stores.
           // A run that continues after the report of its own browser task answers as its continuation.
           $asyncHandoff = coreui_task_jobs_handoff($pdo,(int)$uid,$sessionId,$agentRunId);
-          foreach (coreui_task_jobs_results($pdo,(int)$uid,$sessionId,$agentRunId) as $asyncResult)
+          foreach (coreui_task_jobs_results($pdo,(int)$uid,$sessionId,$agentRunId) as $asyncResult) {
             $asyncContinuedFrom = max($asyncContinuedFrom, (int)$asyncResult['message_id']);
+            if ($asyncResult['kind'] === 'research' && (int)$asyncResult['message_id'] > 0) $asyncResearchContinued = true;
+          }
+          // #374 (0.9.45): after its own Deep Research the run answers the request itself. The Deep Research choice of
+          // the + menu is not made again (no second plan), and no browser task is opened: the research is done.
+          if ($asyncResearchContinued) {
+            $promptMessage = coreui_composer_intent_strip($promptMessage);
+            $composerIntentStream = null;
+            $GLOBALS['COREUI_TASK_RESEARCH_CONTINUED'] = true;
+          }
           $promptMessage .= "\n\n" . $receiptContext . $asyncHandoff . coreui_task_protocol_prompt();
         }
       }
@@ -544,10 +554,11 @@ try {
   $GLOBALS['COREUI_SOURCE_PREVIEW_PUBLISH'] = static function (array $preview): void {
     sse_send('source_preview',$preview);
   };
-  // #374 (0.9.29): a run that continues after the report of its own browser task says so.
+  // #374 (0.9.29): a run that continues after the report of its own browser task says so (0.9.45: or of its research).
   coreui_work_record($pdo, 'run', 'running',
-    $resumedFromCheckpoint ? ($asyncContinuedFrom > 0 ? 'Arbeit mit dem bestaetigten Browser-Ergebnis wird fortgesetzt'
-      : 'Bestaetigter Projektstand wird fortgesetzt') : 'Auftrag gestartet',
+    $resumedFromCheckpoint ? ($asyncResearchContinued ? 'Arbeit mit dem bestaetigten Recherche-Ergebnis wird fortgesetzt'
+      : ($asyncContinuedFrom > 0 ? 'Arbeit mit dem bestaetigten Browser-Ergebnis wird fortgesetzt'
+      : 'Bestaetigter Projektstand wird fortgesetzt')) : 'Auftrag gestartet',
     $resumedFromCheckpoint ? ['reason'=>$asyncContinuedFrom > 0 ? 'async_result_continued' : 'task_checkpoint_resumed',
       'step'=>(int)($GLOBALS['COREUI_TASK_RESUME_STEP']??0)] : []);
   ember_record_external_unavailable($pdo);

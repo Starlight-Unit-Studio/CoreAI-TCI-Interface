@@ -312,6 +312,7 @@ function coreui_agent_run_transition_commit(
   if ($to==='completed' && $asyncTracked && !$asyncReady) { $to='interrupted'; $errorCode='async_schema_missing'; }
   // A plan message acknowledges the request; it cannot complete its live worker.
   // Reuse the same action evidence/goal validator for synchronous and async exits.
+  $release=0;
   if ($to==='completed' && $asyncTracked && $asyncReady) {
     try {
       $next=coreui_task_jobs_atomic($pdo,static function()use($pdo,$uid,$sessionId,$runId):?array {
@@ -321,9 +322,9 @@ function coreui_agent_run_transition_commit(
             ?['status'=>'interrupted','reason'=>'async_source_missing']:null;
         $outcomes=coreui_task_jobs_collect($pdo,$uid,$sessionId,$runId,$parent);
         if ($outcomes!==[] && !empty($parent['cancel_requested_at'])) return ['status'=>'cancelled','reason'=>'async_cancelled'];
-        return coreui_task_jobs_status($pdo,$uid,$sessionId,$runId,$outcomes);
+        return coreui_task_jobs_status($pdo,$uid,$sessionId,$runId,$outcomes,$parent);
       });
-      if ($next!==null) { $to=$next['status']; $errorCode=$next['reason']; }
+      if ($next!==null) { $to=$next['status']; $errorCode=$next['reason']; $release=(int)($next['release']??0); }
     } catch (Throwable $e) { $to='interrupted'; $errorCode='async_reconcile_failed'; }
   }
   $stmt = $pdo->prepare(
@@ -334,6 +335,10 @@ function coreui_agent_run_transition_commit(
   );
   $stmt->execute([$to,$errorCode,$to,$to,$runId,$uid,$sessionId,$from]);
   $changed=$stmt->rowCount() === 1;
+  // #374 (0.9.45): a verified Deep Research ends its run as interrupted to continue it; its plan is no longer its
+  // answer. In the parent fence's transaction (coreui_agent_run_transition), so the two never part.
+  if ($changed && $release>0 && !coreui_task_jobs_release_plan($pdo,$uid,$sessionId,$runId,$release))
+    throw new RuntimeException('agent_plan_release_failed');
   if ($changed && coreui_task_journal_schema_ready($pdo)) {
     try { coreui_task_journal_sync($pdo,$uid,$sessionId,$runId,$to,$errorCode); }
     catch (Throwable $e) {
