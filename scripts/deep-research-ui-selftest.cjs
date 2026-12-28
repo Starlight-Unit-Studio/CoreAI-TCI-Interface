@@ -276,13 +276,19 @@ const backgroundHint = 'Deep Research kann einige Zeit dauern. Du kannst währen
         {id: 5, is_ember: false, message: 'Vergleiche drei Wege'},
         {id: 6, is_ember: true, message: '[[deep-research:8]] Ich habe einen Rechercheplan erstellt: Analyse example.test.'},
         {id: 7, is_ember: true, message: text},
-        {id: 9, is_ember: true, message: '[[deep-research:12]]\nRecherche abgeschlossen: Andere'}]}};
+        {id: 9, is_ember: true, message: '[[deep-research:12]]\nRecherche abgeschlossen: Andere'},
+        {id: 10, is_ember: true, message: '[[deep-research:12]]\nRecherche abgeschlossen: Andere'},
+        {id: 11, is_ember: true, message: '[[deep-research:13]] Ich habe einen Rechercheplan erstellt: Später.'},
+        {id: 12, is_ember: false, message: '[[deep-research:14]] Ich habe einen Rechercheplan erstellt: Abgeschrieben.'},
+        {id: 13, is_ember: true, message: '[[deep-research:14]]\nRecherche abgeschlossen: Abgeschrieben'}]}};
       const isEmberMsg = m => m.is_ember === true;
       const f = new Function('state', 'isEmberMsg', src + '; return researchCardShownBefore;')(state, isEmberMsg);
       return [f({id: 7, session_id: 'cs_1'}, 8), f({id: 7}, 8), f({id: 6, session_id: 'cs_1'}, 8), f({id: 9, session_id: 'cs_1'}, 12),
-        f({id: 7, session_id: 'cs_2'}, 8), f(null, 8), f({id: 7, session_id: 'cs_1'}, 0)];
+        f({id: 7, session_id: 'cs_2'}, 8), f(null, 8), f({id: 7, session_id: 'cs_1'}, 0),
+        f({id: 10, session_id: 'cs_1'}, 12), f({id: 9, session_id: 'cs_1'}, 13), f({id: 13, session_id: 'cs_1'}, 14)];
     }, [rule, notice]);
-    assert.deepEqual(shown, [true, true, false, false, false, false, false],
+    // An earlier notice is no card, a card only later in the chat does not count, nor a person's own text with a mark.
+    assert.deepEqual(shown, [true, true, false, false, false, false, false, false, false, false],
       'a line only below an earlier card of the same research in the same chat; a notice alone or another research keeps its card');
     // The line under the card: label, title, "Bericht öffnen" opens the full report; a failed research has no button.
     await page.evaluate(t => {

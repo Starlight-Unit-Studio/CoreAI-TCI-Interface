@@ -133,6 +133,9 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     # 0.9.29 (#374): a run continues after the verified report of its own browser task, server and chat page.
     "scripts/async-continuation-selftest.php",
     "scripts/async-continuation-ui-selftest.cjs",
+    # 0.9.46 (#374): the end of a lost run while the chat waits, and the three-dot menu of a project.
+    "scripts/lost-run-wait-selftest.cjs",
+    "scripts/project-menu-ui-selftest.cjs",
 )
 # Run by the offline CI job as well (no database, no Docker image there).
 CI_ERASURE_TESTS = ("php scripts/env-erasure-selftest.php", "python3 scripts/env-erasure-worker-selftest.py")
@@ -299,6 +302,10 @@ def verify_ci(root: Path) -> list[str]:
         failures.append("CI: offline async continuation regression is not executed")
     if not re.search(r"(?m)^\s+- run: node scripts/async-continuation-ui-selftest\.cjs\s*$", ci):
         failures.append("CI: async continuation chat page regression is not executed")
+    # 0.9.46 (#374): the end of a lost run while the chat waits, and the three-dot menu of a project on a phone.
+    for test, what in (("lost-run-wait-selftest.cjs", "lost run wait"), ("project-menu-ui-selftest.cjs", "project menu")):
+        if not re.search(r"(?m)^\s+- run: node scripts/" + re.escape(test) + r"\s*$", ci):
+            failures.append(f"CI: {what} chat page regression is not executed")
     for line in CI_SETTINGS_TESTS:
         if not re.search(r"(?m)^\s+(?:- run: )?" + re.escape(line) + r"\s*$", ci):
             failures.append(f"CI: Admin Core settings regression is not executed: {line}")
