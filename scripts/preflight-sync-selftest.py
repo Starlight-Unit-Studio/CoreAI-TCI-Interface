@@ -102,6 +102,8 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     "scripts/account-orphans-selftest.php",
     # 0.9.9 (#453): the restore ledger outside the database and the repeated deletion of returned accounts.
     "scripts/account-erasure-ledger-selftest.php",
+    # 0.9.52: the team bridge's message service (rights, idempotent sending, receipts, limits, kill switch, isolation).
+    "scripts/team-bridge-selftest.php",
     # 0.9.10 (#452): cookies and browser storage against docs/DEVICE_STORAGE.md.
     "scripts/device-storage-selftest.cjs",
     # 0.9.10 (#452): website icons fetched by the server, never by the visitor's browser.
@@ -145,6 +147,7 @@ CI_PRIVACY_TESTS = ("php scripts/legal-notice-selftest.php", "python3 scripts/le
     "COREUI_SELFTEST_DB=0 php scripts/account-data-map-selftest.php",
     "COREUI_SELFTEST_DB=0 php scripts/account-orphans-selftest.php",
     "COREUI_SELFTEST_DB=0 php scripts/account-erasure-ledger-selftest.php",
+    "COREUI_SELFTEST_DB=0 php scripts/team-bridge-selftest.php",
     "node scripts/device-storage-selftest.cjs",
     "php scripts/site-icon-selftest.php",
     "COREUI_SELFTEST_DB=0 php scripts/account-file-erasure-selftest.php",
@@ -319,6 +322,10 @@ def verify_ci(root: Path) -> list[str]:
                      r"COREUI_SELFTEST_DB_PASS=\S+ php scripts/task-journal-crash-selftest\.php \| tee crash\.out\s*$", job) \
             or not re.search(r"(?m)^\s+grep -q 'isolated database\)' crash\.out\s*$", job):
         failures.append("CI: the task journal crash test does not run against the job's real MariaDB")
+    # 0.9.52: the team bridge on the job's real MariaDB, with two real connections at the same moment.
+    if not re.search(r"(?m)^\s+set -euo pipefail\n\s+php scripts/team-bridge-selftest\.php \| tee team-bridge\.out\s*$", job) \
+            or not re.search(r"(?m)^\s+grep -q 'race: two connections verified\)\$' team-bridge\.out\s*$", job):
+        failures.append("CI: the team bridge test does not run against the job's real MariaDB with two connections")
     if not re.search(r"(?m)^\s+php scripts/run-state-history-selftest\.php \| tee run-state\.out\s*$", job) \
             or not re.search(r"(?m)^\s+grep -q 'OK \(database\)\$' run-state\.out\s*$", job) \
             or not re.search(r"(?m)^\s+set -euo pipefail\n\s+php scripts/run-state-history-selftest\.php", job):

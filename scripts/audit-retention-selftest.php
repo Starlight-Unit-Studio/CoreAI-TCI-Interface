@@ -10,6 +10,7 @@ final class AuditTestPdo extends PDO {
     $this->sqliteCreateFunction('FROM_UNIXTIME',static fn(int $t):string=>gmdate('Y-m-d H:i:s',$t));
     $this->exec('CREATE TABLE stu_app_settings(k TEXT PRIMARY KEY,value TEXT)');
     $this->exec('CREATE TABLE stu_admin_audit(id INTEGER PRIMARY KEY,actor_user_id INTEGER,action_name TEXT,target_type TEXT,target_id TEXT,detail_json TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
+    $this->exec("CREATE TABLE stu_team_bridge_audit(id INTEGER PRIMARY KEY,user_id INTEGER,agent_id INTEGER,action TEXT,resource TEXT DEFAULT '',resource_id INTEGER,result TEXT,reason TEXT DEFAULT '',occurred_at TEXT DEFAULT CURRENT_TIMESTAMP)");
   }
   public function prepare(string $sql,array $options=[]):PDOStatement|false { return parent::prepare(str_replace(' FOR UPDATE','',$sql),$options); }
 }
@@ -45,6 +46,29 @@ $put->execute([3,$old]);$before=(int)$pdo->query('SELECT COUNT(*) FROM stu_admin
 $pdo->exec("CREATE TRIGGER reject_checkpoint BEFORE UPDATE ON stu_app_settings BEGIN SELECT RAISE(ABORT,'fixture failure'); END");
 try {coreui_audit_retention_run($pdo,$now+600);audit_test(false,'checkpoint failure must fail round');}catch(PDOException $e){}
 audit_test((int)$pdo->query('SELECT COUNT(*) FROM stu_admin_audit')->fetchColumn()===$before,'checkpoint failure rolls back deletions');
+// 0.9.52: the team bridge's log follows the same choice: strictly older rows go, in rounds of at most 500,
+// the boundary and recent rows stay, and "never" keeps them; a failed round keeps both logs as they were.
+$pdo->exec('DROP TRIGGER reject_checkpoint');
+$pdo->exec('DELETE FROM stu_admin_audit');
+$bridge=$pdo->prepare("INSERT INTO stu_team_bridge_audit(user_id,agent_id,action,result,occurred_at) VALUES (7,1,'message_send','ok',?)");
+$bridgeCount=static fn():int=>(int)$pdo->query('SELECT COUNT(*) FROM stu_team_bridge_audit')->fetchColumn();
+coreui_audit_retention_save($pdo,10,0,'0','apply',$now);
+$bridge->execute([$old]);
+audit_test(coreui_audit_retention_run($pdo,$now+1200)===0 && $bridgeCount()===1,'never keeps the bridge log');
+coreui_audit_retention_save($pdo,10,0,'90','apply',$now);
+$pdo->exec("UPDATE stu_admin_audit SET created_at='".$fresh."'");
+foreach([$edge,$fresh] as $at) $bridge->execute([$at]);
+for($i=0;$i<503;$i++) $bridge->execute([$old]);
+$put->execute([3,$old]);
+audit_test(coreui_audit_retention_run($pdo,$now)===501 && $bridgeCount()===506-500,'bridge log in its own round of 500 beside the administration log');
+audit_test((int)$pdo->query("SELECT COUNT(*) FROM stu_team_bridge_audit WHERE occurred_at IN ('".$edge."','".$fresh."')")->fetchColumn()===2,'bridge boundary and recent rows kept');
+// Five minutes later the boundary row is strictly older too.
+audit_test(coreui_audit_retention_run($pdo,$now+300)===5 && $bridgeCount()===1,'next round finishes the bridge backlog');
+$bridge->execute([$old]);$bridge->execute([$old]);
+$pdo->exec("CREATE TRIGGER reject_checkpoint BEFORE UPDATE ON stu_app_settings BEGIN SELECT RAISE(ABORT,'fixture failure'); END");
+try {coreui_audit_retention_run($pdo,$now+600);audit_test(false,'checkpoint failure must fail round');}catch(PDOException $e){}
+audit_test($bridgeCount()===3,'checkpoint failure keeps the bridge log too');
+$pdo->exec('DROP TRIGGER reject_checkpoint');
 // The production entry point must be behind authenticated identity and CSRF, never general settings saves.
 $api=file_get_contents(dirname(__DIR__).'/api/admin.php');$helpers=file_get_contents(dirname(__DIR__).'/api/helpers.php');
 $csrfAt=strpos($api,"stu_require_csrf();");$actionAt=strpos($api,"if (\$action === 'audit_retention_save')");
@@ -64,7 +88,16 @@ if(is_file(dirname(__DIR__).'/api/config.local.php') || getenv('COREUI_SELFTEST_
   coreui_audit_retention_run_tx($db,time());
   $st=$db->prepare('SELECT id FROM stu_admin_audit WHERE id=?');$st->execute([$id]);
   audit_test($st->fetchColumn()===false,'native lock, cutoff and deletion SQL');
+  // 0.9.52: the bridge log's own round on the real tables (migration 072), for a throwaway account.
+  $db->prepare("INSERT INTO stu_users (username, is_guest) VALUES (?, 0)")->execute([$tag.'@example.invalid']);$uid=(int)$db->lastInsertId();
+  $st=$db->prepare("INSERT INTO stu_team_bridge_audit(user_id,action,result,occurred_at) VALUES (?,'status','ok',FROM_UNIXTIME(?))");
+  $st->execute([$uid,time()-91*86400]);$oldId=(int)$db->lastInsertId();
+  $st->execute([$uid,time()-3600]);$newId=(int)$db->lastInsertId();
+  $db->prepare('UPDATE stu_app_settings SET value=? WHERE k=?')->execute([json_encode(['version'=>1,'days'=>90,'selected_at'=>time(),'next_run'=>0]),'audit_retention_policy']);
+  coreui_audit_retention_run_tx($db,time());
+  $st=$db->prepare('SELECT id FROM stu_team_bridge_audit WHERE id IN (?,?) ORDER BY id');$st->execute([$oldId,$newId]);
+  audit_test(array_map('intval',$st->fetchAll(PDO::FETCH_COLUMN))===[$newId],'native bridge log cutoff and deletion SQL');
  } finally {$db->rollBack();}
  echo "Audit retention: native database transactions and rollback verified\n";
 }
-echo "Audit retention: explicit owner choice, no upgrade pruning, strict cutoff, never, bounded retries, atomic policy/audit and rollback verified\n";
+echo "Audit retention: explicit owner choice, no upgrade pruning, strict cutoff, never, bounded retries, atomic policy/audit and rollback verified, team bridge log included\n";

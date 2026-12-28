@@ -58,10 +58,30 @@ function coreui_audit_retention_run_tx(PDO $pdo,int $now): int {
     $st=$pdo->prepare('DELETE FROM stu_admin_audit WHERE created_at<FROM_UNIXTIME(?) AND id IN ('.implode(',',array_fill(0,count($ids),'?')).')');
     $st->execute(array_merge([$cutoff],$ids));$count=$st->rowCount();
   }
+  $count+=coreui_audit_retention_bridge_tx($pdo,$cutoff);
   $p['next_run']=$now+300;
   $st=$pdo->prepare('UPDATE stu_app_settings SET value=? WHERE k=?');
   $st->execute([json_encode($p,JSON_THROW_ON_ERROR),'audit_retention_policy']);
   return $count;
+}
+
+/**
+ * 0.9.52: the team bridge's log (migration 072) follows the same choice, in its own round of at most 500
+ * rows. Without that table (migration 072 not applied yet) there is nothing to remove.
+ */
+function coreui_audit_retention_bridge_tx(PDO $pdo,int $cutoff): int {
+  try {
+    $st=$pdo->prepare('SELECT id FROM stu_team_bridge_audit WHERE occurred_at<FROM_UNIXTIME(?) ORDER BY occurred_at,id LIMIT 500 FOR UPDATE');
+    $st->execute([$cutoff]);
+  } catch (PDOException $e) {
+    if (($e->errorInfo[1] ?? null)===1146) return 0;
+    throw $e;
+  }
+  $ids=$st->fetchAll(PDO::FETCH_COLUMN);
+  if (!$ids) return 0;
+  $st=$pdo->prepare('DELETE FROM stu_team_bridge_audit WHERE occurred_at<FROM_UNIXTIME(?) AND id IN ('.implode(',',array_fill(0,count($ids),'?')).')');
+  $st->execute(array_merge([$cutoff],$ids));
+  return $st->rowCount();
 }
 
 function coreui_audit_retention_run(PDO $pdo,int $now): int {

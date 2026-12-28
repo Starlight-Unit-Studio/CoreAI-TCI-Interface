@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.51: the work steps show their stored names with umlauts (the stored names stay as they were saved), and the English view translates each of them.
+# CoreAI: TCI Interface 0.9.52: the team bridge's storage and message service (migration 072): rights, idempotent sending, forward-only receipts, limits, kill switch and account isolation, tested with synthetic participants; no transport is connected yet.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -537,6 +537,7 @@ UI_FILES=(
   database/migrations/069_guest_retention.sql
   database/migrations/070_account_file_erasures.sql
   database/migrations/071_audit_retention_index.sql
+  database/migrations/072_team_bridge.sql
   api/console_task_journal.php
   scripts/task-journal-selftest.php
   scripts/task-goals-selftest.php
@@ -611,6 +612,8 @@ UI_FILES=(
   api/account_erasure_ledger.php
   scripts/account-erasure-ledger-selftest.php
   scripts/lib/erasure-ledger-test-dir.php
+  api/team_bridge_store.php
+  scripts/team-bridge-selftest.php
   api/site_icon.php
   api/site_icon_store.php
   scripts/site-icon-selftest.php
@@ -2148,6 +2151,16 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     ok 'Account data map: every table mapped; data copy complete without secrets; deletion complete (with rollback) verified.'
   else
     fail "Account data map self-test: ${data_map_test:-Unknown error}"
+  fi
+
+  # 0.9.52: the team bridge's message service: rights, one message per key, receipts forward only, reading
+  # without changes, pages, limits, kill switch, other accounts out of reach, a log without text, copy and
+  # deletion (on the database, rolled back; no real TCI, no network).
+  team_bridge_test=''
+  if team_bridge_test="$(compose exec -T php php scripts/team-bridge-selftest.php 2>&1)"; then
+    ok 'Team bridge: rights, idempotent sending, forward-only receipts, paging, limits, kill switch, account isolation, text-free log, copy and deletion verified (with rollback).'
+  else
+    fail "Team bridge self-test: ${team_bridge_test:-Unknown error}"
   fi
 
   # 0.9.8 (#453): leftovers of deleted accounts: found from the data map, counted without account numbers,

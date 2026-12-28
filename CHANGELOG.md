@@ -1,5 +1,40 @@
 # CoreAI: TCI Interface
 
+## 0.9.52 - Team bridge: storage and message rules
+
+- Start of the team bridge, phase 1A of the operator's work order: a message channel CoreAI keeps for one account and the TCIs it lets in. This version builds what every later way into it will use, the tables and the server's rules. There is no page, no REST or MCP access and no connection to an external TCI yet, and the bridge stays closed for every account.
+- **Migration 072** (`database/migrations/072_team_bridge.sql`): six new tables, no change to an existing one: participants (`stu_team_bridge_agents`), threads, members, messages, receipts and a log. Every row belongs to one account and goes with it (ON DELETE CASCADE). The links between the tables carry the account number too, so the database itself refuses a member, a message or a receipt of another account. The database also checks: one own participant per account, a TCI is never the owner, a test identity is marked as one, a message of at most 32 KiB, receipts only in their order.
+- **The message service** (`api/team_bridge_store.php`), the same rules for every later transport:
+  - Identity: the account and participant numbers come only from the transport's own proof of who is calling. The service reads no request data itself and has no sender or owner field.
+  - Opening: the owner opens the bridge for one account (`coreui_team_bridge_settings_save()`, owner only; the administration log keeps counts, no names). A missing or broken setting opens nothing. More than one account at a time is refused for now.
+  - Rights: read, write, confirm and manage are checked separately. Only the account itself manages participants and threads; a TCI is always a member; a thread member reads, or reads and writes.
+  - One message per request key: the same key with the same text returns the saved message, the same key with another text, thread or reply is refused (409). Two sends of one participant take turns, also from two connections at the same moment.
+  - Receipts: delivered, read, acknowledged. Only the recipient confirms its own receipt, the steps only move forward, the same step again changes nothing, and reading changes no receipt.
+  - Pages by message number, without gaps or repeats; a cursor to go on from later.
+  - Limits (starting values of the work order, the owner can change them within bounds): 8 KiB per message (512 bytes to 32 KiB), 50 messages per read (1 to 200), 10 send attempts per minute and participant (1 to 120). Over a limit the answer names it: `body_too_long` and `limit_too_high` (422), `rate_limited` (429).
+  - Kill switch: while the bridge is paused a TCI can do nothing at all, and the account can only read and take access away (switch a TCI off, close a thread). A participant switched off can do nothing.
+  - Another account's thread or message looks the same as one that does not exist (404); an unknown participant gets 401.
+  - A message is a participant's text, never an instruction: the service starts nothing, and every message it hands out carries `"trust": "participant_text"` for the transports.
+  - The log (`stu_team_bridge_audit`): who tried what, when, with which result and reason code; never a message text, a subject, a key or a token. Refusals are always logged, reads once a minute per participant and thread.
+- **Data of the account**:
+  - Data map (`api/account_data_map.php`): the six tables, deleted with the account.
+  - Copy (`api/account_export_store.php`): a new section `team_bridge` with participants, threads, members, messages, receipts and the log, without the checksums.
+  - Deletion (`api/account_delete.php`): the account leaves the bridge's opening in the same transaction.
+  - Audit retention (`api/audit_retention.php`): the bridge log follows the owner's choice for the administration log, in its own round of at most 500 rows.
+- Tests:
+  - New `scripts/team-bridge-selftest.php`. Offline: the setting fails closed, the name, subject, text, key and number rules, a text of exactly 8192 bytes kept byte for byte and one byte more refused, confirmations forward only, no request data, nothing started, no text in the log, no fixed TCI or person names. On the database (rolled back) with two synthetic test participants: everything listed above, the copy and the deletion. In a test database only (CI, local): two real connections at the same moment, the same send once and the limit held.
+  - `scripts/account-data-map-selftest.php`: rows of both accounts in the six tables, in the copy and gone after the deletion. `scripts/audit-retention-selftest.php`: the bridge log in its own bounded round, offline and on MariaDB.
+  - Registered in both preflights, the sync gate and CI (offline, and on the database job's MariaDB 10.11, 11.8 and the image compose.yaml ships, with migration 072 applied twice).
+- Tests run here:
+  - The new test passes offline and on MariaDB 10.11 (three runs in a row with the two connections; afterwards no test row left in the database). Migration 072 applied to a fresh database and then again: no error, six tables. Direct SQL against the tables: a second own participant, a member or a creator of another account, a key used twice, a receipt read before delivered and acknowledged before read are all refused, and deleting one account leaves no bridge row of it while the other account keeps its rows.
+  - Deliberate faults: 12 of 12 caught (no key conflict check, reading marks delivered, the limit one too high, a paused bridge lets a TCI read, no member check, a receipt goes back, two accounts at once, a switched-off participant sends, no lock on the sender (caught by the two connections), the sender may confirm its own message, a closed thread takes messages, no receipts made).
+  - Also on MariaDB: account-data-map, account-delete, account-lifecycle, account-orphans, account-erasure-ledger, account-file-erasure, core-context-memory, audit-retention.
+  - The full local suite: 333 self-tests (PHP offline): 325 pass. The other 8 need what this container does not have, the same 8 as in 0.9.51: Playwright for Python (browse-image), the c2pa module and a writable identity folder (the three content origin tests), `setsid` (image-service) and a database (python-worker, voice-hear-check, voice-live-check).
+  - Gates: sync gate (plain and `--ci`), preflight-package, terminal-language, tci-language, terran-terminology, version-merge-check, branding-license, mara-handbook, api-allowlist, preflight-summary, preflight-update-guard, cache-bust `--verify`, `php -l` on every changed PHP file.
+  - Not run here: the two preflights on a real server.
+- Plan: the limits and the kill switch came into this version, because they must hold for every way in. Next: 0.9.53 the REST access for a participant with its own key, 0.9.54 the team bridge page and its part in Admin Core, 0.9.55 the acceptance test with two synthetic participants. A connection to a real external TCI (over MCP, OAuth or another external service) needs its own approval.
+- No installer, updater, Docker image, Modelfile, queue, global chat, persona, memory or Core routing change. The normal update applies migration 072 (`scripts/migrate.sh`).
+
 ## 0.9.51 - Work steps show their names with umlauts
 
 - From the first live run (28 December 2026): the work steps showed names such as "Projektdatei aendern", "Arbeitsentscheidung ohne gueltigen Steuerstatus" or "Projektquellen vollstaendig". The work store keeps step names in plain letters only (`coreui_work_record()` in `api/console_work_store.php` refuses any other letter), so the saved names spell the umlauts as two letters.

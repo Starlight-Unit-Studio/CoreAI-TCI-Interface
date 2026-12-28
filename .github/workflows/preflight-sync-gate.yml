@@ -56,7 +56,7 @@ jobs:
       - name: Apply the actual migrations and repeat the new migration
         run: |
           set -eu
-          for migration in database/migrations/*.sql database/migrations/068_core_context_preferences.sql database/migrations/069_guest_retention.sql database/migrations/070_account_file_erasures.sql database/migrations/071_audit_retention_index.sql; do
+          for migration in database/migrations/*.sql database/migrations/068_core_context_preferences.sql database/migrations/069_guest_retention.sql database/migrations/070_account_file_erasures.sql database/migrations/071_audit_retention_index.sql database/migrations/072_team_bridge.sql; do
             docker exec -i coreai-ci-mariadb sh -ec 'exec mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" "$MARIADB_DATABASE"' < "$migration"
           done
       - name: Verify native context writes, account export and deletion with rollback
@@ -69,6 +69,11 @@ jobs:
           php scripts/account-data-map-selftest.php
           php scripts/account-orphans-selftest.php
           php scripts/account-erasure-ledger-selftest.php
+      - name: Team bridge on real rows (rolled back) and with two connections at the same moment
+        run: |
+          set -euo pipefail
+          php scripts/team-bridge-selftest.php | tee team-bridge.out
+          grep -q 'race: two connections verified)$' team-bridge.out
       - name: Run state after a reload on real rows (rolled back)
         run: |
           set -euo pipefail
@@ -237,7 +242,8 @@ jobs:
             scripts/account-lifecycle-selftest.php api/account_file_erasure.php scripts/account-file-erasure-selftest.php \
             api/account_orphans.php scripts/account-orphans-selftest.php \
             api/account_erasure_ledger.php scripts/account-erasure-ledger-selftest.php scripts/lib/erasure-ledger-test-dir.php \
-            api/site_icon.php api/site_icon_store.php scripts/site-icon-selftest.php; do
+            api/site_icon.php api/site_icon_store.php scripts/site-icon-selftest.php \
+            api/team_bridge_store.php scripts/team-bridge-selftest.php api/audit_retention.php scripts/audit-retention-selftest.php; do
             php -l "$file"
           done
       - name: Offline preflight regression suite (no production database)
@@ -366,6 +372,7 @@ jobs:
           COREUI_SELFTEST_DB=0 php scripts/account-data-map-selftest.php
           COREUI_SELFTEST_DB=0 php scripts/account-orphans-selftest.php
           COREUI_SELFTEST_DB=0 php scripts/account-erasure-ledger-selftest.php
+          COREUI_SELFTEST_DB=0 php scripts/team-bridge-selftest.php
           node scripts/device-storage-selftest.cjs
           php scripts/site-icon-selftest.php
       - name: Sandbox worker self-tests with a temporary folder that cannot run programs, as on a hardened host

@@ -10,7 +10,7 @@
 
 **TCI Cores are defaults, not an exclusive model requirement.** CoreAI supports other compatible Ollama models, including **language models from Hugging Face that have been installed through Ollama**. The owner can select installed models and grant access to individual models for other accounts. Model format, capabilities and permissions still matter. Local Ollama load failures retain a bounded architecture, memory, runner or file-error category plus the installed runtime version in the work details and fixed guidance in the chat; private error text and server paths are not copied there. No separate application framework needs to be installed.
 
-**Current source version: `0.9.51`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
+**Current source version: `0.9.52`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
 
 **Animated chat companion:** Mara's OpenPet v2 Pet uses distinct work, waiting, review, completion, failure and interaction animations; tap to wave, double tap to jump, drag for directional movement, and (on desktop) move the pointer nearby for idle gaze. Other compatible Pet formats remain supported.
 
@@ -215,6 +215,7 @@ This is an inventory of **implemented, user-facing functions**, not a claim that
 ### Not yet complete (do not advertise as shipped)
 
 - General-purpose third-party **Connectors** and a fully integrated external-app marketplace.
+- The **team bridge**, a message channel between an account and the TCIs it lets in. Its database tables and the server rules every future way into it will use are in place and tested with synthetic participants only: who may read, write, confirm and manage; a message sent again under the same request key is saved once; confirmations (delivered, read, acknowledged) only move forward and reading changes none of them; at most 8 KiB per message, 50 messages per read and 10 send attempts per minute and participant by default; a pause switch for the whole bridge and a switch per participant; strict separation between accounts; a log with numbers and reason codes but no message text, kept as long as the audit retention choice says. Its data is part of the account export and goes with the account deletion. There is no page, no REST or MCP access and no connection to any external TCI yet, and the bridge stays closed for every account.
 - Installing **gated or private Hugging Face repositories** is not available through the Core library; upstream authorization must be handled separately.
 - An unrestricted Codex/Claude-Code-equivalent coding IDE, a general host terminal, a full terminal emulator (TTY), the live module reloading of development servers such as Vite in the preview (their built output works), importing a Git repository, two working states open at the same time, or unlimited self-executing agent.
 - Unsolicited scheduled conversations and broad background automations outside explicitly implemented events.

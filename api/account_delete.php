@@ -28,6 +28,7 @@ require_once __DIR__ . '/deep_research_store.php';
 require_once __DIR__ . '/account_file_erasure.php';
 require_once __DIR__ . '/account_erasure_ledger.php';
 require_once __DIR__ . '/console_model_queue.php';
+require_once __DIR__ . '/team_bridge_store.php';
 
 /**
  * Why the actor may not delete the target ('' = allowed). Pure, so the rules
@@ -173,6 +174,9 @@ function coreui_account_delete_contents_tx(PDO $pdo, int $uid): array {
     coreui_account_delete_column($pdo, 'SELECT id FROM stu_console_projects WHERE user_id = ?', [$uid]),
     coreui_account_delete_column($pdo, 'SELECT project_id FROM stu_console_project_envs WHERE user_id = ?', [$uid])
   ), 'account');
+  // 0.9.52: the account leaves the team bridge's opening in the same transaction; its bridge rows
+  // (participants, threads, messages, receipts, log) go with the account row (ON DELETE CASCADE, migration 072).
+  coreui_team_bridge_forget_account_tx($pdo, $uid);
 
   $counts = ['sessions_deleted' => 0, 'messages_deleted' => 0, 'knowledge_sources_deleted' => 0, 'memories_deleted' => 0];
   $artifactKeys = [];
