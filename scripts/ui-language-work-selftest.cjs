@@ -168,6 +168,20 @@ const workSrc = read('js/coreui-work-events.js');
 [...workSrc.matchAll(/case '([^']+)':/g)].forEach(m => titles.add(m[1]));
 assert.ok(titles.size >= 230, 'step titles collected (' + titles.size + ')');
 for (const title of titles) english(work.displayTitle(title), 'title');
+// 0.9.51: the store keeps titles in ASCII ("gueltigen", "aendern"); the view shows every word with its umlaut.
+// Words that really are spelled with ae, oe or ue (Quelle, Steuerstatus, dauerhaft, zuerst) stay. A new title with
+// an ASCII spelling fails here until its word is in UMLAUT_WORDS of js/coreui-work-events.js.
+const REAL_SPELLING = /quell|steuer|dauer|zuerst|^neue[nrs]?$|aktuell/i;
+const asciiSpelled = [];
+for (const title of titles) {
+  const shown = work.displayTitle(title);
+  const words = (shown.match(/[A-Za-zÄÖÜäöüß]+/g) || []).filter(w => /ae|oe|ue/i.test(w) && !REAL_SPELLING.test(w));
+  if (words.length) asciiSpelled.push(JSON.stringify(title) + ' -> ' + JSON.stringify(shown));
+  assert.ok(!/Model|\u2013|\u2014/.test(shown), 'a shown title says Core and has no long dash: ' + shown);
+}
+assert.deepEqual(asciiSpelled, [], 'every shown step title has its umlauts');
+assert.equal(work.displayTitle('Schritt 3: Projektdatei aendern'), 'Schritt 3: Projektdatei ändern', 'a numbered step with its umlaut');
+assert.equal(work.displayTitle('Quelldatei vollstaendig gelesen'), 'Quelldatei vollständig gelesen', 'whole words only: Quelldatei stays');
 
 // --- Notes below the steps --------------------------------------------------------------------
 const table = name => {

@@ -1,5 +1,22 @@
 # CoreAI: TCI Interface
 
+## 0.9.51 - Work steps show their names with umlauts
+
+- From the first live run (28 December 2026): the work steps showed names such as "Projektdatei aendern", "Arbeitsentscheidung ohne gueltigen Steuerstatus" or "Projektquellen vollstaendig". The work store keeps step names in plain letters only (`coreui_work_record()` in `api/console_work_store.php` refuses any other letter), so the saved names spell the umlauts as two letters.
+- **The view shows the umlauts** (`UMLAUT_WORDS` and `displayTitle()` in `js/coreui-work-events.js`): each word of a shown step name that is in the list is shown with its umlaut, for example "Projektdatei ändern", "gültigen", "vollständig", "für". Only whole words change, so words that really are spelled this way ("Quelle", "Steuerstatus", "dauerhaft", "zuerst") stay as they are. This covers the step line, the numbered steps ("Schritt 3: Projektdatei ändern") and the sentence about a step ("Der Schritt „...“ ist fehlgeschlagen").
+- **The saved names stay as they were**: nothing in the store, the server or the history changes, and every check that compares a step's saved name keeps working. Old chats show the new spelling too, because only the view changed.
+- **English view** (`js/coreui-ui-lang-en.js`): an entry for each name as it is now shown, and the two built names ("3 Referenzbilder für die Generierung erkannt", "Projekt ausgeführt, Exitcode 0") in both spellings. The entries for the saved spelling stay.
+- Tests:
+  - `scripts/ui-language-work-selftest.cjs`: every step name the server can store (269) is shown without a two-letter umlaut, and in English. A new step name with such a spelling fails this test until its word is in the list.
+  - `scripts/work-events-ui-selftest.js`: the saved name stays as it was saved, the shown name and the sentence about a failed step have their umlauts, whole words only, a skill name stays. Two older checks expected the saved spelling in the view; they now expect the umlaut.
+- Tests run here:
+  - The changed tests pass, and so do all other tests that read the work view or the English words (36 tests, among them failed-turn-history-ui, stabilize-frontend, all ui-language tests, tci-language and terran-terminology).
+  - Deliberate faults: 3 of 3 caught (one word left out of the list, a second word left out, the list not used at all).
+  - The full local suite: 332 self-tests (PHP offline): 324 pass. The other 8 need what this container does not have, the same 8 as in 0.9.50: Playwright for Python (browse-image), the c2pa module and a writable identity folder (the three content origin tests), `setsid` (image-service) and a database (python-worker, voice-hear, voice-live).
+  - Gates: sync gate (plain and `--ci`), preflight-package, terminal-language, tci-language, terran-terminology, version-merge-check, branding-license, mara-handbook, api-allowlist, preflight-summary, preflight-update-guard, cache-bust `--verify`.
+- Known limits: a step name the server builds at run time from a word that is not in the list would still show the two letters; the test above checks every name the server can store today.
+- No server, migration, installer, updater, Docker image or Modelfile change.
+
 ## 0.9.50 - A refused task plan says what to fix
 
 - Issue #374, from the first live run (28 December 2026): Mara sent the same task plan three times, and each time the server answered with one general refusal ("Der Arbeitsplan konnte nicht bestaetigt werden. Nur erlaubte Ziele mit passenden Abhaengigkeiten fuer die aktive Aufgabe verwenden."). It named nothing she could correct, so the third identical result ended the task as "no_progress" before `script.js` was written. The step only showed the reason `task_goals_invalid` for every kind of mistake, so the screenshots could not say which one it was.

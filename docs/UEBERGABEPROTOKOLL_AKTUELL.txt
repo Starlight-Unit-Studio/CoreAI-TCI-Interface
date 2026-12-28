@@ -1,3 +1,26 @@
+COREAI: TCI INTERFACE // WORK STEPS SHOW THEIR NAMES WITH UMLAUTS // 28.12.2026
+Source version: 0.9.51; base main 0.9.50 / PR #525. From the first live run: the work steps showed names such as "Projektdatei aendern" and "Arbeitsentscheidung ohne gueltigen Steuerstatus", because the work store keeps step names in plain letters only.
+
+What changed:
+- js/coreui-work-events.js: UMLAUT_WORDS and displayTitle() show each listed word of a step name with its umlaut (whole words only; "Quelle", "Steuerstatus", "dauerhaft" and "zuerst" stay). The step line, the numbered steps and the sentence about a step use it.
+- The saved names stay as they were: no change in the store, the server or the history; checks that compare a saved name keep working. Old chats show the new spelling too.
+- js/coreui-ui-lang-en.js: an English entry for each name as it is now shown; the two built names in both spellings. The entries for the saved spelling stay.
+- Tests: scripts/ui-language-work-selftest.cjs checks every step name the server can store (269) for a two-letter umlaut and for English; scripts/work-events-ui-selftest.js checks the saved and the shown name. Two older checks now expect the umlaut.
+- README.md (current state of the work steps).
+- Version 0.9.51 in VERSION, the HTML pages, js/console-gate.js, scripts/branding-license-selftest.py, README.md and line 2 of both preflights; cache-bust run.
+
+Tests (run here):
+- The changed tests pass, and so do all other tests that read the work view or the English words (36 tests).
+- Deliberate faults: 3 of 3 caught (two words left out of the list one at a time, the list not used).
+- The full local suite of 332 self-tests (PHP offline): 324 pass. The other 8 need what this container does not have, the same 8 as in 0.9.50.
+- Gates: sync gate (plain and --ci), preflight-package, terminal-language, tci-language, terran-terminology, version-merge-check, branding-license, mara-handbook, api-allowlist, preflight-summary, preflight-update-guard, cache-bust --verify.
+
+For the operator:
+- After the merge: update the server and run both preflights again. Then open a chat with an earlier task: its steps now show the umlauts.
+
+Known limits: a step name the server builds at run time from a word that is not in the list would still show the two letters; the test checks every name the server can store today.
+No server, migration, installer, updater, Docker image or Modelfile change.
+
 COREAI: TCI INTERFACE // A REFUSED TASK PLAN SAYS WHAT TO FIX // 28.12.2026
 Source version: 0.9.50; base main 0.9.49 / PR #524. Issue #374, from the first live run: Mara sent the same task plan three times, and each time the server answered with one general refusal ("Der Arbeitsplan konnte nicht bestaetigt werden ..."). It named nothing she could correct, so the third identical result ended the task as no_progress before script.js was written. Every step showed the reason task_goals_invalid, whatever the mistake was.
 
