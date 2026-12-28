@@ -93,6 +93,8 @@ $generationRequest = null;
 $generationMode = '';
 $sourceResponseId = 0;
 $afterId = (int)($_GET['after_id'] ?? 0);
+// #374 (0.9.49): "Fortsetzen" in the row of an interrupted task (only for a turn, never with an action).
+$resumeRequested = (string)($_GET['resume'] ?? '') === '1' && $generationRequestId === '';
 $sessionId = coreui_console_session_normalize_id($_GET['session_id'] ?? '');
 $channel = 'console';
 $GLOBALS['COREUI_CONSOLE_DATE_AWARE'] = true;
@@ -426,6 +428,19 @@ try {
     ember_generation_lock_release($turnLock);
     exit;
   }
+  // #374 (0.9.49): a tap on "Fortsetzen" continues the interrupted task of this turn and nothing else. Its offer
+  // is checked again here, before any run is touched: a refused tap starts nothing (no new run, no Core call).
+  if ($resumeRequested) {
+    $resumeOffer = function_exists('coreui_task_resume_offer')
+      ? coreui_task_resume_offer($pdo, (int)$uid, $sessionId, $afterId) : ['available'=>false];
+    if (($resumeOffer['available'] ?? false) !== true) {
+      $resumeReason = (string)($resumeOffer['reason'] ?? '');
+      sse_send('error', ['error'=>'resume_unavailable',
+        'reason'=>preg_match('/^[a-z0-9_]{1,48}$/D', $resumeReason) ? $resumeReason : 'checkpoint_unavailable']);
+      ember_generation_lock_release($turnLock);
+      exit;
+    }
+  }
   $workRunKey = $generationRequestId !== '' ? $generationRequestId : 'base';
   $agentRun = coreui_agent_run_ensure($pdo, (int)$uid, $sessionId, $afterId, $workRunKey);
   $agentRunId = (string)$agentRun['run_id'];
@@ -439,10 +454,13 @@ try {
   // server-verified checkpoint with NO unconfirmed side effects. The DB
   // claim and one-use checkpoint fence occur before any fresh model call.
   $resumedFromCheckpoint = false;
+  // #374 (0.9.49): only after a tap on "Fortsetzen" (resume=1), or as the next step after the report of the run's own
+  // browser task (0.9.29, coreui_task_jobs_continuation). Reopening the chat or a reconnect continues nothing.
   if ($priorState === 'interrupted'
       && $generationRequest === null && $workRunKey === 'base'
       && empty($agentRun['response_message_id'])
-      && coreui_task_journal_schema_ready($pdo)) {
+      && coreui_task_journal_schema_ready($pdo)
+      && ($resumeRequested || coreui_task_jobs_continuation($pdo, (int)$uid, $sessionId, $afterId) !== null)) {
     // #374 (0.9.22): a file step of the lost worker is settled from the project store's own receipt first.
     coreui_task_journal_reconcile_store($pdo,(int)$uid,$sessionId,$agentRunId);
     $safe=coreui_task_journal_resume_check($pdo,(int)$uid,$sessionId,$agentRunId);
@@ -495,7 +513,10 @@ try {
         error_log('[CoreAI] Generation request could not be closed: ' . get_class($eFinish));
       }
     }
-    if ($priorState === 'cancelled') {
+    if ($resumeRequested) {
+      // The offer held a moment ago; another tab or the checkpoint's single use took it first.
+      sse_send('error', ['error'=>'resume_unavailable','reason'=>'checkpoint_claim_failed']);
+    } elseif ($priorState === 'cancelled') {
       sse_send('cancelled', ['agent_run_id'=>$agentRunId,'status'=>'cancelled']);
     } elseif ($priorState === 'waiting_tool') {
       sse_send('busy', ['note'=>'agent_waiting_tool']);

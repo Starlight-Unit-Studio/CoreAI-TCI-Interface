@@ -212,8 +212,8 @@ test('M4', 'a confirmed send stays sent; a queued send goes back to the queue on
 
 // ---------------------------------------------------------------- C2: SSE error and Stop
 function streamHarness() {
-  const listeners = {}; const log = { polls: [], genPolls: [], system: [], actionErrors: [], failedRows: [], history: 0, closed: 0, drained: 0 };
-  class FakeES { constructor(url) { this.url = url; } addEventListener(t, f) { listeners[t] = f; } close() { log.closed++; } }
+  const listeners = {}; const log = { polls: [], genPolls: [], system: [], actionErrors: [], failedRows: [], urls: [], history: 0, closed: 0, drained: 0 };
+  class FakeES { constructor(url) { this.url = url; log.urls.push(url); } addEventListener(t, f) { listeners[t] = f; } close() { log.closed++; } }
   const ctx = {
     API_BASE: '/api', EventSource: FakeES, encodeURIComponent, String, Number, JSON, STREAM_IDLE_MS: 780000,
     setTimeout: () => 1, clearTimeout() {}, window: {}, insights: null,
@@ -270,6 +270,31 @@ test('C2', 'a named SSE error ends the turn instead of a 17 min fast poll', asyn
   changed.listeners.error({ data: JSON.stringify({ error: 'turn_deleted' }) });
   assert.deepEqual(changed.log.failedRows, []);
   assert.deepEqual(changed.log.system, ['Der Auftrag wurde unterbrochen.']);
+});
+
+// #374 (0.9.49): the tap on "Fortsetzen" asks for the resume; nothing else ever does. A refused resume started
+// nothing: the chat is free again, the history shows the row as the server has it, then one short line.
+test('C2', '"Fortsetzen" opens the turn\'s stream with resume=1; a refused resume reloads the row and says so', async () => {
+  const h = streamHarness();
+  h.ctx.openStreamForReply({ id: 's1' }, 41, null, 'c1', { resume: true });
+  assert.deepEqual(h.log.urls, ['/api/console_stream.php?character_id=c1&session_id=s1&after_id=41&resume=1']);
+  h.listeners.error({ data: JSON.stringify({ error: 'resume_unavailable', reason: 'chat_busy' }) });
+  assert.equal(h.ctx.state.pendingBySession.s1, undefined, 'the chat is no longer busy');
+  assert.equal(h.log.history, 1, 'the history is loaded again');
+  assert.deepEqual(h.log.system, [], 'the line waits for the history');
+  await flush();
+  assert.deepEqual(h.log.system, ['Der Auftrag lässt sich gerade nicht sicher fortsetzen.']);
+  assert.deepEqual(h.log.failedRows, [], 'no new failure row: nothing was started');
+  assert.deepEqual(h.log.polls, [], 'no poll for a reply that will not come');
+  assert.equal(h.log.drained, 1, 'queued turns continue');
+  const plain = streamHarness();
+  plain.ctx.openStreamForReply({ id: 's1' }, 41);
+  plain.ctx.openStreamForReply({ id: 's1' }, 41, null, 'c1', { resume: 'yes' });
+  assert.deepEqual(plain.log.urls, ['/api/console_stream.php?character_id=c1&session_id=s1&after_id=41',
+    '/api/console_stream.php?character_id=c1&session_id=s1&after_id=41'], 'a plain stream never asks for a resume');
+  const g = streamHarness();
+  g.ctx.openStreamForReply({ id: 's1' }, 41, { id: 'f'.repeat(32) }, null, { resume: true });
+  assert(g.log.urls.length === 1 && !g.log.urls[0].includes('resume'), 'a regenerate stream never carries the resume flag');
 });
 
 test('C2', 'a bare connection error still falls back to the poll; regenerate errors are named', async () => {

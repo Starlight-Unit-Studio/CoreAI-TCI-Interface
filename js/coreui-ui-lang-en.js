@@ -601,6 +601,13 @@
     'Dieser Lauf ist nicht abgeschlossen.': 'This run is not finished.',
     'Erneut versuchen': 'Try again',
     'Lauf erneut versuchen': 'Retry the run',
+    // #374 (0.9.49): "Fortsetzen" in the row of an interrupted task.
+    'Mara kann ab dem letzten bestätigten Schritt weitermachen.': 'Mara can carry on from the last confirmed step.',
+    'Fortsetzen': 'Continue',
+    'Auftrag ab dem letzten bestätigten Schritt fortsetzen': 'Continue the task from the last confirmed step',
+    'Ein Schritt dieses Auftrags ist noch unbestätigt. Damit nichts doppelt passiert, kann Mara hier nicht fortsetzen.': 'One step of this task is not confirmed yet. So that nothing happens twice, Mara cannot continue here.',
+    'Mara hat diesen Auftrag ab dem letzten bestätigten Schritt schon einmal fortgesetzt. Seitdem ist kein neuer Schritt bestätigt.': 'Mara has already continued this task once from the last confirmed step. No new step has been confirmed since.',
+    'Der Auftrag lässt sich gerade nicht sicher fortsetzen.': 'The task cannot be continued safely right now.',
     'Aktionen fuer Benutzernachricht': 'Actions for your message',
     'Vorgemerkte Nachricht entfernen': 'Remove the queued message',
     'Diese Nachricht bearbeiten': 'Edit this message',

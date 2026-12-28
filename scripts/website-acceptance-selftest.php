@@ -25,8 +25,9 @@ declare(strict_types=1);
 //   2. A project chat: the project's own files, written before by the person, and the files of another project stay
 //      as they are; Mara adds a page and changes her link on the start page, the old state stays restorable.
 //   3. Cancel while Mara waits for the Core: the stream ends within seconds, the saved files stay, no step follows.
-//   4. The worker is lost while Mara waits for the Core: the reload offers the checkpoint once, the reconnect
-//      resumes from it with the confirmed steps, no file is written twice and the turn ends with one answer.
+//   4. The worker is lost while Mara waits for the Core: the reload offers "Fortsetzen" in the turn's row (0.9.49: a
+//      reconnect without the tap continues nothing), the tap resumes from the checkpoint with the confirmed steps,
+//      no file is written twice and the turn ends with one answer.
 //   5. The worker is lost while the sandbox runs the check (with the sandbox worker only): the check finishes, the
 //      reload settles its step from the sandbox's run record, and the resumed turn does not run the check again.
 //   6. (0.9.33) The worker is lost while the development server starts (with the sandbox worker only): the server
@@ -81,6 +82,7 @@ $chat = $read('api/chat.php');
 $loop = $read('api/console_agent_loop.php');
 $tools = $read('api/project_file_tools.php');
 $runs = $read('api/console_agent_runs.php');
+$workStore = $read('api/console_work_store.php');
 $runsPy = $read('tools/ember_project_runs.py');
 $procsPy = $read('tools/ember_project_procs.py');
 $workerPy = $read('tools/ember_py_worker.py');
@@ -100,8 +102,10 @@ web_test(str_contains($loop, "\$claim=\$journal('claim',\$tool,\$used + 1,null,n
   'every project step is claimed in the journal before it runs');
 web_test(str_contains($stream, "coreui_task_journal_reconcile_store(\$pdo,(int)\$uid,\$sessionId,\$agentRunId);")
   && str_contains($stream, "\$takeover=coreui_task_journal_resume_claim(\$pdo,(int)\$uid,\$sessionId,\$agentRunId);")
-  && str_contains($runs, "'resume_checkpoint'=>(int)\$safe['checkpoint_version'],"),
-  'a reconnect after a lost worker resumes from the checkpoint the reload offered');
+  && str_contains($stream, "&& (\$resumeRequested || coreui_task_jobs_continuation(\$pdo, (int)\$uid, \$sessionId, \$afterId) !== null)) {")
+  && str_contains($workStore, "\$offer = coreui_task_resume_offer(\$pdo, \$uid, \$sessionId, (int)\$turnId);")
+  && !str_contains($runs, "'resume_checkpoint'=>(int)\$safe['checkpoint_version'],"),
+  'after a lost worker a tap on "Fortsetzen" resumes from the checkpoint the row offers; a reload offers nothing by itself (0.9.49)');
 web_test(str_contains($tools, '$fence = function_exists(\'coreui_task_journal_proc_fence\') ? coreui_task_journal_proc_fence($uid, $sessionId, $tool) : null;')
   && str_contains($tools, "coreui_pprocs_start(\$pdo, \$uid, \$projectId, \$spec['command'], \$spec['port'], \$fence);"),
   'a server start runs under the claim of its own step (0.9.33)');
@@ -747,6 +751,13 @@ $history = static function (string $sid) use ($http, $sidePort, $cid): array {
   web_test($code === 200 && is_array($data) && ($data['ok'] ?? false) === true, 'the chat history loads: ' . substr($raw, 0, 300));
   return $data;
 };
+// #374 (0.9.49): the "Fortsetzen" offer in the row of a turn (failed_run.resume) and the stream of that tap.
+$resumeOf = static function (array $view, int $turn): ?array {
+  foreach (($view['messages'] ?? []) as $row) {
+    if ((int)($row['id'] ?? 0) === $turn) return is_array($row['failed_run']['resume'] ?? null) ? $row['failed_run']['resume'] : null;
+  }
+  return null;
+};
 $write = static fn(string $path, string $body): string => "[DATEI_NEU: {$path}]\n{$body}\n[/DATEI_NEU]";
 // #374 (0.9.43): each goal quotes the words of the request it meets ($covers: goal id => quotes), as the menu asks.
 $goals = static fn(array $goals, array $covers): string => '[AUFTRAGSZIELE]' . json_encode(['version' => 2,
@@ -961,7 +972,7 @@ $view = $history($c);
 web_test(($view['active_run'] ?? null) === null, 'cancel: after a reload nothing is active and no resume is offered for a cancelled run');
 $summary[] = sprintf('cancel during a Core call (stream ended %.1f s after the cancel, files kept)', $took);
 
-// --- 4. The worker is lost while Mara waits for the Core; the reload offers the checkpoint, the reconnect resumes ---
+// --- 4. The worker is lost while Mara waits for the Core; the reload offers "Fortsetzen", the tap resumes ---
 $d = $chatOf('Neustart');
 $killPort = $freePort();
 $killServer = $serve($killPort, $dir . '/app.php');
@@ -993,18 +1004,36 @@ web_test(($view['active_run']['id'] ?? '') === $runId && ($view['active_run']['s
 $pdo->prepare('UPDATE stu_console_agent_runs SET updated_at=DATE_SUB(NOW(3), INTERVAL ? SECOND) WHERE run_id=? AND user_id=?')
   ->execute([COREUI_AGENT_RUN_STALE_SECONDS + 20, $runId, $uid]);
 $view = $history($d);
-$offer = $view['active_run'] ?? null;
-web_test(is_array($offer) && $offer['id'] === $runId && $offer['status'] === 'queued' && (int)$offer['turn_id'] === $turn
-  && (int)($offer['resume_checkpoint'] ?? 0) === (int)$runD[0]['checkpoint_version'] && (int)$offer['resume_checkpoint'] > 0,
-  'lost worker: the reload offers the verified checkpoint of the lost run: ' . json_encode($offer));
+$offer = $resumeOf($view, $turn);
+web_test(($view['active_run'] ?? null) === null && ($offer['available'] ?? false) === true && array_key_exists('reason', $offer) && $offer['reason'] === null
+  && ($runOf($d)[0]['status'] ?? '') === 'interrupted' && (int)$runD[0]['checkpoint_version'] > 0,
+  'lost worker: the reload ends the lost run and offers "Fortsetzen" in its row, without starting it (0.9.49): ' . json_encode([$view['active_run'] ?? null, $offer]));
 $before = count($calls());
 [$code, $raw] = $http($streamPort, 'GET', substr($streamUrl($streamPort, $cid, $d, $turn), strlen("http://127.0.0.1:{$streamPort}")));
+$list = $events($raw);
+web_test($code === 200 && ($named($list, 'error')[0]['error'] ?? '') === 'agent_run_interrupted' && $named($list, 'done') === []
+  && count($calls()) === $before && ($runOf($d)[0]['status'] ?? '') === 'interrupted' && ($resumeOf($history($d), $turn)['available'] ?? false) === true,
+  'lost worker: a reconnect without the tap continues nothing and calls no Core; the offer stays (0.9.49): ' . substr($raw, -300));
+// A tap the server no longer offers (here: a later question in the chat) starts nothing; the tap is checked
+// again on the server, not only by the row the client drew.
+$pdo->prepare("INSERT INTO stu_chat_messages (channel, session_id, user_id, character_id, character_name, message) VALUES ('console', ?, ?, ?, 'Nutzer', 'Spaetere Frage')")
+  ->execute([$d, $uid, $cid]);
+$laterD = (int)$pdo->lastInsertId();
+[$code, $raw] = $http($streamPort, 'GET', substr($streamUrl($streamPort, $cid, $d, $turn) . '&resume=1', strlen("http://127.0.0.1:{$streamPort}")));
+$refused = $named($events($raw), 'error');
+web_test($code === 200 && ($refused[0]['error'] ?? '') === 'resume_unavailable' && ($refused[0]['reason'] ?? '') === 'turn_not_latest'
+  && $named($events($raw), 'done') === [] && count($calls()) === $before && count($runOf($d)) === 1
+  && ($runOf($d)[0]['status'] ?? '') === 'interrupted' && (int)($runOf($d)[0]['checkpoint_version'] ?? 0) === (int)$runD[0]['checkpoint_version'],
+  'lost worker: a tap the server no longer offers starts nothing, calls no Core and leaves the run as it was (0.9.49): ' . substr($raw, -300));
+$pdo->prepare('UPDATE stu_chat_messages SET deleted_at=NOW() WHERE id=? AND user_id=?')->execute([$laterD, $uid]);
+web_test(($resumeOf($history($d), $turn)['available'] ?? false) === true, 'lost worker: without the later question the offer is back');
+[$code, $raw] = $http($streamPort, 'GET', substr($streamUrl($streamPort, $cid, $d, $turn) . '&resume=1', strlen("http://127.0.0.1:{$streamPort}")));
 $list = $events($raw);
 $doneEvents = $named($list, 'done');
 web_test($code === 200 && count($doneEvents) === 1 && $named($list, 'error') === []
   && ($doneEvents[0]['agent_task']['status'] ?? '') === 'completed'
   && str_contains((string)$doneEvents[0]['text'], 'nur den offenen Schritt nachgeholt'),
-  'lost worker: the reconnect resumes the run and ends it with the report: ' . substr($raw, -600));
+  'lost worker: the tap resumes the run and ends it with the report: ' . substr($raw, -600));
 $resumed = array_slice($calls(), $before);
 web_test(count($resumed) >= 2 && $resumed[0]['work'] && $resumed[0]['checkpoint'] === true && $scriptLeft() === [],
   'lost worker: the resumed turn starts from the server checkpoint and asks only for the open steps');
@@ -1028,7 +1057,7 @@ $before = count($calls());
 $again = $named($events($raw), 'done');
 web_test($code === 200 && count($again) === 1 && (int)$again[0]['id'] === (int)$doneEvents[0]['id'] && count($calls()) === $before,
   'lost worker: another reconnect only sends the saved answer again, without a Core call');
-$summary[] = 'lost worker during a Core call (checkpoint offered once after the reload, resumed without repeating a step)';
+$summary[] = 'lost worker during a Core call (a reload offers "Fortsetzen" and starts nothing; the tap resumed once without repeating a step)';
 
 // --- 5. The worker is lost while the sandbox runs the check; the run's own record settles the step ----------------
 if ($sandbox) {
@@ -1070,18 +1099,18 @@ if ($sandbox) {
   $pdo->prepare('UPDATE stu_console_agent_runs SET updated_at=DATE_SUB(NOW(3), INTERVAL ? SECOND) WHERE run_id=? AND user_id=?')
     ->execute([COREUI_AGENT_RUN_STALE_SECONDS + 20, $runId, $uid]);
   $view = $history($e);
-  $offer = $view['active_run'] ?? null;
+  $offer = $resumeOf($view, $turn);
   $stepsE = $stepsOf($runId);
-  web_test(is_array($offer) && $offer['id'] === $runId && (int)($offer['resume_checkpoint'] ?? 0) > 0
+  web_test(($view['active_run'] ?? null) === null && ($offer['available'] ?? false) === true
     && ($stepsE[3]['state'] ?? '') === 'verified' && ($stepsE[3]['proof_kind'] ?? '') === 'process',
-    'lost check: the reload settles the check from the sandbox\'s record and offers the checkpoint: ' . json_encode([$offer, $stepsE[3] ?? null]));
+    'lost check: the reload settles the check from the sandbox\'s record and offers "Fortsetzen": ' . json_encode([$offer, $stepsE[3] ?? null]));
   $before = count($calls());
-  [$code, $raw] = $http($streamPort, 'GET', substr($streamUrl($streamPort, $cid, $e, $turn), strlen("http://127.0.0.1:{$streamPort}")));
+  [$code, $raw] = $http($streamPort, 'GET', substr($streamUrl($streamPort, $cid, $e, $turn) . '&resume=1', strlen("http://127.0.0.1:{$streamPort}")));
   $list = $events($raw);
   $doneEvents = $named($list, 'done');
   web_test($code === 200 && count($doneEvents) === 1 && ($doneEvents[0]['agent_task']['status'] ?? '') === 'completed'
     && str_contains((string)$doneEvents[0]['text'], 'Pruefung ist mit Exitcode 0 bestanden'),
-    'lost check: the reconnect resumes and ends with the report: ' . substr($raw, -600));
+    'lost check: the tap on "Fortsetzen" resumes and ends with the report: ' . substr($raw, -600));
   $resumed = array_slice($calls(), $before);
   web_test(count($resumed) >= 1 && $resumed[0]['checkpoint'] === true && $resumed[0]['run_record'] === true && $scriptLeft() === [],
     'lost check: the resumed turn starts from the server checkpoint, which names the check as passed in the sandbox');
@@ -1134,19 +1163,19 @@ if ($sandbox) {
   $pdo->prepare('UPDATE stu_console_agent_runs SET updated_at=DATE_SUB(NOW(3), INTERVAL ? SECOND) WHERE run_id=? AND user_id=?')
     ->execute([COREUI_AGENT_RUN_STALE_SECONDS + 20, $runId, $uid]);
   $view = $history($f);
-  $offer = $view['active_run'] ?? null;
+  $offer = $resumeOf($view, $turn);
   $stepsF = $stepsOf($runId);
-  web_test(is_array($offer) && $offer['id'] === $runId && (int)($offer['resume_checkpoint'] ?? 0) > 0
+  web_test(($view['active_run'] ?? null) === null && ($offer['available'] ?? false) === true
     && ($stepsF[2]['state'] ?? '') === 'error' && ($stepsF[2]['proof_kind'] ?? '') === 'http' && $procRows()[0]['status'] === 'running',
-    'lost start: the reload settles the start from the process record (running, HTTP not yet checked) and offers the checkpoint: '
+    'lost start: the reload settles the start from the process record (running, HTTP not yet checked) and offers "Fortsetzen": '
     . json_encode([$offer, $stepsF[2] ?? null]));
   $before = count($calls());
-  [$code, $raw] = $http($streamPort, 'GET', substr($streamUrl($streamPort, $cid, $f, $turn), strlen("http://127.0.0.1:{$streamPort}")));
+  [$code, $raw] = $http($streamPort, 'GET', substr($streamUrl($streamPort, $cid, $f, $turn) . '&resume=1', strlen("http://127.0.0.1:{$streamPort}")));
   $list = $events($raw);
   $doneEvents = $named($list, 'done');
   web_test($code === 200 && count($doneEvents) === 1 && ($doneEvents[0]['agent_task']['status'] ?? '') === 'completed'
     && str_contains((string)$doneEvents[0]['text'], 'den laufenden Server nur geprueft'),
-    'lost start: the reconnect resumes and ends with the report: ' . substr($raw, -600));
+    'lost start: the tap on "Fortsetzen" resumes and ends with the report: ' . substr($raw, -600));
   $resumed = array_slice($calls(), $before);
   web_test(count($resumed) >= 2 && $resumed[0]['checkpoint'] === true && $resumed[0]['proc_record'] === true && $scriptLeft() === [],
     'lost start: the resumed turn starts from the server checkpoint, which names the running server and asks for its check');
@@ -1323,17 +1352,17 @@ if ($sandbox) {
   $pdo->prepare('UPDATE stu_console_agent_runs SET updated_at=DATE_SUB(NOW(3), INTERVAL ? SECOND) WHERE run_id=? AND user_id=?')
     ->execute([COREUI_AGENT_RUN_STALE_SECONDS + 20, $runId, $uid]);
   $view = $history($h);
-  $offer = $view['active_run'] ?? null;
+  $offer = $resumeOf($view, $turn);
   $stepsH = $stepsOf($runId);
-  web_test(is_array($offer) && $offer['id'] === $runId && (int)($offer['resume_checkpoint'] ?? 0) > 0
+  web_test(($view['active_run'] ?? null) === null && ($offer['available'] ?? false) === true
     && ($stepsH[2]['tool_name'] ?? '') === 'prun' && ($stepsH[2]['state'] ?? '') === 'error' && ($stepsH[2]['proof_kind'] ?? '') === 'process',
-    'host restart: the reload settles the lost check from its run record and offers the checkpoint: ' . json_encode([$offer, $stepsH]));
+    'host restart: the reload settles the lost check from its run record and offers "Fortsetzen": ' . json_encode([$offer, $stepsH]));
   $before = count($calls());
-  [$code, $raw] = $http($streamPort, 'GET', substr($streamUrl($streamPort, $cid, $h, $turn), strlen("http://127.0.0.1:{$streamPort}")));
+  [$code, $raw] = $http($streamPort, 'GET', substr($streamUrl($streamPort, $cid, $h, $turn) . '&resume=1', strlen("http://127.0.0.1:{$streamPort}")));
   $doneEvents = $named($events($raw), 'done');
   web_test($code === 200 && count($doneEvents) === 1 && ($doneEvents[0]['agent_task']['status'] ?? '') === 'completed'
     && str_contains((string)$doneEvents[0]['text'], 'nach dem Neustart des Servers habe ich die Seite noch einmal geprueft'),
-    'host restart: the reconnect resumes and ends with the report: ' . substr($raw, -600));
+    'host restart: the tap on "Fortsetzen" resumes and ends with the report: ' . substr($raw, -600));
   $resumed = array_slice($calls(), $before);
   web_test(count($resumed) >= 2 && $resumed[0]['checkpoint'] === true && $resumed[0]['run_lost'] === true && $scriptLeft() === [],
     'host restart: the resumed turn starts from the checkpoint, which says the long check has no result');

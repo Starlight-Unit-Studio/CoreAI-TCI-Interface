@@ -126,6 +126,9 @@ $agentRunMap = [];
 try {
   if (coreui_agent_run_schema_ready($pdo)) {
     coreui_agent_run_reconcile_session($pdo,(int)$uid,$sessionId);
+    // #374 (0.9.49): a run whose worker is gone ends before the turns are read (as in the active snapshot below), so
+    // the reload that first finds it shows its row, with "Fortsetzen" when its task can continue, at once.
+    coreui_agent_run_reap_stale($pdo,(int)$uid,$sessionId);
   }
   if ($messageIds !== [] && coreui_agent_run_schema_ready($pdo)) {
     $agentRunMap = coreui_agent_run_map_for_responses($pdo, (int)$uid, $sessionId, $messageIds);

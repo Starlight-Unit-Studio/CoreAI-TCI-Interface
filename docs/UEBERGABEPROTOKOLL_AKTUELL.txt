@@ -1,3 +1,30 @@
+COREAI: TCI INTERFACE // CONTINUE AN INTERRUPTED TASK WITH FORTSETZEN // 28.12.2026
+Source version: 0.9.49; base main 0.9.48 / PR #523. Issue #374: until now, reopening a chat continued a task whose worker was lost by itself, from its last confirmed step, with a new Core call nobody had asked for. The operator chose a button: the row of the interrupted task offers "Fortsetzen", and Mara continues only when the person taps it.
+
+What changed:
+- api/console_task_journal.php: coreui_task_resume_offer decides whether the turn can be continued: the turn's latest run is its base run and interrupted, without an answer or a cancel request, no later message in the chat, no other run of the chat at work, and a safe resume check after the lost worker's steps are settled from their stores. Otherwise it names the reason. It starts nothing.
+- api/console_work_store.php: the row of the chat's newest interrupted question carries resume (available, reason).
+- api/console_agent_runs.php: the snapshot no longer offers a crashed run; the continuation after the run's own browser or research report stays automatic.
+- api/console_messages.php: a run whose worker is gone ends before the turns are read, so the first reload shows the row with the offer.
+- api/console_stream.php: a takeover only with resume=1 (only the tap sends it) or for that browser task continuation. With resume=1 the offer is checked again before any run is touched; a refused tap answers resume_unavailable and starts nothing.
+- js/console-app.js and js/coreui-ui-lang-en.js: the button "Fortsetzen" with its note, two explained reasons without the offer, the tap, and the line for a refused tap; German and English.
+- Tests: task-journal-crash (MariaDB), website-acceptance (MariaDB), failed-turn-history-ui and stabilize-frontend extended. Both preflights name the new checks in their crash test and website acceptance result lines; no new test file.
+- README.md (current state), ROADMAP.md (#374 entry), docs/architecture/AGENT_TASK_CONTROL.md (new section, remaining scope).
+- Version 0.9.49 in VERSION, the HTML pages, js/console-gate.js, scripts/branding-license-selftest.py, README.md and line 2 of both preflights; cache-bust run. CHANGELOG.md, docs/changelogs-txt/CHANGELOG_0_9_49.txt and INDEX.txt.
+
+Tests (run here):
+- The changed tests above pass: scripts/task-journal-crash-selftest.php and scripts/website-acceptance-selftest.php on a local MariaDB and offline, scripts/failed-turn-history-ui-selftest.cjs, scripts/stabilize-frontend-selftest.cjs; on the local MariaDB also scripts/async-continuation-selftest.php, scripts/plan-step-journal-selftest.php and scripts/run-state-history-selftest.php.
+- Deliberate faults in the new code: 16 of 16 caught; those a source check caught first were run again with that check off and are caught by the behaviour as well. One fault survived at first (an offer that ignores the run's state) and is now caught by a new case.
+- The full local suite of 332 self-tests (PHP offline): 324 pass. Two of them check file access as an unprivileged user and could not read this working copy in its private folder, so they ran from a copy in a folder that user can read, and pass there. The 8 that fail are the known ones of this container (no Python Playwright, the image service cannot start its processes here, no database for the Python worker and voice checks, no installation identity for the content origin) and failed for the same reasons before this change.
+- Gates: sync gate (plain and --ci), preflight-package, terminal-language, tci-language, terran-terminology, version-merge-check, branding-license, mara-handbook, api-allowlist, preflight-summary, preflight-update-guard, cache-bust --verify, the English chat texts (scripts/ui-language-chat-selftest.cjs, scripts/ui-language-work-selftest.cjs, scripts/ui-language-work-ui-selftest.cjs, scripts/ui-language-en-ui-selftest.cjs); php -l on every changed PHP file, node --check on the changed scripts, bash -n on both preflights.
+
+For the operator:
+- After the merge: update the server and run both preflights again. Their crash test and website acceptance lines name the new checks.
+- Reopening a chat no longer continues a crashed task by itself. The row of the interrupted question shows "Fortsetzen" when Mara can continue safely; a tap continues from the last confirmed step. Without the button the row says why, or shows only how the task ended. After a browser or research task the task still continues by itself, as before.
+- Then repeat the live run (tests 1 to 3).
+
+Known limits: only the chat's newest question offers "Fortsetzen"; an older interrupted task is asked again by sending the question again. A claim lost to another tab between the offer and the takeover is checked in the source only, not as a real race.
+
 COREAI: TCI INTERFACE // A BUILD'S CHECKED FILES SAVED ONE BY ONE // 28.12.2026
 Source version: 0.9.48; base main 0.9.47 / PR #522. Issue #374: in the third test of the first live run the build checked its source files one by one, the task stopped before its answer was saved, and none of the files was in the project, because a build's files reached the project only with the saved answer. The operator chose to save each checked file at once, as a version by Mara that can be restored.
 
