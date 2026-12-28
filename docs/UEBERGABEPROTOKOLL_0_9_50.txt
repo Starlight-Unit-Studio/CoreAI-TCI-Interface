@@ -12,7 +12,7 @@ What changed:
 Tests (run here):
 - The changed tests pass: scripts/task-goals-selftest.php, scripts/agent-loop-selftest.php, and scripts/website-acceptance-selftest.php on a local MariaDB with the sandbox worker, with the lasting work environment and with throwaway sandboxes; also on the local MariaDB scripts/task-journal-crash-selftest.php, scripts/async-continuation-selftest.php, scripts/plan-step-journal-selftest.php and scripts/run-state-history-selftest.php.
 - Deliberate faults in the new code: 16 of 16 caught. The note's umlaut survived at first; scripts/agent-loop-selftest.php now checks it. The acceptance case was also run with a refusal that falls back to the general words, and fails as it should.
-- The full local suite of 332 self-tests (PHP offline) was still running when this entry was written; its result follows in this entry before the pull request is marked ready.
+- The full local suite of 332 self-tests (PHP offline): 324 pass. The other 8 need what this container does not have, the same 8 as in 0.9.49: Playwright for Python (browse-image), the c2pa module and a writable installation identity folder (the three content origin tests), a process group for the image worker (image-service), and a database for the Python worker and the two voice checks.
 - Gates: sync gate (plain and --ci), preflight-package, terminal-language, tci-language, terran-terminology, version-merge-check, branding-license, mara-handbook, api-allowlist, preflight-summary, preflight-update-guard, cache-bust --verify, the English chat texts and the work view.
 
 For the operator:
