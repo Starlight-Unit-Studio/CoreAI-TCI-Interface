@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.54: the team bridge page (team.html, built after the operator's reference) and its Admin Core card: conversations with a state per recipient, participants and keys shown once, the bridge opened, paused and limited by the owner, a log without text; tested with synthetic participants, no external TCI is connected yet.
+# CoreAI: TCI Interface 0.9.55: the team bridge's acceptance list with two synthetic participants (scripts/team-bridge-acceptance-selftest.php) and the phase 1A report: sign-in, PING and PONG with a state per recipient, refusals, keys, limits, restart, kill switch, copy and deletion over real HTTP in a test database; real MCP, OAuth and external TCI connections remain pending.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -563,6 +563,7 @@ UI_FILES=(
   api/team_bridge_api.php
   api/team_bridge_tokens.php
   scripts/team-bridge-api-selftest.php
+  scripts/team-bridge-acceptance-selftest.php
   css/coreui-team.css
   js/coreui-team-bridge.js
   js/coreui-team-bridge-texts.js
@@ -1730,6 +1731,16 @@ if command -v php >/dev/null 2>&1; then
     ok 'Team bridge REST access: participant keys, scopes, expiry, revocation and rotation, no management by a key, kill switch, locked accounts, key-free log, copy and deletion verified (with rollback).'
   else
     fail "Team bridge REST access self-test: ${team_bridge_api_test:-Unknown error}"
+  fi
+
+  # 0.9.55: the bridge's acceptance list with two synthetic participants: migrations that only add tables, the
+  # bridge inside its own tables, and in a test database the whole flow over real HTTP (sign-in, PING and PONG,
+  # receipts, refusals, keys, limits, restart, kill switch, copy and deletion). Real connections stay pending.
+  team_bridge_acceptance_test=''
+  if team_bridge_acceptance_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/team-bridge-acceptance-selftest.php" 2>&1)"; then
+    ok 'Team bridge acceptance (phase 1A): additive migrations and a bridge that stays inside its own tables verified; the full HTTP flow runs only in a test database, and real MCP, OAuth and external TCI connections remain pending.'
+  else
+    fail "Team bridge acceptance self-test: ${team_bridge_acceptance_test:-Unknown error}"
   fi
 
   # 0.9.8 (#453): leftovers of deleted accounts: found from the data map, counted without account numbers,
