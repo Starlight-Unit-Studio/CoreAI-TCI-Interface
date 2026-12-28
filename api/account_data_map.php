@@ -175,6 +175,9 @@ const COREUI_ACCOUNT_DATA_MAP = [
   'stu_team_bridge_receipts' => ['link' => ['user_id'], 'export' => 'team_bridge.receipts', 'delete' => 'cascade'],
   'stu_team_bridge_audit' => ['link' => ['user_id'], 'export' => 'team_bridge.log', 'delete' => 'cascade',
     'note' => 'Numbers, actions and reason codes only, no text; kept as the owner\'s choice for the administration log says.'],
+  // 0.9.53: the keys of the TCIs on the bridge's REST access (migration 073).
+  'stu_team_bridge_tokens' => ['link' => ['user_id'], 'export' => 'team_bridge.keys', 'delete' => 'cascade',
+    'note' => 'Number, first characters, access, scopes and times of each key; never the key or its checksum, which are no data about the person.'],
 
   // Nothing about a person.
   'stu_app_settings' => ['link' => [], 'export' => '', 'delete' => 'none', 'note' => 'Settings of the installation.'],

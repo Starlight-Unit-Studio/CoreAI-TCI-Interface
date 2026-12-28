@@ -151,7 +151,7 @@ foreach ($map as $table => $entry) {
 $storeSrc = $read('api/account_export_store.php');
 preg_match_all("~'((?:SELECT|\"SELECT)[^']*)'|\"(SELECT[^\"]*)\"~", $storeSrc, $selects);
 $storeSql = implode("\n", array_merge($selects[1], $selects[2]));
-foreach (['password_hash', 'token_hash', 'code_hash', 'totp_secret', 'pin_hash', 'public_key', 'credential_id', 'p256dh', 'thinking_content',
+foreach (['password_hash', 'token_hash', 'token_sha256', 'code_hash', 'totp_secret', 'pin_hash', 'public_key', 'credential_id', 'p256dh', 'thinking_content',
     'payload', 'b64', 'endpoint', 'secret', 'state_bytes,state', 'rel_path', 'stored_name,created_at FROM stu_console_media', 'evidence_json', 'excerpt', 'state_json'] as $banned) {
   map_test(!preg_match('~[\s,(]' . preg_quote($banned, '~') . '[\s,)]~', $storeSql . ' '), "the copy selects {$banned}");
 }
@@ -402,6 +402,9 @@ try {
     $put('stu_team_bridge_receipts', ['message_id' => $bridgeMessage, 'recipient_id' => $bridgeTci, 'user_id' => $u, 'delivered_at' => $now], 'user_id = ?', [$u]);
     $put('stu_team_bridge_audit', ['user_id' => $u, 'agent_id' => $bridgeMe, 'action' => 'message_send', 'resource' => 'message',
       'resource_id' => $bridgeMessage, 'result' => 'ok', 'reason' => "{$tag}-r"], 'user_id = ?', [$u]);
+    // 0.9.53: a key of the test TCI (only its checksum is ever stored).
+    $put('stu_team_bridge_tokens', ['user_id' => $u, 'agent_id' => $bridgeTci, 'token_sha256' => $h("tk{$u}"), 'hint' => 'ctb_test',
+      'audience' => 'rest', 'scopes' => 'read,confirm', 'expires_at' => '2099-01-01 00:00:00'], 'user_id = ?', [$u]);
   }
   // What only names the account as the one who acted on another account's rows.
   $muteBy = $ins('stu_chat_mutes', ['channel' => 'global', 'character_id' => "co_{$s}", 'character_name' => "{$O}-muted2", 'muted_by_user_id' => $uid,
@@ -493,6 +496,7 @@ try {
     'stu_mail_threads' => "{$M}-alone",
     'stu_team_bridge_agents' => "{$M}-tci", 'stu_team_bridge_threads' => "{$M}-bthread", 'stu_team_bridge_members' => '"permission":"read"',
     'stu_team_bridge_messages' => "{$M}-bmsg", 'stu_team_bridge_receipts' => '"delivered_at":"' . $now, 'stu_team_bridge_audit' => "{$M}-r",
+    'stu_team_bridge_tokens' => '"scopes":"read,confirm"',
   ];
   foreach ($map as $table => $entry) {
     if ($entry['export'] === '') continue;

@@ -12,8 +12,8 @@ declare(strict_types=1);
  * is logged. Nothing here runs a Core, a tool, a command or a request to another service; a message is
  * text for people and TCIs to read, never an instruction to CoreAI.
  *
- * In 0.9.52 no transport is connected yet: the functions are used by scripts/team-bridge-selftest.php.
- * The REST adapter, the page and the admin view follow in later versions.
+ * 0.9.53: the REST access (api/team_bridge.php through api/team_bridge_api.php) is the first transport; a
+ * TCI proves who it is with its own key (api/team_bridge_tokens.php). The page and the admin view follow.
  */
 
 /** A refused action: a short code for the caller and the HTTP status a transport answers with. */
@@ -250,8 +250,9 @@ function coreui_team_bridge_attempt(PDO $pdo, int $uid, int $agentId, string $ac
 
 /**
  * The calling participant, checked for this action. $mode: 'read' (look), 'write' (send, confirm),
- * 'manage' (participants and threads; the owner only) or 'stop' (switch a TCI off, close a thread; the
- * owner only, and also while the bridge is paused, because it only takes access away). The account and
+ * 'manage' (participants and threads; the owner only), 'stop' (switch a TCI off, close a thread, revoke
+ * a key; the owner only, and also while the bridge is paused, because it only takes access away) or
+ * 'owner_read' (look at what only the owner sees, such as the keys; also while paused). The account and
  * participant numbers come from the transport's own proof of identity, never from the request's content.
  * While the bridge is paused a TCI can do nothing at all and the account can only read and stop.
  */
@@ -263,8 +264,8 @@ function coreui_team_bridge_actor(PDO $pdo, int $uid, int $agentId, string $mode
     [$agentId, $uid]) : null;
   if ($agent === null) coreui_team_bridge_fail('unknown_participant', 401);
   if ((int)$agent['enabled'] !== 1) coreui_team_bridge_fail('participant_disabled', 403);
-  if ($settings['paused'] && ($agent['kind'] !== 'person' || !in_array($mode, ['read', 'stop'], true))) coreui_team_bridge_fail('bridge_paused', 503);
-  if (in_array($mode, ['manage', 'stop'], true) && $agent['role'] !== 'owner') coreui_team_bridge_fail('manage_not_allowed', 403);
+  if ($settings['paused'] && ($agent['kind'] !== 'person' || !in_array($mode, ['read', 'stop', 'owner_read'], true))) coreui_team_bridge_fail('bridge_paused', 503);
+  if (in_array($mode, ['manage', 'stop', 'owner_read'], true) && $agent['role'] !== 'owner') coreui_team_bridge_fail('manage_not_allowed', 403);
   $agent['id'] = (int)$agent['id'];
   $agent['settings'] = $settings;
   return $agent;
@@ -519,7 +520,8 @@ function coreui_team_bridge_recent_sends(PDO $pdo, int $uid, int $agentId): int 
  * text again returns the saved message ('replayed' => true) and makes no second one; the same key with
  * another text, thread or reply is refused (request_id_conflict). The message and one receipt for each
  * other member are saved together; a failure saves nothing. Every attempt counts towards the limit per
- * minute, a repeated one too; a refused one as well.
+ * minute, a repeated one too; a refused one as well. Over the limit every attempt is refused before anything
+ * else is looked at, a repeated one too: a repeat waits like a new send and gets its saved message later.
  */
 function coreui_team_bridge_send(PDO $pdo, int $uid, int $actorId, mixed $threadId, mixed $body, mixed $requestId, mixed $replyTo = null): array {
   return coreui_team_bridge_attempt($pdo, $uid, $actorId, 'message_send', 'thread', is_int($threadId) && $threadId > 0 ? $threadId : null,
@@ -539,6 +541,8 @@ function coreui_team_bridge_send(PDO $pdo, int $uid, int $actorId, mixed $thread
             // ago sends nothing more.
             $me = coreui_team_bridge_row($pdo, 'SELECT enabled FROM stu_team_bridge_agents WHERE id = ? AND user_id = ? FOR UPDATE', [$actor['id'], $uid]);
             if ($me === null || (int)$me['enabled'] !== 1) coreui_team_bridge_fail('participant_disabled', 403);
+            // The limit comes first, before the thread and the request key: a repeated send is no way around it.
+            if (coreui_team_bridge_recent_sends($pdo, $uid, $actor['id']) >= $limit) coreui_team_bridge_fail('rate_limited', 429);
             // The thread's row is the order of its messages: sends into one thread take turns, so a reader that
             // pages by message number never skips one saved a moment later with a smaller number.
             $row = coreui_team_bridge_visible_thread($pdo, $actor, $thread, true);
@@ -553,7 +557,6 @@ function coreui_team_bridge_send(PDO $pdo, int $uid, int $actorId, mixed $thread
               coreui_team_bridge_audit($pdo, $uid, $actor['id'], 'message_send', 'message', (int)$before['id'], 'replayed');
               return ['message' => coreui_team_bridge_message_one($pdo, $uid, $actor, (int)$before['id']), 'replayed' => true];
             }
-            if (coreui_team_bridge_recent_sends($pdo, $uid, $actor['id']) >= $limit) coreui_team_bridge_fail('rate_limited', 429);
             if ($row['permission'] !== 'write') coreui_team_bridge_fail('write_not_allowed', 403);
             if ($row['state'] !== 'open') coreui_team_bridge_fail('thread_closed', 409);
             if ($reply !== null && coreui_team_bridge_row($pdo,
