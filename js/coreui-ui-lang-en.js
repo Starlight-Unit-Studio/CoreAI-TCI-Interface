@@ -1653,6 +1653,13 @@
     'Python-Zeitlimit erreicht': 'Python time limit reached',
     'Quelldatei empfangen': 'Source file received',
     'Quelldatei erkannt': 'Source file recognized',
+    // #374 (0.9.48)
+    'Datei im Projekt gespeichert': 'File saved in the project',
+    'Datei nicht im Projekt gespeichert': 'File not saved in the project',
+    'Die Datei bleibt erhalten, auch wenn der Auftrag später abbricht.': 'The file stays, even if the task stops later.',
+    'Ich konnte diesen Schritt nicht sicher vormerken, deshalb überschreibe ich nichts.': 'I could not safely record this step, so I overwrite nothing.',
+    'Der Speicher des Projekts ist voll.': 'The project storage is full.',
+    'Den Grund findest du in den Details.': 'You find the reason in the details.',
     'Quelldatei nicht lesbar': 'Source file not readable',
     'Quelldatei ausgeblieben': 'Source file did not arrive',
     'Quelldatei wird erzeugt': 'Creating the source file',
@@ -4796,6 +4803,10 @@
     [/^Ich lasse („[^“]+“|die angeforderte Datei) erzeugen\.$/, function (m) { return 'I am having ' + workFile(m[1]) + ' made.'; }],
     [/^Ich habe („[^“]+“|die angeforderte Datei) als gültige Quelle erhalten\.$/, function (m) { return 'I received ' + workFile(m[1]) + ' as a valid source.'; }],
     [/^Ich habe („[^“]+“|die angeforderte Datei) erfasst\.$/, function (m) { return 'I have recorded ' + workFile(m[1]) + '.'; }],
+    // #374 (0.9.48)
+    [/^Ich habe („[^“]+“|die angeforderte Datei) sofort in deinem Projekt gespeichert\.$/, function (m) { return 'I saved ' + workFile(m[1]) + ' in your project right away.'; }],
+    [/^Ich habe („[^“]+“|die angeforderte Datei) nicht in deinem Projekt gespeichert\.$/, function (m) { return 'I did not save ' + workFile(m[1]) + ' in your project.'; }],
+    [/^In deinem Projekt steht („[^“]+“|die angeforderte Datei) bereits mit genau diesem Inhalt\.$/, function (m) { return 'Your project already holds ' + workFile(m[1]) + ' with exactly this content.'; }],
     [/^Ich habe für („[^“]+“|die angeforderte Datei) noch keinen sichtbaren Quelltext erzeugt\.$/, function (m) {
       return 'I have not made any visible source code for ' + workFile(m[1]) + ' yet.';
     }],

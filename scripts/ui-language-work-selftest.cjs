@@ -356,6 +356,21 @@ assert.equal(en(work.displayTitle('Antwort ohne Auftragsziele')), 'Answer withou
 assert.equal(en(work.displayTitle('Zielvorlage aus bestaetigten Schritten')), 'I am preparing the goals');
 assert.equal(en('Ziele'), 'Goals', 'the detail label of the number of goals');
 
+// 0.9.48 (#374): a checked build file saved in the project at once, or the reason it is not, in English.
+for (const [title, meta, shown] of [
+  ['Datei im Projekt gespeichert', {reason: 'build_file_saved'}, 'I saved \u201cindex.html\u201d in your project right away. The file stays, even if the task stops later.'],
+  ['Datei im Projekt gespeichert', {reason: 'build_file_unchanged'}, 'Your project already holds \u201cindex.html\u201d with exactly this content.'],
+  ['Datei nicht im Projekt gespeichert', {reason: 'no_checkpoint'}, 'I did not save \u201cindex.html\u201d in your project. I could not safely record this step, so I overwrite nothing.'],
+  ['Datei nicht im Projekt gespeichert', {reason: 'storage_full'}, 'I did not save \u201cindex.html\u201d in your project. The project storage is full.'],
+  ['Datei nicht im Projekt gespeichert', {reason: 'write_failed'}, 'I did not save \u201cindex.html\u201d in your project. You find the reason in the details.'],
+]) {
+  const note = work.note({id: 4, kind: 'artifact', state: title === 'Datei im Projekt gespeichert' ? 'success' : 'error', title, meta: Object.assign({file_name: 'index.html'}, meta)});
+  assert.ok(/^(?:Ich |In deinem Projekt )/.test(note) && !/Model|\u2013|\u2014/.test(note), 'told in Mara\'s words: ' + note);
+  assert.equal(en(note), shown, 'a saved build file in English: ' + JSON.stringify(meta));
+}
+assert.equal(en(work.displayTitle('Datei im Projekt gespeichert')), 'File saved in the project');
+assert.equal(en(work.displayTitle('Datei nicht im Projekt gespeichert')), 'File not saved in the project');
+
 // --- The page keeps what is not CoreAI's own text ---------------------------------------------
 const engineSrc = read('js/coreui-ui-language.js');
 for (const zone of ['.work-site-title', '.work-site-host', '.work-research-url', '.work-source-file', '.work-task-name', '.work-flow dd']) {

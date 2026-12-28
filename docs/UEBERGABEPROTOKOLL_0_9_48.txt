@@ -1,0 +1,22 @@
+COREAI: TCI INTERFACE // A BUILD'S CHECKED FILES SAVED ONE BY ONE // 28.12.2026
+Source version: 0.9.48; base main 0.9.47 / PR #522. Issue #374: in the third test of the first live run the build checked its source files one by one, the task stopped before its answer was saved, and none of the files was in the project, because a build's files reached the project only with the saved answer. The operator chose to save each checked file at once, as a version by Mara that can be restored.
+
+What changed:
+- api/console_native_tools.php: coreui_native_build_source_save saves one checked source file in the chat's project, or in the chat's own workspace when it already has one (never a new workspace), as a version built by Mara. With the task's own run it is a pfile_write step of the task journal: claimed, written with the file store's fence, finished with the store's receipt. A task that ended or was taken over, or a step the journal refuses, saves nothing, and the build saves no further file. A request without a run of this chat saves the file without a step. The work view gets "Datei im Projekt gespeichert" or "Datei nicht im Projekt gespeichert" with the reason.
+- api/chat.php: the local per-file loop saves each file after its check; for a cloud Core each named source file of its replies is saved once per content.
+- js/coreui-work-events.js and js/coreui-ui-lang-en.js: both steps in Mara's words, German and English; a saved file counts as done in the file list.
+- Tests: task-journal-crash (MariaDB), plan-step-journal, work-events-ui and ui-language-work extended. Both preflights name the new checks in their crash test result line; no new test file.
+- README.md (current state), ROADMAP.md (#374 entry), docs/architecture/AGENT_TASK_CONTROL.md (new section, remaining scope).
+- Version 0.9.48 in VERSION, the HTML pages, js/console-gate.js, scripts/branding-license-selftest.py, README.md and line 2 of both preflights; cache-bust run. CHANGELOG.md, docs/changelogs-txt/CHANGELOG_0_9_48.txt and INDEX.txt.
+
+Tests (run here):
+- The changed tests above pass: scripts/task-journal-crash-selftest.php and scripts/plan-step-journal-selftest.php on a local MariaDB, scripts/plan-step-journal-selftest.php also offline, scripts/work-events-ui-selftest.js and scripts/ui-language-work-selftest.cjs.
+- Deliberate faults in the new code: 27 of 27 caught (a save after a takeover or after a refused step, a version not marked as built by Mara, a write without the fence, a step never finished, every request treated as having its own run, no chat workspace or a new one created, an unchanged file told as saved, the wrong tool, the work view's titles and reasons, both build paths without their save, without the stop after a refused step, for every channel or saving the same content twice, and the work view and the English texts).
+- The full local suite of 332 self-tests (PHP offline): 324 pass. Two of them check file access as an unprivileged user and could not read this working copy in its private folder, so they ran from a copy in a folder that user can read, and pass there. The 8 that fail are the known ones of this container (no Python Playwright, the image service cannot start its processes here, no database for the Python worker and voice checks, no installation identity for the content origin) and failed for the same reasons before this change.
+- Gates: sync gate (plain and --ci), preflight-package, terminal-language, tci-language, terran-terminology, version-merge-check, branding-license, mara-handbook, api-allowlist, preflight-summary, preflight-update-guard, cache-bust --verify; php -l on every changed PHP file, node --check, bash -n on both preflights.
+
+For the operator:
+- After the merge: update the server and run both preflights again. Their crash test line names the new checks.
+- Repeat test 3 in a project chat. Each checked file now shows "Datei im Projekt gespeichert" in the technical steps, and it is in the project's Files tab at once, also when the task stops before its answer. A file's history shows the version as built by Mara.
+
+Known limits: a checked file is in the project before the whole build is done and replaces a file of the same name earlier than before (the earlier version can be restored); a resumed task that builds again writes its files again (the same content writes nothing new); a normal chat without its own workspace keeps the files in the download only. Still open: continuing an interrupted task from the chat (0.9.49).
