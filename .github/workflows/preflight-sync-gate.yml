@@ -79,6 +79,11 @@ jobs:
           set -euo pipefail
           php scripts/team-bridge-api-selftest.php | tee team-bridge-api.out
           grep -q 'http: real requests verified, throttled after 20 wrong keys)$' team-bridge-api.out
+      - name: Team bridge acceptance with two synthetic participants over real HTTP
+        run: |
+          set -euo pipefail
+          php scripts/team-bridge-acceptance-selftest.php | tee team-bridge-acceptance.out
+          grep -q 'steps verified over HTTP; pending: ' team-bridge-acceptance.out
       - name: Run state after a reload on real rows (rolled back)
         run: |
           set -euo pipefail
@@ -249,7 +254,8 @@ jobs:
             api/account_erasure_ledger.php scripts/account-erasure-ledger-selftest.php scripts/lib/erasure-ledger-test-dir.php \
             api/site_icon.php api/site_icon_store.php scripts/site-icon-selftest.php \
             api/team_bridge_store.php scripts/team-bridge-selftest.php api/audit_retention.php scripts/audit-retention-selftest.php \
-            api/team_bridge.php api/team_bridge_api.php api/team_bridge_tokens.php scripts/team-bridge-api-selftest.php; do
+            api/team_bridge.php api/team_bridge_api.php api/team_bridge_tokens.php scripts/team-bridge-api-selftest.php \
+            scripts/team-bridge-acceptance-selftest.php; do
             php -l "$file"
           done
       - name: Offline preflight regression suite (no production database)
@@ -380,6 +386,7 @@ jobs:
           COREUI_SELFTEST_DB=0 php scripts/account-erasure-ledger-selftest.php
           COREUI_SELFTEST_DB=0 php scripts/team-bridge-selftest.php
           COREUI_SELFTEST_DB=0 php scripts/team-bridge-api-selftest.php
+          COREUI_SELFTEST_DB=0 php scripts/team-bridge-acceptance-selftest.php
           node scripts/device-storage-selftest.cjs
           php scripts/site-icon-selftest.php
       - name: Sandbox worker self-tests with a temporary folder that cannot run programs, as on a hardened host

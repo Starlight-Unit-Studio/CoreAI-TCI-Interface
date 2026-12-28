@@ -106,6 +106,8 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     "scripts/team-bridge-selftest.php",
     # 0.9.53: the team bridge's REST access and the keys of its TCIs.
     "scripts/team-bridge-api-selftest.php",
+    # 0.9.55: the bridge's acceptance list with two synthetic participants, over real HTTP in a test database.
+    "scripts/team-bridge-acceptance-selftest.php",
     # 0.9.10 (#452): cookies and browser storage against docs/DEVICE_STORAGE.md.
     "scripts/device-storage-selftest.cjs",
     # 0.9.10 (#452): website icons fetched by the server, never by the visitor's browser.
@@ -153,6 +155,7 @@ CI_PRIVACY_TESTS = ("php scripts/legal-notice-selftest.php", "python3 scripts/le
     "COREUI_SELFTEST_DB=0 php scripts/account-erasure-ledger-selftest.php",
     "COREUI_SELFTEST_DB=0 php scripts/team-bridge-selftest.php",
     "COREUI_SELFTEST_DB=0 php scripts/team-bridge-api-selftest.php",
+    "COREUI_SELFTEST_DB=0 php scripts/team-bridge-acceptance-selftest.php",
     "node scripts/device-storage-selftest.cjs",
     "php scripts/site-icon-selftest.php",
     "COREUI_SELFTEST_DB=0 php scripts/account-file-erasure-selftest.php",
@@ -337,6 +340,10 @@ def verify_ci(root: Path) -> list[str]:
     if not re.search(r"(?m)^\s+set -euo pipefail\n\s+php scripts/team-bridge-api-selftest\.php \| tee team-bridge-api\.out\s*$", job) \
             or not re.search(r"(?m)^\s+grep -q 'http: real requests verified, throttled after 20 wrong keys\)\$' team-bridge-api\.out\s*$", job):
         failures.append("CI: the team bridge REST test does not run against the job's real MariaDB with real HTTP requests")
+    # 0.9.55: the bridge's acceptance flow on the job's real MariaDB (a test database), over real HTTP.
+    if not re.search(r"(?m)^\s+set -euo pipefail\n\s+php scripts/team-bridge-acceptance-selftest\.php \| tee team-bridge-acceptance\.out\s*$", job) \
+            or not re.search(r"(?m)^\s+grep -q 'steps verified over HTTP; pending: ' team-bridge-acceptance\.out\s*$", job):
+        failures.append("CI: the team bridge acceptance test does not run against the job's real MariaDB over real HTTP")
     if not re.search(r"(?m)^\s+php scripts/run-state-history-selftest\.php \| tee run-state\.out\s*$", job) \
             or not re.search(r"(?m)^\s+grep -q 'OK \(database\)\$' run-state\.out\s*$", job) \
             or not re.search(r"(?m)^\s+set -euo pipefail\n\s+php scripts/run-state-history-selftest\.php", job):
