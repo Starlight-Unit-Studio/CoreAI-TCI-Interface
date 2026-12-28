@@ -1,3 +1,29 @@
+COREAI: TCI INTERFACE // FIXES FROM THE FIRST LIVE RUN // 28.12.2026
+Source version: 0.9.46; base main 0.9.45 / PR #520. Issue #374: the first live run with a real local Core (source 0.9.45) has not passed yet. This version fixes what it found in the chat page: a lost task kept the chat waiting for many minutes after a reload, a finished Deep Research showed its card twice, a stopped project task showed the server's code, and the project three-dot menu only dimmed the screen on a phone.
+
+What changed:
+- js/console-app.js: checkRunEndedWhileWaiting asks the run's status when the snapshot no longer names the waiting run (at once, then every fourth poll, one request at a time) and ends the turn of a cancelled, failed or interrupted run with its reason; both polls call it. The last line after the waiting limit says "Es ist keine Antwort angekommen.". researchCardShownBefore and appendMessageEl draw the research service's completion notice as one line under an earlier card of the same research.
+- js/coreui-deep-research.js and css/coreui-deep-research.css: notice() and noticeLine() (label, title, "Bericht öffnen").
+- js/coreui-work-events.js: the stop step "Projektauftrag ohne bestaetigten Abschluss unterbrochen" with its umlaut and its reason in Mara's words; the code stays in the details.
+- css/coreui-projects.css: the phone sheet of the project menu on the directory and a project page, above its dimmed layer.
+- js/coreui-ui-lang-en.js and js/coreui-ui-language.js: the English texts; the research title stays as written.
+- Tests: new project-menu-ui (browser) and lost-run-wait; deep-research-ui, work-events-ui, async-continuation-ui, ui-language-chat and ui-language-work extended. Both preflights register and run the two new tests, the sync gate and CI require them.
+- README.md (current state), ROADMAP.md (#374 entry), docs/architecture/AGENT_TASK_CONTROL.md (new section, remaining scope).
+- Version 0.9.46 in VERSION, the HTML pages, js/console-gate.js, scripts/branding-license-selftest.py, README.md and line 2 of both preflights; cache-bust run. CHANGELOG.md, docs/changelogs-txt/CHANGELOG_0_9_46.txt and INDEX.txt.
+
+Tests (run here):
+- project-menu-ui, lost-run-wait, deep-research-ui, work-events-ui, async-continuation-ui, ui-language-chat, ui-language-work, project-ui, chat-navigation-recovery, retry-hint-ui, failed-turn-history-ui, welcome-composer-ui, webui-resilience, frontend-regression, ui-language, ui-language-work-ui, ui-language-en-ui.
+- Deliberate faults in the new code: 29 of 29 caught; both registrations removed: caught by the sync gate.
+- The full local suite of 332 self-tests (PHP offline): 324 pass; the 8 that fail are the known ones of this container (no Python Playwright, the image service cannot start its processes here, no database for the Python worker and voice checks, no installation identity for the content origin) and failed for the same reasons before this change. The tests changed while the suite ran were run again afterwards and pass.
+- Gates: sync gate (plain and --ci), preflight-package, terminal-language, tci-language, terran-terminology, version-merge-check, branding-license, mara-handbook, api-allowlist, vision-management-removal, preflight-summary, preflight-update-guard, cache-bust --verify; node --check, bash -n on both preflights. No PHP file changed.
+
+For the operator:
+- After the merge: update the server and run both preflights again. They now name the lost task check and the project menu test.
+- On a phone: open the project directory or a project and tap the three dots. The menu opens at the bottom of the screen.
+- The live run of #374 is repeated after the next version (build files and continuing after a restart). For test 2 the screenshot of the expanded "technische Schritte" is still needed.
+
+Known limits: the chat ends its wait only after the server has ended the lost run (three minutes without a sign of life) and only while it waits; a notice whose card is on an older, unloaded page keeps its card; the build files and continuing an interrupted task are still open.
+
 COREAI: TCI INTERFACE // THE ANSWER AFTER A DEEP RESEARCH // 28.12.2026
 Source version: 0.9.45; base main 0.9.44 / PR #519. Issue #374, the item on the continuation after a Deep Research result: Mara's plan reply was the answer of its turn, so a verified research ended the run with the plan, the rest of the request was never answered and the Core never read the report. The operator chose that Mara always goes on after a verified research.
 
