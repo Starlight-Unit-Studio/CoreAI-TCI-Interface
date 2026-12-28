@@ -1,6 +1,8 @@
 'use strict';
 // CoreAI 0.9.29 (#374): the chat page continues a run after the report of its own browser task.
 // 0.9.45: and after the plan reply of its own verified Deep Research, also from a history that still names the run on it.
+// 0.9.46: a poll without an answer asks whether the server ended the run without one (a recorded stand-in here;
+// scripts/lost-run-wait-selftest.cjs tests that check).
 //   node scripts/async-continuation-ui-selftest.cjs
 // Runs the real recovery, fast poll and background poll of js/console-app.js in a VM with recorded stand-ins for the
 // network, the stream and the page: the server's offer is taken once per verified checkpoint and opens the
@@ -26,7 +28,7 @@ const turnId = 41, reportId = 77;
 let calls, state, nextResponse, timers;
 const ses = {id: sessionId};
 function reset() {
-  calls = {streams: [], fastPolls: [], cleared: 0, rendered: 0, drained: 0, background: 0};
+  calls = {streams: [], fastPolls: [], cleared: 0, rendered: 0, drained: 0, background: 0, runChecks: []};
   timers = [];
   state = {
     characterId: 'ember',
@@ -56,6 +58,8 @@ const sandbox = {
   openStreamForReply: (...args) => calls.streams.push(args),
   openBrowseWindow: () => {},
   startFastPoll: (...args) => calls.fastPolls.push(args),
+  // 0.9.46: the check for a run the server ended without an answer (scripts/lost-run-wait-selftest.cjs tests it).
+  checkRunEndedWhileWaiting: (...args) => calls.runChecks.push(args),
   startGenerationStatusPoll: () => { throw Error('no generation request in this test'); },
   netJson: () => Promise.resolve(nextResponse),
   netOnline: () => true,
@@ -116,6 +120,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
     active_run: {id: runId, turn_id: turnId, run_key: 'base', status: 'waiting_tool', cancel_requested: false, browse_job_id: 5}};
   sandbox.doPoll(ses, turnId); await tick();
   assert.equal(timers.length, 1, 'a report while the run still waits: keep polling');
+  assert.deepEqual(calls.runChecks, [], 'a reply while the run waits for its tool: no check whether the run ended');
   assert.equal(calls.cleared, 0); assert.equal(state.pendingBySession[sessionId], turnId);
   nextResponse = {ok: true, session_id: sessionId, messages: [report], active_run: offer(1)};
   timers.length = 0;
@@ -129,6 +134,8 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   sandbox.doPoll(ses, turnId); await tick();
   assert.equal(calls.cleared, 0, 'a running continuation that names its report keeps the turn open');
   assert.equal(timers.length, 1);
+  assert.deepEqual(calls.runChecks.map(a => [a[0], a[1], a[2] === nextResponse]), [[ses, turnId, true]],
+    'a poll without an answer asks, with its snapshot, whether the server ended the run without one (0.9.46)');
   const answer = {id: 80, message: 'Fertig.', character_id: 'ember', is_ember: true, reply_to_id: turnId,
     generation: {mode: 'continue', source_response_id: reportId}};
   nextResponse = {ok: true, session_id: sessionId, messages: [report, answer], active_run: null};

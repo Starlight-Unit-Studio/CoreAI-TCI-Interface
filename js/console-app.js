@@ -430,6 +430,45 @@
       });
   }
 
+  // #374 (0.9.46): waiting for an answer also ends a turn whose run the server ended without one. After a reload or a
+  // lost connection (a server restart) the page only waited for an answer. The server ended the run of the lost worker
+  // as interrupted after COREUI_AGENT_RUN_STALE_SECONDS, no answer came, and the page kept showing the last step with a
+  // running clock until its poll budget ran out. Once a poll no longer names the turn's run, its status is asked (at
+  // most every RUN_END_CHECK_POLLS polls, one request at a time); a run that ended ends the turn as the history shows it.
+  var RUN_END_CHECK_POLLS = 4;
+  function checkRunEndedWhileWaiting(ses, turnId, data) {
+    if (!ses || !(Number(turnId) > 0)) return;
+    var sessionId = String(ses.id);
+    var run = state.activeAgentRunsBySession[sessionId];
+    if (!run || !/^[a-f0-9]{32}$/.test(String(run.id || ''))) return;
+    if (Number(state.pendingBySession[sessionId]) !== Number(turnId)) return;
+    var active = data && data.active_run;
+    if (active && String(active.id) === String(run.id)) { run.unseenPolls = 0; return; }
+    run.unseenPolls = (Number(run.unseenPolls) || 0) + 1;
+    if (run.statusCheck || (run.unseenPolls - 1) % RUN_END_CHECK_POLLS !== 0) return;
+    run.statusCheck = true;
+    var runId = String(run.id);
+    fetch(API_BASE + '/console_actions.php?action=run_status'
+      + '&session_id=' + encodeURIComponent(sessionId)
+      + '&run_id=' + encodeURIComponent(runId), { credentials:'include', cache:'no-store' })
+      .then(function(r) { return r.json(); })
+      .then(function(status) {
+        var latest = state.activeAgentRunsBySession[sessionId];
+        if (latest && latest.id === runId) latest.statusCheck = false;
+        if (!latest || latest.id !== runId || !status || !status.ok) return;
+        if (Number(state.pendingBySession[sessionId]) !== Number(turnId)) return;
+        if (['cancelled', 'failed', 'interrupted'].indexOf(String(status.status)) < 0) return;
+        if (state.pollTimers[sessionId]) clearTimeout(state.pollTimers[sessionId]);
+        delete state.pollTimers[sessionId];
+        endTurnWithoutAnswer(ses, Number(turnId), String(status.status), status.error_code, status.answered === true);
+        dbLoadSessions().then(renderSessionList).catch(function() {});
+        scheduleBackgroundPoll();
+      }).catch(function() {
+        var latest = state.activeAgentRunsBySession[sessionId];
+        if (latest && latest.id === runId) latest.statusCheck = false;
+      });
+  }
+
   function requestActiveRunCancel() {
     var ses = activeSession();
     if (!ses || !state.pendingBySession[ses.id]) return;
@@ -1993,6 +2032,18 @@
   }
 
   // ── DOM: Nachricht einfügen ──────────────────────────────
+  // #374 (0.9.46): whether an earlier reply of this chat (in the page's cache) shows the card of this research. The
+  // research service's own completion notice then becomes a line under it instead of a second card (pure on the cache).
+  function researchCardShownBefore(record, researchId) {
+    var dr = window.CoreAIDeepResearch;
+    if (!record || !(Number(record.id) > 0) || !(Number(researchId) > 0) || !dr || !dr.notice) return false;
+    var rows = state.messageCacheBySession[String(record.session_id || state.activeSessionId || '')] || [];
+    return rows.some(function (row) {
+      return isEmberMsg(row) && Number(row.id) < Number(record.id)
+        && dr.match(row.message) === Number(researchId) && !dr.notice(row.message);
+    });
+  }
+
   function appendMessageEl(role, text, name, thinkingText, attachment, createdAt, record) {
     var row = document.createElement('div');
     row.className = 'msg-row ' + role;
@@ -2060,8 +2111,15 @@
     var bubble = document.createElement('div');
     bubble.className = 'msg-bubble msg-markdown';
     // 0.7.38: a Deep Research plan is a card (js/coreui-deep-research.js), not text.
-    var deepCard = role === 'ember' && window.CoreAIDeepResearch ? window.CoreAIDeepResearch.card(text) : null;
-    if (deepCard) {
+    // #374 (0.9.46): the research service's completion notice is one line where an earlier reply shows the card.
+    var deepNotice = role === 'ember' && window.CoreAIDeepResearch && window.CoreAIDeepResearch.notice
+      ? window.CoreAIDeepResearch.notice(text) : null;
+    var deepLine = deepNotice && researchCardShownBefore(record, deepNotice.id);
+    var deepCard = !deepLine && role === 'ember' && window.CoreAIDeepResearch ? window.CoreAIDeepResearch.card(text) : null;
+    if (deepLine) {
+      bubble.className = 'msg-bubble msg-deep-research';
+      bubble.appendChild(window.CoreAIDeepResearch.noticeLine(deepNotice));
+    } else if (deepCard) {
       bubble.className = 'msg-bubble msg-deep-research';
       bubble.appendChild(deepCard);
     } else if (window.CoreUIMarkdown && typeof window.CoreUIMarkdown.render === 'function') {
@@ -5782,7 +5840,7 @@
         removeTypingIndicator();
         updateActivePendingUi();
         setStatus('online', 'VERBUNDEN');
-        appendMessageEl('system', '\u231b Ember hat nicht geantwortet.');
+        appendMessageEl('system', '\u231b Es ist keine Antwort angekommen.');
         scrollToBottom();
       }
       drainQueuedTurn(sessionId);
@@ -5836,6 +5894,7 @@
         scheduleBackgroundPoll();
       } else {
         state.pollTimers[sessionId] = setTimeout(function() { doPoll(ses, userMsgId); }, POLL_FAST_MS);
+        if (!found) checkRunEndedWhileWaiting(ses, userMsgId, d);
       }
     })
     .catch(function() {
@@ -5917,6 +5976,8 @@
           setStatus('online', 'VERBUNDEN');
         }
         drainQueuedTurn(sessionId);
+      } else if (!receivedReply && typeof state.pendingBySession[sessionId] === 'number') {
+        checkRunEndedWhileWaiting(ses, pendingTurnId, d);
       }
       if (d.messages.length && isActiveSession(sessionId)) scrollToBottom();
       scheduleBackgroundPoll();

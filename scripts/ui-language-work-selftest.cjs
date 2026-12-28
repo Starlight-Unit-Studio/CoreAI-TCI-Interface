@@ -323,6 +323,20 @@ assert.equal(en('Aus. Alle Konten nutzen ihre eigenen Lampen.'), 'Aus. Alle Kont
 assert.equal(en('Aus. Alle Konten nutzen ihre lokalen Cores.'), 'Off. All accounts use their local Cores.', 'every sentence known: all English');
 assert.equal(en('Dokumente von Lena · 3 Dateien'), 'Documents by Lena · 3 Dateien', '"von" works inside one part, never across parts');
 
+// 0.9.46 (#374): why a project run stopped without a confirmed end, drawn by the work view itself, in English.
+for (const [reason, shown] of [
+  ['task_completion_unverified', 'I wanted to finish the task, but its end is not proven: goals or their proof are missing. So I am interrupting it instead of reporting it as done.'],
+  ['task_prose_unverified', 'I answered without backing the end with checked steps. So I am interrupting the task instead of reporting it as done.'],
+  ['task_blocked', 'Something is blocking me that I cannot solve myself. So I am interrupting the task and telling you why.'],
+  ['task_decision_invalid', 'My answer was not a usable next step. So I am interrupting the task instead of reporting it as done. Error type: a control block without a matching closing marker.'],
+]) {
+  const note = work.note({id: 1, kind: 'run', state: 'error', title: 'Projektauftrag ohne bestaetigten Abschluss unterbrochen',
+    meta: {reason, step: 3, error_type: 'block_unclosed'}});
+  assert.ok(/^(?:Ich |Mich |Meine )/.test(note), 'the reason is told in Mara\'s words: ' + reason + ': ' + note);
+  assert.equal(en(note), shown, 'the reason in English: ' + reason);
+}
+assert.equal(en(work.displayTitle('Projektauftrag ohne bestaetigten Abschluss unterbrochen')), 'Project task interrupted without a confirmed end');
+
 // --- The page keeps what is not CoreAI's own text ---------------------------------------------
 const engineSrc = read('js/coreui-ui-language.js');
 for (const zone of ['.work-site-title', '.work-site-host', '.work-research-url', '.work-source-file', '.work-task-name', '.work-flow dd']) {

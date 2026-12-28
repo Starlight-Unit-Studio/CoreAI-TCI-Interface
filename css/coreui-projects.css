@@ -200,7 +200,10 @@ body.project-home-active .messages-area.is-welcome { display:block !important; }
   .project-modal {width:100%;max-height:min(85dvh,760px);border-radius:22px;padding:23px 18px 20px}
   .project-modal header {margin-bottom:21px}
   .project-modal input,.project-modal textarea {font-size:16px}
-  .project-floating-menu.project-folder-menu {position:fixed!important;top:auto!important;bottom:env(safe-area-inset-bottom,0px)!important;left:0!important;right:0!important;width:100%!important;max-width:none!important;max-height:min(70dvh,580px)!important;overflow-y:auto;border-radius:22px 22px 0 0;padding:20px 18px calc(18px + env(safe-area-inset-bottom,0px));z-index:220}
+  /* 0.9.46: also on the project pages, where the shared menu rule of coreui-project-theme.css set bottom:auto and
+     the sheet fell to its place in the page flow, below the screen: only the dimmed layer was left. */
+  .project-floating-menu.project-folder-menu,
+  body.project-home-active .project-floating-menu.project-folder-menu {position:fixed!important;top:auto!important;bottom:env(safe-area-inset-bottom,0px)!important;left:0!important;right:0!important;width:100%!important;max-width:none!important;max-height:min(70dvh,580px)!important;overflow-y:auto;border-radius:22px 22px 0 0;padding:20px 18px calc(18px + env(safe-area-inset-bottom,0px));z-index:1100!important}
   .project-floating-menu.project-folder-menu button {min-height:56px;font:500 17px/1.45 system-ui;padding:13px 16px}
 }
 
@@ -255,7 +258,9 @@ body.project-home-active .messages-area.is-welcome { display:block !important; }
 .project-details-advanced[open] summary {margin-bottom:22px}
 .project-floating-menu.project-folder-menu .project-menu-close {display:none}
 @media(max-width:620px) {
-  .project-floating-menu.project-folder-menu {z-index:220!important;box-shadow:0 -12px 45px #0009!important}
+  /* 0.9.46: above its dimmed layer (z-index 1090 in coreui-project-theme.css); at 220 the layer covered the sheet. */
+  .project-floating-menu.project-folder-menu,
+  body.project-home-active .project-floating-menu.project-folder-menu {z-index:1100!important;box-shadow:0 -12px 45px #0009!important}
   .project-floating-menu.project-folder-menu .project-menu-close {display:block;text-align:right;color:#bbb;border-bottom:1px solid #444;font-size:15px;min-height:44px}
 }
 /* 0.8.54: the last activity of a project chat, between its title and its preview. */

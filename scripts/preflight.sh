@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.45: after a verified Deep Research Mara reads her report and answers the request to the end, once, instead of ending the turn with the plan.
+# CoreAI: TCI Interface 0.9.46: after the first live run the chat ends the wait for a lost task, shows one research card, tells why a project task stopped and opens the project menu on a phone.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -435,6 +435,8 @@ UI_FILES=(
   scripts/plan-step-journal-selftest.php
   scripts/async-continuation-selftest.php
   scripts/async-continuation-ui-selftest.cjs
+  scripts/lost-run-wait-selftest.cjs
+  scripts/project-menu-ui-selftest.cjs
   scripts/sandbox-image-selftest.py
   database/migrations/049_project_versions.sql
   api/project_vcs_store.php
@@ -3156,6 +3158,12 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     else
       fail 'Chat page: async continuation self-test failed.'
     fi
+    # 0.9.46 (#374): waiting for an answer ends when the server ended the run without one, for example after a reload.
+    if node "$PROJECT_ROOT/scripts/lost-run-wait-selftest.cjs" >/dev/null 2>&1; then
+      ok 'Chat page: a run the server ended without an answer ends the waiting, also after a reload.'
+    else
+      fail 'Chat page: lost run wait self-test failed.'
+    fi
     if node "$PROJECT_ROOT/scripts/insights-ui-selftest.cjs" >/dev/null 2>&1; then
       ok 'Info panels: right column, phone buttons and live context verified.'
     else
@@ -3604,6 +3612,16 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
       ok 'Projects: directory, navigation and scoped descriptions verified.'
     else
       fail 'Projects: UI contract test failed.'
+    fi
+    # 0.9.46: the three-dot menu of a project on a phone and a desktop; needs Playwright for Node.
+    if node -e "require('playwright')" >/dev/null 2>&1; then
+      if node "$PROJECT_ROOT/scripts/project-menu-ui-selftest.cjs" >/dev/null 2>&1; then
+        ok 'Projects: the three-dot menu opens above its dimmed layer on a phone and under its button on a desktop.'
+      else
+        fail 'Projects: three-dot menu UI test failed.'
+      fi
+    else
+      warn 'Projects: three-dot menu UI test skipped (Playwright for Node.js is not installed).'
     fi
     # 0.7.69 (P09): the tab Dateien on the project page; needs Playwright for Node.
     if node -e "require('playwright')" >/dev/null 2>&1; then

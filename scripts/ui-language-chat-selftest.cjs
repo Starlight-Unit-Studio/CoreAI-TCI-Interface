@@ -512,6 +512,11 @@ for (const mark of [
 assert.ok((files.match(/asWritten\(/g) || []).length >= 12, 'paths, names, commands and version descriptions are marked as written');
 const engine = read('js/coreui-ui-language.js');
 assert.match(engine, /'\.dr-chip:not\(\.dr-chip-more\)'/, 'the research domains stay, the chip "3 mehr" is translated');
+// 0.9.46: the completion line under a research card, its label translated, the research's title as written.
+assert.match(engine, /'\.dr-done-title'/, 'the research title in its completion line stays as written');
+assert.equal(en('Recherche abgeschlossen'), 'Research finished');
+assert.equal(en('Recherche konnte nicht abgeschlossen werden'), 'The research could not be finished');
+assert.equal(en('Bericht öffnen'), 'Open report');
 assert.match(engine, /raw\.indexOf\('\\n'\) !== -1/, 'a text with line breaks is matched as written first');
 const markdown = read('js/coreui-markdown.js');
 for (const label of ['KOPIEREN', 'KOPIERT', 'FEHLER', 'Code kopieren']) {

@@ -503,9 +503,39 @@
     }
   };
 
+  // #374 (0.9.46): the completion notice the research service writes into the chat itself (tools/ember_browse_worker.py:
+  // the mark, a line break, "Recherche abgeschlossen: " or "Recherche konnte nicht abgeschlossen werden: " and the title).
+  // It carries the mark so a chat that was left during the research still learns that it ended. Where the chat already
+  // shows the card of that research (on Mara's plan reply), the notice is one line, not a second card with the same report.
+  var NOTICE_RE = /^\s*\[\[deep-research:(\d{1,18})\]\]\n(Recherche abgeschlossen|Recherche konnte nicht abgeschlossen werden): ([^\n]{1,200}?)\s*$/;
+  function notice(text) {
+    var m = NOTICE_RE.exec(String(text || ''));
+    return m ? { id: Number(m[1]), done: m[2] === 'Recherche abgeschlossen', title: m[3] } : null;
+  }
+  function noticeLine(info) {
+    var line = el('p', 'dr-done-line' + (info.done ? '' : ' is-error'));
+    line.setAttribute('data-dr-id', String(info.id));
+    line.appendChild(el('span', 'dr-done-label', info.done ? 'Recherche abgeschlossen' : 'Recherche konnte nicht abgeschlossen werden'));
+    line.appendChild(document.createTextNode(': '));
+    line.appendChild(el('span', 'dr-done-title', info.title));
+    if (info.done) {
+      var open = el('button', 'dr-done-open', 'Bericht öffnen');
+      open.type = 'button';
+      open.addEventListener('click', function () {
+        if (!runs[info.id]) runs[info.id] = { cards: [], data: null };
+        openViewer(info.id);
+      });
+      line.appendChild(open);
+    }
+    return line;
+  }
+
   window.CoreAIDeepResearch = {
     /** The run of Mara's reply, 0 without the mark (pure). */
     match: function (text) { var m = RE.exec(String(text || '')); return m ? Number(m[1]) : 0; },
+    /** The research service's completion notice ({id, done, title}), null for any other text (pure). */
+    notice: notice,
+    noticeLine: noticeLine,
     card: card,
     open: openViewer
   };

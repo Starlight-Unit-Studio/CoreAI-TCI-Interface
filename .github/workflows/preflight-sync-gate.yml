@@ -402,6 +402,8 @@ jobs:
       - run: node scripts/admin-browser-task-ui-selftest.cjs
       - run: node scripts/failed-turn-history-ui-selftest.cjs
       - run: node scripts/async-continuation-ui-selftest.cjs
+      - run: node scripts/lost-run-wait-selftest.cjs
+      - run: node scripts/project-menu-ui-selftest.cjs
       - run: node scripts/ui-language-selftest.cjs
       - run: node scripts/ui-language-en-ui-selftest.cjs
       - run: node scripts/ui-language-work-selftest.cjs

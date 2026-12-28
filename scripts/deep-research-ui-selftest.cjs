@@ -4,7 +4,8 @@
 // Checked: the + menu entry and its chip, the plan card (steps, countdown, Starten, Abbrechen, Bearbeiten
 // with the plan in the input field), the running card (step states, searches, bar, Stopp), the finished
 // card (summary, report preview), the full view (citations, table of contents, sources by domain,
-// activity, download, Esc), an ended run, dark mode and a phone without sideways scrolling.
+// activity, download, Esc), an ended run, dark mode and a phone without sideways scrolling. Since 0.9.46 the research
+// service's completion notice: one line under the card of its research (Bericht öffnen), a card only without one.
 const {chromium} = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -248,11 +249,86 @@ const backgroundHint = 'Deep Research kann einige Zeit dauern. Du kannst währen
     if (shots) await page.screenshot({path: path.join(shots, 'deep-research-viewer-phone.png')});
     assert.deepEqual(errors, []);
     await context.close();
+
+    // --- 0.9.46: the research service's completion notice is one line where the chat already shows the card -----
+    ({context, page, errors, st} = await open(browser));
+    const notice = '[[deep-research:8]]\nRecherche abgeschlossen: Analyse example.test';
+    assert.deepEqual(await page.evaluate(t => window.CoreAIDeepResearch.notice(t), notice), {id: 8, done: true, title: 'Analyse example.test'},
+      'the completion notice of tools/ember_browse_worker.py');
+    assert.deepEqual(await page.evaluate(() => window.CoreAIDeepResearch.notice('[[deep-research:11]]\nRecherche konnte nicht abgeschlossen werden: X')),
+      {id: 11, done: false, title: 'X'}, 'the notice of a research that ended with an error');
+    for (const other of ['[[deep-research:8]] Ich habe einen Rechercheplan erstellt: Analyse example.test.', 'Recherche abgeschlossen: X',
+      'Text [[deep-research:8]]\nRecherche abgeschlossen: X', '[[deep-research:8]]\nRecherche abgeschlossen: X\nNoch etwas']) {
+      assert.equal(await page.evaluate(t => window.CoreAIDeepResearch.notice(t), other), null, 'no notice: ' + JSON.stringify(other));
+    }
+    const worker = fs.readFileSync(path.join(root, 'tools/ember_browse_worker.py'), 'utf8');
+    assert(worker.includes('notice = ("Recherche abgeschlossen: " if status == "done" else\n                      "Recherche konnte nicht abgeschlossen werden: ") + title')
+      && worker.includes('f"[[deep-research:{self.id}]]\\n{notice}",'), 'the notice the worker writes is the form the page knows');
+    // The chat's rule (js/console-app.js researchCardShownBefore) on its own cache, with the real module.
+    const appSource = fs.readFileSync(path.join(root, 'js/console-app.js'), 'utf8');
+    const ruleAt = appSource.indexOf('  function researchCardShownBefore(record, researchId) {');
+    const rule = appSource.slice(ruleAt, appSource.indexOf('  function appendMessageEl(', ruleAt));
+    assert(ruleAt > 0 && appSource.includes('var deepLine = deepNotice && researchCardShownBefore(record, deepNotice.id);')
+      && appSource.includes('var deepCard = !deepLine && role === \'ember\' && window.CoreAIDeepResearch ? window.CoreAIDeepResearch.card(text) : null;')
+      && appSource.includes('bubble.appendChild(window.CoreAIDeepResearch.noticeLine(deepNotice));'), 'the chat draws the line instead of a second card');
+    const shown = await page.evaluate(([src, text]) => {
+      const state = {activeSessionId: 'cs_1', messageCacheBySession: {cs_1: [
+        {id: 5, is_ember: false, message: 'Vergleiche drei Wege'},
+        {id: 6, is_ember: true, message: '[[deep-research:8]] Ich habe einen Rechercheplan erstellt: Analyse example.test.'},
+        {id: 7, is_ember: true, message: text},
+        {id: 9, is_ember: true, message: '[[deep-research:12]]\nRecherche abgeschlossen: Andere'},
+        {id: 10, is_ember: true, message: '[[deep-research:12]]\nRecherche abgeschlossen: Andere'},
+        {id: 11, is_ember: true, message: '[[deep-research:13]] Ich habe einen Rechercheplan erstellt: Später.'},
+        {id: 12, is_ember: false, message: '[[deep-research:14]] Ich habe einen Rechercheplan erstellt: Abgeschrieben.'},
+        {id: 13, is_ember: true, message: '[[deep-research:14]]\nRecherche abgeschlossen: Abgeschrieben'}]}};
+      const isEmberMsg = m => m.is_ember === true;
+      const f = new Function('state', 'isEmberMsg', src + '; return researchCardShownBefore;')(state, isEmberMsg);
+      return [f({id: 7, session_id: 'cs_1'}, 8), f({id: 7}, 8), f({id: 6, session_id: 'cs_1'}, 8), f({id: 9, session_id: 'cs_1'}, 12),
+        f({id: 7, session_id: 'cs_2'}, 8), f(null, 8), f({id: 7, session_id: 'cs_1'}, 0),
+        f({id: 10, session_id: 'cs_1'}, 12), f({id: 9, session_id: 'cs_1'}, 13), f({id: 13, session_id: 'cs_1'}, 14)];
+    }, [rule, notice]);
+    // An earlier notice is no card, a card only later in the chat does not count, nor a person's own text with a mark.
+    assert.deepEqual(shown, [true, true, false, false, false, false, false, false, false, false],
+      'a line only below an earlier card of the same research in the same chat; a notice alone or another research keeps its card');
+    // The line under the card: label, title, "Bericht öffnen" opens the full report; a failed research has no button.
+    await page.evaluate(t => {
+      window.addCard('[[deep-research:8]] Ich habe einen Rechercheplan erstellt: Analyse example.test.');
+      const b = document.createElement('div'); b.className = 'msg-bubble msg-deep-research';
+      b.appendChild(window.CoreAIDeepResearch.noticeLine(window.CoreAIDeepResearch.notice(t)));
+      document.getElementById('messages').appendChild(b);
+      const e = document.createElement('div'); e.className = 'msg-bubble msg-deep-research';
+      e.appendChild(window.CoreAIDeepResearch.noticeLine({id: 11, done: false, title: 'Analyse example.test'}));
+      document.getElementById('messages').appendChild(e);
+    }, notice);
+    await page.waitForSelector(card(8) + ' .dr-preview h1');
+    assert.equal(await page.locator('.dr-card[data-dr-id="8"]').count(), 1, 'one card for the research');
+    assert.equal((await page.textContent('.dr-done-line[data-dr-id="8"]')).trim(), 'Recherche abgeschlossen: Analyse example.testBericht öffnen');
+    assert.equal(await page.locator('.dr-done-line[data-dr-id="11"].is-error .dr-done-open').count(), 0, 'no report to open after an error');
+    assert.equal((await page.textContent('.dr-done-line[data-dr-id="11"] .dr-done-label')).trim(), 'Recherche konnte nicht abgeschlossen werden');
+    await page.click('.dr-done-line[data-dr-id="8"] .dr-done-open');
+    await page.waitForSelector('.dr-viewer[role="dialog"]');
+    assert.equal(await page.textContent('.dr-viewer .dr-article h1'), 'Example Studio: Analyse', 'the line opens the report');
+    await page.keyboard.press('Escape');
+    assert.deepEqual(errors, []);
+    await context.close();
+    // A line whose research has no card on this page (an older page of the chat) still opens the report.
+    ({context, page, errors, st} = await open(browser));
+    await page.evaluate(t => {
+      const b = document.createElement('div'); b.className = 'msg-bubble msg-deep-research';
+      b.appendChild(window.CoreAIDeepResearch.noticeLine(window.CoreAIDeepResearch.notice(t)));
+      document.getElementById('messages').appendChild(b);
+    }, notice);
+    await page.click('.dr-done-open');
+    await page.waitForSelector('.dr-viewer[role="dialog"]');
+    assert.equal(await page.textContent('.dr-viewer .dr-article h1'), 'Example Studio: Analyse', 'the report opens without a card on the page');
+    assert.deepEqual(errors, []);
+    await context.close();
   } finally {
     await browser.close();
   }
   console.log('CoreAI deep research UI: + menu, chip, plan with countdown, Starten, running states, Stopp, Abbrechen, Bearbeiten into the input field, '
-    + 'background-work notice and phone wrapping, ended run, report card, full view (citations, contents, sources by domain, activity, download, Esc), dark, phone OK');
+    + 'background-work notice and phone wrapping, ended run, report card, full view (citations, contents, sources by domain, activity, download, Esc), dark, phone, '
+    + 'the completion notice as one line under the card OK');
 })().catch(error => {
   console.error(error);
   process.exit(1);

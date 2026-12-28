@@ -386,9 +386,13 @@ const decisionFailure = work.create({events:[{
   id: 283,kind:'run',state:'error',title:'Projektauftrag ohne bestaetigten Abschluss unterbrochen',
   meta:{reason:'task_decision_invalid',error_type:'block_unclosed',step:24}
 }]});
-assert(decisionFailure.textContent.includes('Grund: task_decision_invalid')
-  && decisionFailure.textContent.includes('Fehlertyp: ein Steuerblock ohne passenden Abschluss-Marker'),
+// #374 (0.9.46): the stop of a project run is told by its reason, the form in words after it; the server's
+// code stays in the step's details instead of the sentence.
+assert(decisionFailure.textContent.includes('Meine Antwort war kein verwertbarer nächster Arbeitsschritt. Deshalb unterbreche ich den Auftrag, '
+    + 'statt ihn als erledigt zu melden. Fehlertyp: ein Steuerblock ohne passenden Abschluss-Marker.')
+  && !decisionFailure.textContent.includes('Grund: task_decision_invalid'),
   'the form of a refused decision is readable');
+assert(decisionFailure.textContent.includes('task_decision_invalid'), 'the reason code stays in the step details');
 // 0.8.17: a cut answer and an unclosed tool block are named; two new notes read in Mara's words.
 const cutFailure = work.create({events:[
   {id: 284,kind:'run',state:'error',title:'Projektauftrag ohne bestaetigten Abschluss unterbrochen',
@@ -844,4 +848,22 @@ for (const sentence of [
   'Ziele fehlen vor dem Abschluss', 'Ich lege die Ziele fest',
 ]) assert(missingGoals.textContent.includes(sentence), 'missing goals step told plainly: ' + sentence);
 assert(!/wurde dokumentiert|Model|Auftragsziele fehlen|nachgereicht/.test(missingGoals.textContent), 'no generic note, no Core called a model and no server title');
+// #374 (0.9.46): the end of a project run without a confirmed finish, by its reason and without the server's code.
+assert.equal(work.displayTitle('Projektauftrag ohne bestaetigten Abschluss unterbrochen'), 'Projektauftrag ohne bestätigten Abschluss unterbrochen');
+for (const [reason, sentence] of [
+  ['task_completion_unverified', 'Ich wollte den Auftrag abschließen, aber sein Abschluss ist nicht nachgewiesen: Es fehlen festgelegte Ziele oder ihre Nachweise. Deshalb unterbreche ich ihn, statt ihn als erledigt zu melden.'],
+  ['task_prose_unverified', 'Ich habe geantwortet, ohne den Abschluss mit geprüften Schritten zu belegen. Deshalb unterbreche ich den Auftrag, statt ihn als erledigt zu melden.'],
+  ['task_blocked', 'Mich blockiert etwas, das ich nicht selbst lösen kann. Deshalb unterbreche ich den Auftrag und nenne dir den Grund.'],
+  ['task_decision_invalid', 'Meine Antwort war kein verwertbarer nächster Arbeitsschritt. Deshalb unterbreche ich den Auftrag, statt ihn als erledigt zu melden.'],
+  ['something_new', 'Ich wollte den Auftrag abschließen, aber sein Abschluss ist nicht nachgewiesen: Es fehlen festgelegte Ziele oder ihre Nachweise. Deshalb unterbreche ich ihn, statt ihn als erledigt zu melden.'],
+]) {
+  const stopped = work.create({events:[
+    {id:1331,kind:'run',state:'error',title:'Projektauftrag ohne bestaetigten Abschluss unterbrochen',
+      meta:{reason, step:11, error_type: reason === 'task_decision_invalid' ? 'prose_only' : undefined}},
+  ],expanded:true});
+  assert(stopped.textContent.includes(sentence), 'the unconfirmed end told plainly (' + reason + ')');
+  assert(stopped.textContent.includes('Projektauftrag ohne bestätigten Abschluss unterbrochen'), 'the step title with its umlaut');
+  assert(!/ist fehlgeschlagen \(Grund: |bestaetigten|wurde dokumentiert|Model/.test(stopped.textContent),
+    'no generic failed-step sentence with the code, no ASCII spelling (' + reason + ')');
+}
 console.log('CoreAI work events: an announced command and its correction told in Mara\'s words OK');

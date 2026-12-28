@@ -20,7 +20,7 @@
     '.thinking-body', '.msg-core-persona', '.msg-operator-persona', '.msg-file-name', '.attach-name:not(#attachUploadName)',
     '.ember-suggested-reply', '.session-item-title', '.sc-switch-item > span',
     // 0.8.85: the chip "3 mehr" after the domains is CoreAI's own text.
-    '.dr-step-text', '.dr-report-title', '.dr-toc-link', '.dr-src', '.dr-src-domain', '.dr-chip:not(.dr-chip-more)',
+    '.dr-step-text', '.dr-report-title', '.dr-toc-link', '.dr-src', '.dr-src-domain', '.dr-chip:not(.dr-chip-more)', '.dr-done-title',
     '#projectHomeName', '#projectHomeDescription', '#projectHomeBreadcrumbName', '.project-pinned-open .project-nav-label',
     '.project-directory-copy strong', '.project-chat-result-main strong', '.project-chat-result-main small:not(.project-chat-result-when)',
     '.project-source-filetext strong', '.project-nav-locked-chat',

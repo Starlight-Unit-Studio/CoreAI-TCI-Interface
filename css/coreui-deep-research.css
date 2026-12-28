@@ -25,6 +25,12 @@ html[data-coreui-theme="dark"] .dr-viewer { --dr-bg: rgba(26, 42, 67, 0.94); --d
 .dr-hint { margin-top: 12px; }
 .dr-notice { margin-top: 10px; color: var(--red); }
 .dr-ended { margin-top: 14px; }
+/* 0.9.46: the research service's completion notice under a chat that already shows the research's card. */
+.dr-done-line { margin: 0; color: var(--muted); font-size: 15px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; }
+.dr-done-line.is-error { color: var(--red); }
+.dr-done-title { color: var(--txt); overflow-wrap: anywhere; }
+.dr-done-open { margin-left: 8px; padding: 0; border: 0; background: none; color: var(--cx); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.dr-done-open:focus-visible { outline: 2px solid var(--cx); outline-offset: 2px; }
 
 .dr-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
 .dr-head-icon { flex: 0 0 auto; width: 22px; height: 22px; fill: none; stroke: var(--cx); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }

@@ -65,6 +65,17 @@
   };
 
   // 0.8.15: what a refused work decision looked like (api/console_task_control.php, never model text).
+  // #374 (0.9.46): why a project run stopped without a confirmed end, in my words. The live test showed the server's
+  // code in the sentence ("Grund: task_completion_unverified"); the code stays in the step's details.
+  var UNCONFIRMED_END = {
+    task_completion_unverified:'Ich wollte den Auftrag abschließen, aber sein Abschluss ist nicht nachgewiesen: Es fehlen '
+      + 'festgelegte Ziele oder ihre Nachweise. Deshalb unterbreche ich ihn, statt ihn als erledigt zu melden.',
+    task_prose_unverified:'Ich habe geantwortet, ohne den Abschluss mit geprüften Schritten zu belegen. Deshalb unterbreche '
+      + 'ich den Auftrag, statt ihn als erledigt zu melden.',
+    task_blocked:'Mich blockiert etwas, das ich nicht selbst lösen kann. Deshalb unterbreche ich den Auftrag und nenne dir den Grund.',
+    task_decision_invalid:'Meine Antwort war kein verwertbarer nächster Arbeitsschritt. Deshalb unterbreche ich den Auftrag, '
+      + 'statt ihn als erledigt zu melden.'
+  };
   var DECISION_SHAPES = {
     empty:'eine leere Antwort',
     prose_only:'nur Text ohne Werkzeugmarker und ohne Steuerblock',
@@ -430,6 +441,13 @@
           + 'abschließe, lege ich die Ziele fest oder nenne, was mich blockiert.';
       case 'Auftragsziele werden nachgereicht':
         return 'Ich lege jetzt die Ziele des Auftrags fest. Erst wenn sie nachgewiesen sind, gilt der Auftrag als abgeschlossen.';
+      // #374 (0.9.46): the end of a project run whose finish is not confirmed, by its reason.
+      case 'Projektauftrag ohne bestaetigten Abschluss unterbrochen':
+        // 0.8.15: a refused decision still names its form in words (its structure only, never the Core's text).
+        return (Object.prototype.hasOwnProperty.call(UNCONFIRMED_END, event.meta.reason)
+          ? UNCONFIRMED_END[event.meta.reason] : UNCONFIRMED_END.task_completion_unverified)
+          + (event.meta.reason === 'task_decision_invalid' && DECISION_SHAPES[event.meta.error_type]
+            ? ' Fehlertyp: ' + DECISION_SHAPES[event.meta.error_type] + '.' : '');
       // 0.6.39 (P20.5): Mara's images.
       case 'Bild erzeugt':
         return 'Das Bild ist fertig und hängt an meiner Antwort.';
@@ -767,7 +785,9 @@
     'Fehlender Nachweis wird geholt':'Ich hole den fehlenden Nachweis',
     // #374 (0.9.44): a run that changed files without goals, before its end.
     'Auftragsziele fehlen vor dem Abschluss':'Ziele fehlen vor dem Abschluss',
-    'Auftragsziele werden nachgereicht':'Ich lege die Ziele fest'
+    'Auftragsziele werden nachgereicht':'Ich lege die Ziele fest',
+    // #374 (0.9.46)
+    'Projektauftrag ohne bestaetigten Abschluss unterbrochen':'Projektauftrag ohne bestätigten Abschluss unterbrochen'
   };
   function displayTitle(title) {
     var text = String(title || '');
