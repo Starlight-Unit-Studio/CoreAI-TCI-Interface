@@ -286,6 +286,8 @@ function coreui_work_map_for_responses(PDO $pdo, int $uid, string $sessionId, ar
  * was gone. A run ended without any recorded step is reported too (with no steps): a question without an
  * answer always says how its run ended. A run cancelled because its question was changed (turn_deleted) is
  * not the person's cancel and is left out.
+ * #374 (0.9.49): an interrupted newest question carries 'resume' (available, reason): whether its task can be
+ * continued from its last verified step when the person taps "Fortsetzen" (coreui_task_resume_offer).
  */
 const COREUI_WORK_TURN_END_STATES = ['failed', 'interrupted', 'cancelled'];
 
@@ -309,6 +311,8 @@ function coreui_work_failed_turns(PDO $pdo, int $uid, string $sessionId, array $
   $events = $pdo->prepare('SELECT id,kind,state,title,details_json,UNIX_TIMESTAMP(created_at) AS unix_time'
     . ' FROM stu_console_work_events WHERE user_id=? AND session_id=? AND turn_id=? AND BINARY run_key=BINARY ?'
     . ' AND response_message_id IS NULL ORDER BY id ASC LIMIT 150');
+  // #374 (0.9.49): only the chat's newest question can be continued ("Fortsetzen"); its offer is read once.
+  $newestTurn = $latest !== [] ? max(array_keys($latest)) : 0;
   foreach ($latest as $turnId => $run) {
     $status = (string)$run['status'];
     $code = (string)($run['error_code'] ?? '');
@@ -325,6 +329,11 @@ function coreui_work_failed_turns(PDO $pdo, int $uid, string $sessionId, array $
       'images'=>coreui_work_kept_images($pdo, $uid, $steps),
       'plans'=>coreui_work_kept_plans($pdo, $uid, $sessionId, (int)$turnId),
     ];
+    if ($status === 'interrupted' && (int)$turnId === $newestTurn && function_exists('coreui_task_resume_offer')) {
+      $offer = coreui_task_resume_offer($pdo, $uid, $sessionId, (int)$turnId);
+      $map[$turnId]['resume'] = ['available'=>$offer['available'] === true,
+        'reason'=>$offer['available'] === true ? null : (string)$offer['reason']];
+    }
   }
   return $map;
 }

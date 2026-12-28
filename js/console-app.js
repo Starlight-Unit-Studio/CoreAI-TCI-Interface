@@ -1391,6 +1391,9 @@
         : 'Die gesicherten Planversionen bleiben erhalten.';
       content.appendChild(keptPlan);
     }
+    // #374 (0.9.49): the task continues from its last verified step only when the person taps "Fortsetzen".
+    var resumeEl = buildResumeHint(record, run, row);
+    if (resumeEl) content.appendChild(resumeEl);
     var timeEl = document.createElement('div');
     timeEl.className = 'msg-time';
     var when = new Date(run.finished_at || record.created_at || Date.now());
@@ -1402,6 +1405,65 @@
     row.appendChild(content);
     messagesInner.appendChild(row);
     return row;
+  }
+
+  // #374 (0.9.49): the server offers "Fortsetzen" for the chat's newest question whose task was interrupted with a
+  // verified checkpoint and no unconfirmed step (resume.available). Without the offer two reasons are explained;
+  // the others show nothing extra (the text above already says how the run ended).
+  var RESUME_REFUSED_TEXT = {
+    unconfirmed_side_effect: 'Ein Schritt dieses Auftrags ist noch unbestätigt. Damit nichts doppelt passiert, kann Mara hier nicht fortsetzen.',
+    checkpoint_already_resumed: 'Mara hat diesen Auftrag ab dem letzten bestätigten Schritt schon einmal fortgesetzt. Seitdem ist kein neuer Schritt bestätigt.'
+  };
+
+  function buildResumeHint(record, run, row) {
+    var resume = run && run.resume;
+    if (!resume || run.status !== 'interrupted' || !(Number(record && record.id) > 0)) return null;
+    if (resume.available !== true) {
+      var refused = RESUME_REFUSED_TEXT[String(resume.reason || '')];
+      if (!refused) return null;
+      var line = document.createElement('div');
+      line.className = 'msg-failed-kept';
+      line.textContent = refused;
+      return line;
+    }
+    var hint = document.createElement('div');
+    hint.className = 'msg-retry-hint msg-resume-hint';
+    var note = document.createElement('span');
+    note.textContent = 'Mara kann ab dem letzten bestätigten Schritt weitermachen.';
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'msg-retry-btn msg-resume-btn';
+    button.textContent = 'Fortsetzen';
+    button.setAttribute('aria-label', 'Auftrag ab dem letzten bestätigten Schritt fortsetzen');
+    button.addEventListener('click', function () { resumeFailedTurn(record, row, button); });
+    hint.appendChild(note);
+    hint.appendChild(button);
+    return hint;
+  }
+
+  // The tap opens the turn's stream with resume=1; the server checks the offer again before it touches the run
+  // and answers resume_unavailable when it no longer holds (nothing is started then).
+  function resumeFailedTurn(record, row, button) {
+    var sessionId = String(record.session_id || state.activeSessionId || '');
+    var ses = sessionById(sessionId);
+    var turnId = Number(record.id) || 0;
+    if (!ses || turnId <= 0) return;
+    if (state.pendingBySession[sessionId]) {
+      generationActionError('generation_busy');
+      return;
+    }
+    button.disabled = true;
+    delete record.failed_run;
+    if (row && row.parentNode) row.parentNode.removeChild(row);
+    state.pendingBySession[sessionId] = turnId;
+    state.sendTimestamp = Date.now();
+    state.sendTimestampBySession[sessionId] = state.sendTimestamp;
+    if (isActiveSession(sessionId)) {
+      updateActivePendingUi();
+      setStatus('waiting', (state.assistantName || 'Mara').toUpperCase() + ' SETZT FORT\u2026');
+      showTypingIndicator(true);
+    }
+    openStreamForReply(ses, turnId, null, String(record.character_id || state.characterId), {resume: true});
   }
 
   function isContinuationRecord(record) {
@@ -3904,7 +3966,7 @@
     }
   }
 
-  function openStreamForReply(ses, userMsgId, generationRequest, characterIdOverride) {
+  function openStreamForReply(ses, userMsgId, generationRequest, characterIdOverride, streamOptions) {
     var sessionId = String(ses.id);
     var streamCharacterId = characterIdOverride || (generationRequest && generationRequest.character_id
       ? String(generationRequest.character_id)
@@ -3918,6 +3980,8 @@
       url += '&generation_request=' + encodeURIComponent(String(generationRequest.id));
     } else {
       url += '&after_id=' + (userMsgId || 0);
+      // #374 (0.9.49): "Fortsetzen" in the row of an interrupted task.
+      if (streamOptions && streamOptions.resume === true) url += '&resume=1';
     }
 
     var es;
@@ -4076,6 +4140,19 @@
       }
       if (generationRequest && generationRequest.id) {
         resetGenerationUi(ses, code);
+        return;
+      }
+      if (code === 'resume_unavailable') {
+        // #374 (0.9.49): the task could not be continued safely and nothing was started; the history shows its row
+        // as the server has it now (with the reason when it is one the row explains).
+        resetGenerationUi(ses, null);
+        if (isActiveSession(sessionId)) {
+          loadChatHistory(ses).then(function () {
+            if (!isActiveSession(sessionId)) return;
+            appendMessageEl('system', 'Der Auftrag lässt sich gerade nicht sicher fortsetzen.');
+            scrollToBottom();
+          });
+        }
         return;
       }
       if (code === 'turn_deleted') {

@@ -1721,6 +1721,54 @@ function coreui_task_journal_resume_check(PDO $pdo, int $uid, string $session, s
 }
 
 /**
+ * #374 (0.9.49): whether the person can continue the interrupted task of this turn with "Fortsetzen". Until
+ * 0.9.48 reopening the chat continued it by itself; now it continues only when the person taps (the takeover in
+ * api/console_stream.php checks this offer again). Offered when the turn's latest run is its base run, ended as
+ * interrupted (its worker is gone), without an answer or a cancel request, the turn is the chat's newest message,
+ * no other run of the chat is working, and the journal holds a new verified checkpoint without an unconfirmed
+ * step (coreui_task_journal_resume_check, after the steps the lost worker left are settled from their stores).
+ * Returns available and, when not, a reason code; nothing is started here.
+ */
+function coreui_task_resume_offer(PDO $pdo, int $uid, string $session, int $turnId): array {
+  $no=static fn(string $reason): array => ['available'=>false,'reason'=>$reason,'run_id'=>null,'checkpoint'=>0];
+  if ($uid<=0 || $turnId<=0 || !preg_match('/^[a-z0-9_-]{8,40}$/iD',$session)
+      || !coreui_task_journal_schema_ready($pdo)) return $no('checkpoint_unavailable');
+  try {
+    $q=$pdo->prepare('SELECT run_id,run_key,status,response_message_id,cancel_requested_at,error_code '
+      . 'FROM stu_console_agent_runs WHERE user_id=? AND session_id=? AND turn_id=? '
+      . 'ORDER BY created_at DESC, updated_at DESC LIMIT 1');
+    $q->execute([$uid,$session,$turnId]);
+    $run=$q->fetch(PDO::FETCH_ASSOC);
+    if (!is_array($run)) return $no('run_missing');
+    if ((string)$run['run_key']!=='base' || (string)($run['error_code'] ?? '')==='turn_deleted') return $no('run_not_resumable');
+    if ((string)$run['status']!=='interrupted')
+      return $no(in_array((string)$run['status'],['queued','running','waiting_tool'],true) ? 'run_still_active' : 'run_not_resumable');
+    if (!empty($run['response_message_id']) || !empty($run['cancel_requested_at'])) return $no('run_not_resumable');
+    // A later message (an answer, another question) makes this turn history: its answer would land above them.
+    $q=$pdo->prepare("SELECT 1 FROM stu_chat_messages WHERE user_id=? AND session_id=? AND channel='console' "
+      . 'AND deleted_at IS NULL AND (id>? OR reply_to_id=?) LIMIT 1');
+    $q->execute([$uid,$session,$turnId,$turnId]);
+    if ($q->fetchColumn()) return $no('turn_not_latest');
+    $q=$pdo->prepare("SELECT 1 FROM stu_console_agent_runs WHERE user_id=? AND session_id=? "
+      . "AND status IN ('queued','running','waiting_tool') AND run_id<>? LIMIT 1");
+    $q->execute([$uid,$session,(string)$run['run_id']]);
+    if ($q->fetchColumn()) return $no('chat_busy');
+    $id=(string)$run['run_id'];
+    if (!coreui_task_journal_valid_ref($uid,$session,$id)) return $no('checkpoint_unavailable');
+    coreui_task_journal_reconcile_store($pdo,$uid,$session,$id);
+    $safe=coreui_task_journal_resume_check($pdo,$uid,$session,$id);
+    if (($safe['safe'] ?? false)!==true) {
+      $reason=(string)($safe['reason'] ?? '');
+      return $no(preg_match('/^[a-z0-9_]{1,48}$/D',$reason) ? $reason : 'checkpoint_unavailable');
+    }
+    return ['available'=>true,'reason'=>null,'run_id'=>$id,'checkpoint'=>(int)$safe['checkpoint_version']];
+  } catch (Throwable $e) {
+    error_log('[CoreAI] task resume offer: '.get_class($e));
+    return $no('checkpoint_unavailable');
+  }
+}
+
+/**
  * Atomic, owner-checked worker takeover. It may be triggered by an
  * authenticated EventSource reconnect, but ONLY when an interrupted run has
  * a new, fully verified checkpoint and no ambiguous in-flight side effect.

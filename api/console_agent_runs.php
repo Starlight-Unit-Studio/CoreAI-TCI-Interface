@@ -209,35 +209,13 @@ function coreui_agent_run_active_snapshot(PDO $pdo, int $uid, string $sessionId)
   $stmt->execute([$uid,$sessionId,COREUI_AGENT_RUN_WAITING_TOOL_SECONDS]);
   $row = $stmt->fetch(PDO::FETCH_ASSOC);
   if (!is_array($row) && coreui_task_journal_schema_ready($pdo)) {
-    // Reopening an ordinary or project chat can restore a crashed turn
-    // without making a NEW user message. Only a truly VERIFIED checkpoint
-    // is offered, and only once per checkpoint version. The stream must
-    // atomically claim it before issuing a paid model request.
-    // #374 (0.9.23): never for a turn that already has a saved answer (also a run from before 0.9.23 whose
-    // worker died between saving the answer and binding it): its reconnect only sends that answer again.
-    $resume=$pdo->prepare("SELECT r.run_id,r.turn_id,r.run_key,r.status,r.cancel_requested_at "
-      . "FROM stu_console_agent_runs r WHERE r.user_id=? AND r.session_id=? "
-      . "AND r.status='interrupted' AND r.response_message_id IS NULL "
-      . "AND r.cancel_requested_at IS NULL AND r.run_key='base' "
-      . "AND NOT EXISTS (SELECT 1 FROM stu_chat_messages m WHERE m.user_id=r.user_id AND m.session_id=r.session_id "
-      . "AND m.reply_to_id=r.turn_id AND m.channel='console' AND m.deleted_at IS NULL) "
-      . "ORDER BY r.updated_at DESC LIMIT 3");
-    $resume->execute([$uid,$sessionId]);
-    foreach (($resume->fetchAll(PDO::FETCH_ASSOC) ?: []) as $candidate) {
-      $id=(string)$candidate['run_id'];
-      // #374 (0.9.22): a file step its lost worker left open is settled from the store's receipt, so
-      // the run can be offered from its confirmed steps instead of staying blocked for good.
-      coreui_task_journal_reconcile_store($pdo,$uid,$sessionId,$id);
-      $safe=coreui_task_journal_resume_check($pdo,$uid,$sessionId,$id);
-      if (($safe['safe']??false)!==true) continue;
-      return [
-        'id'=>$id,'turn_id'=>(int)$candidate['turn_id'],
-        'run_key'=>'base','status'=>'queued','cancel_requested'=>false,
-        'resume_checkpoint'=>(int)$safe['checkpoint_version'],
-      ];
-    }
+    // #374 (0.9.49): reopening a chat no longer continues a crashed turn by itself. Its verified checkpoint is
+    // offered in the turn's row (coreui_task_resume_offer via coreui_work_failed_turns) and the task continues
+    // only when the person taps "Fortsetzen" (api/console_stream.php with resume=1). Until 0.9.48 this snapshot
+    // offered it as a queued run, and every reload started a paid Core call without being asked.
     // #374 (0.9.29): a run whose only replies are the reports of its own browser tasks and whose goals are still
-    // open continues after them in the same way, once per verified checkpoint (coreui_task_jobs_continuation).
+    // open continues after them by itself, once per verified checkpoint (coreui_task_jobs_continuation): that is
+    // the next step of the task it was waiting for, no restart after a lost worker.
     // 'async_results' names those reports: they are no answer of the run.
     if (coreui_task_jobs_ready($pdo)) {
       $continued=$pdo->prepare("SELECT r.turn_id FROM stu_console_agent_runs r WHERE r.user_id=? AND r.session_id=? "

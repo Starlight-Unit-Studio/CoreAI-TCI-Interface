@@ -583,9 +583,12 @@ crash_test($receiptAt !== false && $receiptUse !== false && $currentRow !== fals
   'the receipt of a written step names the revision this step committed');
 $settle = strpos($stream, 'coreui_task_journal_reconcile_store($pdo,(int)$uid,$sessionId,$agentRunId);');
 crash_test($settle !== false && $settle < $check, 'a reconnect settles the lost file step before the resume check');
-$offer = strpos($runs, 'coreui_task_journal_reconcile_store($pdo,$uid,$sessionId,$id);');
-$offerCheck = strpos($runs, '$safe=coreui_task_journal_resume_check($pdo,$uid,$sessionId,$id);');
-crash_test($offer !== false && $offerCheck !== false && $offer < $offerCheck, 'reopening the chat settles it before offering a resume');
+// #374 (0.9.49): the offer of "Fortsetzen" in the turn's row (no longer the reload's snapshot) settles first.
+$offerFn = (int)strpos($journalSource, 'function coreui_task_resume_offer(');
+$offer = strpos($journalSource, 'coreui_task_journal_reconcile_store($pdo,$uid,$session,$id);', $offerFn);
+$offerCheck = strpos($journalSource, '$safe=coreui_task_journal_resume_check($pdo,$uid,$session,$id);', $offerFn);
+crash_test($offerFn > 0 && $offer !== false && $offerCheck !== false && $offer < $offerCheck,
+  'the row of a lost run settles it before it offers "Fortsetzen"');
 // 0.9.23: the answer save and the end of the run.
 $callAt = strpos($chat, 'if ($inTransaction !== null) $inTransaction($pdo, $insertedId);');
 crash_test($callAt !== false && strpos($chat, 'if ($ownTransaction) $pdo->commit();', $callAt) !== false
@@ -633,9 +636,18 @@ $idemDone = strpos($stream, "sse_send('done', [", (int)$idemAt);
 crash_test($idemAt !== false && $idemSettle !== false && $idemCatch !== false && $idemDone !== false
   && $idemAt < $idemSettle && $idemSettle < $idemCatch && $idemCatch < $idemDone,
   'a reconnect that holds the turn lock ends the run of the saved answer at once, in its own try');
-crash_test(str_contains($runs, "AND NOT EXISTS (SELECT 1 FROM stu_chat_messages m WHERE m.user_id=r.user_id AND m.session_id=r.session_id \"\n"
-  . "      . \"AND m.reply_to_id=r.turn_id AND m.channel='console' AND m.deleted_at IS NULL) \""),
-  'a turn with a saved answer is never offered for a resume');
+crash_test(str_contains($journalSource, "AND deleted_at IS NULL AND (id>? OR reply_to_id=?) LIMIT 1');\n"
+  . "    \$q->execute([\$uid,\$session,\$turnId,\$turnId]);\n    if (\$q->fetchColumn()) return \$no('turn_not_latest');")
+  && !str_contains($runs, '$resume=$pdo->prepare('),
+  'a turn with a saved answer or a later message is never offered for a resume, and a reload resumes nothing by itself (0.9.49)');
+// #374 (0.9.49): the tap is checked before the run is ensured; the takeover runs only for it or the browser-task continuation.
+$tapGate = strpos($stream, '$resumeOffer = function_exists(\'coreui_task_resume_offer\')');
+$ensureAt = strpos($stream, '$agentRun = coreui_agent_run_ensure($pdo, (int)$uid, $sessionId, $afterId, $workRunKey);');
+crash_test($tapGate !== false && $ensureAt !== false && $tapGate < $ensureAt
+  && str_contains($stream, "\$resumeRequested = (string)(\$_GET['resume'] ?? '') === '1' && \$generationRequestId === '';")
+  && str_contains($stream, "&& (\$resumeRequested || coreui_task_jobs_continuation(\$pdo, (int)\$uid, \$sessionId, \$afterId) !== null)) {")
+  && substr_count($stream, "sse_send('error', ['error'=>'resume_unavailable',") === 2,
+  'a tap on "Fortsetzen" is checked before any run is touched; only it or the browser-task continuation takes a run over');
 
 $dbWanted = getenv('COREUI_SELFTEST_DB') === '1';
 if (!$dbWanted) {
@@ -827,7 +839,9 @@ $unbound = ['tool' => 'browse', 'input' => 'Oeffne die Speisekarte des Cafes'];
   $safe = $journal($a, 'resume_check');
   crash_test($safe === ['safe' => false, 'reason' => 'unconfirmed_side_effect', 'step' => 2, 'tool' => 'browse'],
     'resume check: step 2 has an unconfirmed side effect: ' . json_encode($safe));
-  crash_test(coreui_agent_run_active_snapshot($pdo, $a['uid'], $a['session']) === null, 'reopening the chat offers no resume');
+  crash_test(coreui_agent_run_active_snapshot($pdo, $a['uid'], $a['session']) === null
+    && coreui_task_resume_offer($pdo, $a['uid'], $a['session'], $a['turn']) === ['available' => false, 'reason' => 'unconfirmed_side_effect', 'run_id' => null, 'checkpoint' => 0],
+    'reopening the chat offers no resume, and its row no "Fortsetzen" (0.9.49)');
   crash_test($journal($a, 'resume_claim') === ['ok' => false, 'reason' => 'unconfirmed_side_effect'] && $runRow($a)['status'] === 'interrupted',
     'a reconnect cannot take the run over');
   $again = $journal($a, 'claim', [2, $unbound]);
@@ -862,9 +876,11 @@ $unbound = ['tool' => 'browse', 'input' => 'Oeffne die Speisekarte des Cafes'];
   $safe = $journal($b, 'resume_check');
   crash_test($safe === ['safe' => true, 'last_step' => 2, 'last_verified_step' => 1, 'checkpoint_version' => 2],
     'resume check: the confirmed checkpoint can be resumed: ' . json_encode($safe));
-  $snapshot = coreui_agent_run_active_snapshot($pdo, $b['uid'], $b['session']);
-  crash_test(($snapshot['id'] ?? '') === $b['run'] && ($snapshot['status'] ?? '') === 'queued' && ($snapshot['resume_checkpoint'] ?? 0) === 2,
-    'reopening the chat offers the resume of this checkpoint');
+  // #374 (0.9.49): the turn's row offers "Fortsetzen" from this checkpoint; reopening the chat starts nothing by itself.
+  $offer = coreui_task_resume_offer($pdo, $b['uid'], $b['session'], $b['turn']);
+  crash_test($offer === ['available' => true, 'reason' => null, 'run_id' => $b['run'], 'checkpoint' => 2]
+    && coreui_agent_run_active_snapshot($pdo, $b['uid'], $b['session']) === null && $runRow($b)['status'] === 'interrupted',
+    'the row offers "Fortsetzen" from this checkpoint; reopening the chat starts nothing: ' . json_encode($offer));
   $open = $journal($b, 'open_checks');
   crash_test(is_array($open) && count($open) === 1 && $open[0]['step'] === 2 && $open[0]['key'] === hash('sha256', "prun\nnpm test"),
     'the failed test after the change is an open check from the stored receipts');
@@ -899,6 +915,7 @@ $unbound = ['tool' => 'browse', 'input' => 'Oeffne die Speisekarte des Cafes'];
   $task = $taskRow($b);
   crash_test($runRow($b)['status'] === 'running' && $runRow($b)['error_code'] === null
     && $task['status'] === 'running' && (int)$task['resume_checkpoint_version'] === 2, 'the run works again from checkpoint 2');
+  crash_test((coreui_task_resume_offer($pdo, $b['uid'], $b['session'], $b['turn'])['reason'] ?? '') === 'run_still_active', 'while the resumed run works, "Fortsetzen" is not offered');
   // The resumed worker: a confirmed step is not repeated, the failed test has to pass before the run can finish.
   $redo = $journal($b, 'claim', [1, $page]);
   crash_test(($redo['status'] ?? '') === 'existing' && ($redo['state'] ?? '') === 'verified', 'the confirmed write is not written again');
@@ -936,8 +953,9 @@ $unbound = ['tool' => 'browse', 'input' => 'Oeffne die Speisekarte des Cafes'];
   crash_test(coreui_agent_run_reap_stale($pdo, $e['uid'], $e['session']) === 1, 'the resumed worker dies too');
   crash_test(($journal($e, 'resume_check')['reason'] ?? '') === 'checkpoint_already_resumed'
     && ($journal($e, 'resume_claim')['reason'] ?? '') === 'checkpoint_not_resumable'
-    && coreui_agent_run_active_snapshot($pdo, $e['uid'], $e['session']) === null,
-    'the same checkpoint is not taken over twice (no endless paid retries)');
+    && coreui_agent_run_active_snapshot($pdo, $e['uid'], $e['session']) === null
+    && (coreui_task_resume_offer($pdo, $e['uid'], $e['session'], $e['turn'])['reason'] ?? '') === 'checkpoint_already_resumed',
+    'the same checkpoint is not taken over twice and not offered again (no endless paid retries)');
 
   // 5. Cancelled, then the worker dies: the run ends as cancelled and is never resumed.
   $d = $setup();
@@ -953,7 +971,8 @@ $unbound = ['tool' => 'browse', 'input' => 'Oeffne die Speisekarte des Cafes'];
     && $runRow($d)['finished_at'] !== null, 'a cancelled run without a worker ends as cancelled within a minute');
   crash_test($taskRow($d)['status'] === 'cancelled' && ($journal($d, 'resume_check')['reason'] ?? '') === 'already_terminal'
     && ($journal($d, 'resume_claim')['reason'] ?? '') === 'run_not_resumable'
-    && coreui_agent_run_active_snapshot($pdo, $d['uid'], $d['session']) === null, 'a cancelled run is never resumed');
+    && coreui_agent_run_active_snapshot($pdo, $d['uid'], $d['session']) === null
+    && (coreui_task_resume_offer($pdo, $d['uid'], $d['session'], $d['turn'])['reason'] ?? '') === 'run_not_resumable', 'a cancelled run is never resumed or offered');
   crash_test(($actions($d)[1]['state'] ?? '') === 'verified', 'the confirmed file of a cancelled run stays confirmed');
 
   // 6. Stored receipts in real columns: step numbers sort as numbers, no command or file text is stored.
@@ -1044,16 +1063,17 @@ $storeStep = static fn(array $tool, int $n): array => $tool + ['n' => $n, 'store
     && ($actions($g)[2]['state'] ?? '') === 'claimed', 'a run that still looks alive is not settled');
   $age($g, 600);
   coreui_agent_run_reap_stale($pdo, $g['uid'], $g['session']);
-  $snapshot = coreui_agent_run_active_snapshot($pdo, $g['uid'], $g['session']);
+  // #374 (0.9.49): the row's offer settles what the lost worker left, as the reload's snapshot did before.
+  $snapshot = coreui_task_resume_offer($pdo, $g['uid'], $g['session'], $g['turn']);
   $rows = $actions($g);
   $proof = json_decode((string)($rows[2]['proof_json'] ?? ''), true);
   crash_test(($rows[2]['state'] ?? '') === 'error' && ($proof['reconciled'] ?? '') === 'store_not_committed' && ($proof['verified'] ?? null) === false,
-    'reopening the chat settles step 2 as not saved: ' . json_encode($rows[2] ?? null));
+    'reopening the chat (the row\'s offer) settles step 2 as not saved: ' . json_encode($rows[2] ?? null));
   $task = $taskRow($g);
   crash_test((int)$task['checkpoint_version'] === 1 && (int)$task['last_step'] === 2 && (int)$task['last_verified_step'] === 1,
     'an unsaved step moves the step number on, not the checkpoint');
-  crash_test(($snapshot['id'] ?? '') === $g['run'] && ($snapshot['resume_checkpoint'] ?? 0) === 1,
-    'the chat offers the resume from the confirmed step 1');
+  crash_test(($snapshot['available'] ?? false) === true && ($snapshot['run_id'] ?? '') === $g['run'] && ($snapshot['checkpoint'] ?? 0) === 1,
+    'the row offers "Fortsetzen" from the confirmed step 1');
   $context = $journal($g, 'resume_context');
   crash_test(str_contains($context, 'Schritt 1: pfile_write bestaetigt, Dateirevision 1')
     && str_contains($context, 'Schritt 2: pfile_write nicht gespeichert (Abbruch vor dem Speichern')
@@ -1312,9 +1332,9 @@ $answerSpec = static fn(array $ctx, string $hang, bool $incomplete = false, stri
   $age($m, 600);
   crash_test(coreui_agent_run_reap_stale($pdo, $m['uid'], $m['session']) === 1 && $runRow($m)['error_code'] === 'worker_lost',
     'without an answer receipt the reaper ends the run as lost');
-  $offered = coreui_agent_run_active_snapshot($pdo, $m['uid'], $m['session']);
-  crash_test(($offered['id'] ?? '') === $m['run'] && ($offered['resume_checkpoint'] ?? 0) === 1,
-    'the unsaved answer is resumed from the confirmed step');
+  $offered = coreui_task_resume_offer($pdo, $m['uid'], $m['session'], $m['turn']);
+  crash_test(($offered['available'] ?? false) === true && ($offered['run_id'] ?? '') === $m['run'] && ($offered['checkpoint'] ?? 0) === 1,
+    'the unsaved answer can be continued from the confirmed step');
 
   // 11. The worker dies after the answer is saved, before it ends its run: the answer's receipt ends the run as the
   //     worker would have, once its worker is gone, and the history shows the run under the answer at once.
@@ -1365,7 +1385,8 @@ $answerSpec = static fn(array $ctx, string $hang, bool $incomplete = false, stri
   crash_test(($history[$saved[0]]['status'] ?? '') === 'interrupted' && ($history[$saved[0]]['error_code'] ?? '') === 'task_incomplete'
     && ($history[$saved[0]]['task']['last_verified_step'] ?? 0) === 1,
     'the run is interrupted as an open task, so the answer offers to continue from step 1');
-  crash_test(coreui_agent_run_active_snapshot($pdo, $o['uid'], $o['session']) === null, 'the answered turn is not offered for a resume');
+  crash_test(coreui_agent_run_active_snapshot($pdo, $o['uid'], $o['session']) === null
+    && (coreui_task_resume_offer($pdo, $o['uid'], $o['session'], $o['turn'])['reason'] ?? '') === 'run_not_resumable', 'the answered turn is not offered for a resume');
   // 12b. 0.9.25 (#374): the notice explains a failed Core call (HTTP 429). The receipt keeps its class, and the
   //      settlement ends the run as interrupted with that class as its code, never as completed.
   $o2 = $setup();
@@ -1405,7 +1426,8 @@ $answerSpec = static fn(array $ctx, string $hang, bool $incomplete = false, stri
   coreui_agent_run_reap_stale($pdo, $q['uid'], $q['session']);
   crash_test($runRow($q)['status'] === 'interrupted' && $runRow($q)['response_message_id'] === null
     && ($journal($q, 'resume_check')['safe'] ?? false) === true, 'setup: an old lost run with a checkpoint and an unbound answer');
-  crash_test(coreui_agent_run_active_snapshot($pdo, $q['uid'], $q['session']) === null, 'a turn with a saved answer is never offered for a resume');
+  crash_test(coreui_agent_run_active_snapshot($pdo, $q['uid'], $q['session']) === null
+    && (coreui_task_resume_offer($pdo, $q['uid'], $q['session'], $q['turn'])['reason'] ?? '') === 'turn_not_latest', 'a turn with a saved answer is never offered for a resume');
 
   // 15. and 16.: the run row is locked by another transaction while the answer is saved (the worker does no step
   //     first: its heartbeat would wait for that lock too).
@@ -1697,13 +1719,15 @@ $lockFree = static function (array $contexts) use ($pdo, $modelLock, $ticketOf):
   crash_test(($journal($r, 'resume_check')['reason'] ?? '') === 'unconfirmed_side_effect'
     && coreui_agent_run_active_snapshot($pdo, $r['uid'], $r['session']) === null, 'and nothing is offered yet');
   $pdo->prepare("UPDATE stu_console_project_runs SET status='done', exit_code=0, finished_at=NOW() WHERE id=?")->execute([(int)$queued['id']]);
-  $snapshot = coreui_agent_run_active_snapshot($pdo, $r['uid'], $r['session']);
+  // #374 (0.9.49): the turn's row (its "Fortsetzen" offer) settles the step, no longer the reload's snapshot.
+  $snapshot = coreui_task_resume_offer($pdo, $r['uid'], $r['session'], $r['turn']);
   $proof = json_decode((string)($actions($r)[1]['proof_json'] ?? ''), true);
   crash_test(($actions($r)[1]['state'] ?? '') === 'verified' && ($proof['kind'] ?? '') === 'process' && ($proof['reconciled'] ?? '') === 'run_record'
     && ($proof['project_run_id'] ?? 0) === (int)$queued['id'] && ($proof['exit_code'] ?? null) === 0 && ($proof['verified'] ?? null) === true,
     'once the run ended with exit code 0, the reload settles the step from its record: ' . json_encode($proof));
-  crash_test(($snapshot['id'] ?? '') === $r['run'] && ($snapshot['resume_checkpoint'] ?? 0) === 1 && $runsOf($r, $rp) === 1,
-    'and offers its checkpoint, without a second run');
+  crash_test(($snapshot['available'] ?? false) === true && ($snapshot['run_id'] ?? '') === $r['run'] && ($snapshot['checkpoint'] ?? 0) === 1
+    && $runsOf($r, $rp) === 1 && coreui_agent_run_active_snapshot($pdo, $r['uid'], $r['session']) === null,
+    'and offers "Fortsetzen" from its checkpoint, without a second run and without starting it');
   crash_test(str_contains($journal($r, 'resume_context'), 'Schritt 1: prun bestaetigt, Exitcode 0 aus dem Sandbox-Lauf (nicht erneut ausfuehren)'),
     'the resumed Core learns the command passed and is not to run it again');
   crash_test(!$journal($r, 'finish', [1, $test, 'success', "Befehl: npm test\nBeendet mit Exitcode 0 in 0,5 s.", ['exit_code' => 0]]),
@@ -1850,14 +1874,15 @@ $lockFree = static function (array $contexts) use ($pdo, $modelLock, $ticketOf):
   crash_test(($journal($s2, 'resume_check')['reason'] ?? '') === 'unconfirmed_side_effect'
     && coreui_agent_run_active_snapshot($pdo, $s2['uid'], $s2['session']) === null, 'and nothing is offered yet');
   $pdo->prepare("UPDATE stu_console_project_procs SET status='running', started_at=NOW(), beat_at=NOW() WHERE id=?")->execute([$s2Proc]);
-  $snapshot = coreui_agent_run_active_snapshot($pdo, $s2['uid'], $s2['session']);
+  $snapshot = coreui_task_resume_offer($pdo, $s2['uid'], $s2['session'], $s2['turn']);
   $proof = $proofOf($s2, 2);
   crash_test(($actions($s2)[2]['state'] ?? '') === 'error' && $kindOf($s2, 2) === 'http' && ($proof['reconciled'] ?? '') === 'proc_record'
     && ($proof['action'] ?? '') === 'start' && ($proof['proc_id'] ?? 0) === $s2Proc && ($proof['run_status'] ?? '') === 'running'
     && ($proof['port'] ?? 0) === 8080 && ($proof['http_verified'] ?? null) === false && ($proof['verified'] ?? null) === false,
     'once the sandbox runs the server, the reload settles the step from its record, without a confirmed HTTP check: ' . json_encode($proof));
-  crash_test(($snapshot['id'] ?? '') === $s2['run'] && ($snapshot['resume_checkpoint'] ?? 0) === 1 && count($procsOf($s2, $s2p)) === 1,
-    'and offers its checkpoint, without a second server');
+  crash_test(($snapshot['available'] ?? false) === true && ($snapshot['run_id'] ?? '') === $s2['run'] && ($snapshot['checkpoint'] ?? 0) === 1
+    && count($procsOf($s2, $s2p)) === 1 && coreui_agent_run_active_snapshot($pdo, $s2['uid'], $s2['session']) === null,
+    'and offers "Fortsetzen" from its checkpoint, without a second server and without starting it');
   crash_test(str_contains($journal($s2, 'resume_context'), 'Schritt 2: pserver_start: Server laeuft (Prozess-ID ' . $s2Proc . ', Port 8080), '
     . 'HTTP nicht geprueft (aus dem Prozessprotokoll; nicht erneut starten, mit [SERVER_ABRUF: /] pruefen)'),
     'the resumed Core learns the server runs, is not to start it again and is to check it with a fetch');
@@ -3701,6 +3726,58 @@ require_once $root . '/api/console_native_tools.php';
     'a run no sandbox worker took ends as no_worker and the resumed Core learns it never started');
 }
 
+// #374 (0.9.49): "Fortsetzen" is offered in the row of the chat's newest interrupted question and only there; reopening
+// the chat starts nothing by itself. The offer names why it is withheld.
+{
+  require_once $root . '/api/console_work_store.php';
+  $r = $setup();
+  crash_test($journal($r, 'claim', [1, $page])['status'] === 'claimed'
+    && $journal($r, 'finish', [1, $page, 'success', (string)$pageStep['result'], $pageStep['actual']]), 'setup: step 1 confirmed');
+  $age($r, 600);
+  coreui_agent_run_reap_stale($pdo, $r['uid'], $r['session']);
+  $offerOf = static fn(array $ctx): array => coreui_task_resume_offer($pdo, $ctx['uid'], $ctx['session'], $ctx['turn']);
+  $rowOf = static fn(array $ctx): ?array => coreui_work_failed_turns($pdo, $ctx['uid'], $ctx['session'], [$ctx['turn']])[$ctx['turn']]['resume'] ?? null;
+  crash_test($runRow($r)['status'] === 'interrupted' && $offerOf($r) === ['available' => true, 'reason' => null, 'run_id' => $r['run'], 'checkpoint' => 1]
+    && $rowOf($r) === ['available' => true, 'reason' => null] && coreui_agent_run_active_snapshot($pdo, $r['uid'], $r['session']) === null,
+    'the row of the lost run offers "Fortsetzen"; reopening the chat starts nothing: ' . json_encode([$offerOf($r), $rowOf($r)]));
+  crash_test(coreui_task_resume_offer($pdo, $r['uid'] + 100000, $r['session'], $r['turn'])['reason'] === 'run_missing',
+    'another account is offered nothing');
+  $pdo->prepare("INSERT INTO stu_chat_messages (channel, session_id, user_id, character_id, character_name, message) VALUES ('console', ?, ?, 'user', 'Nutzer', 'Neue Frage')")
+    ->execute([$r['session'], $r['uid']]);
+  $later = (int)$pdo->lastInsertId();
+  crash_test(($offerOf($r)['reason'] ?? '') === 'turn_not_latest' && $rowOf($r) === ['available' => false, 'reason' => 'turn_not_latest'],
+    'after a later message the old question offers no "Fortsetzen" (its answer would land above it)');
+  $pdo->prepare('UPDATE stu_chat_messages SET deleted_at=NOW() WHERE id=?')->execute([$later]);
+  crash_test(($offerOf($r)['available'] ?? false) === true, 'a deleted later message does not count');
+  $busy = bin2hex(random_bytes(16));
+  $pdo->prepare("INSERT INTO stu_console_agent_runs (run_id, user_id, session_id, turn_id, run_key, status) VALUES (?, ?, ?, ?, 'busy', 'running')")
+    ->execute([$busy, $r['uid'], $r['session'], max(1, $r['turn'] - 1)]);
+  crash_test(($offerOf($r)['reason'] ?? '') === 'chat_busy', 'while another run of the chat works, "Fortsetzen" waits');
+  $pdo->prepare("UPDATE stu_console_agent_runs SET status='completed', finished_at=NOW(3) WHERE run_id=?")->execute([$busy]);
+  $before = $offerOf($r);
+  $tap = $journal($r, 'resume_claim');
+  crash_test(($before['available'] ?? false) === true && ($tap['ok'] ?? false) === true && $runRow($r)['status'] === 'running'
+    && ($offerOf($r)['reason'] ?? '') === 'run_still_active' && $rowOf($r) === null,
+    'the tap takes the run over once; while it works the row offers nothing');
+  $age($r, 600);
+  coreui_agent_run_reap_stale($pdo, $r['uid'], $r['session']);
+  crash_test($rowOf($r) === ['available' => false, 'reason' => 'checkpoint_already_resumed'] && ($journal($r, 'resume_claim')['ok'] ?? true) === false,
+    'when the continued run is lost again without a new confirmed step, the row says so and offers no second paid attempt');
+  // The offer follows what the tap can take over: only an interrupted run, even when its journal would still allow
+  // a resume (a blocked journal under a run that ended as failed, for example).
+  $f = $setup();
+  crash_test($journal($f, 'claim', [1, $page])['status'] === 'claimed'
+    && $journal($f, 'finish', [1, $page, 'success', (string)$pageStep['result'], $pageStep['actual']]), 'setup: step 1 confirmed');
+  $age($f, 600);
+  coreui_agent_run_reap_stale($pdo, $f['uid'], $f['session']);
+  $pdo->prepare("UPDATE stu_console_agent_runs SET status='failed', error_code='exception', finished_at=NOW(3) WHERE run_id=?")->execute([$f['run']]);
+  $pdo->prepare("UPDATE stu_console_task_journal SET status='blocked' WHERE run_id=?")->execute([$f['run']]);
+  crash_test(($journal($f, 'resume_check')['safe'] ?? false) === true && ($offerOf($f)['reason'] ?? '') === 'run_not_resumable',
+    'a run that ended as failed offers no "Fortsetzen", even with a journal that would still allow a resume');
+  $pdo->prepare("UPDATE stu_console_agent_runs SET status='running', error_code=NULL, finished_at=NULL WHERE run_id=?")->execute([$f['run']]);
+  crash_test(($offerOf($f)['reason'] ?? '') === 'run_still_active', 'a run that still works offers no "Fortsetzen"');
+}
+
 echo "CoreAI task journal crash: worker killed during a tool, inside the checkpoint, between steps, inside and after a "
   . "project file write, inside and after a plan version, during a project build, inside and after the answer save and "
   . "during its Core call, during a sandbox command, during a server start and inside and after a version step, the task's "
@@ -3708,5 +3785,5 @@ echo "CoreAI task journal crash: worker killed during a tool, inside the checkpo
   . "reaper, store, plan, command, process, version, goals, Python, image, hand-off, build and read settlement, answer receipt settlement, "
   . "model queue settlement, resume, "
   . "racing reconnects, one-use checkpoint, cancel, finish rule, the plan of a resumed run that wrote files and a build's "
-  . "checked files saved one by one OK "
+  . "checked files saved one by one and the Fortsetzen offer only in the row of the newest interrupted question OK "
   . "(MariaDB {$version}, isolated database)\n";

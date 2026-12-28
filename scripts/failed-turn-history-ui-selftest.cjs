@@ -6,6 +6,8 @@
 // step; and a run that ends live without an answer is drawn by the same renderer as after a reload.
 // #374 (0.9.27): the images a run made before it ended stay visible below its end, live and after a reload.
 // #374 (0.9.28): and the plan versions it saved, as downloads (after a reload; the server sends them with the run).
+// #374 (0.9.49): the row of the chat's newest interrupted task offers "Fortsetzen" when the server offers it, or
+// says why not; only the tap opens the turn's stream with the resume flag.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -78,10 +80,24 @@ const failedEvents = [
       function applyMessageAvatar(el) { el.textContent = 'M'; }
       function buildTciMessageHeading() { var h = document.createElement('div'); h.className = 'msg-heading'; h.textContent = 'TCI CORE: MARA'; return h; }
       var API_BASE = './api';
+      // 0.9.49: what a tap on "Fortsetzen" calls.
+      var resumeLog = [];
+      state.sendTimestampBySession = {};
+      state.characterId = 'ember';
+      function isActiveSession(id) { return String(id) === String(state.activeSessionId); }
+      function generationActionError(code) { resumeLog.push('error:' + code); }
+      function updateActivePendingUi() { resumeLog.push('pending'); }
+      function setStatus(kind, text) { resumeLog.push('status:' + text); }
+      function showTypingIndicator() { resumeLog.push('typing'); }
+      function openStreamForReply(ses, turnId, request, characterId, options) {
+        resumeLog.push('stream:' + JSON.stringify([ses.id, turnId, request, characterId, options]));
+      }
+      window.resumeCalls = function () { var out = resumeLog; resumeLog = []; return out; };
+      window.records = {};
       ${attachment}
       ${reasons}
       ${renderers}
-      window.draw = function (rec) { var row = appendFailedTurnEl(rec); return row ? row.getAttribute('data-failed-turn') : null; };
+      window.draw = function (rec) { window.records[rec.id] = rec; var row = appendFailedTurnEl(rec); return row ? row.getAttribute('data-failed-turn') : null; };
       window.text = failedReplyText;
     `});
     const run = {status: 'failed', error_code: 'empty_response', finished_at: '2026-12-07T12:28:01+00:00', work_events: failedEvents};
@@ -149,6 +165,7 @@ const failedEvents = [
       'Dieser Auftrag wurde nicht gestartet; Mara hat noch nicht daran gearbeitet. Du kannst die Frage erneut senden.');
     assert.equal(await page.locator('[data-failed-turn="50"] .msg-failed-reason').count(), 0);
     assert.equal(await page.locator('.msg-row').count(), 7, 'the failed, stepless and cancelled runs were drawn, nothing else');
+    assert.equal(await page.locator('.msg-resume-hint').count(), 0, 'no "Fortsetzen" without the server\'s offer');
     assert.equal(await page.locator('.msg-failed-kept, .msg-generated').count(), 0, 'no image line without images');
 
     // 0.9.27: a run that made an image before it ended shows the image below its end, as an answer would,
@@ -197,6 +214,52 @@ const failedEvents = [
       [{id: '../x', kind: 'plan'}]), '55');
     assert.equal(await page.locator('[data-failed-turn="55"] .msg-artifacts, [data-failed-turn="55"] .msg-failed-kept').count(), 0,
       'no card and no line without a valid plan');
+
+    // 0.9.49: the row of an interrupted task the server can continue offers "Fortsetzen", before its time.
+    const lostRun = resume => ({status: 'interrupted', error_code: 'worker_lost', work_events: [], resume: resume});
+    assert.equal(await page.evaluate(r => window.draw({id: 56, session_id: 's1', character_id: 'ember', failed_run: r}),
+      lostRun({available: true, reason: null})), '56');
+    const resumable = page.locator('[data-failed-turn="56"]');
+    assert.deepEqual(await resumable.locator('.msg-content > *').evaluateAll(nodes => nodes.map(n => n.className)),
+      ['msg-heading', 'msg-bubble', 'msg-failed-reason', 'msg-retry-hint msg-resume-hint', 'msg-time'],
+      'the end, its reason, the offer, the time');
+    assert.equal(await resumable.locator('.msg-resume-hint > span').textContent(), 'Mara kann ab dem letzten bestätigten Schritt weitermachen.');
+    const resumeButton = resumable.locator('button.msg-resume-btn');
+    assert.equal(await resumeButton.textContent(), 'Fortsetzen');
+    assert.equal(await resumeButton.getAttribute('aria-label'), 'Auftrag ab dem letzten bestätigten Schritt fortsetzen');
+    assert.equal(await resumeButton.getAttribute('type'), 'button');
+    // Without the offer two reasons are explained; any other reason, and a run that did not break off, shows nothing more.
+    assert.equal(await page.evaluate(r => window.draw({id: 57, session_id: 's1', failed_run: r}),
+      lostRun({available: false, reason: 'unconfirmed_side_effect'})), '57');
+    assert.equal(await page.locator('[data-failed-turn="57"] .msg-failed-kept').textContent(),
+      'Ein Schritt dieses Auftrags ist noch unbestätigt. Damit nichts doppelt passiert, kann Mara hier nicht fortsetzen.');
+    assert.equal(await page.evaluate(r => window.draw({id: 58, session_id: 's1', failed_run: r}),
+      lostRun({available: false, reason: 'checkpoint_already_resumed'})), '58');
+    assert.equal(await page.locator('[data-failed-turn="58"] .msg-failed-kept').textContent(),
+      'Mara hat diesen Auftrag ab dem letzten bestätigten Schritt schon einmal fortgesetzt. Seitdem ist kein neuer Schritt bestätigt.');
+    assert.equal(await page.evaluate(r => window.draw({id: 59, session_id: 's1', failed_run: r}),
+      lostRun({available: false, reason: 'turn_not_latest'})), '59');
+    assert.equal(await page.evaluate(r => window.draw({id: 60, session_id: 's1', failed_run: Object.assign(r, {status: 'failed'})}),
+      lostRun({available: true, reason: null})), '60');
+    assert.equal(await page.evaluate(r => window.draw({id: 61, session_id: 's1', failed_run: r}), lostRun(undefined)), '61');
+    for (const id of [57, 58, 59, 60, 61]) {
+      assert.equal(await page.locator('[data-failed-turn="' + id + '"] .msg-resume-btn').count(), 0, 'no "Fortsetzen" in row ' + id);
+    }
+    assert.equal(await page.locator('[data-failed-turn="59"] .msg-failed-kept, [data-failed-turn="60"] .msg-failed-kept, '
+      + '[data-failed-turn="61"] .msg-failed-kept').count(), 0, 'no line for the other reasons');
+    // A tap while the chat is busy asks nothing of the server and keeps the row.
+    await page.evaluate(() => { state.pendingBySession.s1 = 99; });
+    await resumeButton.click();
+    assert.deepEqual(await page.evaluate(() => window.resumeCalls()), ['error:generation_busy']);
+    assert.equal(await resumable.count(), 1);
+    // The tap: the row gives way to the live run, which opens the turn's stream with the resume flag.
+    await page.evaluate(() => { delete state.pendingBySession.s1; });
+    await resumeButton.click();
+    assert.deepEqual(await page.evaluate(() => window.resumeCalls()), ['pending', 'status:MARA SETZT FORT\u2026', 'typing',
+      'stream:' + JSON.stringify(['s1', 56, null, 'ember', {resume: true}])]);
+    assert.equal(await page.locator('[data-failed-turn="56"]').count(), 0, 'the row gives way to the live run');
+    assert.deepEqual(await page.evaluate(() => [state.pendingBySession.s1, 'failed_run' in window.records[56],
+      typeof state.sendTimestampBySession.s1]), [56, false, 'number'], 'the chat is busy with this turn; a redraw does not show the old end');
 
     // 0.9.26: the live end. The chat had the question and its live steps; the run was cancelled. The question
     // keeps the run (a redraw shows it as a reload does) and the row stands below the question, before a
@@ -289,5 +352,5 @@ const failedEvents = [
   } finally {
     await browser.close();
   }
-  console.log('CoreAI turns without an answer after a reload and live: failed, broken off, cancelled, never started and stepless runs, with steps, reason, an honest text and the images and plan versions they kept below the question OK');
+  console.log('CoreAI turns without an answer after a reload and live: failed, broken off, cancelled, never started and stepless runs, with steps, reason, an honest text and the images and plan versions they kept below the question, and "Fortsetzen" only where the server offers it OK');
 })().catch(error => { console.error(error); process.exit(1); });
