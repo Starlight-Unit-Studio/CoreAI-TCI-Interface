@@ -848,6 +848,29 @@ for (const sentence of [
   'Ziele fehlen vor dem Abschluss', 'Ich lege die Ziele fest',
 ]) assert(missingGoals.textContent.includes(sentence), 'missing goals step told plainly: ' + sentence);
 assert(!/wurde dokumentiert|Model|Auftragsziele fehlen|nachgereicht/.test(missingGoals.textContent), 'no generic note, no Core called a model and no server title');
+// #374 (0.9.47): my reply to the request without goals (its form only) and the plan drafted from my proven steps.
+assert.equal(work.displayTitle('Antwort ohne Auftragsziele'), 'Antwort ohne Ziele');
+assert.equal(work.displayTitle('Zielvorlage aus bestaetigten Schritten'), 'Ich bereite die Ziele vor');
+const draftGoals = work.create({events:[
+  {id:1331,kind:'model',state:'info',title:'Antwort ohne Auftragsziele',meta:{reason:'task_goals_unanswered',step:3,attempt:1,error_type:'done',content_chars:120}},
+  {id:1332,kind:'model',state:'info',title:'Zielvorlage aus bestaetigten Schritten',meta:{reason:'task_goals_draft',step:3,goal_count:4}},
+  {id:1333,kind:'model',state:'info',title:'Antwort ohne Auftragsziele',meta:{reason:'task_goals_unanswered',step:3,attempt:2,error_type:'prose_only',content_chars:80}},
+],expanded:true});
+for (const sentence of [
+  'Ich habe die Ziele dabei nicht festgelegt. Form meiner Antwort: eine Abschlussmeldung.',
+  'Ich habe aus meinen bestätigten Schritten eine Vorlage mit 4 Zielen vorbereitet. Damit lege ich die Ziele jetzt fest und ordne ihnen die Teile deines Auftrags zu.',
+  'Ich habe die Ziele auch mit der Vorlage nicht festgelegt. Form meiner Antwort: nur Text ohne Werkzeugmarker und ohne Steuerblock.',
+  'Antwort ohne Ziele', 'Ich bereite die Ziele vor',
+]) assert(draftGoals.textContent.includes(sentence), 'reply without goals and the draft told plainly: ' + sentence);
+assert(!/wurde dokumentiert|Model|Auftragsziele|bestaetigten|Antwort: (?:done|prose_only)/.test(draftGoals.textContent),
+  'no generic note, no Core called a model, no server title and no raw form code in the sentence (the codes stay in the details)');
+assert(draftGoals.textContent.includes('Fehlertypdone') && draftGoals.textContent.includes('Ziele4'), 'the details keep the form and the number of goals');
+const oneDraft = work.create({events:[
+  {id:1341,kind:'model',state:'info',title:'Zielvorlage aus bestaetigten Schritten',meta:{reason:'task_goals_draft',step:2,goal_count:1}},
+  {id:1342,kind:'model',state:'info',title:'Antwort ohne Auftragsziele',meta:{reason:'task_goals_unanswered',step:2,attempt:1,error_type:'unknown_form'}},
+],expanded:true});
+assert(oneDraft.textContent.includes('eine Vorlage mit 1 Ziel vorbereitet.') && oneDraft.textContent.includes('Ich habe die Ziele dabei nicht festgelegt.')
+  && !oneDraft.textContent.includes('Form meiner Antwort: unknown_form'), 'one goal in the singular; an unknown form is not shown as a code');
 // #374 (0.9.46): the end of a project run without a confirmed finish, by its reason and without the server's code.
 assert.equal(work.displayTitle('Projektauftrag ohne bestaetigten Abschluss unterbrochen'), 'Projektauftrag ohne bestätigten Abschluss unterbrochen');
 for (const [reason, sentence] of [

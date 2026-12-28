@@ -60,6 +60,8 @@ final class SljStatement extends PDOStatement {
       [$state, , , , $run, , , $step, $toolSha] = $p;
       if (($db->actions[$run][$step]['state'] ?? '') === 'claimed' && $db->actions[$run][$step]['input_sha256'] === $toolSha) {
         $db->actions[$run][$step]['state'] = $state;
+        // #374 (0.9.47): the receipt's proof, for the files coreui_task_goals_missing() names.
+        if (str_contains($this->sql, 'proof_json=?')) $db->actions[$run][$step]['proof_json'] = (string)$p[3];
         $this->changed = 1;
       }
     } elseif (str_contains($this->sql, 'UPDATE stu_console_task_journal SET phase=')) {
@@ -92,11 +94,15 @@ final class SljStatement extends PDOStatement {
         if (in_array($row['tool_name'], ['prun', 'pserver_fetch', 'pfile_write', 'pfile_edit'], true))
           $this->rows[] = ['step_no'=>$n, 'tool_name'=>$row['tool_name'], 'input_sha256'=>$row['input_sha256'], 'state'=>$row['state']];
       }
-    } elseif (str_contains($this->sql, 'SELECT COUNT(*) FROM stu_console_task_actions')
-        && str_contains($this->sql, "AND state='verified' AND tool_name IN ('pfile_write','pfile_edit')")) {
+    } elseif (str_contains($this->sql, 'SELECT step_no,proof_json FROM stu_console_task_actions')
+        && str_contains($this->sql, "AND state='verified' AND tool_name IN ('pfile_write','pfile_edit') ORDER BY step_no")) {
       // #374 (0.9.44): the verified writes and edits of a run, for coreui_task_goals_missing().
-      $this->rows = [[count(array_filter($db->actions[$p[0]] ?? [], static fn(array $r): bool
-        => $r['state'] === 'verified' && in_array($r['tool_name'], ['pfile_write', 'pfile_edit'], true)))]];
+      // #374 (0.9.47): in step order with their proof, for the files they wrote.
+      $rows = $db->actions[$p[0]] ?? []; ksort($rows);
+      foreach ($rows as $n => $row) {
+        if ($row['state'] === 'verified' && in_array($row['tool_name'], ['pfile_write', 'pfile_edit'], true))
+          $this->rows[] = ['step_no'=>$n, 'proof_json'=>(string)($row['proof_json'] ?? '')];
+      }
     } elseif (str_contains($this->sql, 'JOIN stu_chat_messages m ON m.id=j.turn_id')) {
       // The request turn of the run (coreui_task_goals_source()); the fake stores no plan.
       if (isset($db->journal[$p[0]])) $this->rows = [['turn_id'=>23, 'message'=>$db->request, 'status'=>'running', 'cancel_requested_at'=>null]];
@@ -112,6 +118,7 @@ final class SljStatement extends PDOStatement {
   public function fetch(int $mode = PDO::FETCH_DEFAULT, int $cursorOrientation = PDO::FETCH_ORI_NEXT, int $cursorOffset = 0): mixed {
     return array_shift($this->rows) ?? false;
   }
+  public function fetchAll(int $mode = PDO::FETCH_DEFAULT, mixed ...$args): array { $r = $this->rows; $this->rows = []; return $r; }
   public function fetchColumn(int $column = 0): mixed { $r = array_shift($this->rows); return is_array($r) ? reset($r) : false; }
   public function rowCount(): int { return $this->changed; }
 }
@@ -236,7 +243,8 @@ slj_test(($r['loop']['outcome'] ?? '') !== 'completed'
     && ($r['db']->actions[$r['run']][2]['state'] ?? '') === 'error' && ($r['db']->actions[$r['run']][4]['state'] ?? '') === 'verified'
     && coreui_task_journal_open_checks($r['db'], 7, 'session_demo', $r['run']) === []
     && !coreui_task_journal_can_finish($r['db'], 7, 'session_demo', $r['run'])
-    && coreui_task_goals_missing($r['db'], 7, 'session_demo', $r['run']) === ['parts'=>[['id'=>'T1', 'text'=>'Bitte die Tests reparieren']]],
+    // #374 (0.9.47): with the files of its verified writes; this fake's write receipt names no file, so there are none.
+    && coreui_task_goals_missing($r['db'], 7, 'session_demo', $r['run']) === ['parts'=>[['id'=>'T1', 'text'=>'Bitte die Tests reparieren']], 'files'=>[]],
   '#374: the follow-up reruns the failed test; the run that changed a file still needs its plan: ' . json_encode($r['loop']));
 // A resumed run: the failed test is only in the stored receipts (steps 1 and 2 before the restart). The resumed
 // loop sees only its own passing step; the journal still refuses to finish.

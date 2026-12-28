@@ -1,0 +1,25 @@
+COREAI: TCI INTERFACE // GOALS DRAFTED FROM THE CONFIRMED STEPS // 28.12.2026
+Source version: 0.9.47; base main 0.9.46 / PR #521. Issue #374: the operator repeated the second test of the first live run with the same result and sent the expanded technical steps. The run wrote project files, CoreAI asked for its goals, and the Core answered that request with its final answer. Only a next step continued the run after that request, so a finish message or plain text ended it as task_completion_unverified without a word about why. The operator chose a draft from the confirmed steps and a more tolerant reading of the goals block.
+
+What changed:
+- api/console_agent_loop.php: a reply without goals is recorded as "Antwort ohne Auftragsziele" with its form only (finish message, plain text, empty, cut off, refused form), the attempt and its length. Then CoreAI sends one draft ("Zielvorlage aus bestaetigten Schritten", goal_count) and asks once more. A second reply without goals is recorded with attempt 2 and the run ends as before. coreui_agent_next_tool and coreui_agent_goals_alone read a goals block after a sentence, in a code fence, with fenced JSON or before a closing sentence when it is the only block and the rest holds no other tool call or marker.
+- api/console_task_goals.php: coreui_task_goals_draft (file goals from the files left in the project, check and preview goals from the latest passed runs, only for allowed tools, no mapping of the request's parts), coreui_task_goals_draft_repair (the second request with the block and the parts to assign), coreui_task_goals_embedded and coreui_task_goals_unfence. The strict reading of a whole reply is unchanged.
+- api/console_task_goals_store.php: coreui_task_goals_missing also names the files that verified writes and edits of the run left in the project (a deleted file is left out).
+- api/console_work_store.php: the stored step keeps goal_count.
+- js/coreui-work-events.js and js/coreui-ui-lang-en.js: "Antwort ohne Ziele" and "Ich bereite die Ziele vor" in Mara's words, German and English; the codes stay in the details.
+- Tests: task-goals, task-journal-crash (MariaDB), stabilize-loop-journal, work-events-ui and ui-language-work extended. Both preflights name the new checks in their result lines; no new test file.
+- README.md (current state), ROADMAP.md (#374 entry, a repeated phrase removed), docs/architecture/AGENT_TASK_CONTROL.md (new section, remaining scope).
+- Version 0.9.47 in VERSION, the HTML pages, js/console-gate.js, scripts/branding-license-selftest.py, README.md and line 2 of both preflights; cache-bust run. CHANGELOG.md, docs/changelogs-txt/CHANGELOG_0_9_47.txt and INDEX.txt.
+
+Tests (run here):
+- task-goals, stabilize-loop-journal, work-events-ui, ui-language-work and the 51 self-tests that read the work loop, the task goals or the work view: all pass. task-journal-crash on a local MariaDB: passes.
+- Deliberate faults in the new code: 35 of 35 caught (one survived at first and is now caught by a new case).
+- SUITE_LINE
+- Gates: sync gate (plain and --ci), preflight-package, terminal-language, tci-language, terran-terminology, version-merge-check, branding-license, mara-handbook, api-allowlist, preflight-summary, preflight-update-guard, cache-bust --verify; php -l on every changed PHP file, node --check, bash -n on both preflights.
+
+For the operator:
+- After the merge: update the server and run both preflights again. Their task goals and crash test lines name the new checks.
+- Repeat test 2. When the Core again answers without goals, the technical steps now show "Antwort ohne Ziele" with the form of the answer and then "Ich bereite die Ziele vor". If it answers the draft with goals, the run goes on; if not, a second "Antwort ohne Ziele" shows it, and that screenshot helps.
+
+Known limits: the draft only holds what the current work loop proved, so a check from before a restart is not drafted; the server never assigns the parts of the request, so a Core that ignores the draft still ends without a confirmed finish. Older steps that stored a number as count still show none in their details. Still open: saving a build's files as each one is checked (0.9.48) and continuing an interrupted task from the chat (0.9.49).
+
