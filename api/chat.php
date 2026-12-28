@@ -7121,6 +7121,8 @@ AKTUELLER ABSENDER (WICHTIG): {$senderChar['name']} [{$senderChar['id']}]
     }
     $sourceSpec = coreui_console_project_request_spec($sourceProjectRequest);
     $sourceFiles = [];
+    // #374 (0.9.48): checked files are saved one by one; a refused step stops the saves of this build.
+    $buildSaves = $channel === 'console';
     if (!is_array($sourceSpec)) return 'Ungueltiger Dateiauftrag.';
     // A local model shares one window between prompt, thinking and source.
     // Budget each file prompt for the real window instead of a fixed excerpt.
@@ -7295,6 +7297,13 @@ AKTUELLER ABSENDER (WICHTIG): {$senderChar['name']} [{$senderChar['id']}]
       $sourceFiles[strtolower((string)$name)] = $accepted;
       coreui_work_record($pdo, 'artifact', 'info', 'Quelldatei erkannt',
         ['file_name'=>(string)$name]);
+      // #374 (0.9.48): the checked file goes into the chat's project at once, as a journaled step of the run. The
+      // first live run lost every checked file with its worker; they reached the project only with the saved answer.
+      if ($buildSaves && $consoleUid > 0 && is_string($consoleSessionId) && $consoleSessionId !== '') {
+        $saved = coreui_native_build_source_save($pdo, $consoleUid, $consoleSessionId,
+          (string)($accepted['name'] ?? $name), (string)($accepted['bytes'] ?? ''));
+        if ($saved['status'] === 'refused') $buildSaves = false;
+      }
     }
     $sourceProject = coreui_console_project_files_python(
       $sourceFiles, $sourceSpec,
@@ -7354,9 +7363,26 @@ AKTUELLER ABSENDER (WICHTIG): {$senderChar['name']} [{$senderChar['id']}]
   $sourceCandidate = null;
   $fileToolCandidate = null;
   if ($sourceFirst) {
+    // #374 (0.9.48): each named source the replies hold so far is saved in the chat's project at once (a later
+    // reply that replaces a file saves its new content as the next revision); a refused step stops the saves.
+    $sourceSaved = [];
+    $sourceSaves = $channel === 'console' && $consoleUid > 0 && is_string($consoleSessionId) && $consoleSessionId !== '';
+    $saveSources = static function (?array $progress) use (&$sourceSaved, &$sourceSaves, $pdo, $consoleUid,
+        $consoleSessionId): void {
+      if (!$sourceSaves || !is_array($progress)) return;
+      foreach ((array)($progress['source_files'] ?? []) as $key => $file) {
+        $bytes = is_array($file) ? (string)($file['bytes'] ?? '') : '';
+        if ($bytes === '' || ($sourceSaved[$key] ?? null) === hash('sha256', $bytes)) continue;
+        $saved = coreui_native_build_source_save($pdo, $consoleUid, (string)$consoleSessionId,
+          (string)($file['name'] ?? $key), $bytes);
+        if ($saved['status'] === 'refused') { $sourceSaves = false; return; }
+        $sourceSaved[$key] = hash('sha256', $bytes);
+      }
+    };
     if (is_string($out)) $sourceReplies[] = $out;
     $progress = coreui_console_project_source_progress($sourceReplies, $userMsg,
       ember_py_max_code_chars());
+    $saveSources($progress);
     $sourceCandidate = is_array($progress) ? ($progress['project'] ?? null) : null;
     // At most one targeted request per missing source. No [PY] execution on
     // this route, and no fabricated success on incomplete source collections.
@@ -7379,6 +7405,7 @@ AKTUELLER ABSENDER (WICHTIG): {$senderChar['name']} [{$senderChar['id']}]
       if (is_string($piece)) $sourceReplies[] = $piece;
       $progress = coreui_console_project_source_progress($sourceReplies, $userMsg,
         ember_py_max_code_chars());
+      $saveSources($progress);
       $sourceCandidate = is_array($progress) ? ($progress['project'] ?? null) : null;
     }
     if (is_array($sourceCandidate)) {

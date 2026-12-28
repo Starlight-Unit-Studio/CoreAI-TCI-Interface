@@ -871,6 +871,28 @@ const oneDraft = work.create({events:[
 ],expanded:true});
 assert(oneDraft.textContent.includes('eine Vorlage mit 1 Ziel vorbereitet.') && oneDraft.textContent.includes('Ich habe die Ziele dabei nicht festgelegt.')
   && !oneDraft.textContent.includes('Form meiner Antwort: unknown_form'), 'one goal in the singular; an unknown form is not shown as a code');
+// #374 (0.9.48): a checked build file saved in the project at once, or why it is not; a saved file is done in the list.
+const savedBuild = work.create({events:[
+  {id:1351,kind:'tool',state:'info',title:'Projektdateien geplant',meta:{file_count:3,file_list:['index.html','style.css','main.js']}},
+  {id:1352,kind:'artifact',state:'success',title:'Datei im Projekt gespeichert',meta:{file_name:'index.html',reason:'build_file_saved'}},
+  {id:1353,kind:'artifact',state:'success',title:'Datei im Projekt gespeichert',meta:{file_name:'style.css',reason:'build_file_unchanged'}},
+  {id:1354,kind:'artifact',state:'error',title:'Datei nicht im Projekt gespeichert',meta:{file_name:'main.js',reason:'no_checkpoint'}},
+],expanded:true});
+for (const sentence of [
+  'Ich habe „index.html“ sofort in deinem Projekt gespeichert. Die Datei bleibt erhalten, auch wenn der Auftrag später abbricht.',
+  'In deinem Projekt steht „style.css“ bereits mit genau diesem Inhalt.',
+  'Ich habe „main.js“ nicht in deinem Projekt gespeichert. Ich konnte diesen Schritt nicht sicher vormerken, deshalb überschreibe ich nichts.',
+  'Datei im Projekt gespeichert', 'Datei nicht im Projekt gespeichert', 'Projektdateien · 2 von 3 fertig',
+]) assert(savedBuild.textContent.includes(sentence), 'a saved build file told plainly: ' + sentence);
+assert(savedBuild.querySelector('.work-task-done').textContent.includes('index.html')
+  && savedBuild.querySelector('.work-task-error').textContent.includes('main.js'), 'a saved file is done, a file not saved is marked');
+assert(!/ist fehlgeschlagen \(Grund: |wurde dokumentiert|Model/.test(savedBuild.textContent), 'no generic failed-step sentence with the code');
+for (const [reason, sentence] of [['storage_full', 'Der Speicher des Projekts ist voll.'], ['project_full', 'Der Speicher des Projekts ist voll.'],
+    ['write_failed', 'Den Grund findest du in den Details.'], ['not_text', 'Den Grund findest du in den Details.']]) {
+  const notSaved = work.create({events:[{id:1361,kind:'artifact',state:'error',title:'Datei nicht im Projekt gespeichert',
+    meta:{file_name:'index.html',reason}}],expanded:true});
+  assert(notSaved.textContent.includes('Ich habe „index.html“ nicht in deinem Projekt gespeichert. ' + sentence), 'the reason told plainly (' + reason + ')');
+}
 // #374 (0.9.46): the end of a project run without a confirmed finish, by its reason and without the server's code.
 assert.equal(work.displayTitle('Projektauftrag ohne bestaetigten Abschluss unterbrochen'), 'Projektauftrag ohne bestätigten Abschluss unterbrochen');
 for (const [reason, sentence] of [

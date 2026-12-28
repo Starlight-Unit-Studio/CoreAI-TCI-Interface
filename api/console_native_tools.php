@@ -708,6 +708,96 @@ function coreui_native_step_claim(PDO $pdo, int $uid, string $sessionId, string 
   return ['run'=>$run,'step'=>$step,'tool'=>$tool];
 }
 
+/**
+ * #374 (0.9.48): one source file of a project build, already checked by the build's own validation, is saved in the
+ * chat's project at once, as a revision by Mara ('build', shown as "Von Mara gebaut"). The first live run lost every
+ * checked file with its worker, because the files reached the project only with the saved answer.
+ * It is a journaled file step of the run (pfile_write, fenced by the project store as since 0.9.22), so a lost worker's
+ * save is settled from the store's receipt and a stalled worker can never write after a takeover. Without a journal
+ * (no run of a chat) the file is saved as before at the end. Returns the outcome; it never throws for one file:
+ *   saved / unchanged (with path), skipped (no project, an invalid or too large file, a full project),
+ *   refused (the step could not be claimed: nothing more may be saved by this build), failed (the write failed).
+ */
+function coreui_native_build_source_save(PDO $pdo, int $uid, string $sessionId, string $name, string $bytes): array {
+  $outcome = coreui_native_build_source_write($pdo, $uid, $sessionId, $name, $bytes);
+  // The work view tells each file as saved, or why it is not in the project yet (a chat without a project: nothing).
+  if (function_exists('coreui_work_record') && ($outcome['reason'] ?? '') !== 'no_project') {
+    $saved = in_array($outcome['status'], ['saved','unchanged'], true);
+    coreui_work_record($pdo, 'artifact', $saved ? 'success' : 'error',
+      $saved ? 'Datei im Projekt gespeichert' : 'Datei nicht im Projekt gespeichert',
+      ['file_name'=>(string)($outcome['path'] ?? $name),
+       'reason'=>$saved ? 'build_file_' . $outcome['status'] : (string)($outcome['reason'] ?? $outcome['status'])]);
+  }
+  return $outcome;
+}
+
+/** #374 (0.9.48): the write of coreui_native_build_source_save(), without its work step. */
+function coreui_native_build_source_write(PDO $pdo, int $uid, string $sessionId, string $name, string $bytes): array {
+  if ($uid <= 0 || $sessionId === '' || !function_exists('coreui_pfiles_write') || !function_exists('coreui_project_session_scope'))
+    return ['status'=>'skipped', 'reason'=>'no_project'];
+  // The same place the import with the saved answer uses (coreui_pfiles_import_build): the chat's project, or the chat's
+  // own workspace when it already has one. A build never creates a workspace.
+  try {
+    $projectId = '';
+    if (coreui_pfiles_schema_ready($pdo)) {
+      $scope = coreui_project_session_scope($pdo, $uid, $sessionId);
+      if (!empty($scope['available'])) {
+        $projectId = (string)($scope['id'] ?? '');
+        if ($projectId === '' && function_exists('coreui_chat_workspace_id'))
+          $projectId = coreui_chat_workspace_id($pdo, $uid, $sessionId);
+      }
+    }
+  } catch (Throwable $e) {
+    $projectId = '';
+  }
+  if ($projectId === '') return ['status'=>'skipped', 'reason'=>'no_project'];
+  try {
+    $path = coreui_pfiles_path($name);
+    if (strlen($bytes) > COREUI_PFILES_FILE_BYTES) throw new InvalidArgumentException('file_too_large');
+    $text = coreui_pfiles_text($bytes);
+  } catch (InvalidArgumentException $e) {
+    return ['status'=>'skipped', 'reason'=>$e->getMessage()];
+  }
+  // The request's own run (the stream names it): its file is saved only under a claim of its running journal. A run
+  // that ended or was taken over (a lost worker) saves nothing more here; its files reach the project with the answer
+  // only if the run still owns it, as before 0.9.48. A request without a run of this chat saves the file plainly.
+  $ctx = $GLOBALS['COREUI_WORK_CONTEXT'] ?? null;
+  $ownRun = is_array($ctx) && (int)($ctx['user_id'] ?? 0) === $uid && (string)($ctx['session_id'] ?? '') === $sessionId
+    && function_exists('coreui_task_journal_valid_ref')
+    && coreui_task_journal_valid_ref($uid, $sessionId, (string)($ctx['agent_run_id'] ?? ''));
+  $claim = coreui_native_step_claim($pdo, $uid, $sessionId, 'pfile_write', $path . "\n" . $text);
+  if ($claim === false) return ['status'=>'refused', 'path'=>$path, 'reason'=>'tool_checkpoint_conflict'];
+  if ($claim === null && $ownRun) return ['status'=>'refused', 'path'=>$path, 'reason'=>'no_checkpoint'];
+  $fence = is_array($claim) ? coreui_task_journal_store_fence($uid, $sessionId, $claim['tool']) : null;
+  if (is_array($claim) && $fence === null) {
+    coreui_task_journal_finish($pdo, $uid, $sessionId, $claim['run'], $claim['step'], $claim['tool'], 'error',
+      'Die Datei ' . $path . ' wurde nicht gespeichert: kein sicherer Checkpoint.');
+    return ['status'=>'refused', 'path'=>$path, 'reason'=>'no_checkpoint'];
+  }
+  try {
+    $written = coreui_pfiles_write($pdo, $uid, $projectId, $path, $text, 'build',
+      ['session_id'=>$sessionId] + ($fence !== null ? ['task_fence'=>$fence] : []));
+  } catch (Throwable $e) {
+    $reason = $e instanceof InvalidArgumentException || in_array($e->getMessage(), ['project_full','storage_full'], true)
+      ? $e->getMessage() : ($e->getMessage() === 'task_step_closed' ? 'task_step_closed' : 'write_failed');
+    if (is_array($claim)) {
+      coreui_task_journal_finish($pdo, $uid, $sessionId, $claim['run'], $claim['step'], $claim['tool'], 'error',
+        'Die Datei ' . $path . ' wurde NICHT gespeichert (' . $reason . ').');
+    }
+    if ($reason === 'task_step_closed') return ['status'=>'refused', 'path'=>$path, 'reason'=>$reason];
+    return ['status'=>$reason === 'write_failed' ? 'failed' : 'skipped', 'path'=>$path, 'reason'=>$reason];
+  }
+  $changed = !empty($written['changed']);
+  if (is_array($claim)) {
+    $receipt = coreui_task_journal_store_receipt($pdo, $uid, $sessionId, $claim['run'], $claim['step']);
+    coreui_task_journal_finish($pdo, $uid, $sessionId, $claim['run'], $claim['step'], $claim['tool'], 'success',
+      'Datei gespeichert: ' . $path, $receipt ?? ['file_path'=>$path,
+        'file_revision'=>(int)($written['file']['revision'] ?? 0), 'file_sha256'=>(string)($written['file']['sha256'] ?? '')]);
+  }
+  return ['status'=>$changed ? 'saved' : 'unchanged', 'path'=>$path,
+    'revision'=>(int)($written['file']['revision'] ?? 0)];
+}
+
 /** #374 (0.9.28): Mara's answer when a native step could not be claimed; nothing was saved or built. */
 function coreui_native_step_refused(): string {
   coreui_native_task_open('task_incomplete');

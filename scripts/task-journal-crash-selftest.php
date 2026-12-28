@@ -3215,6 +3215,100 @@ $lockFree = static function (array $contexts) use ($pdo, $modelLock, $ticketOf):
 
 // --- 0.9.39: the build step -----------------------------------------------------------------------------------
 require_once $root . '/api/console_native_tools.php';
+
+// #374 (0.9.48): a checked file of a project build is saved in the chat's project at once, as a journaled file step of the
+// run (api/chat.php calls this after each file's own check). The first live run lost every checked file with its worker.
+{
+  $bs = $setup();
+  $bsp = $project($bs);
+  $GLOBALS['COREUI_WORK_CONTEXT'] = ['user_id' => $bs['uid'], 'session_id' => $bs['session'], 'turn_id' => $bs['turn'],
+    'run_key' => 'base', 'agent_run_id' => $bs['run']];
+  $bsPage = "<!doctype html>\n<h1>Cafe am Hafen</h1>\n";
+  $bsOne = coreui_native_build_source_save($pdo, $bs['uid'], $bs['session'], 'index.html', $bsPage);
+  $bsTwo = coreui_native_build_source_save($pdo, $bs['uid'], $bs['session'], 'style.css', 'h1 { color: teal; }');
+  $bsRows = $actions($bs);
+  $bsProof = json_decode((string)($bsRows[1]['proof_json'] ?? ''), true);
+  $bsIndex = $fileRow($bs, $bsp, 'index.html');
+  crash_test(($bsOne['status'] ?? '') === 'saved' && ($bsTwo['status'] ?? '') === 'saved'
+    && is_array($bsIndex) && (int)$bsIndex['revision'] === 1 && hash_equals(hash('sha256', $bsPage), (string)$bsIndex['sha256']),
+    'each checked build file is in the project at once: ' . json_encode([$bsOne, $bsTwo]));
+  crash_test(($bsRows[1]['tool_name'] ?? '') === 'pfile_write' && ($bsRows[1]['state'] ?? '') === 'verified'
+    && ($bsRows[2]['tool_name'] ?? '') === 'pfile_write' && ($bsRows[2]['state'] ?? '') === 'verified'
+    && ($bsProof['file_path'] ?? '') === 'index.html' && (int)($bsProof['file_revision'] ?? 0) === 1
+    && ($bsProof['file_sha256'] ?? '') === (string)$bsIndex['sha256'],
+    'each save is a verified file step of the run with the revision it committed: ' . json_encode($bsRows));
+  $bsSource = $pdo->prepare('SELECT source FROM stu_console_project_file_revisions WHERE project_id=? AND path=? ORDER BY revision');
+  $bsSource->execute([$bsp, 'index.html']);
+  crash_test($bsSource->fetchAll(PDO::FETCH_COLUMN) === ['build'], 'the revision is one Mara built (restorable like every revision)');
+  $bsAgain = coreui_native_build_source_save($pdo, $bs['uid'], $bs['session'], 'index.html', $bsPage);
+  crash_test(($bsAgain['status'] ?? '') === 'unchanged' && $revisions($bsp, 'index.html') === 1
+    && count($actions($bs)) === 3, 'the same content again writes no second revision (as the import with the saved answer)');
+  $bsImport = coreui_pfiles_import_entries($pdo, $bs['uid'], $bsp, ['index.html' => $bsPage, 'style.css' => 'h1 { color: teal; }'], $bs['session']);
+  crash_test($bsImport['saved'] === [] && $bsImport['unchanged'] === 2, 'the import with the saved answer finds both files unchanged');
+  crash_test((coreui_task_goals_missing($pdo, $bs['uid'], $bs['session'], $bs['run'])['files'] ?? null) === ['index.html', 'style.css'],
+    'the saved files count as the run\'s proven writes (for the plan the run still has to register)');
+  $bsEvents = $pdo->prepare("SELECT title, details_json FROM stu_console_work_events WHERE session_id=? AND kind='artifact' ORDER BY id");
+  $bsEvents->execute([$bs['session']]);
+  $bsTitles = array_map(static fn(array $r): string => $r['title'] . ' ' . (string)(json_decode((string)$r['details_json'], true)['file_name'] ?? ''),
+    $bsEvents->fetchAll());
+  crash_test($bsTitles === ['Datei im Projekt gespeichert index.html', 'Datei im Projekt gespeichert style.css',
+    'Datei im Projekt gespeichert index.html'], 'the work view tells each saved file: ' . json_encode($bsTitles));
+  $bsEvents->execute([$bs['session']]);
+  $bsReasons = array_map(static fn(array $r): string => (string)(json_decode((string)$r['details_json'], true)['reason'] ?? ''), $bsEvents->fetchAll());
+  crash_test($bsReasons === ['build_file_saved', 'build_file_saved', 'build_file_unchanged'],
+    'the work view tells a saved and an unchanged file apart: ' . json_encode($bsReasons));
+  crash_test(coreui_native_build_source_save($pdo, $bs['uid'], $bs['session'], '../geheim.txt', 'x')['status'] === 'skipped'
+    && coreui_native_build_source_save($pdo, $bs['uid'], $bs['session'], 'bild.html', "a\0b")['status'] === 'skipped'
+    && count($actions($bs)) === 3, 'an invalid path or a file that is no text is not saved and claims no step');
+  // A run the server took over (a lost worker, its run interrupted): no further file is saved by the old worker.
+  crash_test(coreui_agent_run_transition($pdo, $bs['uid'], $bs['session'], $bs['run'], 'running', 'interrupted', 'worker_lost'),
+    'setup: the run is interrupted');
+  $bsLate = coreui_native_build_source_save($pdo, $bs['uid'], $bs['session'], 'main.js', 'console.log(1);');
+  crash_test(($bsLate['status'] ?? '') === 'refused' && ($bsLate['reason'] ?? '') === 'no_checkpoint'
+    && $fileRow($bs, $bsp, 'main.js') === null && count($actions($bs)) === 3,
+    'after the takeover the old worker saves nothing and claims no step: ' . json_encode($bsLate));
+  $bsEvents->execute([$bs['session']]);
+  $bsLast = $bsEvents->fetchAll();
+  $bsLastMeta = json_decode((string)(end($bsLast)['details_json'] ?? ''), true);
+  crash_test((end($bsLast)['title'] ?? '') === 'Datei nicht im Projekt gespeichert' && ($bsLastMeta['file_name'] ?? '') === 'main.js'
+    && ($bsLastMeta['reason'] ?? '') === 'no_checkpoint', 'the work view tells the file that was not saved, and why');
+  // A stop was requested for the run: the journal refuses the step, and nothing is saved.
+  $bc = $setup();
+  $bcp = $project($bc);
+  $GLOBALS['COREUI_WORK_CONTEXT'] = ['user_id' => $bc['uid'], 'session_id' => $bc['session'], 'turn_id' => $bc['turn'],
+    'run_key' => 'base', 'agent_run_id' => $bc['run']];
+  $pdo->prepare('UPDATE stu_console_agent_runs SET cancel_requested_at=NOW() WHERE run_id=?')->execute([$bc['run']]);
+  $bcOut = coreui_native_build_source_save($pdo, $bc['uid'], $bc['session'], 'index.html', $bsPage);
+  $bsEvents->execute([$bc['session']]);
+  $bcEvents = $bsEvents->fetchAll();
+  crash_test(($bcOut['status'] ?? '') === 'refused' && ($bcOut['reason'] ?? '') === 'tool_checkpoint_conflict'
+    && $fileRow($bc, $bcp, 'index.html') === null && $actions($bc) === []
+    && array_column($bcEvents, 'title') === ['Datei nicht im Projekt gespeichert'],
+    'a refused step saves nothing and tells the file: ' . json_encode([$bcOut, array_column($bcEvents, 'title')]));
+  // A chat outside any project and without a workspace keeps its files in the download only.
+  $bn = $setup();
+  $GLOBALS['COREUI_WORK_CONTEXT'] = ['user_id' => $bn['uid'], 'session_id' => $bn['session'], 'turn_id' => $bn['turn'],
+    'run_key' => 'base', 'agent_run_id' => $bn['run']];
+  $bnOut = coreui_native_build_source_save($pdo, $bn['uid'], $bn['session'], 'index.html', $bsPage);
+  $bsEvents->execute([$bn['session']]);
+  crash_test($bnOut === ['status' => 'skipped', 'reason' => 'no_project'] && $actions($bn) === [] && $bsEvents->fetchAll() === []
+    && coreui_chat_workspace_id($pdo, $bn['uid'], $bn['session']) === '',
+    'a chat without a project or workspace saves nothing, claims no step and gets no workspace: ' . json_encode($bnOut));
+  // A chat that already has its own workspace (its file tools were used): the file goes there, as the import puts it.
+  $bnSpace = coreui_chat_workspace_ensure($pdo, $bn['uid'], $bn['session']);
+  $bnAgain = coreui_native_build_source_save($pdo, $bn['uid'], $bn['session'], 'index.html', $bsPage);
+  crash_test(($bnAgain['status'] ?? '') === 'saved' && ($bnSpace['kind'] ?? '') === 'chat'
+    && is_array($fileRow($bn, (string)$bnSpace['project_id'], 'index.html')) && count($actions($bn)) === 1,
+    'a chat with its own workspace saves the file there as a step: ' . json_encode([$bnAgain, $bnSpace]));
+  // Without a run of this account and chat the file is saved without a step (as the import at the end did).
+  $bo = $setup();
+  $bop = $project($bo);
+  $GLOBALS['COREUI_WORK_CONTEXT'] = ['user_id' => $bo['uid'] + 100000, 'session_id' => $bo['session'], 'turn_id' => $bo['turn'],
+    'run_key' => 'base', 'agent_run_id' => $bo['run']];
+  crash_test((coreui_native_build_source_save($pdo, $bo['uid'], $bo['session'], 'index.html', $bsPage)['status'] ?? '') === 'saved'
+    && $actions($bo) === [] && is_array($fileRow($bo, $bop, 'index.html')), 'without its own run the file is saved without a step');
+  unset($GLOBALS['COREUI_WORK_CONTEXT']);
+}
 {
   $buildTool = ['tool' => 'plan_build', 'input' => "Erstelle die folgenden vollstaendigen Projektdateien und stelle ein ZIP zum "
     . "Download bereit: index.html, style.css, main.js\n[COREUI_PLANUNGSKONTEXT]\nDas Cafe am Hafen\n[COREUI_ENDE_PLANUNGSKONTEXT]\n"];
@@ -3613,5 +3707,6 @@ echo "CoreAI task journal crash: worker killed during a tool, inside the checkpo
   . "goals, a Python job and an image, right after a browser or research hand-off, and inside and after a build's writer job; "
   . "reaper, store, plan, command, process, version, goals, Python, image, hand-off, build and read settlement, answer receipt settlement, "
   . "model queue settlement, resume, "
-  . "racing reconnects, one-use checkpoint, cancel, finish rule and the plan of a resumed run that wrote files OK "
+  . "racing reconnects, one-use checkpoint, cancel, finish rule, the plan of a resumed run that wrote files and a build's "
+  . "checked files saved one by one OK "
   . "(MariaDB {$version}, isolated database)\n";

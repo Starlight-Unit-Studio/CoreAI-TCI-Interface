@@ -242,6 +242,45 @@ psj_test(str_contains($chat, "      \$buildFence = \$nativeSourceProject && func
   && str_contains($read('api/console_artifact_store.php'), "    if (\$build) coreui_task_journal_build_commit(\$pdo, \$fence, \$jobId);\n"
     . "    elseif (\$fence !== null) coreui_task_journal_py_commit(\$pdo, \$fence, \$jobId);"),
   'only the native build\'s project writer is queued under the build claim, and the queue records it there');
+// 0.9.48: each checked source file of a build is saved in the chat's project at once (the local per-file loop and the
+// cloud replies), and a refused step stops the saves of that build. The helper itself: scripts/task-journal-crash-selftest.php.
+$localLoop = substr($chat, (int)strpos($chat, '    $sourceSpec = coreui_console_project_request_spec($sourceProjectRequest);'), 30000);
+$chatAt = static function (string $hay, string $needle): int {
+  $pos = strpos($hay, $needle);
+  psj_test($pos !== false, 'api/chat.php has: ' . $needle);
+  return (int)$pos;
+};
+psj_test($chatAt($localLoop, "    \$buildSaves = \$channel === 'console';") < $chatAt($localLoop, '      $sourceFiles[strtolower((string)$name)] = $accepted;')
+  && $chatAt($localLoop, '      $sourceFiles[strtolower((string)$name)] = $accepted;')
+    < $chatAt($localLoop, "      if (\$buildSaves && \$consoleUid > 0 && is_string(\$consoleSessionId) && \$consoleSessionId !== '') {\n"
+      . "        \$saved = coreui_native_build_source_save(\$pdo, \$consoleUid, \$consoleSessionId,\n"
+      . "          (string)(\$accepted['name'] ?? \$name), (string)(\$accepted['bytes'] ?? ''));\n"
+      . "        if (\$saved['status'] === 'refused') \$buildSaves = false;")
+  && substr_count($chat, 'coreui_native_build_source_save(') === 2,
+  'a checked file of the local build is saved right after its check; a refused step stops the saves');
+$cloud = substr($chat, (int)strpos($chat, '  if ($sourceFirst) {'), 9000);
+psj_test(substr_count($cloud, "ember_py_max_code_chars());\n    \$saveSources(\$progress);") === 1
+  && substr_count($cloud, "ember_py_max_code_chars());\n      \$saveSources(\$progress);") === 1
+  && str_contains($cloud, "if (\$bytes === '' || (\$sourceSaved[\$key] ?? null) === hash('sha256', \$bytes)) continue;")
+  && str_contains($cloud, "if (\$saved['status'] === 'refused') { \$sourceSaves = false; return; }")
+  && str_contains($cloud, "\$sourceSaves = \$channel === 'console' && \$consoleUid > 0"),
+  'each source the cloud replies hold is saved once per content after each reply; a refused step stops the saves');
+$saveFn = substr($native, (int)strpos($native, 'function coreui_native_build_source_write('), 4200);
+$fnAt = static function (string $needle) use ($saveFn): int {
+  $pos = strpos($saveFn, $needle);
+  psj_test($pos !== false, 'coreui_native_build_source_write has: ' . $needle);
+  return (int)$pos;
+};
+psj_test($fnAt("\$projectId = coreui_chat_workspace_id(\$pdo, \$uid, \$sessionId);") < $fnAt("\$claim = coreui_native_step_claim(\$pdo, \$uid, \$sessionId, 'pfile_write', \$path . \"\\n\" . \$text);")
+  && $fnAt("if (\$claim === null && \$ownRun) return ['status'=>'refused', 'path'=>\$path, 'reason'=>'no_checkpoint'];")
+    < $fnAt("\$written = coreui_pfiles_write(\$pdo, \$uid, \$projectId, \$path, \$text, 'build',")
+  && $fnAt("['session_id'=>\$sessionId] + (\$fence !== null ? ['task_fence'=>\$fence] : []));")
+    < $fnAt('$receipt = coreui_task_journal_store_receipt($pdo, $uid, $sessionId, $claim[\'run\'], $claim[\'step\']);'),
+  'a project, then a claim of the running journal, a fenced write as Mara\'s build, then the step ends with the store\'s receipt');
+psj_test(coreui_native_build_source_save($sqlite, 5, 'cs_psj_000000', 'index.html', '<p>x</p>') === ['status'=>'skipped', 'reason'=>'no_project'],
+  'without a project nothing is saved and no step is claimed');
+psj_test(!str_contains($saveFn, 'coreui_pftools_project(') && !str_contains($saveFn, 'coreui_chat_workspace_ensure('),
+  'a build saves where the import with the answer does and never creates a chat workspace');
 psj_test(str_contains($chat, "?? coreui_console_artifact_resumed(\$uid, (string)\$sessionId, (int)\$replyToId)) : null;")
   && str_contains($chat, "if (\$pendingArtifacts !== null) unset(\$GLOBALS['COREUI_PENDING_ARTIFACTS'], \$GLOBALS['COREUI_RESUMED_ARTIFACTS']);")
   && str_contains($chat, "  // work-loop tool it chose. The loop starts from it; the same first call is not made again.\n  unset(\$GLOBALS['COREUI_PENDING_ARTIFACTS']);\n"),

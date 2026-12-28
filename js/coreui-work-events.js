@@ -340,6 +340,20 @@
         return 'Ich habe ' + file + ' als gültige Quelle erhalten. Für das fertige Projekt müssen auch alle übrigen Dateien bestätigt sein.';
       case 'Quelldatei erkannt':
         return 'Ich habe ' + file + ' erfasst. Für das ZIP wird anschließend die vollständige Dateiliste geprüft.';
+      // #374 (0.9.48): a checked build file is saved in the project at once, or the reason it is not.
+      case 'Datei im Projekt gespeichert':
+        if (event.meta.reason === 'build_file_unchanged') {
+          return 'In deinem Projekt steht ' + file + ' bereits mit genau diesem Inhalt.';
+        }
+        return 'Ich habe ' + file + ' sofort in deinem Projekt gespeichert. Die Datei bleibt erhalten, auch wenn der Auftrag später abbricht.';
+      case 'Datei nicht im Projekt gespeichert':
+        if (/^(?:no_checkpoint|tool_checkpoint_conflict|task_step_closed)$/.test(String(event.meta.reason || ''))) {
+          return 'Ich habe ' + file + ' nicht in deinem Projekt gespeichert. Ich konnte diesen Schritt nicht sicher vormerken, deshalb überschreibe ich nichts.';
+        }
+        if (/^(?:project_full|storage_full)$/.test(String(event.meta.reason || ''))) {
+          return 'Ich habe ' + file + ' nicht in deinem Projekt gespeichert. Der Speicher des Projekts ist voll.';
+        }
+        return 'Ich habe ' + file + ' nicht in deinem Projekt gespeichert. Den Grund findest du in den Details.';
       case 'Quelldatei nicht lesbar':
       case 'Quelldatei ausgeblieben':
         if (event.meta.reason === 'model_output_truncated'
@@ -890,7 +904,7 @@
   }
 
   // Project file checklist, derived only from confirmed public events.
-  var FILE_DONE = {'Quelldatei erkannt':1,'Quelldatei empfangen':1};
+  var FILE_DONE = {'Quelldatei erkannt':1,'Quelldatei empfangen':1,'Datei im Projekt gespeichert':1};
   function taskList(events) {
     var order = [];
     var states = {};
