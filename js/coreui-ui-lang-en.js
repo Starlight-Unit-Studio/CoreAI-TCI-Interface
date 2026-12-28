@@ -742,7 +742,7 @@
     'Dieser Auftrag darf nichts ändern.': 'This task may not change anything.',
     'Die sichere Übergabe ist gerade nicht verfügbar. Nichts wurde ausgeführt.': 'The secure handover is not available right now. Nothing was done.',
     'coreui://browser/verbinden': 'coreui://browser/connect',
-    'Ember hat nicht geantwortet.': 'No answer arrived.',
+    'Es ist keine Antwort angekommen.': 'No answer arrived.',
     'storage.php Fehler': 'storage.php error',
     'Starte zuerst einen Chat, damit der Arbeitsbereich gespeichert werden kann.': 'Start a chat first so the workspace can be saved.',
     'Ungültige Workspace-Zuordnung.': 'Invalid workspace assignment.',
@@ -1112,6 +1112,9 @@
     'Die Recherche wurde abgebrochen.': 'The research was cancelled.',
     'Bericht herunterladen': 'Download report',
     'Bericht öffnen': 'Open report',
+    // 0.9.46: the research service's completion notice as one line under the research card.
+    'Recherche abgeschlossen': 'Research finished',
+    'Recherche konnte nicht abgeschlossen werden': 'The research could not be finished',
     'Bericht schließen': 'Close report',
     'Inhaltsverzeichnis': 'Contents',
     'Quellen und Aktivität': 'Sources and activity',
@@ -1606,6 +1609,12 @@
     'Projektarbeit nach unveränderten Dateilesevorgängen unterbrochen': 'Project work interrupted after reading unchanged files',
     'Projektarbeit ohne Fortschritt beendet': 'Project work ended without progress',
     'Projektauftrag ohne bestaetigten Abschluss unterbrochen': 'Project task interrupted without a confirmed end',
+    // 0.9.46: the same step as the page shows it, and why the run stopped.
+    'Projektauftrag ohne bestätigten Abschluss unterbrochen': 'Project task interrupted without a confirmed end',
+    'Ich wollte den Auftrag abschließen, aber sein Abschluss ist nicht nachgewiesen: Es fehlen festgelegte Ziele oder ihre Nachweise. Deshalb unterbreche ich ihn, statt ihn als erledigt zu melden.': 'I wanted to finish the task, but its end is not proven: goals or their proof are missing. So I am interrupting it instead of reporting it as done.',
+    'Ich habe geantwortet, ohne den Abschluss mit geprüften Schritten zu belegen. Deshalb unterbreche ich den Auftrag, statt ihn als erledigt zu melden.': 'I answered without backing the end with checked steps. So I am interrupting the task instead of reporting it as done.',
+    'Mich blockiert etwas, das ich nicht selbst lösen kann. Deshalb unterbreche ich den Auftrag und nenne dir den Grund.': 'Something is blocking me that I cannot solve myself. So I am interrupting the task and telling you why.',
+    'Meine Antwort war kein verwertbarer nächster Arbeitsschritt. Deshalb unterbreche ich den Auftrag, statt ihn als erledigt zu melden.': 'My answer was not a usable next step. So I am interrupting the task instead of reporting it as done.',
     'Projektauftrag unterbrochen, Dateien bleiben erhalten': 'Project task interrupted, the files are kept',
     'Projektdatei angelegt': 'Project file created',
     'Projektdatei ersetzt': 'Project file replaced',
@@ -4787,6 +4796,8 @@
     [/^Der Schritt „([^“]+)“ ist fehlgeschlagen((?: \(Grund: [^()]*\))?)(?: \(Fehlertyp: ([^()]+)\))?\.$/, function (m, t) {
       return 'The step “' + t(m[1]) + '” failed' + m[2].replace('(Grund: ', '(reason: ') + (m[3] ? ' (error type: ' + t(m[3]) + ')' : '') + '.';
     }],
+    // 0.9.46: the form of a refused work decision after the reason a project run stopped.
+    [/^Fehlertyp: ([^.()]+)\.$/, function (m, t) { return 'Error type: ' + t(m[1]) + '.'; }],
     [/^Der Schritt „([^“]+)“ wurde erfolgreich abgeschlossen\.$/, function (m, t) { return 'The step “' + t(m[1]) + '” finished successfully.'; }],
     [/^Der Arbeitsschritt „([^“]+)“ wurde dokumentiert\.$/, function (m, t) { return 'The work step “' + t(m[1]) + '” was recorded.'; }],
     [/^Dateiänderung nicht gespeichert: ([^.\n]+)\.$/, function (m, t) { return 'File change not saved: ' + t(m[1]) + '.'; }],
