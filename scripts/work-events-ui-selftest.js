@@ -445,8 +445,10 @@ assert(!rejectedText.includes('ist fehlgeschlagen') && !rejectedText.includes('A
   'no red duplicate lines for the same rejected change: ' + rejectedText);
 assert(rejectedText.includes('1 Werkzeugaktion · 1 fehlgeschlagen · Details anzeigen'),
   'the failure is still counted in the technical steps: ' + rejectedText);
-assert(rejectedEdit.textContent.includes('Der Schritt „Schritt 3: Projektdatei aendern“ ist fehlgeschlagen'),
-  'the step error stays in the technical details');
+// 0.9.51: the stored title "Schritt 3: Projektdatei aendern" is shown with its umlaut.
+assert(rejectedEdit.textContent.includes('Der Schritt „Schritt 3: Projektdatei ändern“ ist fehlgeschlagen')
+  && !rejectedEdit.textContent.includes('aendern'),
+  'the step error stays in the technical details, with the umlaut of the shown step');
 const otherErrors = shownLines(work.create({events:[
   {id:2911,kind:'tool',state:'error',title:'Schritt 4: Projektdatei lesen',meta:{step:4,reason:'tool_result_error'}},
   {id:2912,kind:'tool',state:'error',title:'Wiederholte Dateiänderung ohne Speicherung gestoppt',meta:{reason:'same_file_edit_rejected_twice',step:5}},
@@ -614,7 +616,8 @@ assert.equal(timers.length,0);
 const finishedHistory = work.create({expanded:true,events:taskTitles.map((title,n)=>({
   id:141+n,kind:'run',state:'info',title,meta:{}
 }))});
-assert(finishedHistory.textContent.includes('Projektquellen vollstaendig'),
+// 0.9.51: the stored title "Projektquellen vollstaendig" is shown with its umlaut.
+assert(finishedHistory.textContent.includes('Projektquellen vollständig'),
   'saved history renders synchronously and in order');
 // 0.5.76: a plain answer shows no Arbeitsweg, real work and errors do.
 const plain = [
@@ -912,3 +915,23 @@ for (const [reason, sentence] of [
     'no generic failed-step sentence with the code, no ASCII spelling (' + reason + ')');
 }
 console.log('CoreAI work events: an announced command and its correction told in Mara\'s words OK');
+
+// 0.9.51: the stored ASCII titles keep their spelling (the store refuses other letters); only the view shows the
+// umlauts, in the step line and in the sentence about the step.
+const stored = work.normalize({id:3101,kind:'tool',state:'error',title:'Schritt 4 von 6: Projektdatei aendern',meta:{step:4,reason:'tool_result_error'}});
+assert.equal(stored.title, 'Schritt 4 von 6: Projektdatei aendern', 'the stored title stays as it was saved');
+assert.equal(work.displayTitle(stored.title), 'Schritt 4 von 6: Projektdatei ändern', 'the shown title has its umlaut');
+assert.equal(work.displayTitle('Arbeitsentscheidung ohne gueltigen Steuerstatus'), 'Arbeitsentscheidung ohne gültigen Steuerstatus',
+  'whole words only: Steuerstatus stays');
+assert.equal(work.displayTitle('Werkzeug fuer diesen Auftrag beendet: drei ergebnislose Wiederholungen'),
+  'Werkzeug für diesen Auftrag beendet: drei ergebnislose Wiederholungen');
+assert.equal(work.displayTitle('Vollstaendige Quelle sicher uebernommen'), 'Vollständige Quelle sicher übernommen');
+assert.equal(work.displayTitle('Skill geladen: web-research'), 'Arbeitsanleitung geladen (web-research)', 'a skill name stays as it is');
+const umlautRun = work.create({events:[
+  {id:3102,kind:'tool',state:'error',title:'Projektdatei nicht geaendert',meta:{source:'project_files'}},
+  {id:3103,kind:'tool',state:'success',title:'Projektquellen vollstaendig',meta:{source:'project_files'}}
+]});
+assert(umlautRun.textContent.includes('Projektdatei nicht geändert') && umlautRun.textContent.includes('Projektquellen vollständig'),
+  'the shown steps have their umlauts: ' + umlautRun.textContent);
+assert(!/geaendert|vollstaendig/.test(umlautRun.textContent), 'no ASCII spelling in the shown steps: ' + umlautRun.textContent);
+console.log('CoreAI work events: stored step titles shown with their umlauts, stored spelling unchanged OK');

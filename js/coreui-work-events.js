@@ -820,12 +820,31 @@
     // #374 (0.9.46)
     'Projektauftrag ohne bestaetigten Abschluss unterbrochen':'Projektauftrag ohne bestätigten Abschluss unterbrochen'
   };
+  // 0.9.51: the work store keeps titles in plain ASCII (api/console_work_store.php refuses any other letter), so a
+  // stored title spells "gueltigen" or "aendern". The view shows these words with their umlauts; only whole words of
+  // this list change, so "Quelle", "neue" or "Steuerstatus" stay as they are, and the stored titles stay the same.
+  var UMLAUT_WORDS = {
+    Aenderung:'Änderung', Aenderungen:'Änderungen', aendern:'ändern', geaendert:'geändert',
+    ausgefuehrt:'ausgeführt', ausfuehren:'ausführen', ausfuehrbarer:'ausführbarer', Ausfuehrung:'Ausführung',
+    zusammengefuehrt:'zusammengeführt', zusammenfuehren:'zusammenführen', Zusammenfuehren:'Zusammenführen',
+    vollstaendig:'vollständig', Vollstaendige:'Vollständige', unvollstaendig:'unvollständig',
+    unvollstaendigem:'unvollständigem', Unvollstaendiger:'Unvollständiger',
+    gepruefte:'geprüfte', geprueften:'geprüften', gestuetzt:'gestützt',
+    bestaetigt:'bestätigt', bestaetigten:'bestätigten', Bestaetigter:'Bestätigter',
+    geklaert:'geklärt', gueltigen:'gültigen', Arbeitsstaende:'Arbeitsstände', angehoert:'angehört',
+    verfuegbar:'verfügbar', Verfuegbares:'Verfügbares', uebernommen:'übernommen', uebergeben:'übergeben',
+    ausgewaehlt:'ausgewählt', gewaehlt:'gewählt', Dokumentlektuere:'Dokumentlektüre', Gewuenschte:'Gewünschte',
+    naechsten:'nächsten', Naechster:'Nächster', Portraet:'Porträt', fuer:'für'
+  };
   function displayTitle(title) {
     var text = String(title || '');
     if (Object.prototype.hasOwnProperty.call(DISPLAY_TITLES, text)) return DISPLAY_TITLES[text];
     // 0.8.43 (#115): a loaded skill is a work instruction Mara read, not a tool that ran.
     text = text.replace(/^Skill geladen: ([a-z0-9][a-z0-9-]{0,60})$/, 'Arbeitsanleitung geladen ($1)')
-      .replace(/(^|: )Skill geladen$/, '$1Arbeitsanleitung geladen');
+      .replace(/(^|: )Skill geladen$/, '$1Arbeitsanleitung geladen')
+      .replace(/[A-Za-z]+/g, function (word) {
+        return Object.prototype.hasOwnProperty.call(UMLAUT_WORDS, word) ? UMLAUT_WORDS[word] : word;
+      });
     // Future titles: never show the word "Modell" in the interface.
     return text.replace(/Modellantwort/g, 'Antwort')
       .replace(/Modellstream/g, 'Antwortübertragung')

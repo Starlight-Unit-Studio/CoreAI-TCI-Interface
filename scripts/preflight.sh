@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.50: a refused task plan names the goal, the field and the value to fix, and the step shows its own reason, so Mara can correct the plan instead of sending it again.
+# CoreAI: TCI Interface 0.9.51: the work steps show their stored names with umlauts (the stored names stay as they were saved), and the English view translates each of them.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
