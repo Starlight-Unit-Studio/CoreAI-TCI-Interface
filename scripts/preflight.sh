@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.62: the team bridge notes the last sign-in attempts of MCP applications for the owner (Admin Core, with a take-over into the application list), the MCP test client gains a probe without a token, and the acceptance test runs the MCP test client over HTTPS through a router that answers as both nginx templates; a setup guide and the phase 1B report document the run; the external test and the first real external TCI remain pending.
+# CoreAI: TCI Interface 0.9.62: the team bridge notes the last sign-in attempts of MCP applications for the owner (Admin Core, with a take-over into the application list), the MCP test client gains a probe without a token, and the acceptance test runs the MCP test client over HTTPS through a router that answers as both nginx templates; a setup guide and the phase 1B report document the run; the note that the assistant can make mistakes stands at the end of the chat instead of above the input; the external test and the first real external TCI remain pending.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -3170,9 +3170,9 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
       fail 'Web search: source carousel shows an incorrect sequence or is broken.'
     fi
     if node "$PROJECT_ROOT/scripts/retry-hint-ui-selftest.cjs" >/dev/null 2>&1; then
-      ok 'Chat: a note above the input and a retry button at a run that broke off.'
+      ok 'Chat: a note at the end of the chat and a retry button at a run that broke off.'
     else
-      fail 'Chat: the note above the input or the retry at a broken-off run is missing.'
+      fail 'Chat: the note at the end of the chat or the retry at a broken-off run is missing.'
     fi
     if node "$PROJECT_ROOT/scripts/stabilize-frontend-selftest.cjs" >/dev/null 2>&1; then
       ok 'Chat: follow-ups, server errors, stop, research panel, chat switch and polls verified.'

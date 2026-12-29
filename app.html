@@ -16,7 +16,7 @@
   <meta name="robots" content="noindex,nofollow" />
   <title>CoreAI: TCI Interface | Quantum Software</title>
   <link rel="stylesheet" href="./css/coreui-pet-dock.css?v=1199506425745626191060358" />
-  <link rel="stylesheet" href="./css/console.css?v=0682079371388413098745674" />
+  <link rel="stylesheet" href="./css/console.css?v=0835058786084071415219435" />
   <link rel="stylesheet" href="./css/artifacts.css?v=1106895216248541275647153" />
   <link rel="stylesheet" href="./css/coreui-update.css?v=0362480532788383300048352" />
   <link rel="stylesheet" href="./css/coreui-theme.css?v=0811414017836201231739959" />
@@ -329,6 +329,8 @@
             <span class="welcome-prompt-icon" aria-hidden="true">≋</span><span>Kannst du einen Text von mir überarbeiten?</span>
           </button>
         </div>
+        <!-- 0.9.62: the note stands at the end of the screen, below the examples, not above the input. -->
+        <p class="chat-ai-note welcome-ai-note" data-ai-note>Mara ist eine KI und kann Fehler machen. Bricht ein Lauf ab, tippe unter der Antwort auf ↻.</p>
       </section>
       <section class="project-directory project-home" id="coreuiProjectDirectory" hidden aria-label="Alle Projekte">
         <div class="project-home-content">
@@ -413,6 +415,8 @@
           aria-live="polite"
           aria-relevant="additions text"
         ></div>
+        <!-- 0.9.62: the note stands at the end of the chat, below the last message, outside the log. -->
+        <p class="chat-ai-note" id="chatAiNote" data-ai-note>Mara ist eine KI und kann Fehler machen. Bricht ein Lauf ab, tippe unter der Antwort auf ↻.</p>
       </section>
 
       <button class="jump-latest" id="jumpLatest" type="button" aria-label="Zur neuesten Nachricht springen" hidden>
@@ -425,7 +429,6 @@
     <aside class="core-insights" id="coreInsights" aria-label="Core-Informationen" hidden></aside>
 
     <footer class="composer">
-      <p class="composer-ai-note" id="composerAiNote">Mara ist eine KI und kann Fehler machen. Bricht ein Lauf ab, tippe unter der Antwort auf ↻.</p>
       <div class="composer-attachments" id="attachList" hidden aria-label="Ausgewählte Anhänge"></div>
       <div class="composer-upload-state" id="attachUploadState" hidden role="status" aria-live="polite">
         <span class="attach-icon" aria-hidden="true">⇧</span>
@@ -841,7 +844,7 @@
   <script src="./js/coreui-shortcuts.js?v=0482832987385640130925630"></script>
   <script src="./js/coreui-pet-dock.js?v=0017317102097640680395691"></script>
   <script src="./js/coreui-time.js?v=0700070417263562213164853"></script>
-  <script src="./js/console-app.js?v=0869645546162607197236267"></script>
+  <script src="./js/console-app.js?v=0560214599802762539550589"></script>
   <script src="./js/coreui-core-mode.js?v=0847184833002543036544537"></script>
   <script src="./js/coreui-reasoning-effort.js?v=0841430074250571687831422"></script>
   <script src="./js/coreui-core-install.js?v=1197647757990397031457051"></script>
