@@ -1,10 +1,12 @@
 // CoreAI 0.9.60: one layout for Mara's chat (app.html) and the team bridge (team.html) in a real browser
-// (Playwright).
+// (Playwright). 0.9.61: Admin Core is no row in either sidebar (it took too much room); it stays a tile in the
+// areas for Inhaber and Admin and a link in Settings. The tab bar at the bottom is low (at most 48 pixels on the
+// phone), its tabs stay at least 36 pixels high and the icons 24 pixels.
 //   node scripts/coreui-frame-ui-selftest.cjs
 // Serves both pages with stand-ins for api/auth.php, api/console_sessions.php and api/team_bridge.php (only
 // synthetic test data). Checks the rule of 0.9.60: from 900 pixels on the sidebar is the way around CoreAI on
 // both pages and no tab is shown; below 900 pixels the sidebar folds away and the tabs at the bottom do that
-// work; there is never both. The chat sidebar names Protokolle and, only for Inhaber and Admin, Admin Core.
+// work; there is never both. The chat sidebar names Protokolle.
 // The team page shows the chat's sidebar with its conversations (the open one marked, a click opens it, the
 // plus opens a new conversation; the button at the top stays for the full list), its settings and sign-out buttons, and its Projekte entry opens the project
 // overview of the chat. The areas sheet of the chat closes when the window grows past 900 pixels. English, the
@@ -76,6 +78,17 @@ const shown = (tab, sel) => tab.evaluate(s => {
   return r.width > 0 && r.height > 0 && r.right > 0 && r.left < innerWidth;
 }, sel);
 const sideways = tab => tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+// No link to Admin Core and no row named Admin Core in a sidebar (0.9.61).
+const noAdminIn = sel => {
+  const d = document.querySelector(sel);
+  return !!d && !d.querySelector('a[href^="admin"], a[href^="./admin"], [data-coreui-admin]')
+    && !Array.from(d.querySelectorAll('a, button, span')).some(n => n.textContent.trim() === 'Admin Core');
+};
+// The height of the tab bar, of a tab and of its icon, in pixels.
+const bar = ([barSel, tabSel]) => {
+  const h = s => Math.round(document.querySelector(s).getBoundingClientRect().height);
+  return {bar: h(barSel), tab: h(tabSel), icon: h(tabSel + ' svg')};
+};
 
 (async () => {
   const browser = await chromium.launch();
@@ -87,24 +100,27 @@ const sideways = tab => tab.evaluate(() => document.documentElement.scrollWidth 
       const {ctx, tab, errors} = await open(browser, 'app.html', {width, height: 860}, {level: 0});
       ok(await shown(tab, '#drawer'), `chat ${width}: the sidebar is shown`);
       ok(!(await shown(tab, '#appTabs')), `chat ${width}: no tabs beside the sidebar`);
-      for (const id of ['#sidebarTeamBridge', '#sidebarProtocols', '#sidebarAdmin']) ok(await shown(tab, id), `chat ${width}: ${id} in the sidebar`);
+      for (const id of ['#sidebarTeamBridge', '#sidebarProtocols']) ok(await shown(tab, id), `chat ${width}: ${id} in the sidebar`);
       ok(await tab.getAttribute('#sidebarProtocols', 'href') === 'protocols.html', 'Protokolle goes to protocols.html');
-      ok(await tab.getAttribute('#sidebarAdmin', 'href') === 'admin/', 'Admin Core goes to admin/');
+      ok(await tab.evaluate(noAdminIn, '#drawer'), `chat ${width}: no Admin Core row in the sidebar`);
       ok(await sideways(tab) <= 0, `chat ${width}: no sideways scrolling`);
       ok(await tab.evaluate(() => document.querySelector('#drawer .brand-signature').textContent === 'TERRA-NET MATRIX // N-73 // v' + document.querySelector('meta[name="application-version"]').content), `chat ${width}: the signature with the version of the page`);
       ok(!errors.length, `chat ${width}: no page error ${errors.join(' ')}`);
       await ctx.close();
     }
-    // Admin Core only for Inhaber (0) and Admin (1), on both pages and in the tiles of the phone.
+    // Admin Core: in no sidebar for anyone; the tile in the areas only for Inhaber (0) and Admin (1), on both pages.
     for (const [level, want] of [[0, true], [1, true], [2, false], [4, false]]) {
       const a = await open(browser, 'app.html', {width: 1280, height: 860}, {level});
-      ok(await shown(a.tab, '#sidebarAdmin') === want, `chat: Admin Core for level ${level}: ${want}`);
+      ok(await a.tab.evaluate(noAdminIn, '#drawer'), `chat: no Admin Core in the sidebar for level ${level}`);
       ok(await a.tab.evaluate(() => document.getElementById('appTileAdmin').hidden) === !want, `chat tile: Admin Core for level ${level}: ${want}`);
       await a.ctx.close();
       const t = await open(browser, 'team.html', {width: 1280, height: 860}, {level});
-      ok(await shown(t.tab, '#teamSideAdmin') === want, `team: Admin Core for level ${level}: ${want}`);
+      ok(await t.tab.evaluate(noAdminIn, '#teamDrawer'), `team: no Admin Core in the sidebar for level ${level}`);
+      ok(await t.tab.evaluate(() => document.getElementById('teamTileAdmin').hidden) === !want, `team tile: Admin Core for level ${level}: ${want}`);
       await t.ctx.close();
     }
+    // Settings keeps the way to Admin Core.
+    ok(/id="adminSettingsLink"[^>]*href="\.\/admin\/index\.html"/.test(fs.readFileSync(path.join(root, 'settings.html'), 'utf8')), 'Settings keeps its Admin Core link');
 
     // The team page on the PC: the chat's sidebar with the conversations.
     {
@@ -178,6 +194,8 @@ const sideways = tab => tab.evaluate(() => document.documentElement.scrollWidth 
     for (const [width, mobile] of [[390, true], [760, false], [899, false]]) {
       const a = await open(browser, 'app.html', {width, height: 844}, {level: 0, mobile});
       ok(await shown(a.tab, '#appTabs'), `chat ${width}: the tabs are shown`);
+      const ab = await a.tab.evaluate(bar, ['#appTabs', '.coreui-tab']);
+      ok(ab.bar <= 48 && ab.tab >= 36 && ab.icon === 24, `chat ${width}: a low tab bar ` + JSON.stringify(ab));
       ok(!(await shown(a.tab, '#drawer')), `chat ${width}: the sidebar is folded away`);
       await a.tab.click('#appTabAreas');
       await a.tab.waitForTimeout(150);
@@ -187,6 +205,8 @@ const sideways = tab => tab.evaluate(() => document.documentElement.scrollWidth 
       await a.ctx.close();
       const t = await open(browser, 'team.html', {width, height: 844}, {level: 0, mobile});
       ok(await shown(t.tab, '.team-tabs'), `team ${width}: the tabs are shown`);
+      const tb = await t.tab.evaluate(bar, ['.team-tabs', '.team-tab']);
+      ok(tb.bar <= 48 && tb.tab >= 36 && tb.icon === 24, `team ${width}: a low tab bar ` + JSON.stringify(tb));
       ok(!(await shown(t.tab, '#teamDrawer')), `team ${width}: no sidebar`);
       // Pushed out of the picture is not enough: its links must not be reached with the keyboard either.
       ok(await t.tab.evaluate(() => [...document.querySelectorAll('#teamDrawer a, #teamDrawer button')]
@@ -212,12 +232,12 @@ const sideways = tab => tab.evaluate(() => document.documentElement.scrollWidth 
     {
       const {ctx, tab} = await open(browser, 'team.html', {width: 1280, height: 860}, {level: 0, lang: 'en'});
       const side = await tab.evaluate(() => Array.from(document.querySelectorAll('#teamDrawer .sidebar-projects-link span, #teamDrawer .hud-button-copy strong, #teamSideThreadsTitle')).map(n => n.textContent.trim()));
-      ok(JSON.stringify(side) === JSON.stringify(['New chat', 'Projects', 'Team bridge', 'Logs', 'Admin Core', 'Conversations']), 'team PC in English: ' + JSON.stringify(side));
+      ok(JSON.stringify(side) === JSON.stringify(['New chat', 'Projects', 'Team bridge', 'Logs', 'Conversations']), 'team PC in English: ' + JSON.stringify(side));
       ok(await tab.evaluate(() => document.querySelector('#teamSideThreadList li small').textContent) === 'Open · 2 unconfirmed', 'team PC in English: the state of a conversation');
       ok(await tab.evaluate(() => document.querySelector('#teamSideThreadList li strong').textContent) === 'Test Abstimmung', 'team PC in English: the subject stays as written');
       await ctx.close();
       const a = await open(browser, 'app.html', {width: 1280, height: 860}, {level: 0, lang: 'en'});
-      ok(await a.tab.evaluate(() => [document.querySelector('#sidebarProtocols span').textContent, document.querySelector('#sidebarAdmin span').textContent].join('|')) === 'Logs|Admin Core', 'chat PC in English: Logs and Admin Core');
+      ok(await a.tab.evaluate(() => document.querySelector('#sidebarProtocols span').textContent) === 'Logs', 'chat PC in English: Logs');
       await a.ctx.close();
       const d = await open(browser, 'team.html', {width: 1280, height: 860}, {level: 0, scheme: 'dark'});
       await d.tab.evaluate(() => document.documentElement.setAttribute('data-coreui-theme', 'dark'));
@@ -227,5 +247,5 @@ const sideways = tab => tab.evaluate(() => document.documentElement.scrollWidth 
   } finally {
     await browser.close();
   }
-  console.log(`CoreAI one layout for chat and team bridge: sidebar from 900 pixels, tabs below, Admin Core by role, the team conversations in the sidebar, English OK (${checks} checks)`);
+  console.log(`CoreAI one layout for chat and team bridge: sidebar from 900 pixels without Admin Core, a low tab bar below, the Admin Core tile by role, the team conversations in the sidebar, English OK (${checks} checks)`);
 })().catch(e => { console.error('FAIL: ' + (e && e.message || e)); process.exit(1); });

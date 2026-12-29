@@ -749,11 +749,10 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
     assert.match(await text(page, '#teamPeopleList'), /Test EpsilonTCI · MCP-Anmeldung · Testteilnehmer · EingeschaltetNoch nie verbunden/);
     assert.deepEqual(await page.$$eval('#teamPeopleList > li:last-child button', l => l.map(b => b.textContent)), ['ABSCHALTEN', 'VERBINDUNGEN']);
 
-    // 0.9.60: on the PC the sidebar of the chat is the way around CoreAI, with Admin Core for the Inhaber; no tabs.
+    // 0.9.60: on the PC the sidebar of the chat is the way around CoreAI; no tabs. 0.9.61: Admin Core is no row there.
     assert.equal(await page.isVisible('#teamDrawer'), true);
     assert.equal(await page.isVisible('.team-tabs'), false, 'no tabs beside the sidebar');
-    assert.equal(await page.isVisible('#teamSideAdmin'), true);
-    assert.equal(await page.getAttribute('#teamSideAdmin', 'href'), 'admin/');
+    assert.equal(await page.$$eval('#teamDrawer a[href^="admin"]', l => l.length), 0, 'no Admin Core in the sidebar');
     // The areas: the tab bar, the tiles, Admin Core for the Inhaber (below 900 pixels, where the sidebar folds away).
     await page.setViewportSize({width: 820, height: 860});
     assert.equal(await page.isVisible('#teamDrawer'), false);
@@ -801,7 +800,7 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
     await page.waitForSelector('#teamPeopleList > li:nth-child(2) .team-conn');
     assert.equal(await page.$$eval('#teamPeopleList .team-conns .team-issue', l => l.length), 0, 'no new code while paused');
     assert.deepEqual(await page.$$eval('#teamPeopleList .team-conn button', l => l.map(b => b.textContent)), ['TRENNEN'], 'ending stays possible');
-    assert.equal(await page.isVisible('#teamSideAdmin'), true, 'an Admin sees Admin Core in the sidebar too');
+    assert.equal(await page.$$eval('#teamDrawer a[href^="admin"]', l => l.length), 0, 'no Admin Core in the sidebar for an Admin either');
     await page.setViewportSize({width: 820, height: 860});
     await page.click('#teamTabAreas');
     assert.equal(await page.isVisible('#teamTileAdmin'), true, 'an Admin sees the tile too');
@@ -812,7 +811,7 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
     ({page, srv, errors, context} = await open(browser, 'team.html', 2));
     await waitText(page, '#teamTitle', /Test Abstimmung/);
     assert.equal(await page.isHidden('#teamTileAdmin'), true, 'no Admin Core tile for a normal account');
-    assert.equal(await page.isHidden('#teamSideAdmin'), true, 'no Admin Core in the sidebar for a normal account');
+    assert.equal(await page.$$eval('#teamDrawer a[href^="admin"]', l => l.length), 0, 'no Admin Core in the sidebar for a normal account');
     srv.b.o.fail = {action: 'send', error: 'bridge_paused', status: 503};
     await page.fill('#teamInput', 'Kurz vor der Pause');
     await page.click('#teamSend');

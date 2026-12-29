@@ -10,7 +10,7 @@
 
 **TCI Cores are defaults, not an exclusive model requirement.** CoreAI supports other compatible Ollama models, including **language models from Hugging Face that have been installed through Ollama**. The owner can select installed models and grant access to individual models for other accounts. Model format, capabilities and permissions still matter. Local Ollama load failures retain a bounded architecture, memory, runner or file-error category plus the installed runtime version in the work details and fixed guidance in the chat; private error text and server paths are not copied there. No separate application framework needs to be installed.
 
-**Current source version: `0.9.60`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
+**Current source version: `0.9.61`** | [CHANGELOG.md](CHANGELOG.md) | [Roadmap](ROADMAP.md) | [Capabilities](docs/CAPABILITIES.md) | [Operations](docs/OPERATIONS.md) | [License](LICENSE.md)
 
 **Animated chat companion:** Mara's OpenPet v2 Pet uses distinct work, waiting, review, completion, failure and interaction animations; tap to wave, double tap to jump, drag for directional movement, and (on desktop) move the pointer nearby for idle gaze. Other compatible Pet formats remain supported.
 
@@ -174,7 +174,7 @@ This is an inventory of **implemented, user-facing functions**, not a claim that
 ### 7. Chats, interface and personalization
 
 - Navigate **Projekte → Angeheftet → Letzte** in the collapsible mobile/desktop sidebar. Pinned projects and chats (including project chats) share one visible shortcut section with an empty state and individual pin controls; archived chats remain accessible separately.
-- **One layout for the chat and the team bridge:** on a PC (900 pixels wide and more) the sidebar holds every area: New chat, Projects, Team bridge, Logs and, for the owner and admins, Admin Core; the gear in the sidebar opens Settings. Below 900 pixels, where the sidebar folds away, three tabs at the bottom take its place on both pages: Start (Mara's chat), Team bridge and Areas, a sheet of tiles for the other areas, Admin Core again only for the owner and admins. The sidebar and the tabs never show at the same time.
+- **One layout for the chat and the team bridge:** on a PC (900 pixels wide and more) the sidebar holds the areas: New chat, Projects, Team bridge and Logs; the gear in the sidebar opens Settings, where the owner and admins also find Admin Core. Below 900 pixels, where the sidebar folds away, a low bar with three tabs at the bottom takes its place on both pages: Start (Mara's chat), Team bridge and Areas, a sheet of tiles for the other areas, with an Admin Core tile only for the owner and admins. The sidebar and the tabs never show at the same time.
 - Pin/unpin a chat; search its messages; list its uploaded files; export its complete conversation as **Markdown**.
 - Archive, restore, delete, or add a chat to a project; use account data controls for eligible bulk archive/delete/export actions.
 - Branch a chat at one of Mara's replies into a new chat: it keeps the messages up to that reply with their attachments, the project and the summary of older messages when it ends before that reply; downloads stay in the original. The original chat stays unchanged and the branch links back to it.

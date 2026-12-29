@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.60: one layout for Mara's chat and the team bridge: from 900 pixels the sidebar holds every area (Logs, Admin Core by role, on the team page its conversations), below 900 pixels three tabs at the bottom; never both.
+# CoreAI: TCI Interface 0.9.61: Admin Core is no row in the sidebar of the chat and the team bridge any more (it stays in Settings and in the areas tiles), and the tab bar at the bottom of the phone is lower.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -2980,10 +2980,10 @@ if command -v php >/dev/null 2>&1; then
     else
       ok 'Team bridge page: UI test skipped (Playwright for Node.js is not installed).'
     fi
-    # 0.9.60: one layout for the chat and the team bridge (sidebar from 900 pixels, tabs below); needs Playwright for Node.
+    # 0.9.60: one layout for the chat and the team bridge (sidebar from 900 pixels, tabs below); 0.9.61: no Admin Core row in the sidebar, a lower tab bar. Needs Playwright for Node.
     if node -e "require('playwright')" >/dev/null 2>&1; then
       if node "$PROJECT_ROOT/scripts/coreui-frame-ui-selftest.cjs" >/dev/null 2>&1; then
-        ok 'Layout of chat and team bridge: sidebar from 900 pixels with Logs and Admin Core by role, the team conversations in the sidebar, tabs below 900 pixels, never both, English verified in browser.'
+        ok 'Layout of chat and team bridge: sidebar from 900 pixels with Logs and without Admin Core, the team conversations in the sidebar, a low tab bar below 900 pixels with the Admin Core tile by role, never both, English verified in browser.'
       else
         fail 'Layout of chat and team bridge: UI test failed.'
       fi

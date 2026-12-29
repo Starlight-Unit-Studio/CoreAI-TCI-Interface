@@ -1,0 +1,14 @@
+COREAI: TCI INTERFACE // 0.9.61
+
+## 0.9.61 - Admin Core leaves the sidebar, a lower tab bar on the phone
+
+- The operator looked at 0.9.60 on a phone and asked for two changes: the **Admin Core** row in the sidebar takes too much room and has to go, and the tab bar at the bottom is very tall for its small icons.
+- **Admin Core is no longer a row in the sidebar,** neither in Mara's chat (`app.html`) nor on the team bridge page (`team.html`), for any account. The owner and admins still reach it in two places: **Settings > Admin Core** (the gear at the top of the sidebar) and, below 900 pixels, the **Admin Core** tile in the areas sheet, shown as before only for permission level 0 or 1. **Logs** stays in the sidebar.
+- **A lower tab bar:** on the phone (up to 760 pixels) the bar is now 45 pixels high instead of 59, and 47 instead of 59 between 761 and 899 pixels. The tabs are 36 pixels high on the phone (38 above), the icons keep their 24 pixels, the current tab keeps its brackets. Nothing else in the layout moves; the sidebar from 900 pixels on is unchanged.
+- **Tests:**
+  - `scripts/coreui-frame-ui-selftest.cjs` (now 113 checks, 105 before): instead of the Admin Core row it checks that neither sidebar has a link to Admin Core or a row of that name, for permission levels 0, 1, 2 and 4; the Admin Core tile still only for levels 0 and 1, now on both pages; that Settings keeps its Admin Core link; and at 390, 760 and 899 pixels on both pages that the bar is at most 48 pixels high, a tab at least 36 and an icon 24. The English sidebar list no longer names Admin Core. No check was dropped without one in its place.
+  - `scripts/team-bridge-ui-selftest.cjs`: the three sidebar checks now say that no Admin Core link is in the sidebar, for the owner, an admin and a normal account; the tile checks stay.
+  - Deliberate faults: an Admin Core row back in the chat sidebar, one back in the team sidebar, tabs 46 pixels high, tabs 30 pixels high, the tile shown for every account: the test catches all 5.
+  - Gates run here: the chat menu, language, terminology, branding and package tests, the sync gate plain and with `--ci`, the version check from 0.9.60 and cache-bust `--verify`. The full suite on a copy: 333 of 343 pass; the other 10 are the same as for 0.9.60 and fail only for what this machine lacks (Python Playwright, c2pa and the signing runtime, setsid, a database, server folder owners).
+- Rollback: no migration, no server change; only the two pages, one stylesheet, one script and the tests. Back on 0.9.60 the sidebar has the Admin Core row again and the bar is 59 pixels high.
+- Next: 0.9.62 the acceptance test with the first external TCI test partner, the setup guide and the first real PING and PONG (planned for 0.9.61 before; that work moves one version on).
