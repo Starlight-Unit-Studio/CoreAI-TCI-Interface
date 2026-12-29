@@ -145,7 +145,10 @@ const SAME_HTML = new Set(['Admin Core', 'ADMIN CORE', 'Start', 'NAME', 'Audit',
   // 0.9.54: the team bridge page's tile of Mara's chat.
   'Chat',
   // 0.9.57: the form of a connection code, the placeholder of its field on the connect page.
-  'XXXX-XXXX-XXXX']);
+  'XXXX-XXXX-XXXX',
+  // 0.9.60: the team bridge page's sidebar on the PC, the same as in Mara's chat: its labels, the logo's names, the ticker.
+  'CoreAI: TCI Interface Navigation', 'Navigation', 'NARU-YONE', 'IRENU-ATHAR', 'SEKHEN-KUN', 'QUANTUM SOFTWARE', 'COREAI:', 'TCI INTERFACE',
+  'SHA ANU-RESH · IRENU-ATHAR SEKHEN-KUN · CORE N-73 ·', '© 2023-2026 Patrick Schildgen · Starlight Unit Studios']);
 const usedSameHtml = new Set();
 let htmlChecked = 0;
 for (const [text, where] of html) {
@@ -154,8 +157,8 @@ for (const [text, where] of html) {
     assert.ok(page.includes('<a href="../api/privacy_notice.php?lang=de" target="_blank" rel="noopener" lang="de">Datenschutz</a>'), 'German privacy link retains its own language');
     continue;
   }
-  // The version in the head of the page (0.9.54: and in the team bridge page's chip).
-  if (SAME_HTML.has(text) || /^COREAI: TCI INTERFACE \/\/ (?:N-73 \/\/ )?v\d+\.\d+\.\d+$/.test(text)) {
+  // The version in the head of the page (0.9.54: and in the team bridge page's chip; 0.9.60: and under its sidebar's logo).
+  if (SAME_HTML.has(text) || /^COREAI: TCI INTERFACE \/\/ (?:N-73 \/\/ )?v\d+\.\d+\.\d+$/.test(text) || /^TERRA-NET MATRIX \/\/ N-73 \/\/ v\d+\.\d+\.\d+$/.test(text)) {
     if (SAME_HTML.has(text)) usedSameHtml.add(text);
     assert.equal(en(text), text, where + ': the same in English: ' + text);
     continue;

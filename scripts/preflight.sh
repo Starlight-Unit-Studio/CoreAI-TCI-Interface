@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.59: the MCP self-test of the team bridge passes on a real installation: its test web server answers as the test installation also where api/config.local.php names the installation's own address, and in maintenance mode only the 503 answer is checked over HTTP.
+# CoreAI: TCI Interface 0.9.60: one layout for Mara's chat and the team bridge: from 900 pixels the sidebar holds every area (Logs, Admin Core by role, on the team page its conversations), below 900 pixels three tabs at the bottom; never both.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -869,6 +869,9 @@ UI_FILES=(
   scripts/browser-task-settings-selftest.php
   scripts/admin-browser-task-ui-selftest.cjs
   scripts/team-bridge-ui-selftest.cjs
+  scripts/coreui-frame-ui-selftest.cjs
+  js/coreui-app-tabs.js
+  css/coreui-frame.css
   scripts/failed-turn-history-ui-selftest.cjs
   tools/ember_browse_worker.py
   tools/coreai_worker_provider.py
@@ -3480,6 +3483,16 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
       fi
     else
       warn 'Team bridge page: UI test skipped (Playwright for Node.js is not installed).'
+    fi
+    # 0.9.60: one layout for the chat and the team bridge (sidebar from 900 pixels, tabs below); needs Playwright for Node.
+    if node -e "require('playwright')" >/dev/null 2>&1; then
+      if node "$PROJECT_ROOT/scripts/coreui-frame-ui-selftest.cjs" >/dev/null 2>&1; then
+        ok 'Layout of chat and team bridge: sidebar from 900 pixels with Logs and Admin Core by role, the team conversations in the sidebar, tabs below 900 pixels, never both, English verified in browser.'
+      else
+        fail 'Layout of chat and team bridge: UI test failed.'
+      fi
+    else
+      warn 'Layout of chat and team bridge: UI test skipped (Playwright for Node.js is not installed).'
     fi
     # 0.8.80: a failed run without a saved answer stays visible after a reload; needs Playwright for Node.
     if node -e "require('playwright')" >/dev/null 2>&1; then

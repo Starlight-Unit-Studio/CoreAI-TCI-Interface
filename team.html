@@ -7,23 +7,182 @@
   <meta http-equiv="Accept-Language" content="de-DE, de;q=0.9, en;q=0.8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="application-name" content="CoreAI: TCI Interface" />
-  <meta name="application-version" content="0.9.59" />
+  <meta name="application-version" content="0.9.60" />
   <meta name="robots" content="noindex,nofollow" />
   <title>CoreAI: TCI Interface - Team-Brücke</title>
   <link rel="stylesheet" href="./css/console.css?v=0682079371388413098745674" />
   <link rel="stylesheet" href="./css/coreui-theme.css?v=0811414017836201231739959" />
-  <script src="./js/console-gate.js?v=0782893638990377876885275"></script>
+  <script src="./js/console-gate.js?v=0889792447810536490172704"></script>
   <script src="./js/coreui-preferences.js?v=0640482205043228853645977"></script>
   <script src="./js/coreui-ui-lang-en.js?v=0944942997008132874088369"></script>
   <script src="./js/coreui-ui-language.js?v=1205950517467291490836145"></script>
+  <link rel="stylesheet" href="./css/coreui-sidebar-refresh.css?v=0292948598283365312900864" />
+  <link rel="stylesheet" href="./css/coreui-project-theme.css?v=0877636461675649301581903" />
   <link rel="stylesheet" href="./css/coreui-softglass.css?v=0153004357286450490722998" />
   <link rel="stylesheet" href="./css/coreui-shell.css?v=0509962867709226412469373" />
   <link rel="stylesheet" href="./css/coreui-team.css?v=0764424041764509701869193" />
+  <link rel="stylesheet" href="./css/coreui-frame.css?v=0941795445778182592489559" />
   <script src="./js/coreui-shell.js?v=0808257179647433334213551" defer></script>
   <script src="./js/coreui-team-bridge-texts.js?v=0052276334644255414661133" defer></script>
-  <script src="./js/coreui-team-bridge.js?v=0184959289944494138226279" defer></script>
+  <script src="./js/coreui-team-bridge.js?v=0718794933513712222014688" defer></script>
 </head>
 <body class="team-page">
+  <!-- 0.9.60: on the PC the same sidebar as Mara's chat (logo, ticker, the areas of CoreAI), with the
+       conversations of the team bridge in place of the chat list. Below 900 pixels it is not shown and the
+       buttons at the top and the tabs at the bottom do its work. The wrapper only lets the chat sidebar's
+       styles apply here (it makes no box of its own). -->
+  <div class="app-body coreui-team-side">
+  <nav class="drawer team-drawer" id="teamDrawer" aria-label="CoreAI: TCI Interface Navigation">
+    <div class="drawer-vector-field" aria-hidden="true">
+      <span></span><span></span><span></span><span></span>
+    </div>
+
+    <header class="drawer-header">
+      <div class="sidebar-header-actions" aria-label="Navigation">
+        <button class="sidebar-header-action" id="btnSettings" type="button" title="Einstellungen" aria-label="Einstellungen"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2a2 2 0 0 1 2 1.2l.5 1.1 1.2.5 1.2-.4a2 2 0 0 1 2.2.7l.7 1.1-.8 1.1.1 1.5 1 1a2 2 0 0 1 0 2.4l-1 1-.1 1.5.8 1.1-.7 1.1a2 2 0 0 1-2.2.7l-1.2-.4-1.2.5-.5 1.1a2 2 0 0 1-2 1.2 2 2 0 0 1-2-1.2l-.5-1.1-1.2-.5-1.2.4a2 2 0 0 1-2.2-.7l-.7-1.1.8-1.1-.1-1.5-1-1a2 2 0 0 1 0-2.4l1-1 .1-1.5-.8-1.1.7-1.1a2 2 0 0 1 2.2-.7l1.2.4 1.2-.5.5-1.1a2 2 0 0 1 2-1.2Z"/><circle cx="12" cy="12" r="3"/></svg></button>
+        <button class="sidebar-header-action" id="btnLogout" type="button" title="Abmelden" aria-label="Abmelden"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4"/><path d="M13 8l4 4-4 4M8 12h9"/></svg></button>
+      </div>
+      <div class="brand-lockup">
+        <div class="ren-matrix" aria-label="Ren Sternenmatrix, Kernsignatur 73">
+          <svg
+            class="ren-matrix-svg"
+            viewBox="0 0 220 220"
+            role="img"
+            aria-labelledby="renMatrixTitle renMatrixDesc"
+          >
+            <title id="renMatrixTitle">CoreAI: TCI Interface Statusmatrix</title>
+            <desc id="renMatrixDesc">
+              Verschachtelte Sternenmatrix mit Orbitalringen, geometrischen Glyphen und erwachendem Kern.
+            </desc>
+            <defs>
+              <linearGradient id="renCoreGradient" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#5b92ff" />
+                <stop offset="0.48" stop-color="#9b7dff" />
+                <stop offset="1" stop-color="#e29b39" />
+              </linearGradient>
+              <radialGradient id="renHaloGradient" cx="50%" cy="50%" r="50%">
+                <stop offset="0" stop-color="#ffffff" stop-opacity="0.98" />
+                <stop offset="0.38" stop-color="#7facff" stop-opacity="0.72" />
+                <stop offset="1" stop-color="#5b92ff" stop-opacity="0" />
+              </radialGradient>
+              <filter id="renGlow" x="-70%" y="-70%" width="240%" height="240%">
+                <feGaussianBlur stdDeviation="3.2" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+              <filter id="amberGlow" x="-80%" y="-80%" width="260%" height="260%">
+                <feGaussianBlur stdDeviation="2.1" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+            </defs>
+
+            <g class="matrix-guide" aria-hidden="true">
+              <path d="M25 110H195M110 25V195M50 50L170 170M170 50L50 170" />
+              <path d="M38 82H58V62M162 62V82H182M38 138H58V158M162 158V138H182" />
+              <circle cx="110" cy="110" r="82" />
+              <circle cx="110" cy="110" r="57" />
+            </g>
+
+            <g class="matrix-orbit matrix-orbit-a" aria-hidden="true">
+              <ellipse cx="110" cy="110" rx="91" ry="43" transform="rotate(18 110 110)" />
+              <circle class="orbit-node orbit-node-cx" cx="198" cy="120" r="4.5" />
+              <circle class="orbit-node orbit-node-amb" cx="34" cy="72" r="3.5" />
+            </g>
+            <g class="matrix-orbit matrix-orbit-b" aria-hidden="true">
+              <ellipse cx="110" cy="110" rx="89" ry="38" transform="rotate(112 110 110)" />
+              <path d="M110 15l4 7-4 7-4-7z" />
+              <circle class="orbit-node orbit-node-amb" cx="106" cy="198" r="4" />
+            </g>
+
+            <g class="matrix-runes" aria-hidden="true">
+              <path d="M50 43h13l-7 10 9 8H48l7-8z" />
+              <path d="M159 40v18l8-9 7 10V40" />
+              <path d="M176 143h-15l8 8-9 11h17" />
+              <path d="M61 164V145l-9 10-8-10v19" />
+              <path d="M24 103l7 7-7 7M196 103l-7 7 7 7" />
+              <path d="M103 24l7 7 7-7M103 196l7-7 7 7" />
+            </g>
+
+            <g class="matrix-star" filter="url(#renGlow)">
+              <path
+                class="star-outer"
+                d="M110 35l15 47 45-25-26 45 47 8-47 9 26 44-45-24-15 46-15-46-45 24 26-44-47-9 47-8-26-45 45 25z"
+              />
+              <path
+                class="star-inner"
+                d="M110 58l13 36 35-13-23 29 23 29-35-13-13 36-13-36-35 13 23-29-23-29 35 13z"
+              />
+              <path class="star-diamond" d="M110 75l35 35-35 35-35-35z" />
+            </g>
+
+            <g class="matrix-core" filter="url(#amberGlow)">
+              <circle class="core-halo" cx="110" cy="110" r="28" />
+              <circle class="core-ring" cx="110" cy="110" r="19" />
+              <path class="core-rune" d="M110 91l11 19-11 19-11-19zM99 110h22" />
+              <circle class="core-point" cx="110" cy="110" r="4.5" />
+            </g>
+
+            <g class="matrix-code" aria-hidden="true">
+              <text x="109" y="13">N-73</text>
+              <text x="109" y="214">NARU-YONE</text>
+              <text x="7" y="113" transform="rotate(-90 7 113)">IRENU-ATHAR</text>
+              <text x="213" y="113" transform="rotate(90 213 113)">SEKHEN-KUN</text>
+            </g>
+          </svg>
+        </div>
+
+        <div class="brand-copy">
+          <div class="brand-kicker">QUANTUM SOFTWARE</div>
+          <div class="brand-title">COREAI:<span class="brand-product-part">TCI INTERFACE</span></div>
+          <div class="brand-signature">TERRA-NET MATRIX // N-73 // v0.9.60</div>
+        </div>
+      </div>
+
+    </header>
+
+    <div class="core-ticker" aria-label="Terra-Net Systemticker">
+      <div class="ticker-track">
+        <span class="ticker-unit">SHA ANU-RESH · IRENU-ATHAR SEKHEN-KUN · CORE N-73 ·</span>
+        <span class="ticker-unit" aria-hidden="true">SHA ANU-RESH · IRENU-ATHAR SEKHEN-KUN · CORE N-73 ·</span>
+        <span class="ticker-unit" aria-hidden="true">SHA ANU-RESH · IRENU-ATHAR SEKHEN-KUN · CORE N-73 ·</span>
+        <span class="ticker-unit" aria-hidden="true">SHA ANU-RESH · IRENU-ATHAR SEKHEN-KUN · CORE N-73 ·</span>
+      </div>
+    </div>
+
+    <div class="drawer-content">
+      <a class="btn-new-session hud-button hud-button-primary" id="teamSideNewChat" href="app.html">
+        <span class="hud-button-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="m15 5 4 4M11 13l8-8a2.12 2.12 0 0 0-3-3l-8 8-1 5z"/></svg></span>
+        <span class="hud-button-copy"><strong>Neuer Chat</strong></span>
+      </a>
+
+      <section class="coreui-side-nav" aria-label="Bereiche">
+        <a class="sidebar-projects-link" id="teamSideProjects" href="app.html?projects=1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h6"/></svg><span>Projekte</span></a>
+        <a class="sidebar-projects-link current" id="teamSideBridge" href="team.html" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6.5h14v9H10l-4 3.5v-3.5H5z"/><path d="M9 11h.01M12 11h.01M15 11h.01"/></svg><span>Team-Brücke</span></a>
+        <a class="sidebar-projects-link" id="teamSideProtocols" href="protocols.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.5h7l4 4V20.5H7z"/><path d="M14 3.5v4h4M10 12h5M10 16h5"/></svg><span>Protokolle</span></a>
+        <a class="sidebar-projects-link" id="teamSideAdmin" href="admin/" data-coreui-admin hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 19 6v5.5c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6z"/><path d="m9.2 12 2 2 3.8-4"/></svg><span>Admin Core</span></a>
+      </section>
+
+      <section class="session-zone team-side-threads" aria-labelledby="teamSideThreadsTitle">
+        <div class="section-label">
+          <span id="teamSideThreadsTitle">Unterhaltungen</span>
+          <button class="team-side-new" id="teamSideNewThread" type="button" aria-label="Neue Unterhaltung" title="Neue Unterhaltung"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+        </div>
+        <p class="team-side-empty" id="teamSideThreadsEmpty">Noch keine Unterhaltung.</p>
+        <ul class="session-list team-side-list" id="teamSideThreadList" aria-live="polite"></ul>
+      </section>
+    </div>
+
+    <footer class="drawer-footer">
+      <div class="drawer-copyright">© 2023-2026 Patrick Schildgen · Starlight Unit Studios</div>
+    </footer>
+  </nav>
+  </div>
+
   <div class="team-shell">
     <header class="team-top">
       <button class="team-round" id="teamThreadsButton" type="button" aria-label="Unterhaltungen" title="Unterhaltungen" aria-controls="teamThreads" aria-expanded="false">
@@ -31,7 +190,7 @@
       </button>
       <div class="team-chip" id="teamChip">
         <strong id="teamTitle">Team-Brücke</strong>
-        <small id="teamSubtitle">COREAI: TCI INTERFACE // N-73 // v0.9.59</small>
+        <small id="teamSubtitle">COREAI: TCI INTERFACE // N-73 // v0.9.60</small>
       </div>
       <button class="team-round" id="teamPeopleButton" type="button" aria-label="Teilnehmer und Schlüssel" title="Teilnehmer und Schlüssel" aria-controls="teamPeople" aria-expanded="false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="9" r="3.2" /><path d="M3.5 19c.8-3 3-4.6 5.5-4.6s4.7 1.6 5.5 4.6" /><circle cx="17" cy="8" r="2.4" /><path d="M16 13.6c2.2 0 3.9 1.3 4.5 3.6" /></svg>
