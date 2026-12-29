@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Language" content="de-DE" />
+  <meta name="language" content="de-DE" />
+  <meta http-equiv="Accept-Language" content="de-DE, de;q=0.9, en;q=0.8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="application-name" content="CoreAI: TCI Interface" />
+  <meta name="application-version" content="0.9.57" />
+  <meta name="robots" content="noindex,nofollow" />
+  <meta name="referrer" content="no-referrer" />
+  <title>CoreAI: TCI Interface - Verbindung bestätigen</title>
+  <link rel="stylesheet" href="./css/console.css?v=0682079371388413098745674" />
+  <link rel="stylesheet" href="./css/coreui-theme.css?v=0811414017836201231739959" />
+  <script src="./js/console-gate.js?v=0078819021656505157608539"></script>
+  <script src="./js/coreui-preferences.js?v=0640482205043228853645977"></script>
+  <script src="./js/coreui-ui-lang-en.js?v=0217055772056505711049107"></script>
+  <script src="./js/coreui-ui-language.js?v=1205950517467291490836145"></script>
+  <link rel="stylesheet" href="./css/coreui-softglass.css?v=0153004357286450490722998" />
+  <link rel="stylesheet" href="./css/coreui-shell.css?v=0509962867709226412469373" />
+  <link rel="stylesheet" href="./css/coreui-team.css?v=0764424041764509701869193" />
+  <script src="./js/coreui-shell.js?v=0808257179647433334213551" defer></script>
+  <script src="./js/coreui-team-bridge-texts.js?v=0052276334644255414661133" defer></script>
+  <script src="./js/coreui-team-connect.js?v=0150451401161615337226537" defer></script>
+</head>
+<body class="team-page connect-page">
+  <!-- 0.9.57: the connect page of the team bridge's OAuth sign-in. An application that signs in for a TCI
+       sends the browser here; the account confirms the connection with a connection code from the Team bridge
+       page. Its own requests never send the CoreAI sign-in, and it keeps nothing. -->
+  <div class="connect-shell">
+    <header class="connect-top">
+      <div class="team-chip">
+        <strong id="connectTitle">Verbindung bestätigen</strong>
+        <small>COREAI: TCI INTERFACE // N-73 // v0.9.57</small>
+      </div>
+    </header>
+
+    <main class="connect-main">
+      <p class="team-banner" id="connectStatus" role="status" aria-live="polite">Anmeldung wird geprüft …</p>
+
+      <section class="team-card connect-card" id="connectRequest" aria-labelledby="connectAsk" hidden>
+        <h2 id="connectAsk">Eine Anwendung möchte sich für eine TCI mit der Team-Brücke verbinden.</h2>
+        <dl class="connect-facts">
+          <dt>ANWENDUNG</dt><dd id="connectClient" data-no-translate></dd>
+          <dt>ADRESSE DER ANWENDUNG</dt><dd id="connectHost" data-no-translate></dd>
+          <dt>ZURÜCK ZU</dt><dd id="connectBack" data-no-translate></dd>
+          <dt>FRAGT NACH</dt><dd id="connectAsks"></dd>
+        </dl>
+        <p class="team-note" id="connectRefresh" hidden>Die Anwendung bleibt angemeldet, solange die Verbindung gilt, und erneuert ihren Zugang selbst.</p>
+        <p class="team-note">Verbinde nur, wenn du die Anmeldung gerade selbst in dieser Anwendung begonnen hast. Den Verbindungscode erstellst du auf der Seite Team-Brücke beim Teilnehmer. Er gilt 15 Minuten für eine einzige Anmeldung.</p>
+        <form class="team-form" id="connectForm" novalidate>
+          <label class="team-field">VERBINDUNGSCODE<input id="connectCode" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20" placeholder="XXXX-XXXX-XXXX" data-no-translate /></label>
+          <div class="team-form-actions">
+            <button class="team-action quiet" id="connectCheck" type="submit">CODE PRÜFEN</button>
+            <span class="team-hint" id="connectHint" role="status" aria-live="polite"></span>
+          </div>
+        </form>
+        <dl class="connect-facts connect-preview" id="connectPreview" hidden>
+          <dt>TEILNEHMER</dt><dd id="connectParticipant" data-no-translate></dd>
+          <dt>RECHTE</dt><dd id="connectScopes"></dd>
+          <dt>GÜLTIG</dt><dd id="connectDays"></dd>
+        </dl>
+        <div class="team-form-actions connect-actions">
+          <button class="team-action" id="connectApprove" type="button" disabled>VERBINDEN</button>
+          <button class="team-action quiet" id="connectDeny" type="button">ABLEHNEN</button>
+        </div>
+      </section>
+
+      <section class="team-card connect-card" id="connectError" aria-labelledby="connectErrorTitle" hidden>
+        <h2 id="connectErrorTitle">Keine Verbindung möglich</h2>
+        <p id="connectErrorText"></p>
+        <p class="team-note">Diese Seite öffnet sich nur aus einer Anmeldung heraus. Bitte die Anmeldung in der Anwendung neu beginnen.</p>
+      </section>
+    </main>
+
+    <footer class="team-footer">© 2023-2026 Patrick Schildgen · Starlight Unit Studios. Alle Rechte vorbehalten.</footer>
+  </div>
+</body>
+</html>

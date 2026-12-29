@@ -56,7 +56,7 @@ jobs:
       - name: Apply the actual migrations and repeat the new migration
         run: |
           set -eu
-          for migration in database/migrations/*.sql database/migrations/068_core_context_preferences.sql database/migrations/069_guest_retention.sql database/migrations/070_account_file_erasures.sql database/migrations/071_audit_retention_index.sql database/migrations/072_team_bridge.sql database/migrations/073_team_bridge_tokens.sql; do
+          for migration in database/migrations/*.sql database/migrations/068_core_context_preferences.sql database/migrations/069_guest_retention.sql database/migrations/070_account_file_erasures.sql database/migrations/071_audit_retention_index.sql database/migrations/072_team_bridge.sql database/migrations/073_team_bridge_tokens.sql database/migrations/074_team_bridge_oauth.sql; do
             docker exec -i coreai-ci-mariadb sh -ec 'exec mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" "$MARIADB_DATABASE"' < "$migration"
           done
       - name: Verify native context writes, account export and deletion with rollback
@@ -89,6 +89,11 @@ jobs:
           set -euo pipefail
           php scripts/team-bridge-external-selftest.php | tee team-bridge-external.out
           grep -q 'OK (database, rolled back)$' team-bridge-external.out
+      - name: Team bridge OAuth sign-in of an MCP client on real rows (rolled back), with a synthetic client
+        run: |
+          set -euo pipefail
+          php scripts/team-bridge-oauth-selftest.php | tee team-bridge-oauth.out
+          grep -q 'logs without secrets and the deletion OK (database)$' team-bridge-oauth.out
       - name: Run state after a reload on real rows (rolled back)
         run: |
           set -euo pipefail
@@ -260,7 +265,8 @@ jobs:
             api/site_icon.php api/site_icon_store.php scripts/site-icon-selftest.php \
             api/team_bridge_store.php scripts/team-bridge-selftest.php api/audit_retention.php scripts/audit-retention-selftest.php \
             api/team_bridge.php api/team_bridge_api.php api/team_bridge_tokens.php scripts/team-bridge-api-selftest.php \
-            scripts/team-bridge-acceptance-selftest.php scripts/team-bridge-external-selftest.php; do
+            scripts/team-bridge-acceptance-selftest.php scripts/team-bridge-external-selftest.php \
+            api/team_bridge_oauth.php api/team_bridge_oauth_server.php api/team_bridge_oauth_store.php scripts/team-bridge-oauth-selftest.php; do
             php -l "$file"
           done
       - name: Offline preflight regression suite (no production database)
@@ -394,6 +400,8 @@ jobs:
           COREUI_SELFTEST_DB=0 php scripts/team-bridge-acceptance-selftest.php
           COREUI_SELFTEST_DB=0 php scripts/team-bridge-external-selftest.php
           python3 scripts/team-bridge-test-client-selftest.py
+          COREUI_SELFTEST_DB=0 php scripts/team-bridge-oauth-selftest.php
+          python3 scripts/third-party-selftest.py
           node scripts/device-storage-selftest.cjs
           php scripts/site-icon-selftest.php
       - name: Sandbox worker self-tests with a temporary folder that cannot run programs, as on a hardened host

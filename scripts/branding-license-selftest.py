@@ -11,7 +11,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPECTED_VERSION = "0.9.56"
+EXPECTED_VERSION = "0.9.57"
 PUBLIC_PAGES = (
     "index.html",
     "login.html",
@@ -19,6 +19,7 @@ PUBLIC_PAGES = (
     "settings.html",
     "protocols.html",
     "team.html",
+    "connect.html",
     "admin/index.html",
 )
 REQUIRED_FILES = (
@@ -50,9 +51,14 @@ def require(condition: bool, message: str) -> None:
 
 
 def check_source_punctuation(root: Path) -> None:
-    """Check owned source, never installed dependencies, logs or private account uploads."""
+    """Check owned source, never installed dependencies, logs or private account uploads.
+
+    0.9.57: third_party/ holds the vendored PHP libraries byte for byte as published (their
+    integrity is checked against third_party/MANIFEST.json by scripts/third-party-selftest.py),
+    so it is not owned source and is never rewritten.
+    """
     text_extensions = {'.css','.html','.js','.json','.md','.php','.py','.sh','.sql','.txt','.yaml','.yml'}
-    excluded = {'.git','var','logs','uploads','node_modules'}
+    excluded = {'.git','var','logs','uploads','node_modules','third_party'}
     private_assets = {'assets/chat_media','assets/profile_photos'}
     for current, directories, filenames in os.walk(root):
         relative = Path(current).relative_to(root)

@@ -19,11 +19,13 @@ declare(strict_types=1);
  *   POST /threads/{id}/messages        send&thread_id=      (body, request_id, reply_to_id)
  *   POST /messages/{id}/receipt        receipt&message_id=  (status: delivered, read or acknowledged)
  * and, for the account's own sign-in only: thread_close, participant_add, participant_state, tokens,
- * token_issue, token_rotate, token_revoke.
+ * token_issue, token_rotate, token_revoke, and (0.9.57, the OAuth sign-in of an MCP client) connections,
+ * connect_code, connect_code_revoke and disconnect.
  */
 
 require_once __DIR__ . '/team_bridge_store.php';
 require_once __DIR__ . '/team_bridge_tokens.php';
+require_once __DIR__ . '/team_bridge_oauth_store.php';
 
 /*
  * action => [method, the key's scope it needs (null: the account's own sign-in only, never a key),
@@ -44,11 +46,16 @@ const COREUI_TEAM_BRIDGE_API_ACTIONS = [
   'token_issue' => ['POST', null, ['agent_id'], ['scopes', 'ttl_days', 'ttl_hours']],
   'token_rotate' => ['POST', null, ['token_id'], ['ttl_days', 'ttl_hours']],
   'token_revoke' => ['POST', null, ['token_id'], []],
+  'connections' => ['GET', null, ['agent_id'], []],
+  'connect_code' => ['POST', null, ['agent_id'], ['scopes', 'days']],
+  'connect_code_revoke' => ['POST', null, ['invite_id'], []],
+  'disconnect' => ['POST', null, ['connection_id'], []],
 ];
 
 // The name of an action in the bridge log, as the service writes it, so a refusal before the service is
 // asked reads the same and a refused send counts towards the sends per minute like the service's own.
-const COREUI_TEAM_BRIDGE_API_LOG_NAMES = ['messages' => 'messages_read', 'send' => 'message_send', 'threads' => 'threads_list', 'tokens' => 'tokens_list'];
+const COREUI_TEAM_BRIDGE_API_LOG_NAMES = ['messages' => 'messages_read', 'send' => 'message_send', 'threads' => 'threads_list', 'tokens' => 'tokens_list',
+  'connections' => 'oauth_list', 'connect_code' => 'oauth_invite', 'connect_code_revoke' => 'oauth_invite_revoke', 'disconnect' => 'oauth_disconnect'];
 
 // The HTTP side: the largest request body read (a message of 32 KiB written as \u escapes fits), and the
 // failed key attempts per network before the access answers 429 for a while.
@@ -160,6 +167,20 @@ function coreui_team_bridge_api(PDO $pdo, array $caller, string $method, array $
         break;
       case 'token_revoke':
         $result = coreui_team_bridge_token_revoke($pdo, $uid, $agentId, $q('token_id'));
+        break;
+      case 'connections':
+        $result = coreui_team_bridge_oauth_connections($pdo, $uid, $agentId, $q('agent_id'));
+        break;
+      case 'connect_code':
+        $result = coreui_team_bridge_oauth_invite_issue($pdo, $uid, $agentId, $q('agent_id'),
+          ['scopes' => $body['scopes'] ?? null] + (array_key_exists('days', $body) ? ['days' => $body['days']] : []));
+        $status = 201;
+        break;
+      case 'connect_code_revoke':
+        $result = coreui_team_bridge_oauth_invite_revoke($pdo, $uid, $agentId, $q('invite_id'));
+        break;
+      case 'disconnect':
+        $result = coreui_team_bridge_oauth_grant_revoke($pdo, $uid, $agentId, $q('connection_id'));
         break;
       default:
         coreui_team_bridge_fail('unknown_action', 404);

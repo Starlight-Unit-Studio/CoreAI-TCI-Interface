@@ -11,7 +11,7 @@ const app=read('js/console-app.js');
 const styles=read('css/coreui-softglass.css');
 const sidebar=read('css/coreui-sidebar-refresh.css');
 const settings=read('settings.html');
-const paths=['index.html','login.html','app.html','settings.html','protocols.html','team.html','admin/index.html'];
+const paths=['index.html','login.html','app.html','settings.html','protocols.html','team.html','connect.html','admin/index.html'];
 
 new Function(prefsCode);
 new Function(settingsCode);
@@ -93,4 +93,4 @@ assert.equal(restored.uiSkin,'coreai');
 assert.equal(attrs.get('data-coreui-skin'),'coreai');
 const bad=prefs.save(Object.assign({},prefs.load(),{uiSkin:'some-other-skin'}));
 assert.equal(bad.uiSkin,'coreai','unknown styles must not inject into selector');
-console.log('PASS: SoftGlass/UI skin persistence, light/dark, seven pages and secure chat deletion');
+console.log('PASS: SoftGlass/UI skin persistence, light/dark, eight pages and secure chat deletion');

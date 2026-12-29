@@ -1,5 +1,5 @@
 /* CoreAI: TCI Interface 0.9.54: the texts of the team bridge, shared by the page (team.html) and the
-   Admin Core card (0.9.56: with the items of the security check). The server answers with codes (api/team_bridge_store.php, api/team_bridge_tokens.php,
+   Admin Core card (0.9.56: with the items of the security check; 0.9.57: and the connect page, connect.html). The server answers with codes (api/team_bridge_store.php, api/team_bridge_tokens.php,
    api/team_bridge_api.php); these are the German words for them. js/coreui-ui-lang-en.js has the
    English ones. A code without a text here is shown as the code, never guessed. */
 (function (root) {
@@ -58,6 +58,23 @@
     invalid_audience: 'Diesen Einsatzbereich für einen Schlüssel gibt es nicht.',
     external_access_off: 'Der Zugang von außen ist nicht freigegeben. Der Inhaber gibt ihn in Admin Core nach der Sicherheitsprüfung frei.',
     security_check_failed: 'Die Sicherheitsprüfung ist nicht bestanden. Erst wenn alle Pflichtpunkte erfüllt sind, lässt sich der Zugang von außen freigeben.',
+    // 0.9.57: the OAuth sign-in of MCP applications (api/team_bridge_oauth_store.php, api/team_bridge_oauth_server.php).
+    invalid_code: 'Der Verbindungscode ist falsch, abgelaufen oder schon benutzt.',
+    invite_limit: 'Für diesen Teilnehmer sind schon zwei Verbindungscodes offen. Bitte zuerst einen zurückziehen.',
+    request_expired: 'Die Anmeldung hat zu lange gedauert. Bitte in der Anwendung neu beginnen.',
+    request_invalid: 'Diese Anmeldung gilt nicht mehr. Bitte in der Anwendung neu beginnen.',
+    scope_not_allowed: 'Die Anwendung fragt nach Rechten, die dieser Verbindungscode nicht gibt.',
+    unknown_client: 'Diese Anwendung ist nicht zugelassen, oder ihr Beschreibungsdokument ließ sich nicht lesen. Der Inhaber trägt erlaubte Anwendungen in Admin Core unter Betrieb > Team-Brücke ein.',
+    unknown_callback: 'Die Rücksprungadresse dieser Anwendung ist nicht zugelassen. Der Inhaber prüft sie in Admin Core unter Betrieb > Team-Brücke.',
+    no_request: 'Diese Seite wurde ohne Anmeldung geöffnet.',
+    foreign_origin: 'Diese Anfrage kam nicht von CoreAI selbst.',
+    not_available: 'Diese Installation bietet die Anmeldung für MCP-Anwendungen nicht an.',
+    code: 'Mit Verbindungscode',
+    refresh: 'Erneuert',
+    token_reuse: 'Ein Code oder Erneuerungsschlüssel kam ein zweites Mal. Die Verbindung ist beendet.',
+    invalid_grant: 'Code oder Erneuerungsschlüssel ungültig.',
+    invalid_client: 'Die Anwendung hat sich nicht ausgewiesen.',
+    invalid_scope: 'Unzulässige Rechte angefragt.',
     network: 'Keine Verbindung zum Server.'
   };
 
@@ -77,18 +94,42 @@
     token_issue: 'Schlüssel ausgestellt',
     token_rotate: 'Schlüssel ersetzt',
     token_revoke: 'Schlüssel widerrufen',
-    token_use: 'Mit Schlüssel angemeldet'
+    token_use: 'Mit Schlüssel angemeldet',
+    oauth_list: 'Verbindungen angesehen',
+    oauth_invite: 'Verbindungscode erstellt',
+    oauth_invite_revoke: 'Verbindungscode zurückgezogen',
+    oauth_connect: 'Anwendung verbunden',
+    oauth_token: 'Zugang angefordert',
+    oauth_disconnect: 'Verbindung getrennt'
   };
 
   var RESULTS = {ok: 'Ausgeführt', replayed: 'Wiederholt', refused: 'Abgelehnt'};
 
   var RECEIPTS = {sent: 'Ausstehend', delivered: 'Zugestellt', read: 'Gelesen', acknowledged: 'Bestätigt'};
 
-  var TRANSPORTS = {session: 'Angemeldetes Konto', rest: 'REST-Schlüssel', mcp: 'MCP', internal: 'Intern', test: 'Testverbindung'};
+  var TRANSPORTS = {session: 'Angemeldetes Konto', rest: 'REST-Schlüssel', mcp: 'MCP-Anmeldung', internal: 'Intern', test: 'Testverbindung'};
 
   var SCOPES = {read: 'Lesen', write: 'Schreiben', confirm: 'Bestätigen'};
 
   var TOKEN_STATES = {active: 'Gültig', expired: 'Abgelaufen', revoked: 'Widerrufen', rotated: 'Ersetzt'};
+
+  /* 0.9.57: connection codes and connections of the OAuth sign-in, the ways an application proves who it is,
+     and why Admin Core could not use an application's description document. */
+  var INVITE_STATES = {open: 'Offen', used: 'Benutzt', revoked: 'Zurückgezogen', expired: 'Abgelaufen'};
+
+  var CONNECTION_STATES = {active: 'Aktiv', revoked: 'Getrennt', reuse: 'Beendet: zweite Verwendung', expired: 'Abgelaufen'};
+
+  var AUTH_METHODS = {private_key_jwt: 'Signierte Zusicherung (private_key_jwt)', none: 'Nur PKCE, ohne Geheimnis'};
+
+  var PROBLEMS = {
+    document_unreadable: 'Das Beschreibungsdokument ließ sich nicht lesen: keine öffentliche HTTPS-Adresse, keine Antwort, kein JSON oder größer als 32 KiB.',
+    document_other_client: 'Das Dokument nennt als client_id eine andere Adresse als die, unter der es liegt.',
+    document_secret: 'Das Dokument enthält ein Geheimnis. CoreAI nimmt keine Anwendung mit geteiltem Geheimnis an.',
+    document_incomplete: 'Dem Dokument fehlen client_name oder redirect_uris.',
+    document_auth_method: 'Das Dokument nennt keine Anmeldeart, die CoreAI annimmt (private_key_jwt oder none).',
+    document_keys: 'Für private_key_jwt braucht das Dokument RS256 und jwks_uri auf derselben Adresse wie das Dokument.',
+    document_refused: 'Das Dokument wurde abgelehnt.'
+  };
 
   /* 0.9.56: the items of the security check before the access from outside is released
      (api/team_bridge_store.php): [text when it is met, text when it is not]. */
@@ -132,6 +173,10 @@
     transport: function (code) { return pick(TRANSPORTS, code); },
     scope: function (code) { return pick(SCOPES, code); },
     tokenState: function (code) { return pick(TOKEN_STATES, code); },
+    inviteState: function (code) { return pick(INVITE_STATES, code); },
+    connectionState: function (code) { return pick(CONNECTION_STATES, code); },
+    authMethod: function (code) { return pick(AUTH_METHODS, code); },
+    problem: function (code) { return pick(PROBLEMS, code); },
     check: function (code, ok) {
       var key = String(code || '');
       return Object.prototype.hasOwnProperty.call(CHECKS, key) ? CHECKS[key][ok ? 0 : 1] : key;
@@ -139,6 +184,7 @@
     when: when,
     codes: Object.freeze({reasons: Object.keys(REASONS), actions: Object.keys(ACTIONS), results: Object.keys(RESULTS),
       receipts: Object.keys(RECEIPTS), transports: Object.keys(TRANSPORTS), scopes: Object.keys(SCOPES), tokenStates: Object.keys(TOKEN_STATES),
-      checks: Object.keys(CHECKS)})
+      checks: Object.keys(CHECKS), inviteStates: Object.keys(INVITE_STATES), connectionStates: Object.keys(CONNECTION_STATES),
+      authMethods: Object.keys(AUTH_METHODS), problems: Object.keys(PROBLEMS)})
   });
 })(typeof window !== 'undefined' ? window : this);

@@ -163,7 +163,7 @@ assert.match(settings, /sendKey: prior.sendKey/, 'Appearance reset preserves the
 
 // The stylesheet is loaded everywhere. No global inversion is permitted.
 for (const file of ['index.html', 'login.html', 'app.html', 'settings.html',
-                    'protocols.html', 'team.html', 'admin/index.html']) {
+                    'protocols.html', 'team.html', 'connect.html', 'admin/index.html']) {
   const html = fs.readFileSync(path.join(root, file), 'utf8');
   assert.match(html, /coreui-theme\.css\?v=\d{25}/, file + ' has theme stylesheet');
   assert.match(html, /coreui-preferences\.js\?v=\d{25}/, file + ' initializes theme');

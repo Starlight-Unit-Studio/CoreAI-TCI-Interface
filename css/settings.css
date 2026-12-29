@@ -2538,6 +2538,23 @@ html[data-coreui-theme="dark"] .settings-body .notify-planned { color: var(--amb
 .settings-body .team-bridge-checks li[data-required="yes"][data-ok="yes"] strong { color: var(--green); }
 .settings-body .team-bridge-checks li[data-required="yes"][data-ok="no"] strong { color: var(--red); }
 .settings-body .team-bridge-endpoint { overflow-wrap: anywhere; user-select: all; }
+/* 0.9.57: the applications that may sign in for a TCI (OAuth 2.1 with PKCE). */
+.settings-body .team-bridge-urls { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 4px 12px; margin: 0 0 12px; font-size: .86rem; }
+.settings-body .team-bridge-urls[hidden] { display: none; }
+.settings-body .team-bridge-urls dt { color: var(--muted, inherit); letter-spacing: .04em; }
+.settings-body .team-bridge-urls dd { margin: 0; overflow-wrap: anywhere; }
+.settings-body .team-bridge-clients { display: grid; gap: 12px; }
+.settings-body .team-bridge-client { display: grid; gap: 10px; border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin: 0; min-width: 0; }
+.settings-body .team-bridge-client textarea { font: inherit; font-size: .9rem; color: var(--txt); background: var(--panel-solid); border: 1px solid var(--line);
+  border-radius: 12px; padding: 9px 12px; resize: vertical; min-height: 3.4em; width: 100%; box-sizing: border-box; }
+.settings-body .team-bridge-client-check { font-size: .86rem; display: grid; gap: 4px; overflow-wrap: anywhere; }
+.settings-body .team-bridge-client-check[hidden] { display: none; }
+.settings-body .team-bridge-client-check [data-match="yes"] { color: var(--green); }
+.settings-body .team-bridge-client-check [data-match="no"] { color: var(--amb, inherit); }
+.settings-body .team-bridge-client-check[data-state="error"] { color: var(--red); }
+@media (max-width: 560px) {
+  .settings-body .team-bridge-urls { grid-template-columns: minmax(0, 1fr); }
+}
 .settings-body .mail-form input:disabled,
 .settings-body .mail-form select:disabled { opacity: 0.6; cursor: not-allowed; }
 .settings-body .mail-form .form-hint[data-state="ok"] { color: var(--green); }

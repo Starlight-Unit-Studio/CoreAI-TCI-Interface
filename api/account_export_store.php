@@ -400,6 +400,14 @@ function coreui_account_export_build(PDO $pdo, int $uid): array {
       'keys' => coreui_export_rows($pdo,
         'SELECT id,agent_id,hint,audience,scopes,created_at,expires_at,last_used_at,revoked_at,revoked_reason,replaced_by FROM stu_team_bridge_tokens '
           . 'WHERE user_id=? ORDER BY id', [$uid]),
+      // 0.9.57: connection codes and connections of the OAuth sign-in, and what it issued for them; never a code,
+      // a token, a checksum or the random name a connection carries.
+      'connection_codes' => coreui_export_rows($pdo,
+        'SELECT id,agent_id,hint,scopes,grant_days,created_at,expires_at,used_at,revoked_at FROM stu_team_bridge_oauth_invites WHERE user_id=? ORDER BY id', [$uid]),
+      'connections' => coreui_export_rows($pdo,
+        'SELECT id,agent_id,client_id,scopes,created_at,expires_at,last_used_at,revoked_at,revoked_reason FROM stu_team_bridge_oauth_grants WHERE user_id=? ORDER BY id', [$uid]),
+      'connection_tokens' => coreui_export_rows($pdo,
+        'SELECT grant_id,kind,key_id,created_at,expires_at,used_at,revoked_at FROM stu_team_bridge_oauth_tokens WHERE user_id=? ORDER BY id', [$uid]),
     ],
     // 0.9.0: data the interface keeps for the browser and records of the older chat parts.
     'other' => [

@@ -13,15 +13,30 @@ server {
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     add_header Permissions-Policy "camera=(), microphone=(self), geolocation=()" always;
 
-    location ~ ^/(?:config|database|docs|scripts|tools|var|logs|uploads)(?:/|$) {
+    location ~ ^/(?:config|database|docs|scripts|tools|third_party|var|logs|uploads)(?:/|$) {
         return 404;
+    }
+
+    # CoreAI 0.9.57: the OAuth 2.1 sign-in of the team bridge (api/team_bridge_oauth.php). The discovery
+    # addresses sit below /.well-known/, so this comes before hidden paths are refused.
+    location ~ ^/(?:\.well-known/(?:oauth-authorization-server|oauth-protected-resource(?:/mcp)?)|oauth/(?:authorize|token))$ {
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME $document_root/api/team_bridge_oauth.php;
+        fastcgi_param HTTP_PROXY "";
+        fastcgi_pass unix:@@PHP_SOCKET@@;
+        fastcgi_read_timeout 60s;
+        fastcgi_send_timeout 60s;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Permissions-Policy "camera=(), microphone=(self), geolocation=()" always;
     }
 
     location ~ /\. {
         return 404;
     }
 
-    location ~ ^/api/(?:auth|public_shell|privacy_notice|chat|console_stream|console_work_events|console_sessions|console_messages|console_actions|console_browse_stream|console_browse_input|console_browse_pwm|console_browse_write|console_upload|console_media|console_artifact|console_artifacts|console_plan|console_insights|composer_tools|notifications|voice_input|voice_live|storage|memories|user_settings|personalization|memory_summary|pets|files|project_files|skill_packages|console_project_sources|usage|deep_research|content_origin_check|profile|profile_media|profile_stats|knowledge|account_security|account_export|browse_logins|models|admin|site_icon|team_bridge|update|voice|health)\.php$ {
+    location ~ ^/api/(?:auth|public_shell|privacy_notice|chat|console_stream|console_work_events|console_sessions|console_messages|console_actions|console_browse_stream|console_browse_input|console_browse_pwm|console_browse_write|console_upload|console_media|console_artifact|console_artifacts|console_plan|console_insights|composer_tools|notifications|voice_input|voice_live|storage|memories|user_settings|personalization|memory_summary|pets|files|project_files|skill_packages|console_project_sources|usage|deep_research|content_origin_check|profile|profile_media|profile_stats|knowledge|account_security|account_export|browse_logins|models|admin|site_icon|team_bridge|team_bridge_oauth|update|voice|health)\.php$ {
         try_files $uri =404;
         include fastcgi_params;
         fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
@@ -66,7 +81,7 @@ server {
         add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     }
 
-    location ~ ^/(?:app|index|login|protocols|settings|team)\.html$ {
+    location ~ ^/(?:app|connect|index|login|protocols|settings|team)\.html$ {
         expires -1;
         try_files $uri =404;
     }

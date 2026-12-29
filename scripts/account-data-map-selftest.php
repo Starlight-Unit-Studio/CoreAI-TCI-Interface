@@ -405,6 +405,13 @@ try {
     // 0.9.53: a key of the test TCI (only its checksum is ever stored).
     $put('stu_team_bridge_tokens', ['user_id' => $u, 'agent_id' => $bridgeTci, 'token_sha256' => $h("tk{$u}"), 'hint' => 'ctb_test',
       'audience' => 'rest', 'scopes' => 'read,confirm', 'expires_at' => '2099-01-01 00:00:00'], 'user_id = ?', [$u]);
+    // 0.9.57: a connection code, a connection of an MCP client and an authorization code issued for it.
+    $put('stu_team_bridge_oauth_invites', ['user_id' => $u, 'agent_id' => $bridgeTci, 'code_sha256' => $h("ci{$u}"), 'hint' => 'ABCD', 'scopes' => 'read,write',
+      'grant_days' => 3, 'expires_at' => '2099-01-01 00:00:00'], 'user_id = ?', [$u]);
+    $bridgeGrant = $put('stu_team_bridge_oauth_grants', ['user_id' => $u, 'agent_id' => $bridgeTci, 'subject' => substr($h("gs{$u}"), 0, 32),
+      'client_id' => 'https://' . strtolower($tag) . '.test/client.json', 'scopes' => 'read', 'expires_at' => '2099-01-01 00:00:00'], 'user_id = ?', [$u]);
+    $put('stu_team_bridge_oauth_tokens', ['user_id' => $u, 'grant_id' => $bridgeGrant, 'kind' => 'code', 'ref_sha256' => $h("gr{$u}"),
+      'expires_at' => '2099-01-01 00:00:00'], 'user_id = ?', [$u]);
   }
   // What only names the account as the one who acted on another account's rows.
   $muteBy = $ins('stu_chat_mutes', ['channel' => 'global', 'character_id' => "co_{$s}", 'character_name' => "{$O}-muted2", 'muted_by_user_id' => $uid,
@@ -496,7 +503,8 @@ try {
     'stu_mail_threads' => "{$M}-alone",
     'stu_team_bridge_agents' => "{$M}-tci", 'stu_team_bridge_threads' => "{$M}-bthread", 'stu_team_bridge_members' => '"permission":"read"',
     'stu_team_bridge_messages' => "{$M}-bmsg", 'stu_team_bridge_receipts' => '"delivered_at":"' . $now, 'stu_team_bridge_audit' => "{$M}-r",
-    'stu_team_bridge_tokens' => '"scopes":"read,confirm"',
+    'stu_team_bridge_tokens' => '"scopes":"read,confirm"', 'stu_team_bridge_oauth_invites' => '"grant_days":3',
+    'stu_team_bridge_oauth_grants' => 'https://' . strtolower($M) . '.test/client.json', 'stu_team_bridge_oauth_tokens' => '"kind":"code"',
   ];
   foreach ($map as $table => $entry) {
     if ($entry['export'] === '') continue;

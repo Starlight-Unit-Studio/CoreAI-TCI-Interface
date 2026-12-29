@@ -13,7 +13,7 @@ from pathlib import Path
 
 TRIPLE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+\Z")
 PAGES = ("index.html", "login.html", "app.html", "settings.html",
-         "protocols.html", "team.html", "admin/index.html")
+         "protocols.html", "team.html", "connect.html", "admin/index.html")
 REQUIRED_ACTIVE = ("README.md", "CHANGELOG.md",
                    "docs/changelogs-txt/INDEX.txt",
                    "js/console-gate.js",

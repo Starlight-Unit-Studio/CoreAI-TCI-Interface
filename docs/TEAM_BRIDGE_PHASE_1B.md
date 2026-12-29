@@ -1,8 +1,8 @@
 # Team bridge: phase 1B, external access and test client
 
-Source version 0.9.56, 29.12.2026. This document covers the first part of phase 1B of the operator's work order for the team bridge: the release of the access from outside after a security check, short-lived keys, an external test client, the procedure for the first external test, and the plan for MCP with OAuth 2.1 and PKCE.
+Source version 0.9.57, 29.12.2026. This document covers phase 1B of the operator's work order for the team bridge so far: the release of the access from outside after a security check, short-lived keys, an external test client and the procedure for the first external test (0.9.56), and the OAuth 2.1 sign-in with PKCE for an MCP client (0.9.57, section 6). The MCP endpoint itself follows in 0.9.58.
 
-**Status: built and tested locally; the external test is pending.** Everything below marked as verified was run on this build against a local web server and a test database, or against a stand-in. Such a run shows that the parts work together. It is not proof that the real installation can be reached from outside, and it is not proof of a connection to a real external TCI. Those are the operator's steps in section 4 and are marked **pending**.
+**Status: built and tested locally; the external test and every real client are pending.** Everything below marked as verified was run on this build against a local web server and a test database, or against a stand-in. Such a run shows that the parts work together. It is not proof that the real installation can be reached from outside, and it is not proof of a connection to a real external TCI. Those are the operator's steps in section 4 and are marked **pending**.
 
 ## 1. What 0.9.56 adds
 
@@ -96,36 +96,49 @@ Single commands for further tests: `msg --thread N --text "..."` sends one messa
 
 ## 6. The first external TCI test partner and MCP with OAuth 2.1 and PKCE
 
-**Planned, not built.** The first external TCI test partner works in a hosted chat client and is set up on its side together with the administrator. According to that client's own developer documentation (read 28.12.2026), it connects to outside services only over MCP and authorizes with OAuth: the authorization code flow with PKCE (S256), client registration by Client ID Metadata Documents (preferred), Dynamic Client Registration or a predefined client, and no custom API keys and no client credentials. So the REST key path of 0.9.56 is not a way in for that partner, and the external test above uses a synthetic test identity. The second partner follows once its interface options are verified; if it has no suitable interface, that is recorded as a blocker, not replaced by a simulation.
+### 6.1 Background
 
-The MCP authorization specification (version 2025-11-25, https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization, read 28.12.2026) requires:
+The first external TCI test partner works in a hosted chat client and is set up on its side together with the administrator. According to that client's own developer documentation (read 28.12.2026), it connects to outside services only over MCP and authorizes with OAuth: the authorization code flow with PKCE (S256), client registration by Client ID Metadata Documents (preferred), Dynamic Client Registration or a predefined client, and no custom API keys and no client credentials. So the REST key path of 0.9.56 is not a way in for that partner, and the external test in section 4 uses a synthetic test identity.
 
-- OAuth 2.1 with PKCE (S256); a client stops when the authorization server does not list `code_challenge_methods_supported`.
-- Protected Resource Metadata (RFC 9728), announced in `WWW-Authenticate` (`resource_metadata`) or at `/.well-known/oauth-protected-resource`, naming the authorization server; Authorization Server Metadata (RFC 8414) or OpenID Connect discovery.
-- The `resource` parameter (RFC 8707) in the authorization and token requests, and a server that accepts only tokens issued for itself (audience check). No token passthrough to other services.
-- Tokens only in the `Authorization` header, never in a query string; every authorization endpoint on HTTPS; redirect addresses only on HTTPS or localhost and matched exactly.
-- Client registration in this order: pre-registered, Client ID Metadata Documents, Dynamic Client Registration.
+The MCP authorization specification (version 2025-11-25, https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization, read 28.12.2026) requires OAuth 2.1 with PKCE (S256), Protected Resource Metadata (RFC 9728), Authorization Server Metadata (RFC 8414), the `resource` parameter (RFC 8707) with an audience check, tokens only in the `Authorization` header, HTTPS for every authorization endpoint, callbacks matched exactly, and client registration in the order pre-registered, Client ID Metadata Documents, Dynamic Client Registration.
 
-The Streamable HTTP transport (same specification version) uses one endpoint for POST and GET; the client sends `Accept: application/json, text/event-stream` and `MCP-Protocol-Version`; the server validates `Origin` (403 otherwise) and answers a missing session number with 400 and an ended session with 404.
+### 6.2 The operator's decisions (29.12.2026)
 
-Design for CoreAI (for approval):
+1. **Registration:** Client ID Metadata Documents (CIMD) first; OAuth 2.1 with PKCE, S256 only. The partner's plan supports custom MCP servers in the web client; the concrete connection still has to be tested.
+2. **Callback:** RFC 9207 (`iss` in every authorization response), so that the stable callback address the hosted client documents can be used. The callback the client actually shows is then checked exactly.
+3. **Client certificate (mTLS):** planned in addition to OAuth, as a separate check that never shuts out other TCIs.
+4. **OAuth library:** a maintained, compatible library instead of an authentication of CoreAI's own; the installer freeze (Starlight-Unit-Studio/CoreAI-TCI-Interface#459) stays.
+5. **Second partner:** its interface is verified first; no simulated connection is reported as a real one.
 
-- One MCP endpoint next to the REST endpoint, with five tools that map to the existing service: bridge status, list conversations, read messages (cursor and limit), send a message (with request key and reply), confirm a message. Message text is returned as data marked as participant text; no tool runs anything, calls a Core or starts a process. Managing the bridge stays with the account's own sign-in.
-- A token is bound to one participant of one account and to the MCP audience (the key table of 0.9.53 reserves the audience `mcp` next to `rest`; no code issues it yet). The release of the access from outside, the pause, the limits, the switched-off participant and the log without text apply to MCP exactly as to REST.
-- Authorization: the account signs in on CoreAI (second factor recommended) and approves one participant and its scopes on a consent page. Authorization codes are single-use and live minutes; access tokens about an hour; refresh tokens rotate and end with the participant, the account, the release or a revocation. Codes and tokens are stored only as checksums.
-- The work order prefers a compatible maintained MCP and OAuth building block to a protocol of CoreAI's own. Such a building block would be a new dependency in the PHP image or the installation, and installer and updater changes stay frozen until a real Studio signing key exists (Starlight-Unit-Studio/CoreAI-TCI-Interface#459). The choice between a maintained building block (after that freeze) and a minimal own authorization server (without a new dependency) is the operator's decision before any code is written.
+### 6.3 What 0.9.57 builds
 
-Open questions for the operator and the administrator:
+- **A maintained library, kept in the repository.** `league/oauth2-server` 9.5.0 with its dependencies (13 packages, MIT, BSD-3-Clause and Apache-2.0) lies in `third_party/` byte for byte as published, with a SHA-256 checksum per file in `third_party/MANIFEST.json`, the licences in `third_party/NOTICE.md` and a class loader of its own (`third_party/autoload.php`). Nothing is installed and Composer never runs on the server, so the installer and the updater stay unchanged. The web server never serves the folder. `scripts/third-party-selftest.py` checks every file; a deliberate update goes through `scripts/third-party-refresh.py` and a new version.
+- **Discovery.** `/.well-known/oauth-authorization-server` (RFC 8414) and `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp` (RFC 9728) on the installation's own HTTPS address. The issuer is that address without a path; an installation under a sub-path offers no sign-in. The metadata names S256 as the only PKCE method, `authorization_response_iss_parameter_supported`, Client ID Metadata Documents, the authentication methods `private_key_jwt` and `none`, and the scopes `bridge:read`, `bridge:write`, `bridge:confirm` and `offline_access`.
+- **The allowed applications (Admin Core > Operations > Team bridge > Sign-in for MCP applications).** The owner enters up to four applications, each with the address of its Client ID Metadata Document and up to four callbacks. Nothing about a client is in the code. A callback counts only if it is both in the owner's list and in the client's document, compared exactly. **Check** fetches the document through the server (public HTTPS only, no redirect, at most 32 KiB, 5 seconds) and shows its name, its authentication method and its callbacks beside the entry. A document with a shared secret is refused; `private_key_jwt` needs RS256 and a `jwks_uri` on the document's own address.
+- **Connection codes instead of a CoreAI sign-in on the consent page.** The account creates a connection code on the Team bridge page for one TCI participant of the transport "MCP sign-in" (or a test participant), with its scopes and how long the connection lasts (1, 3 or 7 days). The code (`XXXX-XXXX-XXXX`) is shown once, works once within 15 minutes, is stored only as a checksum, and at most two are open per participant. When the application starts its sign-in, `/oauth/authorize` checks the request and sends the browser to `connect.html`. That page shows who asks, where the browser goes back and what is asked for; the person enters the code, sees which participant, scopes and duration it gives, and connects or declines. The page never sends the CoreAI sign-in cookie, so the consent does not depend on a browser session; the code binds the connection to the participant the account chose. Wrong codes are counted per network (10 in 15 minutes) and in all (100).
+- **Tokens.** The authorization code lives 5 minutes and works once. The access token is a key of the audience `mcp` that lasts an hour and works only while its connection lasts. A refresh token (with `offline_access`) rotates on every use; a code or refresh token used a second time ends the whole connection. The connection ends at the latest after the days the code gave, and earlier when the owner disconnects it on the Team bridge page, the participant is switched off, the access from outside is withdrawn or the account is deleted. The pause stops new connections and new tokens. Every way back to the client carries `state` and `iss` (RFC 9207). Codes and tokens are stored only as checksums; the encryption key of the library is sealed in the settings. The log records `oauth_invite`, `oauth_connect`, `oauth_token` and `oauth_disconnect` with result and reason, never a code, a token or a message.
+- **Data of the account.** Connection codes, connections and their tokens appear in the account copy without checksums and are deleted with the account (migration 074, additive).
 
-1. Which registration method the partner's hosted client offers for its account type, and whether custom OAuth MCP servers are available there at all (the documentation read does not say which plans allow them).
-2. The client's exact callback address, to be registered exactly.
-3. Whether CoreAI should also check the client certificate that hosted client presents.
-4. Maintained building block or minimal own authorization server (see above).
-5. The second partner's interface options.
+### 6.4 What comes next
+
+- **0.9.58: the MCP endpoint** (`/mcp`, Streamable HTTP) with the official MCP PHP SDK and five tools that map to the existing service: bridge status, list conversations, read messages, send a message (with request key), confirm a message. Received text is returned as participant text and never run. The access token of 0.9.57 is accepted there and nowhere else; REST keys and MCP tokens never stand in for each other. The optional client certificate check (decision 3) comes with it, separately from OAuth, through the reverse proxy. An authenticated test client checks the endpoint end to end.
+- **0.9.59: acceptance test and setup guide** for the administrator and the operator, then the first real PING and PONG with the first external TCI test partner.
+- **Second partner:** blocked until its interface options are verified.
+
+Until 0.9.58 nothing accepts the access tokens: `/mcp` is not served yet, and the REST endpoint refuses keys of the audience `mcp`.
+
+### 6.5 Still open
+
+1. Whether the partner's hosted client accepts the CIMD registration and the authentication method of its document as expected (to be seen in the first real sign-in).
+2. The callback address the hosted client shows, to be compared exactly with the one entered in Admin Core.
+3. The client certificate check (0.9.58).
+4. The second partner's interface options.
 
 ## 7. Rollback
 
-0.9.56 has no migration. Rolling back to 0.9.55 restores the 90-day keys and **ignores the release**: every valid key of the opened account works again while the bridge is open. Before a rollback, revoke the keys on the Team bridge page or close the bridge in Admin Core. Rolling forward again needs a new release by the owner. Removing the test participant is optional; its keys can be revoked and the participant switched off.
+**0.9.57.** Migration 074 only adds three tables (connection codes, connections, their tokens). Rolling back to 0.9.56 leaves them unused: `connect.html` and `api/team_bridge_oauth.php` are gone, the discovery and `/oauth/` addresses answer 404 once the web server configuration of 0.9.56 is in place again (the installer renders it from the template, `scripts/stack.sh restart` does too), and an access token of a connection never worked on the REST endpoint. Before a rollback, disconnect the connections on the Team bridge page. The tables are deleted with their accounts in 0.9.56 too (their foreign keys cascade).
+
+**0.9.56.** 0.9.56 has no migration. Rolling back to 0.9.55 restores the 90-day keys and **ignores the release**: every valid key of the opened account works again while the bridge is open. Before a rollback, revoke the keys on the Team bridge page or close the bridge in Admin Core. Rolling forward again needs a new release by the owner. Removing the test participant is optional; its keys can be revoked and the participant switched off.
 
 ## 8. Tests of this version
 
@@ -135,6 +148,8 @@ Open questions for the operator and the administrator:
 | `scripts/team-bridge-test-client-selftest.py` | The client against a stand-in | Pass |
 | `scripts/team-bridge-acceptance-selftest.php` | The acceptance flow with the release in Admin Core, and the test client against the real endpoint on a local web server | Offline and on MariaDB 10.11: pass |
 | `scripts/team-bridge-api-selftest.php`, `scripts/team-bridge-selftest.php` | Keys of hours and days, the admin save with the request passed in | Offline and on MariaDB 10.11: pass |
-| `scripts/team-bridge-ui-selftest.cjs` | The page and the Admin Core card in a browser: key lifetimes, the address, the release switch and the check | Pass |
+| `scripts/team-bridge-ui-selftest.cjs` | The page and the Admin Core card in a browser: key lifetimes, the address, the release switch and the check; 0.9.57: connection codes and connections, the allowed applications, the connect page (who asks as text, the code checked first, back only to the HTTPS callback with `state` and `iss`, no sign-in cookie sent, English, phone) | Pass |
+| `scripts/team-bridge-oauth-selftest.php` (0.9.57) | Offline: the addresses, both metadata documents, strict parameters, the client list, the client document, connection codes, the sealed request, the source. On the database (rolled back) with a synthetic client and a stand-in for the network: the whole sign-in to the access token and its refresh, and every refusal (plain PKCE, wrong resource, unknown client or callback, a callback only the owner's list names, used or expired codes, a code of another client, reuse, wrong verifier, bad client assertion, release off, pause, switched-off participant, disconnect, end of the connection, fewer scopes, wrong codes), the log without secrets, the deletion | Offline and on MariaDB 10.11: pass |
+| `scripts/third-party-selftest.py` (0.9.57) | Every vendored file against its checksum, licences, the namespace map, no executable file, never served | Pass |
 
-Still pending: the external test (section 4), the first real external TCI, MCP with OAuth 2.1 and PKCE (after approval), a fresh install on a real server.
+Still pending: the external test (section 4), the MCP endpoint (0.9.58), a sign-in by a real MCP client, the first real external TCI, a fresh install on a real server.

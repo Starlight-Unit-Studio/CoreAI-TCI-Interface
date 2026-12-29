@@ -178,6 +178,13 @@ const COREUI_ACCOUNT_DATA_MAP = [
   // 0.9.53: the keys of the TCIs on the bridge's REST access (migration 073).
   'stu_team_bridge_tokens' => ['link' => ['user_id'], 'export' => 'team_bridge.keys', 'delete' => 'cascade',
     'note' => 'Number, first characters, access, scopes and times of each key; never the key or its checksum, which are no data about the person.'],
+  // 0.9.57: the OAuth sign-in of an MCP client for a TCI of the account (migration 074).
+  'stu_team_bridge_oauth_invites' => ['link' => ['user_id'], 'export' => 'team_bridge.connection_codes', 'delete' => 'cascade',
+    'note' => 'Number, first characters, scopes, days and times of each connection code; never the code or its checksum.'],
+  'stu_team_bridge_oauth_grants' => ['link' => ['user_id'], 'export' => 'team_bridge.connections', 'delete' => 'cascade',
+    'note' => 'The client\'s address, the scopes and the times of each connection; not the random name the sign-in carries.'],
+  'stu_team_bridge_oauth_tokens' => ['link' => ['user_id'], 'export' => 'team_bridge.connection_tokens', 'delete' => 'cascade',
+    'note' => 'Kind and times of what the sign-in issued for a connection; never a code or token or their checksums.'],
 
   // Nothing about a person.
   'stu_app_settings' => ['link' => [], 'export' => '', 'delete' => 'none', 'note' => 'Settings of the installation.'],

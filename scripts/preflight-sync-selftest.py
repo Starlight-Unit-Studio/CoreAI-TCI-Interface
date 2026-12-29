@@ -111,6 +111,9 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     # 0.9.56: the access from outside after the security check, and the external test client.
     "scripts/team-bridge-external-selftest.php",
     "scripts/team-bridge-test-client-selftest.py",
+    # 0.9.57: the OAuth 2.1 sign-in of an MCP client, and the vendored libraries it uses.
+    "scripts/team-bridge-oauth-selftest.php",
+    "scripts/third-party-selftest.py",
     # 0.9.10 (#452): cookies and browser storage against docs/DEVICE_STORAGE.md.
     "scripts/device-storage-selftest.cjs",
     # 0.9.10 (#452): website icons fetched by the server, never by the visitor's browser.
@@ -161,6 +164,8 @@ CI_PRIVACY_TESTS = ("php scripts/legal-notice-selftest.php", "python3 scripts/le
     "COREUI_SELFTEST_DB=0 php scripts/team-bridge-acceptance-selftest.php",
     "COREUI_SELFTEST_DB=0 php scripts/team-bridge-external-selftest.php",
     "python3 scripts/team-bridge-test-client-selftest.py",
+    "COREUI_SELFTEST_DB=0 php scripts/team-bridge-oauth-selftest.php",
+    "python3 scripts/third-party-selftest.py",
     "node scripts/device-storage-selftest.cjs",
     "php scripts/site-icon-selftest.php",
     "COREUI_SELFTEST_DB=0 php scripts/account-file-erasure-selftest.php",
@@ -355,6 +360,10 @@ def verify_ci(root: Path) -> list[str]:
     if not re.search(r"(?m)^\s+set -euo pipefail\n\s+php scripts/team-bridge-external-selftest\.php \| tee team-bridge-external\.out\s*$", job) \
             or not re.search(r"(?m)^\s+grep -q 'OK \(database, rolled back\)\$' team-bridge-external\.out\s*$", job):
         failures.append("CI: the team bridge access from outside test does not run against the job's real MariaDB")
+    # 0.9.57: the OAuth sign-in of an MCP client on the job's real MariaDB (rolled back), the whole flow to the refresh.
+    if not re.search(r"(?m)^\s+set -euo pipefail\n\s+php scripts/team-bridge-oauth-selftest\.php \| tee team-bridge-oauth\.out\s*$", job) \
+            or not re.search(r"(?m)^\s+grep -q 'logs without secrets and the deletion OK \(database\)\$' team-bridge-oauth\.out\s*$", job):
+        failures.append("CI: the team bridge OAuth test does not run against the job's real MariaDB")
     if not re.search(r"(?m)^\s+php scripts/run-state-history-selftest\.php \| tee run-state\.out\s*$", job) \
             or not re.search(r"(?m)^\s+grep -q 'OK \(database\)\$' run-state\.out\s*$", job) \
             or not re.search(r"(?m)^\s+set -euo pipefail\n\s+php scripts/run-state-history-selftest\.php", job):
