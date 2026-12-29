@@ -459,30 +459,35 @@ const item = (page, id, force = false) => page.click('#composerMenu .cm-item[dat
     // 0.9.13: with the longest Deep Research line, an MCP server of this installation.
     const phone = await open(browser, {viewport: {width: 390, height: 844}, touch: true, theme: 'dark',
       tools: Object.assign({}, FLOW, {flow: Object.assign({}, FLOW.flow, {mcp: {where: 'installation', host: ''}})})});
-    // The two real footer controls must retain CoreAI's angular style, with
-    // the Core selector the rightmost action on the phone.
+    // 0.9.63: on the phone the line below the box with its chips is gone; the Core and its thinking level
+    // sit in the box, in the row of plus and send, below the text. The button keeps the angular style
+    // and the typography of the Core chip it stands in for.
     const chips = await phone.page.evaluate(() => {
+      const button = document.getElementById('composerCoreBtn');
+      const chip = document.getElementById('coreModeChip');
       const effort = document.getElementById('reasonEffortChip');
-      const core = document.getElementById('coreModeChip');
-      const r1 = effort.getBoundingClientRect(), r2 = core.getBoundingClientRect();
-      const c1 = getComputedStyle(effort), c2 = getComputedStyle(core);
-      return {effortLeft:r1.left, effortRight:r1.right, coreLeft:r2.left,
-        coreRight:r2.right, effortTop:r1.top, coreTop:r2.top,
-        clipEffort:c1.clipPath, clipCore:c2.clipPath,
-        familyEffort:c1.fontFamily, familyCore:c2.fontFamily,
-        radiusEffort:c1.borderRadius, radiusCore:c2.borderRadius,
-        scroll: document.documentElement.scrollWidth, viewport:innerWidth};
+      const plus = document.getElementById('btnAttach').getBoundingClientRect();
+      const send = document.getElementById('btnSend').getBoundingClientRect();
+      const field = document.getElementById('inputMessage').getBoundingClientRect();
+      const r = button.getBoundingClientRect();
+      const c = getComputedStyle(button), k = getComputedStyle(chip);
+      return {shown: r.width > 0 && r.height > 0, line: getComputedStyle(document.getElementById('composerHint')).display,
+        chipShown: chip.getClientRects().length > 0, effortShown: effort.getClientRects().length > 0,
+        left: r.left, right: r.right, top: r.top, bottom: r.bottom, plusRight: plus.right, plusTop: plus.top, plusBottom: plus.bottom,
+        sendLeft: send.left, fieldBottom: field.bottom,
+        clipButton: c.clipPath, clipChip: k.clipPath, familyButton: c.fontFamily, familyChip: k.fontFamily,
+        radiusButton: c.borderRadius, radiusChip: k.borderRadius,
+        scroll: document.documentElement.scrollWidth, viewport: innerWidth};
     });
-    assert(chips.effortLeft < chips.coreLeft && chips.effortRight <= chips.coreRight,
-      'Denkaufwand is left of the Core selector: ' + JSON.stringify(chips));
-    assert(chips.coreRight <= chips.viewport + 1,
-      'Core stays inside the right edge on mobile');
-    assert.equal(chips.clipEffort, chips.clipCore,
-      'both controls use the same angled CoreAI silhouette');
-    assert.equal(chips.familyEffort, chips.familyCore,
-      'both controls use the same TCI typography');
-    assert.equal(chips.radiusEffort, chips.radiusCore,
-      'both controls use the same square/faceted corners');
+    assert(chips.shown && chips.line === 'none' && !chips.chipShown && !chips.effortShown,
+      'on the phone the Core sits in the box and the line below it is gone: ' + JSON.stringify(chips));
+    assert(chips.left >= chips.plusRight && chips.right <= chips.sendLeft && chips.top >= chips.fieldBottom - 1,
+      'the Core sits between plus and send, below the text: ' + JSON.stringify(chips));
+    assert(chips.top < chips.plusBottom && chips.bottom > chips.plusTop, 'the Core shares the row of plus and send');
+    assert(chips.right <= chips.viewport + 1, 'Core stays inside the right edge on mobile');
+    assert.equal(chips.clipButton, chips.clipChip, 'the Core in the box uses the angled CoreAI silhouette of the Core chip');
+    assert.equal(chips.familyButton, chips.familyChip, 'the Core in the box uses the TCI typography of the Core chip');
+    assert.equal(chips.radiusButton, chips.radiusChip, 'the Core in the box keeps the square/faceted corners');
     assert(chips.scroll <= chips.viewport, 'buttons do not introduce horizontal scrolling');
     await phone.page.tap('#btnAttach');
     await phone.page.waitForFunction(() => document.querySelector('#composerMenu .cm-item[data-id="image"] .cm-detail').textContent.includes('malt'));

@@ -11069,3 +11069,229 @@ a.insight-file-name:hover { text-decoration: underline; }
   user-select: none;
 }
 .session-group-label:first-child { margin-top: 0; }
+
+/* 0.9.63: the input box on the phone, after the reference screenshots (js/coreui-composer-phone.js).
+   Below 900 pixels one box: the text on top, below it plus, the Core with its thinking level,
+   microphone and send. The line below the box goes; the Core, the thinking level and the legend
+   move into the bar and the Core list, compressing into the chat menu. From 900 pixels nothing changes. */
+.composer-core-btn,
+.reason-effort-core,
+.core-sheet-title,
+.core-sheet-fold,
+.core-sheet-link,
+.core-sheet-done { display: none; }
+
+@media (min-width: 900px) {
+  .chat-menu-item--phone { display: none; }
+}
+
+@media (max-width: 899px) {
+  .composer-footer-line { display: none; }
+
+  .composer-inner,
+  .composer-inner.has-mic {
+    min-height: 0;
+    grid-template-columns: 44px minmax(0, 1fr) auto auto;
+    grid-template-rows: auto 40px;
+    grid-template-areas: "field field field field" "plus core mic send";
+  }
+  .composer-inner > .composer-plus-btn { grid-area: plus; border-right: 0; }
+  .composer-inner > .composer-field { grid-area: field; padding: 8px 12px 0; }
+  .composer-inner > .composer-mic-btn { grid-area: mic; width: 42px; border-left: 0; }
+  .composer-inner > .composer-send { grid-area: send; width: 46px; }
+  .composer-inner > .composer-send::before { inset: 6px; }
+  .composer-inner .composer-field-label { display: none; }
+  .composer-inner::before { left: 14px; }
+
+  /* The Core and its thinking level, in the same angular chip as the Core chip below the box on the PC. */
+  .composer-inner > .composer-core-btn {
+    grid-area: core;
+    display: inline-flex;
+    min-width: 0;
+    max-width: 100%;
+    height: 30px;
+    align-items: center;
+    align-self: center;
+    justify-self: start;
+    gap: 6px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    background: var(--panel-soft);
+    color: var(--txt);
+    cursor: pointer;
+    font-family: "Share Tech Mono", monospace;
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+    clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
+    transition: border-color 160ms ease, background 160ms ease;
+  }
+  .composer-core-btn:hover,
+  .composer-core-btn[aria-expanded="true"] { border-color: var(--line-strong); background: var(--panel-cx); }
+  .composer-core-btn:focus-visible { outline: 2px solid var(--amb); outline-offset: 2px; }
+  .composer-core-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .composer-core-level { flex: 0 0 auto; color: var(--cx); }
+  .composer-core-level:empty { display: none; }
+  .composer-core-btn svg,
+  .reason-effort-core svg,
+  .core-sheet-fold svg {
+    width: 14px; height: 14px; flex: 0 0 auto;
+    fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+  }
+
+  /* The thinking bar above the box: the Core with its level, below it the bar with its stops.
+     The windows of the input box open above it (on the project page they keep opening below it). */
+  body:not(.project-home-active) .composer > #reasonEffortMenu,
+  body:not(.project-home-active) .composer > #coreModeMenu,
+  body:not(.project-home-active) .composer > #coreLegend,
+  body:not(.project-home-active) .composer > #compactMenu {
+    top: auto;
+    right: auto;
+    bottom: calc(100% + 6px);
+    left: 8px;
+    width: min(420px, calc(100% - 16px));
+  }
+  body:not(.project-home-active) .composer > #coreModeMenu,
+  body:not(.project-home-active) .composer > #coreLegend {
+    max-height: min(72vh, 620px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  /* On the project page the legend opens below the box like the Core list it is reached from
+     (above it, it ran off the top of the screen); js/coreui-composer-phone.js scrolls it into view. */
+  body.project-home-active .project-composer-slot #coreLegend {
+    z-index: 135;
+    top: calc(100% + 8px);
+    right: auto;
+    bottom: auto;
+    left: 8px;
+    width: min(420px, calc(100% - 16px));
+  }
+  #reasonEffortMenu { max-height: none; padding: 8px 14px 12px; }
+  /* The level stands next to the Core above the bar; "Core-Werkseinstellung" stays below it when it applies. */
+  #reasonEffortMenu .reason-effort-head,
+  #reasonEffortMenu .reason-effort-intro,
+  #reasonEffortMenu .reason-effort-readout strong,
+  #reasonEffortMenu .reason-effort-note { display: none; }
+  #reasonEffortMenu .reason-effort-readout { min-height: 0; }
+  /* Without stops to choose, or while the settings cannot be read, the line says why. */
+  #reasonEffortMenu:has(.reason-effort-slider:disabled) .reason-effort-note,
+  #reasonEffortMenu:has(.reason-effort-slider[data-binary="true"]) .reason-effort-note { display: block; }
+  #reasonEffortMenu .reason-effort-options { padding: 2px 0 4px; }
+  #reasonEffortMenu .reason-effort-default { margin-top: 8px; }
+  .reason-effort-core {
+    display: flex;
+    width: 100%;
+    min-height: 40px;
+    align-items: center;
+    gap: 7px;
+    padding: 2px 2px 6px;
+    border: 0;
+    background: transparent;
+    color: var(--txt);
+    cursor: pointer;
+    font: 700 15px/1.2 var(--coreui-font, "Rajdhani"), "Segoe UI", sans-serif;
+    letter-spacing: 0.03em;
+    text-align: left;
+  }
+  .reason-effort-core-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .reason-effort-core-level { flex: 0 0 auto; color: var(--cx); }
+  .reason-effort-core svg { margin-left: auto; color: var(--muted); }
+  .reason-effort-core:focus-visible,
+  .core-sheet-fold:focus-visible,
+  .core-sheet-link:focus-visible,
+  .core-sheet-done:focus-visible { outline: 2px solid var(--amb); outline-offset: 2px; }
+
+  /* The Core list: title, check mark at the chosen Core, external Cores folded, legend and Fertig. */
+  .core-sheet-title {
+    display: block;
+    padding: 2px 0 10px;
+    font: 700 16px/1.25 var(--coreui-font, "Rajdhani"), "Segoe UI", sans-serif;
+    letter-spacing: 0.04em;
+    text-align: center;
+  }
+  #coreModeListLabel,
+  #coreModeExternalLabel { display: none; }
+  .core-sheet-fold {
+    display: flex;
+    width: 100%;
+    min-height: 44px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 4px;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    font: 600 14px/1.2 var(--coreui-font, "Rajdhani"), "Segoe UI", sans-serif;
+    letter-spacing: 0.03em;
+  }
+  .core-sheet-fold svg { transition: transform 160ms ease; }
+  .core-sheet-fold[aria-expanded="true"] svg { transform: rotate(180deg); }
+  #coreModeExternal[data-folded="true"] #coreModeExternalList,
+  #coreModeExternal[data-folded="true"] #coreModeExternalFlow { display: none; }
+  .core-sheet-link {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    margin-top: 6px;
+    padding: 8px 4px;
+    border: 0;
+    border-top: 1px solid var(--line);
+    background: transparent;
+    color: var(--cx);
+    cursor: pointer;
+    font: 600 14px/1.3 var(--coreui-font, "Rajdhani"), "Segoe UI", sans-serif;
+    text-align: left;
+  }
+  .core-sheet-done {
+    display: block;
+    width: 100%;
+    min-height: 46px;
+    margin-top: 8px;
+    border: 1px solid var(--cx);
+    background: var(--cx);
+    color: var(--ink-inverse, #fff);
+    cursor: pointer;
+    font: 700 15px/1 var(--coreui-font, "Rajdhani"), "Segoe UI", sans-serif;
+    letter-spacing: 0.08em;
+    clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+  }
+  /* Fertig stays at the lower edge while a long list or the legend scrolls, as in the reference; only
+     where the window scrolls itself (on the project page the Core list grows with its page instead). */
+  body:not(.project-home-active) .composer > #coreModeMenu .core-sheet-done,
+  #coreLegend .core-sheet-done {
+    position: sticky;
+    z-index: 1;
+    bottom: 0;
+    margin-bottom: 12px;
+  }
+  /* The window's lower padding becomes Fertig's margin, so no strip of the scrolling text shows below it. */
+  body:not(.project-home-active) .composer > #coreModeMenu,
+  body:not(.project-home-active) .composer > #coreLegend,
+  body.project-home-active .project-composer-slot #coreLegend { padding-bottom: 0; }
+}
+
+@media (max-width: 620px) {
+  /* On a phone the Core list and the legend open as a sheet from the bottom edge, like the plus menu. */
+  body:not(.project-home-active) .composer > #coreModeMenu,
+  body:not(.project-home-active) .composer > #coreLegend {
+    position: fixed;
+    z-index: 60;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    max-height: 78vh;
+    padding: 12px 14px 0;
+    border-width: 1px 0 0;
+    clip-path: none;
+    box-shadow: 0 -18px 46px rgba(0, 3, 15, 0.28);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-core-btn,
+  .core-sheet-fold svg { transition: none; }
+}

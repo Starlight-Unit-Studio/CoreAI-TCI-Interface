@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.62: the team bridge notes the last sign-in attempts of MCP applications for the owner (Admin Core, with a take-over into the application list), the MCP test client gains a probe without a token, and the acceptance test runs the MCP test client over HTTPS through a router that answers as both nginx templates; a setup guide and the phase 1B report document the run; the note that the assistant can make mistakes stands at the end of the chat instead of above the input; the external test and the first real external TCI remain pending.
+# CoreAI: TCI Interface 0.9.63: on the phone the input is one box (the text on top; plus, the Core with its thinking level, microphone and send below it), a tap on the Core opens the thinking bar above the box and from there the Core list from the bottom edge (check mark, folded external Cores, legend, Done), and compressing the chat moves into the chat menu; tablet and PC keep their layout.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -186,6 +186,8 @@ UI_FILES=(
   scripts/reasoning-effort-ui-selftest.cjs
   scripts/reasoning-slider-browser-selftest.cjs
   js/coreui-reasoning-effort.js
+  js/coreui-composer-phone.js
+  scripts/composer-phone-ui-selftest.cjs
   js/coreui-send-keys.js
   js/coreui-ui-language.js
   js/coreui-ui-lang-en.js
@@ -3154,6 +3156,17 @@ if command -v php >/dev/null 2>&1; then
       fi
     else
       ok 'Sign-in page: stage UI test skipped (Playwright for Node.js is not installed).'
+    fi
+    # 0.9.63: the input box on the phone (text on top, plus, Core with thinking level, microphone and
+    # send below it; thinking bar; Core list from the bottom edge; compressing in the chat menu); needs Playwright.
+    if node -e "require('playwright')" >/dev/null 2>&1; then
+      if node "$PROJECT_ROOT/scripts/composer-phone-ui-selftest.cjs" >/dev/null 2>&1; then
+        ok 'Phone input box: one box, thinking bar, Core list from the bottom edge and compressing in the chat menu verified in browser; PC unchanged.'
+      else
+        fail 'Phone input box: the browser test of the box, the thinking bar or the Core list failed.'
+      fi
+    else
+      warn 'Phone input box: UI test skipped (Playwright for Node.js is not installed).'
     fi
     # 0.6.87: chat menu (⋮) and Settings > Archivierte Chats; needs Playwright for Node.
     # 0.8.58: the chat menu test also checks that the floating notice is readable (day and night theme).

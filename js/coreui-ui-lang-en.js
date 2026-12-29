@@ -328,6 +328,9 @@
     'Ollama-Liste wird geladen …': 'Loading the Ollama list …',
     'Cores verwalten': 'Manage Cores',
     'EXTERNE CORES': 'EXTERNAL CORES',
+    // 0.9.63: the input box on the phone (js/coreui-composer-phone.js).
+    'Externe Cores': 'External Cores',
+    'Denken und Core wählen': 'Choose thinking and Core',
     'Für die nächste Antwort': 'For the next answer',
     'Deine CoreAI denkt vor der Antwort nach: gründlicher, aber langsamer. Gilt ab der nächsten Nachricht, für alle deine Chats.': 'Your CoreAI thinks before answering: more thorough, but slower. Applies from the next message, for all your chats.',
     'Fallen ältere Nachrichten aus dem Kontextfenster, fasst sie den Verlauf selbst zusammen. Die wörtliche Mitschrift bleibt als .md-Archiv, bis du den Chat löschst; deine CoreAI schlägt darin nach, wenn ihr ein Detail fehlt.': 'When older messages fall out of the context window, your CoreAI summarizes the history itself. The verbatim transcript stays as an .md archive until you delete the chat; your CoreAI looks things up there when it misses a detail.',
@@ -5048,6 +5051,7 @@
     [/^Chat als Datei gespeichert: ([\s\S]+)$/, 'Chat saved as a file: $1'],
     [/^Kein Chat mit „([\s\S]*)“ im Titel\.$/, 'No chat with “$1” in its title.'],
     // Core menu, thinking, information window and voice.
+    [/^(.+), Denken: (.+)\. Denken und Core wählen$/, function (m, t) { return t(m[1]) + ', thinking: ' + t(m[2]) + '. Choose thinking and Core'; }],
     [/^Core (.+?)(, wird geladen)?\. Core auswählen$/, function (m) { return 'Core ' + m[1].replace(/ · extern$/, ' · external') + (m[2] ? ', loading' : '') + '. Choose Core'; }],
     [/^wird installiert · (\d+) %$/, 'installing · $1 %'],
     [/^wird installiert …$/, 'installing …'],
