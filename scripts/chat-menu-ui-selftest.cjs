@@ -69,8 +69,9 @@ function harness(chat) {
 <div class="app-shell">${header}<main class="messages-area" id="messagesArea"><div id="feed">
 ${Array.from({length: 4}, (_, i) => `<div class="msg-row user" data-message-id="${11 + i}"><p>Nachricht ${11 + i}</p></div>`).join('')}
 </div></main></div>${menuHtml}
+<button id="compactBtn" type="button" hidden onclick="window.__calls.compact++"></button>
 <script>
-window.__calls = {refresh: 0, removed: [], reveal: [], lock: [], assign: []};
+window.__calls = {refresh: 0, removed: [], reveal: [], lock: [], assign: [], compact: 0};
 // 0.7.22 / 0.7.29: Chat sperren and Zum Projekt hinzufügen hand the chat to their own modules
 // (js/coreui-chat-lock.js, js/coreui-projects.js); stand-ins record what the menu passes on.
 window.CoreAIChatLock = {lockChat: function (chat) { window.__calls.lock.push(chat && chat.id); }};
@@ -182,9 +183,14 @@ async function choose(page, action) {
     await page.waitForSelector('#chatMenu:not([hidden])');
     assert.equal(await page.getAttribute('#chatMenuBtn', 'aria-expanded'), 'true');
     assert.equal(await page.textContent('#chatMenuTitle'), 'Wetter in Köln');
-    assert.deepEqual(await page.$$eval('#chatMenu .chat-menu-item span', l => l.map(x => x.textContent)),
+    assert.deepEqual(await page.$$eval('#chatMenu .chat-menu-item', l => l.filter(x => x.getClientRects().length > 0)
+      .map(x => x.querySelector('span').textContent)),
       ['Teilen', 'Anpinnen', 'Chat sperren', 'Zum Projekt hinzufügen', 'Hochgeladene Dateien', 'Im Chat suchen', 'Zum Startbildschirm hinzufügen', 'Archivieren', 'Löschen'],
       'the items of the reference in its order');
+    // 0.9.63: "Chat komprimieren" is in the menu for the phone only; on the PC the button ⇊ below the input box stays.
+    assert.deepEqual(await page.$$eval('#chatMenu .chat-menu-item span', l => l.map(x => x.textContent)).then(l => l.slice(5, 8)),
+      ['Im Chat suchen', 'Chat komprimieren', 'Zum Startbildschirm hinzufügen'], 'the phone entry sits after Im Chat suchen');
+    assert.equal(await page.locator('[data-chat-action="compact"]').isVisible(), false, 'no compress entry on the PC');
     // Since 0.7.22 (chat lock) and 0.7.29 (projects) no item is planned or disabled any more.
     assert.deepEqual(await page.$$eval('#chatMenu .is-planned, #chatMenu [aria-disabled="true"]', l => l.map(x => x.getAttribute('data-chat-action'))), []);
     assert.equal(await page.textContent('[data-chat-action="lock"]'), 'Chat sperren', 'no IN VORBEREITUNG badge on Chat sperren');
@@ -195,6 +201,11 @@ async function choose(page, action) {
     assert.equal(await page.evaluate(() => document.activeElement.getAttribute('data-chat-action')), 'pin');
     await page.keyboard.press('End');
     assert.equal(await page.evaluate(() => document.activeElement.getAttribute('data-chat-action')), 'delete');
+    await page.focus('#chatMenu [data-chat-action="search"]');
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute('data-chat-action')), 'home', 'the arrows skip the hidden phone entry');
+    await page.keyboard.press('ArrowUp');
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute('data-chat-action')), 'search');
     if (shots) await page.screenshot({path: path.join(shots, 'chat-menu.png')});
     await page.keyboard.press('Escape');
     await page.waitForSelector('#chatMenu', {state: 'hidden'});
@@ -384,6 +395,15 @@ async function choose(page, action) {
       .map(e => e.textContent.trim()).filter(t => !/COREAI: TCI INTERFACE|LINK|NODE|LOCAL/.test(t)));
     assert.deepEqual(tiny, [], 'no menu text under 11px');
     if (shots) await page.screenshot({path: path.join(shots, 'chat-menu-phone.png')});
+    // 0.9.63: on the phone the line below the input box is gone; the entry opens the same compress window.
+    assert.equal(await page.locator('[data-chat-action="compact"]').isVisible(), true, 'the compress entry shows on the phone');
+    await page.focus('#chatMenu [data-chat-action="search"]');
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute('data-chat-action')), 'compact', 'the arrows reach the phone entry');
+    await page.click('#chatMenu [data-chat-action="compact"]');
+    await page.waitForSelector('#chatMenu', {state: 'hidden'});
+    assert.equal(await page.evaluate(() => window.__calls.compact), 1, 'the entry presses the compress button once');
+    await page.click('#chatMenuBtn');
     await page.click('#chatMenu [data-chat-action="archive"]');
     const dbox = await page.locator('#chatArchiveDialog .chat-dialog-box').boundingBox();
     assert.ok(dbox.x >= 0 && dbox.x + dbox.width <= 390, 'the dialog fits the phone');
@@ -395,5 +415,5 @@ async function choose(page, action) {
   }
   console.log('CoreAI chat menu: hidden without a chat, items like the reference, keyboard, Teilen as Markdown, Anpinnen, Chat sperren '
     + 'and Zum Projekt hinzufügen handed to their modules, Hochgeladene Dateien, Im Chat suchen with jump (older pages loaded), Startbildschirm link, Archivieren and Löschen with '
-    + 'dialogs (the chat\'s memories only when ticked), busy chat, phone OK');
+    + 'dialogs (the chat\'s memories only when ticked), busy chat, phone with Chat komprimieren OK');
 })().catch(error => { console.error(error); process.exit(1); });

@@ -339,6 +339,8 @@
 
   // --- Wiring -------------------------------------------------------------------------------------------------
   var ACTIONS = {share: share, pin: pin, files: files, search: function () { openSearch(); }, home: home, archive: archive, delete: remove,
+    // 0.9.63: on the phone the line below the input box with its button ⇊ is gone; the entry opens the same window.
+    compact: function () { var button = $('compactBtn'); if (button) button.click(); },
     lock: function (chat) { if (window.CoreAIChatLock && window.CoreAIChatLock.lockChat) window.CoreAIChatLock.lockChat(chat); else toast('Chat-Sperre ist nicht verfügbar.'); },
     project: function (chat) { if (window.CoreAIProjects && window.CoreAIProjects.assignChat) window.CoreAIProjects.assignChat(chat.id); else toast('Projektverwaltung nicht verfügbar.'); }};
 
@@ -357,7 +359,9 @@
     });
   });
   menu.addEventListener('keydown', function (e) {
-    var list = items();
+    // 0.9.63: the entry "Chat komprimieren" shows on the phone only; the arrows skip what is not shown.
+    var list = items().filter(function (item) { return item.getClientRects().length > 0; });
+    if (!list.length) return;
     var i = list.indexOf(document.activeElement);
     if (e.key === 'ArrowDown') { e.preventDefault(); list[(i + 1) % list.length].focus(); }
     if (e.key === 'ArrowUp') { e.preventDefault(); list[(i - 1 + list.length) % list.length].focus(); }

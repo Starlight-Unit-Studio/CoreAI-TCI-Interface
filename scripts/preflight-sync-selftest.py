@@ -139,6 +139,8 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     "scripts/team-bridge-ui-selftest.cjs",
     # 0.9.60: one layout for the chat and the team bridge in a browser.
     "scripts/coreui-frame-ui-selftest.cjs",
+    # 0.9.63: the input box on the phone (one box, thinking bar, Core list from the bottom edge) in a browser.
+    "scripts/composer-phone-ui-selftest.cjs",
     # 0.9.21: the update guard (a running update stops a preflight, changes during a run are named).
     "scripts/preflight-update-guard-selftest.py",
     # 0.9.25 (#374): the classes of a Core call without answer text, local and external.
@@ -333,7 +335,9 @@ def verify_ci(root: Path) -> list[str]:
     if not re.search(r"(?m)^\s+- run: node scripts/async-continuation-ui-selftest\.cjs\s*$", ci):
         failures.append("CI: async continuation chat page regression is not executed")
     # 0.9.46 (#374): the end of a lost run while the chat waits, and the three-dot menu of a project on a phone.
-    for test, what in (("lost-run-wait-selftest.cjs", "lost run wait"), ("project-menu-ui-selftest.cjs", "project menu")):
+    # 0.9.63: the input box on the phone.
+    for test, what in (("lost-run-wait-selftest.cjs", "lost run wait"), ("project-menu-ui-selftest.cjs", "project menu"),
+                       ("composer-phone-ui-selftest.cjs", "phone input box")):
         if not re.search(r"(?m)^\s+- run: node scripts/" + re.escape(test) + r"\s*$", ci):
             failures.append(f"CI: {what} chat page regression is not executed")
     for line in CI_SETTINGS_TESTS:

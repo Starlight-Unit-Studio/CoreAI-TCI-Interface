@@ -470,6 +470,7 @@ jobs:
       - run: node scripts/async-continuation-ui-selftest.cjs
       - run: node scripts/lost-run-wait-selftest.cjs
       - run: node scripts/project-menu-ui-selftest.cjs
+      - run: node scripts/composer-phone-ui-selftest.cjs
       - run: node scripts/ui-language-selftest.cjs
       - run: node scripts/ui-language-en-ui-selftest.cjs
       - run: node scripts/ui-language-work-selftest.cjs

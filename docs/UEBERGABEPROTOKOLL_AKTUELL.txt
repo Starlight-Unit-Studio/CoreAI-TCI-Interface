@@ -1,3 +1,27 @@
+COREAI: TCI INTERFACE // PHONE INPUT BOX: ONE BOX, THINKING BAR, CORE LIST FROM THE BOTTOM EDGE, COMPRESSING IN THE CHAT MENU // 29.12.2026
+Source version: 0.9.63; base main 0.9.62 / PR #537 (merged). Following the operator's reference screenshots, the input on the phone is one box that holds everything, which is more uniform and saves room (99 instead of 110 pixels high). The design stays the STU theme; the PC is unchanged.
+
+What changed:
+- app.html, css/console.css: below 900 pixels one box with the text on top and one row with plus, the Core with its thinking level, the microphone and send; the line below the box with its chips is gone there.
+- js/coreui-composer-phone.js (new): a tap on the Core in the box opens the thinking slider above the box with the Core at its top; a tap on that Core opens Core auswählen, on a phone (up to 620 pixels) from the bottom edge like the plus menu, on a tablet above the box, with the check mark, the external Cores folded under Externe Cores unless one is chosen, the legend link and Fertig. In the legend Fertig stays at the lower edge. Escape closes and puts the focus back on the Core in the box. On a project's start page the bar, the list and the legend open below the box and are scrolled into view (the legend used to run off the top of the screen there). The Core picker and the thinking level stay the only parts that read or save anything.
+- js/coreui-chat-menu.js, app.html: Chat komprimieren in the chat menu on the phone, after Im Chat suchen, opening the same compress window as ⇊; hidden on the PC and skipped by the arrow keys.
+- js/coreui-ui-lang-en.js: External Cores, Choose thinking and Core, and the box's label for screen readers in English.
+- scripts/composer-phone-ui-selftest.cjs (new, 89 checks) in both preflights, the sync gate and the CI workflow; scripts/chat-menu-ui-selftest.cjs, scripts/composer-menu-ui-selftest.cjs and scripts/ui-language-chat-selftest.cjs follow.
+- Docs: README current state. Version 0.9.63 in VERSION, the HTML pages, js/console-gate.js, scripts/branding-license-selftest.py, README.md and line 2 of both preflights; cache-bust run. No PHP, no server change, no migration.
+
+Tests (run here):
+- composer-phone-ui-selftest.cjs passes. 12 deliberate faults against it (external Cores always folded, compress entry without effect, Escape without the focus back, the line below the box back, the level not mirrored, the list not from the bottom edge, the bar's Core without its list, the text in the wrong place, no scrolling into view on the project page, the legend above the box there, Fertig not staying at the legend's lower edge, Fertig staying on the project page's list): all 12 caught; the files restored.
+- The 78 tests that read the changed files or test the language pass on the checkout after the last change (the composer, Core, thinking, chat menu, project, browser card, voice, frame and layout tests, the two account language tests and all 16 ui-language tests among them).
+- Gates: tci-language, terran-terminology, terminal-language, all 16 ui-language tests, the sync gate plain and with --ci, preflight-package, branding-license, version-merge-check from 0.9.62, cache-bust --verify, bash -n on both preflights.
+- The full suite on a copy of the checkout (344 tests, before the project page part and the docs): 334 pass; the other 10 are the same as for 0.9.62 and need what this container lacks (the image service, the content origin set-up, the Python worker, a writable image store, the voice checks and tests/artifacts).
+
+For the operator:
+- After the merge and the update, on the phone: tap the Core in the box (thinking bar), then the Core at the top of the bar (Core list from below), the legend and Fertig; Chat komprimieren in the chat menu (⋮). Also once on a project's start page.
+- Not run here: the two preflights on the real server, the update itself and a real phone.
+
+Rollback: no migration. Back on 0.9.62 the phone has the line below the box with its chips and ⇊ again, and the chat menu has no Chat komprimieren.
+Next: the middle tab as a personal TCI chat, as planned in the roadmap (personal TCI agents), with the team bridge reached as a plugin; the plan is agreed with the operator first.
+
 COREAI: TCI INTERFACE // TEAM BRIDGE: SIGN-IN ATTEMPTS, PROBE, MCP ACCEPTANCE OVER HTTPS, SETUP GUIDE; NOTE AT THE END OF THE CHAT // 29.12.2026
 Source version: 0.9.62; base main 0.9.61 / PR #536 (merged). The next step of phase 1B is the first real PING and PONG with the first external TCI test partner. This version prepares it: the owner sees why a sign-in fails, the installation can be checked from outside without signing in, the acceptance test runs the real MCP test client over HTTPS, and a setup guide and a report document the run. (Planned as 0.9.61; that version went to the layout.)
 

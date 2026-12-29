@@ -379,7 +379,7 @@ const FILES = ['js/console-app.js', 'js/coreui-shell.js', 'js/coreui-markdown.js
   'js/coreui-time.js', 'js/coreui-core-mode.js', 'js/coreui-reasoning-effort.js', 'js/coreui-artifacts.js',
   'js/coreui-chat-skills.js', 'js/coreui-project-files.js', 'js/coreui-chat-dev.js', 'js/coreui-projects.js',
   'js/coreui-sidebar-fold.js', 'js/coreui-chat-menu.js', 'js/coreui-chat-lock.js', 'js/coreui-shortcuts-app.js',
-  'js/coreui-preferences.js'];
+  'js/coreui-preferences.js', 'js/coreui-composer-phone.js'];
 
 const usedParts = new Set();
 const usedNotShown = new Set();
