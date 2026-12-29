@@ -351,7 +351,9 @@ foreach (['config/nginx.conf.template', 'config/runtime/nginx.conf.template'] as
   $conf = $read($nginx);
   $routes = preg_match('#location ~ \^/api/\(\?:([a-z_|]+)\)#', $conf, $m) === 1 ? explode('|', $m[1]) : [];
   vi_test(in_array('voice_input', $routes, true) && in_array('console_upload', $routes, true), $nginx . ' lets upload and voice input through');
-  vi_test(substr_count($conf, 'camera=(), microphone=(self), geolocation=()') === 3 && !str_contains($conf, 'microphone=()'),
+  // Every Permissions-Policy header of the file says the same; 0.9.57 added the one of the team bridge's sign-in.
+  vi_test(substr_count($conf, 'camera=(), microphone=(self), geolocation=()') === 4 && substr_count($conf, 'Permissions-Policy') === 4
+    && !str_contains($conf, 'microphone=()'),
     $nginx . ': the page itself may use the microphone, camera and location stay off');
 }
 $theme = $read('css/coreui-theme.css');

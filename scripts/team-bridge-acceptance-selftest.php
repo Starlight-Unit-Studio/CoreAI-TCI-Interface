@@ -26,7 +26,7 @@ function acc_test(bool $ok, string $why): void {
 }
 
 // --- 1. Offline: additive migrations, and a bridge that stays inside its own tables. ---
-foreach (['072_team_bridge.sql', '073_team_bridge_tokens.sql'] as $file) {
+foreach (['072_team_bridge.sql', '073_team_bridge_tokens.sql', '074_team_bridge_oauth.sql'] as $file) {
   $sql = (string)file_get_contents($root . '/database/migrations/' . $file);
   acc_test($sql !== '', "migration {$file} exists");
   $plain = trim((string)preg_replace('~^\s*--.*$~m', '', $sql));
@@ -40,11 +40,16 @@ foreach (['072_team_bridge.sql', '073_team_bridge_tokens.sql'] as $file) {
       "{$file} only adds tables: " . substr($one, 0, 120));
   }
 }
-$bridgeFiles = ['api/team_bridge.php', 'api/team_bridge_api.php', 'api/team_bridge_store.php', 'api/team_bridge_tokens.php'];
+// 0.9.57: with the OAuth sign-in of MCP clients (its own three tables).
+$bridgeFiles = ['api/team_bridge.php', 'api/team_bridge_api.php', 'api/team_bridge_store.php', 'api/team_bridge_tokens.php',
+  'api/team_bridge_oauth.php', 'api/team_bridge_oauth_server.php', 'api/team_bridge_oauth_store.php'];
 $allowedTables = ['stu_team_bridge_agents', 'stu_team_bridge_threads', 'stu_team_bridge_members', 'stu_team_bridge_messages',
-  'stu_team_bridge_receipts', 'stu_team_bridge_audit', 'stu_team_bridge_tokens', 'stu_users', 'stu_app_settings', 'stu_admin_audit'];
-// security_store.php only for the account's Lockdown mode, which stops every key of the account.
-$allowedRequires = ['helpers.php', 'abuse_guard.php', 'security_store.php', 'team_bridge_api.php', 'team_bridge_store.php', 'team_bridge_tokens.php'];
+  'stu_team_bridge_receipts', 'stu_team_bridge_audit', 'stu_team_bridge_tokens', 'stu_team_bridge_oauth_invites', 'stu_team_bridge_oauth_grants',
+  'stu_team_bridge_oauth_tokens', 'stu_users', 'stu_app_settings', 'stu_admin_audit'];
+// security_store.php only for the account's Lockdown mode, which stops every key of the account. 0.9.57:
+// secret_box.php seals the sign-in's own key, site_icon_store.php checks that a client's host is public.
+$allowedRequires = ['helpers.php', 'abuse_guard.php', 'security_store.php', 'team_bridge_api.php', 'team_bridge_store.php', 'team_bridge_tokens.php',
+  'team_bridge_oauth_store.php', 'team_bridge_oauth_server.php', 'secret_box.php', 'site_icon_store.php'];
 foreach ($bridgeFiles as $file) {
   $code = (string)file_get_contents($root . '/' . $file);
   acc_test($code !== '', "{$file} exists");
@@ -54,7 +59,22 @@ foreach ($bridgeFiles as $file) {
   preg_match_all("~require_once __DIR__ \\. '/([a-z_]+\\.php)'~", $code, $req);
   $extra = array_values(array_diff($req[1], $allowedRequires));
   acc_test($extra === [], "{$file} loads no other part of CoreAI: " . implode(', ', $extra));
-  acc_test(preg_match('~\b(?:curl_[a-z_]+|fsockopen|stream_socket_client|shell_exec|proc_open|popen|passthru|system)\s*\(|[^-]>exec\(\s*\$|https?://|ollama~i', $code) === 0,
+  // Outside api/: only the vendored library, and only by the sign-in's server part.
+  preg_match_all('~require(?:_once)?\s+(?!__DIR__ \. \'/[a-z_]+\.php\')([^;]+);~', $code, $outside);
+  $want = $file === 'api/team_bridge_oauth_server.php' ? ["dirname(__DIR__) . '/third_party/autoload.php'"] : [];
+  acc_test($outside[1] === $want, "{$file} loads nothing else: " . implode(', ', $outside[1]));
+  // 0.9.57: the one way out is the sign-in's reading of a client document the Inhaber let in (public HTTPS
+  // addresses only, no redirect, no proxy); that function is checked on its own below.
+  if ($file === 'api/team_bridge_oauth_store.php') {
+    $fetchFn = '';
+    if (preg_match('~\nfunction coreui_team_bridge_oauth_http_get\(.*?\n\}\n~s', $code, $fn) === 1) $fetchFn = $fn[0];
+    acc_test($fetchFn !== '' && substr_count($code, 'curl_init(') === 1 && str_contains($fetchFn, 'curl_init(')
+      && str_contains($fetchFn, 'CURLOPT_FOLLOWLOCATION => false') && str_contains($fetchFn, "CURLOPT_PROXY => ''")
+      && str_contains($fetchFn, 'CURLOPT_PROTOCOLS => CURLPROTO_HTTPS') && str_contains($fetchFn, 'coreui_site_icon_public_ip('),
+      'the sign-in reads a client document over HTTPS only, from a public address, without redirect or proxy');
+    $code = str_replace($fetchFn, '', $code);
+  }
+  acc_test(preg_match('~\b(?:curl_[a-z_]+|fsockopen|stream_socket_client|shell_exec|proc_open|popen|passthru|system)\s*\(|[^-]>exec\(\s*\$|https?://(?=[\w\[])|ollama~i', $code) === 0,
     "{$file} starts no process and calls no outside address");
 }
 $pending = 'pending: the external test from another machine against the real installation, the first real external TCI, a real MCP connection with OAuth 2.1 and PKCE, fresh install and update on a real server';
@@ -75,7 +95,7 @@ require_once $root . '/api/abuse_guard.php';
 $pdo = stu_pdo();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 stu_app_settings_install($pdo);
-foreach (['072_team_bridge', '073_team_bridge_tokens'] as $version) {
+foreach (['072_team_bridge', '073_team_bridge_tokens', '074_team_bridge_oauth'] as $version) {
   acc_test((bool)$pdo->query("SELECT version FROM stu_schema_migrations WHERE version='{$version}'")->fetchColumn(), "migration {$version} applied");
 }
 if (preg_match('~_(?:test|selftest)$~D', (string)STU_DB_NAME) !== 1) {

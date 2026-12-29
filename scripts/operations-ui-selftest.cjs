@@ -7,7 +7,7 @@ const root = path.resolve(__dirname, '..');
 const read = p => fs.readFileSync(path.join(root,p),'utf8');
 const source = read('js/coreui-shell.js'), css = read('css/coreui-shell.css');
 new vm.Script(source); new vm.Script(read('js/admin.js'));
-const pages = ['index.html','login.html','app.html','settings.html','protocols.html','team.html','admin/index.html'];
+const pages = ['index.html','login.html','app.html','settings.html','protocols.html','team.html','connect.html','admin/index.html'];
 for (const page of pages) {
   assert.equal((read(page).match(/js\/coreui-shell\.js/g)||[]).length,1,page+' shared shell');
   assert.equal((read(page).match(/css\/coreui-shell\.css/g)||[]).length,1,page+' shared style');

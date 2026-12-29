@@ -25,7 +25,9 @@ require_once __DIR__ . '/security_store.php'; // lockdown mode of the account
 
 const COREUI_TEAM_BRIDGE_TOKEN_PREFIX = 'ctb_';
 const COREUI_TEAM_BRIDGE_TOKEN_SCOPES = ['read', 'write', 'confirm'];
-// Only the REST access issues keys. 'mcp' is reserved in the table for a later access with its own approval.
+// The owner issues keys for the REST access only. 0.9.57: keys of the audience 'mcp' are the access tokens of
+// an OAuth connection (api/team_bridge_oauth_server.php); only that sign-in makes them, and each works only
+// while its connection lasts.
 const COREUI_TEAM_BRIDGE_TOKEN_AUDIENCES = ['rest'];
 // The transports whose participants may hold a key of an audience.
 const COREUI_TEAM_BRIDGE_TOKEN_TRANSPORTS = ['rest' => ['rest', 'test']];
@@ -129,7 +131,7 @@ function coreui_team_bridge_token_target(PDO $pdo, int $uid, int $agentId, strin
     'SELECT id, kind, transport, enabled FROM stu_team_bridge_agents WHERE id = ? AND user_id = ? FOR UPDATE', [$agentId, $uid]);
   if ($agent === null) coreui_team_bridge_fail('not_found', 404);
   // The account's own participant signs in to CoreAI; a key would be a second way in for it.
-  if ($agent['kind'] !== 'tci' || !in_array($agent['transport'], COREUI_TEAM_BRIDGE_TOKEN_TRANSPORTS[$audience], true)) {
+  if ($agent['kind'] !== 'tci' || !in_array($agent['transport'], COREUI_TEAM_BRIDGE_TOKEN_TRANSPORTS[$audience] ?? [], true)) {
     coreui_team_bridge_fail('invalid_participant', 422);
   }
   if ((int)$agent['enabled'] !== 1) coreui_team_bridge_fail('participant_disabled', 409);
@@ -145,9 +147,10 @@ function coreui_team_bridge_token_insert(PDO $pdo, int $uid, int $agentId, strin
   return [(int)$pdo->lastInsertId(), $raw];
 }
 
+/** The participant's valid keys of the owner's REST access (the access tokens of a connection do not count). */
 function coreui_team_bridge_token_active_count(PDO $pdo, int $uid, int $agentId, int $except = 0): int {
   $row = coreui_team_bridge_row($pdo,
-    'SELECT COUNT(*) AS n FROM stu_team_bridge_tokens WHERE agent_id = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > NOW(3) AND id <> ?',
+    "SELECT COUNT(*) AS n FROM stu_team_bridge_tokens WHERE agent_id = ? AND user_id = ? AND audience = 'rest' AND revoked_at IS NULL AND expires_at > NOW(3) AND id <> ?",
     [$agentId, $uid, $except]);
   return (int)($row['n'] ?? 0);
 }
@@ -180,13 +183,16 @@ function coreui_team_bridge_token_issue(PDO $pdo, int $uid, int $actorId, mixed 
     });
 }
 
-/** The keys of the account, or of one of its participants (the owner only; also while paused). */
+/**
+ * The keys of the account, or of one of its participants (the owner only; also while paused): the keys the
+ * owner issued for the REST access. The access tokens of a connection are listed with their connection.
+ */
 function coreui_team_bridge_tokens(PDO $pdo, int $uid, int $actorId, mixed $agentId = null): array {
   return coreui_team_bridge_attempt($pdo, $uid, $actorId, 'tokens_list', 'agent', is_int($agentId) && $agentId > 0 ? $agentId : null,
     static function () use ($pdo, $uid, $actorId, $agentId): array {
       coreui_team_bridge_actor($pdo, $uid, $actorId, 'owner_read');
       $target = coreui_team_bridge_id($agentId, 'not_found', true);
-      $rows = coreui_team_bridge_rows($pdo, 'SELECT ' . COREUI_TEAM_BRIDGE_TOKEN_COLUMNS . ' FROM stu_team_bridge_tokens WHERE user_id = ?'
+      $rows = coreui_team_bridge_rows($pdo, 'SELECT ' . COREUI_TEAM_BRIDGE_TOKEN_COLUMNS . " FROM stu_team_bridge_tokens WHERE user_id = ? AND audience = 'rest'"
         . ($target === null ? '' : ' AND agent_id = ?') . ' ORDER BY id DESC LIMIT 200', $target === null ? [$uid] : [$uid, $target]);
       $now = (string)$pdo->query('SELECT NOW(3)')->fetchColumn();
       coreui_team_bridge_audit_read($pdo, $uid, $actorId, 'tokens_list', 'agent', $target);
@@ -273,6 +279,17 @@ function coreui_team_bridge_token_caller(PDO $pdo, mixed $raw, string $audience)
   if ((int)$row['live'] !== 1) $refuse('token_expired', 401);
   $scopes = coreui_team_bridge_token_scopes_read($row['scopes']);
   if ($scopes === []) $refuse('invalid_token', 401);
+  // 0.9.57: the access token of an OAuth connection works only while its connection lasts: not ended by the
+  // owner or after a reused refresh token, and not past its end. A connection that cannot be read counts as ended.
+  if ($audience === 'mcp') {
+    $grant = null;
+    try {
+      $grant = coreui_team_bridge_row($pdo, "SELECT g.id FROM stu_team_bridge_oauth_tokens o JOIN stu_team_bridge_oauth_grants g ON g.id = o.grant_id AND g.user_id = o.user_id "
+        . "WHERE o.key_id = ? AND o.user_id = ? AND o.kind = 'access' AND o.revoked_at IS NULL AND g.agent_id = ? AND g.revoked_at IS NULL AND g.expires_at > NOW(3)",
+        [(int)$row['id'], $uid, $agentId]);
+    } catch (Throwable) {}
+    if ($grant === null) $refuse('token_revoked', 401);
+  }
   // No key works until the Inhaber has released the access from outside; the release is given only after
   // the security check (api/team_bridge_store.php), which Admin Core shows again on every visit. A bridge
   // that is not open for the key's account at all says so itself (bridge_closed, in the service).

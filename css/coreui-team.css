@@ -183,3 +183,30 @@ button.team-row-main { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   .team-messages { scroll-behavior: auto; }
 }
+
+/* 0.9.57: the connect page (connect.html): one column, the chip at the top, the card in the middle. */
+.connect-page { min-height: 100vh; min-height: 100dvh; }
+.connect-shell {
+  max-width: 620px; margin: 0 auto; padding: calc(env(safe-area-inset-top, 0px) + 16px) 14px calc(env(safe-area-inset-bottom, 0px) + 16px);
+  box-sizing: border-box; display: grid; gap: 12px;
+}
+.connect-top { display: grid; justify-items: center; }
+.connect-main { display: grid; gap: 10px; }
+.connect-card h2 { margin: 0 0 10px; font-size: 1.15rem; line-height: 1.35; }
+.connect-facts { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 6px 14px; margin: 8px 0 10px; }
+.connect-facts[hidden] { display: none; }
+.connect-facts dt { font-size: .74rem; letter-spacing: .04em; color: var(--muted); align-self: center; }
+.connect-facts dd { margin: 0; overflow-wrap: anywhere; }
+.connect-preview { border-top: 1px solid var(--line); padding-top: 10px; }
+.connect-actions { margin-top: 12px; }
+.connect-card input#connectCode { font-family: var(--mono, ui-monospace, monospace); letter-spacing: .08em; text-transform: uppercase; }
+@media (max-width: 480px) {
+  .connect-facts { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .connect-facts dd { margin-bottom: 6px; }
+}
+
+/* 0.9.57: connection codes and connections of a TCI that signs in over MCP. */
+.team-conn { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.team-conn small { color: var(--muted); flex: 1 1 200px; }
+.team-conn.off { opacity: .6; }
+.team-keys h4 { margin: 4px 0 0; font-size: .82rem; letter-spacing: .04em; color: var(--muted); font-weight: 600; }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.56: team bridge phase 1B: keys of the opened account work only after the owner releases the access from outside, which needs a passed security check (the installation's HTTPS address, a ready account, keys of at most seven days); keys of 1 to 24 hours or 1 to 7 days; an external test client (tools/team-bridge-test-client.py) for PING, PONG and explicit ACK; the external test from another machine, real MCP with OAuth 2.1 and PKCE and real external TCI connections remain pending.
+# CoreAI: TCI Interface 0.9.57: team bridge OAuth 2.1 sign-in for MCP applications: discovery (RFC 8414, RFC 9728), PKCE with S256 only, Client ID Metadata Documents against the owner's list in Admin Core, iss on every way back (RFC 9207), tokens bound to /mcp (RFC 8707), one-time connection codes from the team bridge page and the connect page (connect.html); the maintained library league/oauth2-server kept unchanged in third_party/ with a checksum per file (migration 074); the MCP endpoint, a sign-in by a real MCP client and real external TCI connections remain pending.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -164,6 +164,7 @@ UI_FILES=(
   admin/index.html
   protocols.html
   team.html
+  connect.html
   css/console.css
   css/artifacts.css
   js/console-app.js
@@ -483,6 +484,7 @@ UI_FILES=(
   database/migrations/071_audit_retention_index.sql
   database/migrations/072_team_bridge.sql
   database/migrations/073_team_bridge_tokens.sql
+  database/migrations/074_team_bridge_oauth.sql
   api/console_task_journal.php
   scripts/task-journal-selftest.php
   scripts/task-goals-selftest.php
@@ -571,6 +573,19 @@ UI_FILES=(
   js/coreui-team-bridge.js
   js/coreui-team-bridge-texts.js
   js/coreui-admin-team-bridge.js
+  api/team_bridge_oauth.php
+  api/team_bridge_oauth_server.php
+  api/team_bridge_oauth_store.php
+  scripts/team-bridge-oauth-selftest.php
+  js/coreui-team-connect.js
+  third_party/autoload.php
+  third_party/autoload_map.php
+  third_party/MANIFEST.json
+  third_party/NOTICE.md
+  third_party/composer.json
+  third_party/composer.lock
+  scripts/third-party-selftest.py
+  scripts/third-party-refresh.py
   api/site_icon.php
   api/site_icon_store.php
   scripts/site-icon-selftest.php
@@ -988,6 +1003,15 @@ if team_bridge_client_test="$(python3 "$PROJECT_ROOT/scripts/team-bridge-test-cl
   ok 'Team bridge test client: HTTPS only, no redirect, private key file, PING, PONG and explicit ACK, texts never run, report without key verified (stand-in).'
 else
   fail "Team bridge test client self-test: ${team_bridge_client_test:-Unknown error}"
+fi
+
+# 0.9.57: the vendored PHP libraries of the OAuth sign-in (third_party/): every file as published, by its
+# SHA-256 in third_party/MANIFEST.json, the licences named, no executable file, never served by the web server.
+third_party_test=''
+if third_party_test="$(python3 "$PROJECT_ROOT/scripts/third-party-selftest.py" 2>&1)"; then
+  ok 'Vendored PHP libraries: every file matches its recorded SHA-256, licences and notices present, no executable file, the web server never serves them verified.'
+else
+  fail "Vendored PHP libraries self-test: ${third_party_test:-Unknown error}"
 fi
 
 if task_jobs_worker_test="$(python3 "$PROJECT_ROOT/scripts/task-jobs-worker-selftest.py" 2>&1)"; then
@@ -1763,6 +1787,17 @@ if command -v php >/dev/null 2>&1; then
     ok 'Team bridge access from outside: release only after the security check, ended by another account or closing, keys refused until released, keys of hours or days verified (with rollback).'
   else
     fail "Team bridge access from outside self-test: ${team_bridge_external_test:-Unknown error}"
+  fi
+
+  # 0.9.57: the OAuth 2.1 sign-in of an MCP client: a connection code from the account, PKCE with S256 only,
+  # the client's metadata document checked against the owner's list, iss on every way back, the resource,
+  # refresh and reuse, the owner's switches and the log without secrets (on the database, rolled back; a
+  # stand-in for the network and a synthetic client, never a real one).
+  team_bridge_oauth_test=''
+  if team_bridge_oauth_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/team-bridge-oauth-selftest.php" 2>&1)"; then
+    ok 'Team bridge OAuth sign-in: connection codes, PKCE (S256) only, the client document against the owner list, iss on every way back, resource binding, refresh and reuse, the owner switches and logs without secrets verified (with rollback; a real MCP client remains pending).'
+  else
+    fail "Team bridge OAuth self-test: ${team_bridge_oauth_test:-Unknown error}"
   fi
 
   # 0.9.8 (#453): leftovers of deleted accounts: found from the data map, counted without account numbers,

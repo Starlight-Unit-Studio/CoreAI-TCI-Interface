@@ -1,4 +1,5 @@
-// CoreAI 0.9.54: the team bridge page (team.html) and its Admin Core card in a real browser (Playwright).
+// CoreAI 0.9.54: the team bridge page (team.html), its Admin Core card and (0.9.57) its connect page (connect.html)
+// in a real browser (Playwright).
 //   node scripts/team-bridge-ui-selftest.cjs
 // Serves the pages with a stand-in for api/team_bridge.php (the session path, with the answers and codes of
 // api/team_bridge_api.php and api/team_bridge_store.php) and for the team_bridge_* actions of api/admin.php.
@@ -10,7 +11,12 @@
 // scrolling. And the card: for the Inhaber only, the exact save body, the stop asks first, the log without text,
 // English. 0.9.56: keys of hours or at most seven days, whether the access from outside is released and the
 // address TCIs use (from the server, never typed in), and on the card the release after the security check,
-// ended by choosing another account, impossible while the check fails.
+// ended by choosing another account, impossible while the check fails. 0.9.57: connection codes for a TCI that
+// signs in over MCP (shown once, at most two open, withdrawn, connections ended only after asking), the
+// applications that may sign in on the card (the exact save body, the check of a document beside the entry),
+// and the connect page with a stand-in for api/team_bridge_oauth.php: who asks shown as text, the code checked
+// before connecting, back to the application's own callback only, refused codes, ended requests, no CoreAI
+// sign-in sent, English, a phone.
 const {chromium} = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -37,6 +43,14 @@ function bridge(start) {
   const messages = [];
   const tokens = [{token_id: 11, agent_id: 2, hint: 'ctb_…a1b2', audience: 'rest', scopes: ['read', 'write', 'confirm'], state: 'active',
     created_at: t0, expires_at: '2027-01-04 10:00:00', last_used_at: null, revoked_at: null, replaced_by: null}];
+  // 0.9.57: Test Alpha (a test connection) has a connection made with a code, one ended and one used code.
+  const invites = [{invite_id: 31, agent_id: 2, hint: 'QRST', scopes: ['read', 'write'], grant_days: 3, state: 'used', created_at: t0,
+    expires_at: '2026-12-28 10:15:00', used_at: '2026-12-28 10:03:00'}];
+  const grants = [
+    {connection_id: 41, agent_id: 2, client_id: 'https://client.test.invalid/oauth/client.json', client_host: 'client.test.invalid', scopes: ['read', 'write'],
+      state: 'active', created_at: '2026-12-28 10:03:00', expires_at: '2026-12-31 10:03:00', last_used_at: '2026-12-28 10:20:00', revoked_at: null},
+    {connection_id: 40, agent_id: 2, client_id: 'https://old.test.invalid/client.json', client_host: 'old.test.invalid', scopes: ['read'],
+      state: 'reuse', created_at: t0, expires_at: '2027-01-04 10:00:00', last_used_at: null, revoked_at: '2026-12-28 10:02:00'}];
   let nextId = 100;
   if (o.threads) {
     threads.push({thread_id: 7, subject: 'Test Abstimmung', state: 'open', created_at: t0, updated_at: '2026-12-28 10:05:00', closed_at: null,
@@ -159,11 +173,42 @@ function bridge(start) {
         k.revoked_at = '2026-12-28 10:13:00';
         return {json: {ok: true, token: k}};
       }
+      // 0.9.57: as api/team_bridge_oauth_store.php: codes only for a TCI that signs in over MCP (or a test one).
+      case 'connections':
+        return {json: {ok: true, invites: invites.filter(i => i.agent_id === Number(q.agent_id)), connections: grants.filter(g => g.agent_id === Number(q.agent_id))}};
+      case 'connect_code': {
+        const a = agent(Number(q.agent_id));
+        if (!a) return refuse('not_found', 404);
+        if (o.paused) return refuse('bridge_paused', 503);
+        if (!['mcp', 'test'].includes(a.transport)) return refuse('invalid_participant', 422);
+        if (Object.keys(body).sort().join(',') !== 'days,scopes' || ![1, 3, 7].includes(body.days)) return refuse('invalid_ttl', 422);
+        if (invites.filter(i => i.agent_id === a.agent_id && i.state === 'open').length >= 2) return refuse('invite_limit', 409);
+        const code = ['H3NB-TV8Y-CD5E', 'R2SL-MG6K-UF7A', 'W9QE-ZP4J-XB2N'][(o.codes || []).length];
+        const i = {invite_id: nextId++, agent_id: a.agent_id, hint: code.slice(0, 4), scopes: body.scopes, grant_days: body.days, state: 'open',
+          created_at: '2026-12-28 10:30:00', expires_at: '2026-12-28 10:45:00', used_at: null};
+        invites.unshift(i);
+        o.codes = (o.codes || []).concat(code);
+        return {status: 201, json: {ok: true, code, invite: i}};
+      }
+      case 'connect_code_revoke': {
+        const i = invites.find(x => x.invite_id === Number(q.invite_id));
+        if (!i) return refuse('not_found', 404);
+        const replayed = i.state !== 'open';
+        if (!replayed) i.state = 'revoked';
+        return {json: {ok: true, invite: i, replayed}};
+      }
+      case 'disconnect': {
+        const g = grants.find(x => x.connection_id === Number(q.connection_id));
+        if (!g) return refuse('not_found', 404);
+        const replayed = g.state !== 'active';
+        if (!replayed) { g.state = 'revoked'; g.revoked_at = '2026-12-28 10:31:00'; }
+        return {json: {ok: true, connection: g, replayed}};
+      }
       default:
         return refuse('unknown_action', 404);
     }
   };
-  return {o, calls, agents, threads, messages, tokens, handle};
+  return {o, calls, agents, threads, messages, tokens, invites, grants, handle};
 }
 
 // --- The stand-in for the team_bridge_* actions of api/admin.php ---------------------------------------------
@@ -175,7 +220,18 @@ function admin(start) {
     {id: 'request_https', required: false, ok: true}, {id: 'request_host', required: false, ok: false}, {id: 'second_factor', required: false, ok: false},
   ];
   const box = Object.assign({accounts: [1], paused: false, limits: {body_bytes: 8192, read_max: 50, sends_per_minute: 10}, valid: true, fail: 0,
-    external: false, check: {ready: true, items: ready, endpoint: 'https://bridge.test.invalid/api/team_bridge.php'}}, start || {});
+    external: false, check: {ready: true, items: ready, endpoint: 'https://bridge.test.invalid/api/team_bridge.php'},
+    // 0.9.57: the applications that may sign in (api/team_bridge_oauth_store.php coreui_team_bridge_oauth_admin_state).
+    oauth: {available: true, urls: {issuer: 'https://bridge.test.invalid', authorize: 'https://bridge.test.invalid/oauth/authorize',
+      token: 'https://bridge.test.invalid/oauth/token', resource: 'https://bridge.test.invalid/mcp',
+      as_metadata: 'https://bridge.test.invalid/.well-known/oauth-authorization-server',
+      resource_metadata: 'https://bridge.test.invalid/.well-known/oauth-protected-resource/mcp'},
+    clients: [{client_id: 'https://client.test.invalid/oauth/client.json', redirect_uris: ['https://client.test.invalid/callback']}],
+    max_clients: 4, max_redirects: 4, active_connections: 1},
+    documents: {
+      'https://client.test.invalid/oauth/client.json': {ok: true, client_id: 'https://client.test.invalid/oauth/client.json', client_name: '<b>Test-Client</b>',
+        auth_method: 'private_key_jwt', document_redirect_uris: ['https://client.test.invalid/callback', 'https://client.test.invalid/other']},
+      'https://secret.test.invalid/client.json': {ok: false, problem: 'document_secret'}}}, start || {});
   const state = () => ({
     setting: {valid: box.valid, accounts: box.accounts, paused: box.paused, limits: box.limits, external: box.external},
     external_check: box.check,
@@ -197,7 +253,21 @@ function admin(start) {
   });
   const handle = (action, body) => {
     if (box.fail) return {status: box.fail, json: {ok: false, error: 'team_bridge_unavailable', csrf_token: 'tok-tb'}};
-    if (action === 'team_bridge_settings') return {json: {ok: true, team_bridge: state(), csrf_token: 'tok-tb'}};
+    if (action === 'team_bridge_settings') return {json: {ok: true, team_bridge: state(), team_bridge_oauth: box.oauth, csrf_token: 'tok-tb'}};
+    if (action === 'team_bridge_oauth_check') {
+      if (Object.keys(body).join(',') !== 'client_id') return {status: 422, json: {ok: false, error: 'invalid_settings', csrf_token: 'tok-tb'}};
+      const found = box.documents[body.client_id] || {ok: false, problem: 'document_unreadable'};
+      const listed = box.oauth.clients.some(c => c.client_id === body.client_id);
+      return {json: {ok: true, check: Object.assign({listed}, found), csrf_token: 'tok-tb'}};
+    }
+    if (action === 'team_bridge_oauth_save') {
+      const list = body.clients;
+      const good = Object.keys(body).join(',') === 'clients' && Array.isArray(list) && list.length <= 4 && list.every(c => Object.keys(c).sort().join(',') === 'client_id,redirect_uris'
+        && /^https:\/\//.test(c.client_id) && Array.isArray(c.redirect_uris) && c.redirect_uris.length >= 1 && c.redirect_uris.length <= 4);
+      if (!good) return {status: 422, json: {ok: false, error: 'invalid_settings', csrf_token: 'tok-tb'}};
+      box.oauth = Object.assign({}, box.oauth, {clients: list});
+      return {json: {ok: true, team_bridge_oauth: box.oauth, csrf_token: 'tok-tb'}};
+    }
     if (action !== 'team_bridge_save') return {status: 404, json: {ok: false, error: 'unknown_action'}};
     const tb = body.team_bridge || {};
     const keys = Object.keys(tb).sort().join(',');
@@ -216,9 +286,43 @@ function admin(start) {
   return {box, handle};
 }
 
-function server(level, bridgeStart, adminStart) {
+// --- 0.9.57: the stand-in for the connect page's steps of api/team_bridge_oauth.php ---------------------------
+// As api/team_bridge_oauth_server.php coreui_team_bridge_oauth_connect: the sealed request checked on every
+// step, the code read as the store reads it (case, spaces and dashes do not matter), wrong codes counted, the
+// way back always the client's callback with state and iss.
+
+const SEALED = 'czE6' + 'A'.repeat(1200) + '_-x';
+const CODE = 'K7M2-PQ4R-WX9Z';
+function connect(start) {
+  const o = Object.assign({request: SEALED, code: CODE, tries: 0, maxTries: 5, used: false, pending: null, expired: false,
+    client: {name: '<img src=x onerror="window.__connectXss=1">Test-Client & Co', host: 'client.test.invalid', client_id: 'https://client.test.invalid/oauth/client.json'},
+    callback: 'https://client.test.invalid/callback', state: 'st-123', asks: ['read', 'write'], refresh: true, participant: 'Test Alpha',
+    scopes: ['read', 'write'], days: 3}, start || {});
+  const calls = [];
+  const iss = '&iss=' + encodeURIComponent('http://coreui.test');
+  const handle = (step, body) => {
+    const keys = Object.keys(body || {});
+    if (keys.some(k => k !== 'request' && k !== 'code')) return {status: 422, json: {ok: false, error: 'unknown_field'}};
+    if (o.pending && step === 'pending') return {status: o.pending.status, json: {ok: false, error: o.pending.error}};
+    if (o.expired) return {status: 410, json: {ok: false, error: 'request_expired'}};
+    if (body.request !== o.request || o.used) return {status: 409, json: {ok: false, error: 'request_invalid'}};
+    if (step === 'deny') return {json: {ok: true, redirect: o.callback + '?error=access_denied&error_description=the+connection+was+not+confirmed&state=' + o.state + iss}};
+    if (step === 'pending') return {json: {ok: true, client: o.client, redirect_host: 'client.test.invalid', asks: o.asks, refresh: o.refresh,
+      resource: 'http://coreui.test/mcp'}};
+    if (o.tries >= o.maxTries) return {status: 429, json: {ok: false, error: 'too_many_attempts'}};
+    const typed = String(body.code || '').replace(/[\s-]+/g, '').toUpperCase();
+    if (typed !== o.code.replace(/-/g, '')) { o.tries++; return {status: 403, json: {ok: false, error: 'invalid_code'}}; }
+    if (step === 'preview') return {json: {ok: true, participant: o.participant, scopes: o.scopes, days: o.days, refresh: o.refresh}};
+    if (step === 'approve') { o.used = true; return {json: {ok: true, redirect: o.callback + '?code=def50200abc&state=' + o.state + iss}}; }
+    return {status: 404, json: {ok: false, error: 'unknown_action'}};
+  };
+  return {o, calls, handle};
+}
+
+function server(level, bridgeStart, adminStart, connectStart) {
   const b = bridge(bridgeStart);
   const a = admin(adminStart);
+  const c = connect(connectStart);
   const adminCalls = [];
   const api = {
     'auth.php': () => ({ok: true, user_id: 1, username: 'inhaber', display_name: 'Inhaber', permission_level: level, is_guest: false, csrf_token: 'tok-team', avatars: {}}),
@@ -248,6 +352,15 @@ function server(level, bridgeStart, adminStart) {
         const answer = b.handle(action, req.method(), q, body || {});
         return r.fulfill({status: answer.status || 200, json: answer.json});
       }
+      if (key === 'team_bridge_oauth.php') {
+        const step = url.searchParams.get('step') || '';
+        const headers = req.headers();
+        c.calls.push({step, method: req.method(), body, raw: req.postData(), cookie: headers.cookie || '', origin: headers.origin || '',
+          referer: headers.referer || '', type: headers['content-type'] || '', query: url.search});
+        if (req.method() !== 'POST') return r.fulfill({status: 405, json: {ok: false, error: 'method_not_allowed'}});
+        const answer = c.handle(step, body || {});
+        return r.fulfill({status: answer.status || 200, json: answer.json});
+      }
       if (key === 'admin.php' && /^team_bridge_/.test(action)) {
         adminCalls.push({action, method: req.method(), body, csrf});
         if (level !== 0) return r.fulfill({status: 403, json: {ok: false, error: 'owner_only'}});
@@ -263,12 +376,12 @@ function server(level, bridgeStart, adminStart) {
     if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return r.fulfill({status: 404, body: ''});
     return r.fulfill({contentType: types[path.extname(file)] || 'application/octet-stream', body: fs.readFileSync(file)});
   };
-  return {b, a, adminCalls, route};
+  return {b, a, c, adminCalls, route};
 }
 
 async function open(browser, target, level, bridgeStart, adminStart, options) {
-  const srv = server(level, bridgeStart, adminStart);
   const o = options || {};
+  const srv = server(level, bridgeStart, adminStart, o.connect);
   // A German browser in Berlin: fixed texts and a fixed local time.
   const contextOptions = o.device ? Object.assign({}, o.device) : {viewport: o.viewport || {width: 1280, height: 860}};
   const context = await browser.newContext(Object.assign(contextOptions, {locale: 'de-DE', timezoneId: 'Europe/Berlin'}));
@@ -277,10 +390,18 @@ async function open(browser, target, level, bridgeStart, adminStart, options) {
       try { localStorage.setItem('emberCoreUI.preferences.v1', JSON.stringify({uiLanguage: lang})); } catch (e) { /* no storage */ }
     }, o.lang);
   }
+  // 0.9.57: a CoreAI sign-in in the browser, which the connect page must never send.
+  await context.addCookies([{name: 'EMBERSESSID', value: 'signed-in-session', domain: 'coreui.test', path: '/', httpOnly: true}]);
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.route('http://coreui.test/**', route => srv.route(route));
+  // The application the connect page sends the browser back to.
+  srv.back = [];
+  await page.route('https://client.test.invalid/**', route => {
+    srv.back.push(route.request().url());
+    return route.fulfill({contentType: 'text/html', body: '<!DOCTYPE html><title>back</title><p id="back">back</p>'});
+  });
   await page.goto('http://coreui.test/' + target);
   return {page, srv, errors, context};
 }
@@ -528,6 +649,74 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
     assert.equal(of(srv, 'token_revoke')[0].query.token_id, '11');
     await waitText(page, '#teamPeopleList > li:nth-child(2) .team-key.off', /Widerrufen/);
 
+    // 0.9.57: connection codes and connections of a TCI that signs in over MCP (Test Alpha, a test connection).
+    await page.click('#teamPeopleList > li:nth-child(2) button:has-text("SCHLÜSSEL AUSBLENDEN")');
+    assert.deepEqual(await page.$$eval('#teamPeopleList > li:nth-child(3) button', l => l.map(b => b.textContent)), ['ABSCHALTEN', 'SCHLÜSSEL'],
+      'a REST participant has keys, no connection codes');
+    await page.click('#teamPeopleList > li:nth-child(2) button:has-text("VERBINDUNGEN")');
+    const CONNS = '#teamPeopleList > li:nth-child(2) .team-conns';
+    await page.waitForSelector(CONNS + ' .team-conn');
+    assert.deepEqual(await page.$$eval(CONNS + ' .team-conn', l => l.map(x => x.textContent)), [
+      'client.test.invalidAktiv · Lesen, Schreiben · Gültig bis 31.12.2026, 10:03 Uhr · Zuletzt benutzt: 28.12.2026, 10:20 UhrTRENNEN',
+      'old.test.invalidBeendet: zweite Verwendung · Lesen · Gültig bis 04.01.2027, 10:00 Uhr · Noch nie benutzt',
+      'QRST-…Verbindungscode · Benutzt · Lesen, Schreiben · Verbindung gilt 3 Tage']);
+    assert.deepEqual(await page.$$eval(CONNS + ' .team-conn code', l => l.map(x => x.getAttribute('data-no-translate'))), ['', '', ''], 'addresses and codes as written');
+    assert.deepEqual(of(srv, 'connections').map(c => [c.method, c.query.agent_id]), [['GET', '2']]);
+    assert.deepEqual(await page.$$eval(CONNS + ' .team-issue select option', l => l.map(x => [x.value, x.textContent, x.selected])),
+      [['1', 'Verbindung gilt 1 Tag', false], ['3', 'Verbindung gilt 3 Tage', false], ['7', 'Verbindung gilt 7 Tage', true]], 'seven days at most');
+    await page.uncheck(CONNS + ' [data-scope="confirm"]');
+    await page.selectOption(CONNS + ' .team-issue select', '3');
+    await page.click(CONNS + ' button:has-text("NEUER VERBINDUNGSCODE")');
+    await page.waitForSelector('#teamCode:not([hidden])');
+    const made = of(srv, 'connect_code')[0];
+    assert.deepEqual([made.method, made.query.agent_id, made.body, made.csrf], ['POST', '2', {scopes: ['read', 'write'], days: 3}, 'tok-team']);
+    const code = srv.b.o.codes[0];
+    assert.equal(await text(page, '#teamCodeValue'), code);
+    assert.equal(await page.getAttribute('#teamCodeValue', 'data-no-translate'), '');
+    assert.equal(await text(page, '#teamCode h3'), 'Neuer Verbindungscode');
+    assert.equal(await page.evaluate(k => document.body.innerHTML.split(k).length - 1, code), 1, 'the code in one place only');
+    assert.equal(await page.evaluate(k => JSON.stringify(Object.assign({}, localStorage, sessionStorage)).includes(k), code), false, 'never stored');
+    await waitText(page, CONNS, /Offen/);
+    assert.equal(clean(await page.locator(CONNS + ' .team-conn').nth(2).textContent()),
+      'H3NB-…Verbindungscode · Offen · Lesen, Schreiben · Verbindung gilt 3 Tage · Gültig bis 28.12.2026, 10:45 UhrZURÜCKZIEHEN');
+    await page.click('#teamCodeClose');
+    assert.equal(await page.isHidden('#teamCode'), true);
+    assert.equal(await page.evaluate(k => document.documentElement.outerHTML.includes(k), code), false, 'the code is gone from the page');
+    // A second open code, then a third: refused by the server and named by the connections.
+    await page.click(CONNS + ' button:has-text("NEUER VERBINDUNGSCODE")');
+    await page.waitForSelector('#teamCode:not([hidden])');
+    assert.equal(await text(page, '#teamCodeValue'), srv.b.o.codes[1]);
+    await page.click('#teamCodeClose');
+    assert.deepEqual(of(srv, 'connect_code')[1].body, {scopes: ['read', 'write', 'confirm'], days: 7});
+    await waitText(page, CONNS, /R2SL/);
+    await page.click(CONNS + ' button:has-text("NEUER VERBINDUNGSCODE")');
+    assert.equal(await waitText(page, CONNS + ' .team-hint', /zwei/), 'Für diesen Teilnehmer sind schon zwei Verbindungscodes offen. Bitte zuerst einen zurückziehen.');
+    assert.equal(await page.isHidden('#teamCode'), true);
+    assert.equal(await text(page, '#teamCodeValue'), '');
+    // Withdrawing a code needs no question; ending a connection asks first.
+    assert.match(clean(await page.locator(CONNS + ' .team-conn').nth(2).textContent()), /^R2SL-…Verbindungscode · Offen/);
+    await page.locator(CONNS + ' .team-conn').nth(2).locator('button:has-text("ZURÜCKZIEHEN")').click();
+    await until(() => of(srv, 'connect_code_revoke').length === 1, 'the withdrawal');
+    const withdrawn = of(srv, 'connect_code_revoke')[0];
+    assert.deepEqual([withdrawn.method, withdrawn.query.invite_id, withdrawn.body, withdrawn.csrf],
+      ['POST', String(srv.b.invites.find(i => i.hint === 'R2SL').invite_id), {}, 'tok-team']);
+    await waitText(page, CONNS, /Zurückgezogen/);
+    asked = [];
+    page.once('dialog', d => { asked.push(d.message()); d.dismiss(); });
+    await page.click(CONNS + ' button:has-text("TRENNEN")');
+    await page.waitForTimeout(100);
+    assert.deepEqual(asked, ['Diese Verbindung trennen? Die Anwendung kommt danach nicht mehr herein, auch nicht mit ihrem Erneuerungsschlüssel.']);
+    assert.equal(of(srv, 'disconnect').length, 0, 'nothing ended without a yes');
+    page.once('dialog', d => d.accept());
+    await page.click(CONNS + ' button:has-text("TRENNEN")');
+    await until(() => of(srv, 'disconnect').length === 1, 'the disconnect');
+    assert.deepEqual([of(srv, 'disconnect')[0].query.connection_id, of(srv, 'disconnect')[0].body], ['41', {}]);
+    await waitText(page, CONNS, /Getrennt/);
+    assert.equal(clean(await page.locator(CONNS + ' .team-conn').nth(0).textContent()),
+      'client.test.invalidGetrennt · Lesen, Schreiben · Gültig bis 31.12.2026, 10:03 Uhr · Zuletzt benutzt: 28.12.2026, 10:20 Uhr');
+    await page.click('#teamPeopleList > li:nth-child(2) button:has-text("VERBINDUNGEN AUSBLENDEN")');
+    assert.equal(await page.$$eval('.team-conns', l => l.length), 0);
+
     // A new participant; a taken name is named.
     await page.click('#teamAddPersonButton');
     await page.waitForSelector('#teamAddPerson:not([hidden])');
@@ -544,6 +733,18 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
     assert.deepEqual(of(srv, 'participant_add').map(c => c.body), [
       {alias: 'test alpha', transport: 'test', is_test: true}, {alias: 'Test Delta', transport: 'rest', is_test: true}]);
     assert.match(await text(page, '#teamPeopleList'), /Test DeltaTCI · REST-Schlüssel · Testteilnehmer · EingeschaltetNoch nie verbunden/);
+    // 0.9.57: a TCI that signs in over MCP: connection codes, no keys.
+    await page.click('#teamAddPersonButton');
+    await page.waitForSelector('#teamAddPerson:not([hidden])');
+    await page.selectOption('#teamAddTransport', 'mcp');
+    assert.equal(await page.$eval('#teamAddTransport', s => s.selectedOptions[0].textContent), 'MCP-Anmeldung');
+    await page.fill('#teamAddAlias', 'Test Epsilon');
+    await page.click('#teamAddPersonSave');
+    await until(() => of(srv, 'participant_add').length === 3, 'the third participant');
+    assert.deepEqual(of(srv, 'participant_add')[2].body, {alias: 'Test Epsilon', transport: 'mcp', is_test: true});
+    await waitText(page, '#teamPeopleList', /Test Epsilon/);
+    assert.match(await text(page, '#teamPeopleList'), /Test EpsilonTCI · MCP-Anmeldung · Testteilnehmer · EingeschaltetNoch nie verbunden/);
+    assert.deepEqual(await page.$$eval('#teamPeopleList > li:last-child button', l => l.map(b => b.textContent)), ['ABSCHALTEN', 'VERBINDUNGEN']);
 
     // The areas: the tab bar, the tiles, Admin Core for the Inhaber.
     await page.click('#teamTabAreas');
@@ -584,6 +785,11 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
     await page.waitForSelector('#teamPeopleList > li:nth-child(2) .team-key');
     assert.equal(await page.$$eval('#teamPeopleList .team-issue', l => l.length), 0, 'no new key while paused');
     assert.deepEqual(await page.$$eval('#teamPeopleList .team-key button', l => l.map(b => b.textContent)), ['WIDERRUFEN'], 'revoking stays possible');
+    // 0.9.57: no new connection code while paused; ending a connection stays possible.
+    await page.click('#teamPeopleList > li:nth-child(2) button:has-text("VERBINDUNGEN")');
+    await page.waitForSelector('#teamPeopleList > li:nth-child(2) .team-conn');
+    assert.equal(await page.$$eval('#teamPeopleList .team-conns .team-issue', l => l.length), 0, 'no new code while paused');
+    assert.deepEqual(await page.$$eval('#teamPeopleList .team-conn button', l => l.map(b => b.textContent)), ['TRENNEN'], 'ending stays possible');
     await page.click('#teamTabAreas');
     assert.equal(await page.isVisible('#teamTileAdmin'), true, 'an Admin sees the tile too');
     assert.deepEqual(errors, []);
@@ -669,6 +875,28 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
       'ctb_…a1b2Valid · Read, Write, Confirm · Valid until 04/01/2027, 10:00 · Never usedREPLACEREVOKE');
     assert.deepEqual(await page.$$eval('#teamPeopleList .team-issue select option', l => l.map(x => x.textContent)),
       ['Valid for 2 hours', 'Valid for 8 hours', 'Valid for 1 day', 'Valid for 7 days']);
+    // 0.9.57: the connections in English; the addresses and codes stay as written.
+    await page.click('#teamPeopleList > li:nth-child(2) button:has-text("CONNECTIONS")');
+    await page.waitForSelector('#teamPeopleList > li:nth-child(2) .team-conn');
+    assert.deepEqual(await page.$$eval('#teamPeopleList > li:nth-child(2) .team-conn', l => l.map(x => x.textContent)), [
+      'client.test.invalidActive · Read, Write · Valid until 31/12/2026, 10:03 · Last used: 28/12/2026, 10:20DISCONNECT',
+      'old.test.invalidEnded: used a second time · Read · Valid until 04/01/2027, 10:00 · Never used',
+      'QRST-…Connection code · Used · Read, Write · Connection lasts 3 days']);
+    assert.deepEqual(await page.$$eval('#teamPeopleList .team-conns .team-issue select option', l => l.map(x => x.textContent)),
+      ['Connection lasts 1 day', 'Connection lasts 3 days', 'Connection lasts 7 days']);
+    assert.equal(await text(page, '#teamPeopleList .team-conns button:has-text("CONNECTION CODE")'), 'NEW CONNECTION CODE');
+    await page.click('#teamPeopleList .team-conns button:has-text("NEW CONNECTION CODE")');
+    await page.waitForSelector('#teamCode:not([hidden])');
+    assert.equal(await text(page, '#teamCode h3'), 'New connection code');
+    assert.equal(await text(page, '#teamCodeValue'), srv.b.o.codes[0], 'the code stays as written');
+    english = await ownWords(page);
+    assert.doesNotMatch(english, GERMAN, 'no German left with the connections: ' + english);
+    asked = [];
+    page.once('dialog', d => { asked.push(d.message()); d.dismiss(); });
+    await page.click('#teamPeopleList .team-conns button:has-text("DISCONNECT")');
+    await page.waitForTimeout(100);
+    assert.deepEqual(asked, ['End this connection? The application can no longer get in afterwards, not even with its refresh token.']);
+    await page.click('#teamCodeClose');
     assert.equal(await text(page, '#teamAccessState'),
       'Access from outside: not released. Keys work only once the owner releases it in Admin Core after the security check.');
     assert.equal(await text(page, '#teamAccessAddress'), 'Address for the TCI and the test client: https://bridge.test.invalid/api/team_bridge.php');
@@ -814,6 +1042,60 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
     assert.equal(await page.isVisible('#teamBridgeParticipantsEmpty'), true);
     assert.equal(await page.isVisible('#teamBridgeLogEmpty'), true);
     assert.equal(await page.getAttribute('a[href="../team.html"]', 'href'), '../team.html');
+    // 0.9.57: the applications that may sign in. The addresses come from the server; an entry is checked against
+    // the application's own document, and the list is saved with exactly its two fields per application.
+    assert.equal(await text(page, '#teamBridgeOauthStatus'),
+      'Der Zugang von außen ist nicht freigegeben, deshalb meldet sich gerade keine Anwendung an. Zugelassene Anwendungen: 1. Aktive Verbindungen: 1.');
+    assert.equal(await page.getAttribute('#teamBridgeOauthStatus', 'data-state'), 'warn');
+    assert.equal(await text(page, '#teamBridgeOauthIssuer'), 'https://bridge.test.invalid');
+    assert.equal(await text(page, '#teamBridgeOauthResource'), 'https://bridge.test.invalid/mcp');
+    assert.deepEqual(await page.$$eval('#teamBridgeOauthClients .team-bridge-client', l => l.map(f => [f.querySelector('[data-field="client_id"]').value,
+      f.querySelector('[data-field="redirect_uris"]').value])), [['https://client.test.invalid/oauth/client.json', 'https://client.test.invalid/callback']]);
+    assert.equal(await page.isHidden('#teamBridgeOauthEmpty'), true);
+    const entry = '#teamBridgeOauthClients .team-bridge-client';
+    await page.click(entry + ' button:has-text("PRÜFEN")');
+    await waitText(page, entry + ' .team-bridge-client-check', /Anmeldeart/);
+    assert.deepEqual(await page.$$eval(entry + ' .team-bridge-client-check p', l => l.map(x => x.textContent)), [
+      'Dokument gelesen: <b>Test-Client</b>', 'Anmeldeart: Signierte Zusicherung (private_key_jwt)', 'Rücksprungadressen im Dokument:',
+      'https://client.test.invalid/callback eingetragen', 'https://client.test.invalid/other nicht eingetragen']);
+    assert.equal(await page.$$eval(entry + ' .team-bridge-client-check b', l => l.length), 0, 'the name of the document is text');
+    let check = srv.adminCalls.filter(c => c.action === 'team_bridge_oauth_check').pop();
+    assert.deepEqual([check.method, check.csrf, check.body], ['POST', 'tok-tb', {client_id: 'https://client.test.invalid/oauth/client.json'}]);
+    // A second application with a secret in its document: refused by the check, named.
+    await page.click('#teamBridgeOauthAdd');
+    const second = '#teamBridgeOauthClients .team-bridge-client:nth-child(2)';
+    await page.fill(second + ' [data-field="client_id"]', 'http://plain.test.invalid/client.json');
+    await page.click(second + ' button:has-text("PRÜFEN")');
+    assert.equal(await text(page, second + ' .team-bridge-client-check'), 'Bitte eine HTTPS-Adresse eintragen.');
+    assert.equal(srv.adminCalls.filter(c => c.action === 'team_bridge_oauth_check').length, 1, 'no check without HTTPS');
+    await page.fill(second + ' [data-field="client_id"]', 'https://secret.test.invalid/client.json');
+    await page.fill(second + ' [data-field="redirect_uris"]', 'https://secret.test.invalid/cb\n\n  https://secret.test.invalid/cb2  ');
+    await page.click(second + ' button:has-text("PRÜFEN")');
+    assert.equal(await waitText(page, second + ' .team-bridge-client-check', /Geheimnis/),
+      'Das Dokument enthält ein Geheimnis. CoreAI nimmt keine Anwendung mit geteiltem Geheimnis an.');
+    // A half-filled entry never leaves the page; an empty one is dropped.
+    await page.click('#teamBridgeOauthAdd');
+    await page.fill('#teamBridgeOauthClients .team-bridge-client:nth-child(3) [data-field="client_id"]', 'https://half.test.invalid/client.json');
+    await page.click('#teamBridgeOauthSave');
+    assert.equal(await text(page, '#teamBridgeOauthHint'), 'Bitte die Werte prüfen.');
+    assert.equal(srv.adminCalls.filter(c => c.action === 'team_bridge_oauth_save').length, 0);
+    assert.equal(await page.getAttribute('#teamBridgeOauthClients .team-bridge-client:nth-child(3) [data-field="redirect_uris"]', 'aria-invalid'), 'true');
+    await page.fill('#teamBridgeOauthClients .team-bridge-client:nth-child(3) [data-field="client_id"]', '');
+    await page.click('#teamBridgeOauthSave');
+    assert.equal(await waitText(page, '#teamBridgeOauthHint', /Gespeichert/), 'Gespeichert. Die Anmeldung nutzt die Liste ab sofort.');
+    let oauthSave = srv.adminCalls.filter(c => c.action === 'team_bridge_oauth_save').pop();
+    assert.deepEqual([oauthSave.method, oauthSave.csrf, oauthSave.body], ['POST', 'tok-tb', {clients: [
+      {client_id: 'https://client.test.invalid/oauth/client.json', redirect_uris: ['https://client.test.invalid/callback']},
+      {client_id: 'https://secret.test.invalid/client.json', redirect_uris: ['https://secret.test.invalid/cb', 'https://secret.test.invalid/cb2']}]}]);
+    assert.equal(await page.$$eval('#teamBridgeOauthClients .team-bridge-client', l => l.length), 2, 'drawn again from the answer');
+    assert.match(await text(page, '#teamBridgeOauthStatus'), /Zugelassene Anwendungen: 2\./);
+    // At most four applications; removing one counts only once saved.
+    await page.click('#teamBridgeOauthAdd');
+    await page.click('#teamBridgeOauthAdd');
+    assert.equal(await page.isDisabled('#teamBridgeOauthAdd'), true, 'four at most');
+    await page.click('#teamBridgeOauthClients .team-bridge-client:nth-child(4) button:has-text("ENTFERNEN")');
+    assert.equal(await page.isDisabled('#teamBridgeOauthAdd'), false);
+    assert.equal(await text(page, '#teamBridgeOauthHint'), 'Entfernt. Erst nach dem Speichern gilt die Liste.');
     if (shots) await page.locator('#teamBridgeCard').screenshot({path: path.join(shots, 'admin-team-bridge.png')});
     assert.deepEqual(errors, []);
     await context.close();
@@ -835,6 +1117,21 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
       'Erfüllt Das geöffnete Konto ist bereit.',
       'Fehlt Mindestens ein gültiger Schlüssel gilt länger als 7 Tage. Bitte ihn auf der Seite Team-Brücke widerrufen.']);
     assert.equal(await page.isHidden('#teamBridgeEndpointRow'), true, 'no address without HTTPS');
+    assert.deepEqual(errors, []);
+    await context.close();
+
+    // 0.9.57: an installation without an HTTPS address without a sub-path offers no sign-in.
+    ({page, srv, errors, context} = await open(browser, 'admin/index.html#admin-betrieb', 0, {}, {external: true, oauth: {available: false, urls: null,
+      clients: [], max_clients: 4, max_redirects: 4, active_connections: 0}}));
+    assert.equal(await waitText(page, '#teamBridgeOauthStatus', /Unterpfad/),
+      'Diese Installation bietet die Anmeldung nicht an. Sie braucht eine HTTPS-Adresse ohne Unterpfad (STU_PUBLIC_BASE_URL in api/config.local.php).');
+    assert.equal(await page.isHidden('#teamBridgeOauthUrls'), true);
+    assert.equal(await page.isVisible('#teamBridgeOauthEmpty'), true);
+    await context.close();
+    // Released and offered: ready.
+    ({page, srv, errors, context} = await open(browser, 'admin/index.html#admin-betrieb', 0, {}, {external: true}));
+    assert.equal(await waitText(page, '#teamBridgeOauthStatus', /Zugelassene/), 'Zugelassene Anwendungen: 1. Aktive Verbindungen: 1.');
+    assert.equal(await page.getAttribute('#teamBridgeOauthStatus', 'data-state'), 'ready');
     assert.deepEqual(errors, []);
     await context.close();
 
@@ -867,6 +1164,20 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
       return card.textContent.replace(/\s+/g, ' ');
     });
     assert.doesNotMatch(english, GERMAN, 'no German left on the card: ' + english);
+    // 0.9.57: the applications in English; addresses stay as written.
+    assert.equal(await text(page, '#teamBridgeOauthStatus'),
+      'The access from outside is not released, so no application signs in right now. Allowed applications: 1. Active connections: 1.');
+    await page.click('#teamBridgeOauthClients .team-bridge-client button:has-text("CHECK")');
+    await waitText(page, '#teamBridgeOauthClients .team-bridge-client-check', /Sign-in method/);
+    assert.deepEqual(await page.$$eval('#teamBridgeOauthClients .team-bridge-client-check p', l => l.map(x => x.textContent)), [
+      'Document read: <b>Test-Client</b>', 'Sign-in method: Signed assertion (private_key_jwt)', 'Callback addresses in the document:',
+      'https://client.test.invalid/callback entered', 'https://client.test.invalid/other not entered']);
+    english = await page.evaluate(() => {
+      const card = document.getElementById('teamBridgeCard').cloneNode(true);
+      card.querySelectorAll('[data-no-translate], option, code').forEach(n => n.remove());
+      return card.textContent.replace(/\s+/g, ' ');
+    });
+    assert.doesNotMatch(english, GERMAN, 'no German left with the applications: ' + english);
     await page.click('#teamBridgeSave');
     assert.equal(await waitText(page, '#teamBridgeHint', /Saved/), 'Saved. The team bridge uses these values from now on.');
     assert.deepEqual(errors, []);
@@ -893,11 +1204,185 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
     assert.deepEqual(errors, []);
     await context.close();
 
-    console.log('CoreAI team bridge UI 0.9.56: conversation with receipts per recipient, messages as text, read on opening, confirm, '
+    // 9. 0.9.57: the connect page. Who asks is text; the code is checked first; back only to the client's callback.
+    const CONNECT = 'connect.html#request=' + SEALED;
+    const BACK = 'https://client.test.invalid/callback?';
+    const ISS = '&iss=' + encodeURIComponent('http://coreui.test');
+    ({page, srv, errors, context} = await open(browser, CONNECT, 0));
+    await page.waitForSelector('#connectRequest:not([hidden])');
+    assert.equal(await page.isHidden('#connectStatus'), true);
+    assert.equal(await page.textContent('#connectClient'), '<img src=x onerror="window.__connectXss=1">Test-Client & Co', 'the name is text');
+    assert.equal(await page.$$eval('#connectRequest img', l => l.length), 0);
+    assert.equal(await page.evaluate(() => window.__connectXss), undefined);
+    assert.deepEqual([await text(page, '#connectHost'), await text(page, '#connectBack'), await text(page, '#connectAsks')],
+      ['client.test.invalid', 'client.test.invalid', 'Lesen, Schreiben']);
+    assert.deepEqual(await page.$$eval('#connectClient, #connectHost, #connectBack, #connectParticipant, #connectCode', l => l.map(x => x.getAttribute('data-no-translate'))),
+      ['', '', '', '', ''], 'names, addresses and the code as written');
+    assert.equal(await page.isVisible('#connectRefresh'), true);
+    assert.equal(await page.isDisabled('#connectApprove'), true, 'no connection before the code is checked');
+    assert.equal(await page.isHidden('#connectPreview'), true);
+    assert.deepEqual(await page.$eval('#connectCode', i => [i.autocomplete, i.maxLength, i.spellcheck]), ['off', 20, false]);
+    assert.equal(await page.title(), 'CoreAI: TCI Interface - Verbindung bestätigen');
+    let call = srv.c.calls[0];
+    assert.deepEqual([call.step, call.method, call.query, call.raw, call.type], ['pending', 'POST', '?step=pending', JSON.stringify({request: SEALED}), 'application/json']);
+    assert.equal(call.cookie, '', 'the CoreAI sign-in is never sent');
+    assert.equal(call.referer, '', 'no referrer');
+    // A code in the wrong form is not sent; a wrong code is refused by the server.
+    await page.fill('#connectCode', 'abc');
+    await page.click('#connectCheck');
+    assert.equal(await text(page, '#connectHint'), 'Der Verbindungscode ist falsch, abgelaufen oder schon benutzt.');
+    assert.equal(srv.c.calls.length, 1);
+    await page.fill('#connectCode', 'AAAA-BBBB-CCCC');
+    await page.click('#connectCheck');
+    await until(() => srv.c.calls.length === 2, 'the wrong code');
+    assert.equal(await waitText(page, '#connectHint', /falsch/), 'Der Verbindungscode ist falsch, abgelaufen oder schon benutzt.');
+    assert.equal(await page.getAttribute('#connectHint', 'data-state'), 'error');
+    assert.deepEqual([srv.c.calls[1].step, srv.c.calls[1].body], ['preview', {request: SEALED, code: 'AAAA-BBBB-CCCC'}]);
+    assert.equal(await page.isDisabled('#connectApprove'), true);
+    // The right code, typed small and with spaces: what it gives is shown before connecting.
+    await page.fill('#connectCode', 'k7m2 pq4r wx9z');
+    await page.click('#connectCheck');
+    assert.equal(await waitText(page, '#connectHint', /passt/), 'Der Code passt. Prüfe die Angaben und verbinde dann.');
+    assert.deepEqual([await text(page, '#connectParticipant'), await text(page, '#connectScopes'), await text(page, '#connectDays')], ['Test Alpha', 'Lesen, Schreiben', '3 Tage']);
+    assert.equal(await page.isDisabled('#connectApprove'), false);
+    // Another code in the field: checked again first.
+    await page.fill('#connectCode', 'k7m2 pq4r wx9y');
+    assert.equal(await page.isDisabled('#connectApprove'), true);
+    assert.equal(await page.isHidden('#connectPreview'), true);
+    // Even with the button forced on, nothing connects for a code that was not checked as it stands.
+    await page.evaluate(() => { const b = document.getElementById('connectApprove'); b.disabled = false; b.click(); });
+    await page.waitForTimeout(100);
+    assert.equal(srv.c.calls.filter(c => c.step === 'approve').length, 0, 'no approve for an unchecked code');
+    await page.fill('#connectCode', 'k7m2 pq4r wx9z');
+    assert.equal(await page.isDisabled('#connectApprove'), true, 'the same code again is checked again');
+    await page.click('#connectCheck');
+    await waitText(page, '#connectHint', /passt/);
+    if (shots) await page.screenshot({path: path.join(shots, 'team-bridge-connect.png')});
+    await page.click('#connectApprove');
+    await until(() => srv.back.length === 1, 'back to the application');
+    assert.equal(srv.back[0], BACK + 'code=def50200abc&state=st-123' + ISS, 'its own callback with code, state and iss');
+    const approved = srv.c.calls.find(c => c.step === 'approve');
+    assert.deepEqual([approved.raw, approved.method], [JSON.stringify({request: SEALED, code: 'k7m2 pq4r wx9z'}), 'POST']);
+    assert.deepEqual(srv.c.calls.map(c => c.step), ['pending', 'preview', 'preview', 'preview', 'approve']);
+    assert.ok(srv.c.calls.every(c => c.cookie === '' && c.method === 'POST' && c.type === 'application/json'), 'no request sent the sign-in');
+    assert.deepEqual(errors, []);
+    await context.close();
+
+    // Declining goes back too, with access_denied and without a code.
+    ({page, srv, errors, context} = await open(browser, CONNECT, 0));
+    await page.waitForSelector('#connectRequest:not([hidden])');
+    await page.click('#connectDeny');
+    await until(() => srv.back.length === 1, 'back after declining');
+    assert.equal(srv.back[0], BACK + 'error=access_denied&error_description=the+connection+was+not+confirmed&state=st-123' + ISS);
+    assert.deepEqual(srv.c.calls.map(c => [c.step, c.raw]), [['pending', JSON.stringify({request: SEALED})], ['deny', JSON.stringify({request: SEALED})]]);
+    assert.deepEqual(errors, []);
+    await context.close();
+
+    // A reason from CoreAI, no request at all, an ended request: the end of the page, nothing asked or sent.
+    for (const [target, start, expected, steps] of [
+      ['connect.html#error=unknown_client', {}, 'Diese Anwendung ist nicht zugelassen, oder ihr Beschreibungsdokument ließ sich nicht lesen. Der Inhaber trägt erlaubte Anwendungen in Admin Core unter Betrieb > Team-Brücke ein.', []],
+      ['connect.html#error=unknown_callback', {}, 'Die Rücksprungadresse dieser Anwendung ist nicht zugelassen. Der Inhaber prüft sie in Admin Core unter Betrieb > Team-Brücke.', []],
+      ['connect.html', {}, 'Diese Seite wurde ohne Anmeldung geöffnet.', []],
+      ['connect.html#other=1', {}, 'Diese Seite wurde ohne Anmeldung geöffnet.', []],
+      [CONNECT, {expired: true}, 'Die Anmeldung hat zu lange gedauert. Bitte in der Anwendung neu beginnen.', ['pending']],
+      ['connect.html#request=czE6other', {}, 'Diese Anmeldung gilt nicht mehr. Bitte in der Anwendung neu beginnen.', ['pending']],
+      [CONNECT, {pending: {status: 403, error: 'foreign_origin'}}, 'Diese Anfrage kam nicht von CoreAI selbst.', ['pending']],
+    ]) {
+      ({page, srv, errors, context} = await open(browser, target, 0, {}, {}, {connect: start}));
+      await page.waitForSelector('#connectError:not([hidden])');
+      assert.equal(await text(page, '#connectErrorText'), expected, target);
+      assert.equal(await page.isHidden('#connectRequest'), true);
+      assert.equal(await page.isHidden('#connectStatus'), true);
+      await page.waitForTimeout(100);
+      assert.deepEqual(srv.c.calls.map(c => c.step), steps, target);
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+
+    // Unreachable: said so in the banner, nothing pretended.
+    ({page, srv, errors, context} = await open(browser, CONNECT, 0, {}, {}, {connect: {pending: {status: 503, error: 'temporarily_unavailable'}}}));
+    assert.equal(await waitText(page, '#connectStatus', /erreichbar/), 'Die Team-Brücke ist gerade nicht erreichbar. Bitte später erneut versuchen.');
+    assert.equal(await page.getAttribute('#connectStatus', 'data-state'), 'error');
+    assert.equal(await page.isHidden('#connectRequest'), true);
+    await context.close();
+
+    // Too many wrong codes: named, the request stays; a request spent meanwhile ends the page; never back to anything but HTTPS.
+    ({page, srv, errors, context} = await open(browser, CONNECT, 0, {}, {}, {connect: {maxTries: 0}}));
+    await page.waitForSelector('#connectRequest:not([hidden])');
+    await page.fill('#connectCode', CODE);
+    await page.click('#connectCheck');
+    assert.equal(await waitText(page, '#connectHint', /Zu viele/), 'Zu viele fehlgeschlagene Anmeldungen. Bitte später erneut versuchen.');
+    assert.equal(await page.isVisible('#connectRequest'), true);
+    srv.c.o.maxTries = 5;
+    await page.click('#connectCheck');
+    await waitText(page, '#connectHint', /passt/);
+    srv.c.o.used = true;
+    await page.click('#connectApprove');
+    assert.equal(await waitText(page, '#connectErrorText', /gilt nicht mehr/), 'Diese Anmeldung gilt nicht mehr. Bitte in der Anwendung neu beginnen.');
+    assert.equal(await page.inputValue('#connectCode'), '', 'the code is cleared');
+    assert.deepEqual(srv.back, []);
+    await context.close();
+    ({page, srv, errors, context} = await open(browser, CONNECT, 0, {}, {}, {connect: {callback: 'javascript:window.__left=1//'}}));
+    await page.waitForSelector('#connectRequest:not([hidden])');
+    await page.fill('#connectCode', CODE);
+    await page.click('#connectCheck');
+    await waitText(page, '#connectHint', /passt/);
+    await page.click('#connectApprove');
+    assert.equal(await waitText(page, '#connectErrorText', /gilt nicht mehr/), 'Diese Anmeldung gilt nicht mehr. Bitte in der Anwendung neu beginnen.');
+    assert.equal(await page.evaluate(() => window.__left), undefined, 'no address but HTTPS is followed');
+    assert.equal(new URL(page.url()).pathname, '/connect.html');
+    assert.deepEqual(errors, []);
+    await context.close();
+
+    // The connect page in English; what the application and the participant are called stays as written.
+    ({page, srv, errors, context} = await open(browser, CONNECT, 0, {}, {}, {lang: 'en'}));
+    await page.waitForSelector('#connectRequest:not([hidden])');
+    assert.equal(await text(page, '#connectTitle'), 'Confirm connection');
+    assert.equal(await text(page, '#connectAsk'), 'An application wants to connect to the team bridge for a TCI.');
+    assert.equal(await text(page, '#connectAsks'), 'Read, Write');
+    assert.equal(await page.textContent('#connectClient'), '<img src=x onerror="window.__connectXss=1">Test-Client & Co');
+    await page.fill('#connectCode', 'AAAA-BBBB-CCCC');
+    await page.click('#connectCheck');
+    assert.equal(await waitText(page, '#connectHint', /wrong/), 'The connection code is wrong, has expired or was already used.');
+    await page.fill('#connectCode', CODE);
+    await page.click('#connectCheck');
+    assert.equal(await waitText(page, '#connectHint', /fits/), 'The code fits. Check the details, then connect.');
+    assert.deepEqual([await text(page, '#connectParticipant'), await text(page, '#connectScopes'), await text(page, '#connectDays')], ['Test Alpha', 'Read, Write', '3 days']);
+    english = await ownWords(page);
+    assert.doesNotMatch(english, GERMAN, 'no German left on the connect page: ' + english);
+    assert.equal(await text(page, '.team-footer'), '© 2023-2026 Patrick Schildgen · Starlight Unit Studios. All rights reserved.');
+    await context.close();
+    ({page, srv, errors, context} = await open(browser, 'connect.html', 0, {}, {}, {lang: 'en'}));
+    assert.equal(await waitText(page, '#connectErrorText', /without/), 'This page was opened without a sign-in.');
+    assert.equal(await text(page, '#connectErrorTitle'), 'No connection possible');
+    english = await ownWords(page);
+    assert.doesNotMatch(english, GERMAN, 'no German left on the end of the connect page: ' + english);
+    assert.deepEqual(errors, []);
+    await context.close();
+
+    // The connect page on a phone.
+    ({page, srv, errors, context} = await open(browser, CONNECT, 0, {}, {}, {viewport: {width: 390, height: 844}}));
+    await page.waitForSelector('#connectRequest:not([hidden])');
+    await page.fill('#connectCode', CODE);
+    await page.click('#connectCheck');
+    await waitText(page, '#connectHint', /passt/);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scrolling');
+    for (const id of ['#connectRequest', '#connectApprove', '#connectDeny']) {
+      const box = await page.locator(id).boundingBox();
+      assert.ok(box && box.x >= 0 && box.x + box.width <= 390, id + ' inside the screen');
+    }
+    if (shots) await page.screenshot({path: path.join(shots, 'team-bridge-connect-phone.png'), fullPage: true});
+    assert.deepEqual(errors, []);
+    await context.close();
+
+    console.log('CoreAI team bridge UI 0.9.57: conversation with receipts per recipient, messages as text, read on opening, confirm, '
       + 'send with CSRF and request key, lost answer sent again as one message, byte limit, 429, new and closed conversation, '
-      + 'switch-off asks first, keys of hours or days shown once and cleared, access from outside and its address, paused, closed and '
-      + 'unreachable, English, phone; Admin Core card for the Inhaber only, release after the check, ended by another account, exact '
-      + 'save, stop asks first, log without text, English OK');
+      + 'switch-off asks first, keys of hours or days shown once and cleared, connection codes shown once (two open at most, withdrawn, '
+      + 'none while paused), connections ended only after asking, access from outside and its address, paused, closed and unreachable, '
+      + 'English, phone; Admin Core card for the Inhaber only, release after the check, ended by another account, exact save, stop asks '
+      + 'first, log without text, allowed applications checked against their document and saved exactly, English; connect page with '
+      + 'who asks as text, code checked first, back only to the HTTPS callback with state and iss, declined, ended and refused requests, '
+      + 'no sign-in or referrer sent, English, phone OK');
   } finally {
     await browser.close();
   }

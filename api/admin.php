@@ -32,6 +32,7 @@ require_once __DIR__ . '/operations_store.php';
 require_once __DIR__ . '/appearance_store.php';
 require_once __DIR__ . '/legal_notice_store.php';
 require_once __DIR__ . '/team_bridge_store.php';
+require_once __DIR__ . '/team_bridge_oauth_store.php';
 
 $pdo = stu_pdo();
 $actorId = stu_require_user_id();
@@ -277,7 +278,8 @@ if ($method === 'GET') {
     $csrf = stu_csrf_token();
     if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
     try {
-      stu_json(['ok' => true, 'team_bridge' => coreui_team_bridge_admin_state($pdo, $actorLevel, $_SERVER), 'csrf_token' => $csrf]);
+      stu_json(['ok' => true, 'team_bridge' => coreui_team_bridge_admin_state($pdo, $actorLevel, $_SERVER),
+        'team_bridge_oauth' => coreui_team_bridge_oauth_admin_state($pdo, $actorLevel), 'csrf_token' => $csrf]);
     } catch (Throwable $e) {
       if (function_exists('stu__log_error')) stu__log_error(['type' => 'team_bridge_admin_failed', 'action' => $action, 'message' => $e->getMessage()]);
       stu_json(['ok' => false, 'error' => 'team_bridge_unavailable', 'csrf_token' => $csrf], 500);
@@ -1065,6 +1067,27 @@ if ($action === 'team_bridge_save') {
   try {
     stu_json(['ok' => true, 'team_bridge' => coreui_team_bridge_admin_save($pdo, (int)$actorId, $actorLevel, $body['team_bridge'] ?? null, $_SERVER),
       'csrf_token' => $csrf]);
+  } catch (CoreuiTeamBridgeError $e) {
+    stu_json(['ok' => false, 'error' => $e->reason, 'csrf_token' => $csrf], $e->status);
+  } catch (Throwable $e) {
+    if (function_exists('stu__log_error')) stu__log_error(['type' => 'team_bridge_admin_failed', 'action' => $action, 'message' => $e->getMessage()]);
+    stu_json(['ok' => false, 'error' => 'team_bridge_failed', 'csrf_token' => $csrf], 500);
+  }
+}
+
+// 0.9.57: the clients the team bridge's OAuth sign-in lets in, edited by the Inhaber only (stu_admin_audit
+// 'team_bridge_oauth_clients', with their number only), and the check of one client's metadata document:
+// CoreAI fetches it (public HTTPS addresses only) and shows what it says beside the list.
+if ($action === 'team_bridge_oauth_save' || $action === 'team_bridge_oauth_check') {
+  if ($actorLevel !== 0) stu_json(['ok' => false, 'error' => 'owner_only'], 403);
+  $csrf = stu_csrf_token();
+  if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+  try {
+    if ($action === 'team_bridge_oauth_save') {
+      coreui_team_bridge_oauth_clients_save($pdo, (int)$actorId, $actorLevel, $body['clients'] ?? null);
+      stu_json(['ok' => true, 'team_bridge_oauth' => coreui_team_bridge_oauth_admin_state($pdo, $actorLevel), 'csrf_token' => $csrf]);
+    }
+    stu_json(['ok' => true, 'check' => coreui_team_bridge_oauth_client_check($pdo, $actorLevel, $body['client_id'] ?? null), 'csrf_token' => $csrf]);
   } catch (CoreuiTeamBridgeError $e) {
     stu_json(['ok' => false, 'error' => $e->reason, 'csrf_token' => $csrf], $e->status);
   } catch (Throwable $e) {

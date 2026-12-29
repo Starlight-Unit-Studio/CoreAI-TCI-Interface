@@ -109,11 +109,11 @@ function strings(file) {
 }
 
 
-// --- The Admin Core page and (0.9.54) the team bridge page -------------------------------------------
+// --- The Admin Core page, (0.9.54) the team bridge page and (0.9.57) its connect page ------------------
 const html = new Map();
 const blank = text => text.replace(/[^\n]/g, ' ');
 const page = read('admin/index.html');
-for (const file of ['admin/index.html', 'team.html']) {
+for (const file of ['admin/index.html', 'team.html', 'connect.html']) {
   const source = read(file);
   const bodyStart = source.indexOf('<body');
   const bodyEnd = source.indexOf('</body>');
@@ -143,7 +143,9 @@ const SAME_HTML = new Set(['Admin Core', 'ADMIN CORE', 'Start', 'NAME', 'Audit',
   // 0.9.16: the heading of its browser settings.
   'Browser',
   // 0.9.54: the team bridge page's tile of Mara's chat.
-  'Chat']);
+  'Chat',
+  // 0.9.57: the form of a connection code, the placeholder of its field on the connect page.
+  'XXXX-XXXX-XXXX']);
 const usedSameHtml = new Set();
 let htmlChecked = 0;
 for (const [text, where] of html) {
@@ -354,7 +356,15 @@ const PARTS = {
   'Zuletzt aktiv:': ['Zuletzt aktiv: ' + WHEN],
   '“ abschalten? Der Teilnehmer liest und schreibt dann nicht mehr, auch nicht mit seinem Schlüssel.':
     ['„Test Beta“ abschalten? Der Teilnehmer liest und schreibt dann nicht mehr, auch nicht mit seinem Schlüssel.'],
-  'Gültig bis': ['Gültig bis ' + WHEN]
+  'Gültig bis': ['Gültig bis ' + WHEN],
+  // 0.9.57: the sign-in of MCP applications: the Admin Core list, connection codes on the team page, the connect page.
+  'Zugelassene Anwendungen:': ['Zugelassene Anwendungen: 2. Aktive Verbindungen: 1.',
+    'Der Zugang von außen ist nicht freigegeben, deshalb meldet sich gerade keine Anwendung an. Zugelassene Anwendungen: 0. Aktive Verbindungen: 0.'],
+  '. Aktive Verbindungen:': 'Zugelassene Anwendungen:',
+  'Eine je Zeile, höchstens': ['Eine je Zeile, höchstens 4, jede genau so, wie die Anwendung sie angibt.'],
+  ', jede genau so, wie die Anwendung sie angibt.': 'Eine je Zeile, höchstens',
+  'Verbindung gilt': ['Verbindung gilt 3 Tage', 'Verbindungscode · Offen · Lesen, Schreiben · Verbindung gilt 7 Tage · Gültig bis ' + WHEN],
+  'Tage': ['Verbindung gilt 3 Tage', '7 Tage']
 };
 // German texts the page never shows, with the reason.
 const ID_PART = 'js/coreui-admin-websearch.js: the end of an element id (websearchTavilyForm, websearchOllamaStatus)';
@@ -372,7 +382,9 @@ const SAME = new Set(['ADMIN', 'Browser', 'Python', 'Limits', 'Plan', 'PLAN', 'E
 const FILES = ['js/admin.js', 'js/coreui-admin-legal.js', 'js/coreui-uninstall-admin.js', 'js/coreui-image-ab.js', 'js/coreui-image-samples.js', 'js/coreui-voice-samples.js',
   'js/coreui-admin-websearch.js', 'js/coreui-admin-mail.js', 'js/coreui-admin-deep-research.js', 'js/coreui-admin-browser-tasks.js',
   // 0.9.54: the team bridge card, its shared texts and the team bridge page (team.html).
-  'js/coreui-admin-team-bridge.js', 'js/coreui-team-bridge-texts.js', 'js/coreui-team-bridge.js'];
+  'js/coreui-admin-team-bridge.js', 'js/coreui-team-bridge-texts.js', 'js/coreui-team-bridge.js',
+  // 0.9.57: the connect page of the team bridge's OAuth sign-in (connect.html).
+  'js/coreui-team-connect.js'];
 const usedParts = new Set();
 const usedNotShown = new Set();
 let checked = 0;

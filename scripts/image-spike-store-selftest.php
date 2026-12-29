@@ -86,7 +86,7 @@ foreach (['image_runs', 'image_sample'] as $action) {
 img_test(str_contains($admin, "header('Content-Type: image/png');") && str_contains($admin, "stu_json(['ok' => false, 'error' => 'image_not_found'], 404);"),
   'images as PNG, unknown ones 404');
 foreach (['config/nginx.conf.template', 'config/runtime/nginx.conf.template'] as $nginx) {
-  $closed = preg_match('#location ~ \^/\(\?:([a-z|]+)\)\(\?:/\|\$\) \{#', $read($nginx), $m) === 1 ? explode('|', $m[1]) : [];
+  $closed = preg_match('#location ~ \^/\(\?:([a-z_|]+)\)\(\?:/\|\$\) \{#', $read($nginx), $m) === 1 ? explode('|', $m[1]) : [];
   img_test(in_array('var', $closed, true) && in_array('tools', $closed, true), $nginx . ' keeps var/ and tools/ closed');
 }
 $settings = $read('admin/index.html');

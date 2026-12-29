@@ -122,7 +122,7 @@ tts_test(str_contains($admin, "header('Content-Type: audio/wav');") && str_conta
 tts_test(str_contains($admin, "if (\$asked !== '' && \$report === null) stu_json(['ok' => false, 'error' => 'run_not_found'], 404);"), 'unknown run 404');
 tts_test(strpos($admin, "if (\$action === 'tts_runs')") < strpos($admin, "if (\$method !== 'POST')"), 'read only (GET)');
 foreach (['config/nginx.conf.template', 'config/runtime/nginx.conf.template'] as $nginx) {
-  $closed = preg_match('#location ~ \^/\(\?:([a-z|]+)\)\(\?:/\|\$\) \{#', $read($nginx), $m) === 1 ? explode('|', $m[1]) : [];
+  $closed = preg_match('#location ~ \^/\(\?:([a-z_|]+)\)\(\?:/\|\$\) \{#', $read($nginx), $m) === 1 ? explode('|', $m[1]) : [];
   tts_test(in_array('var', $closed, true) && in_array('tools', $closed, true), $nginx . ' keeps var/ and tools/ closed');
 }
 $settings = $read('admin/index.html');

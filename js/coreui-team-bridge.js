@@ -6,7 +6,8 @@
    - What participants wrote, their names and subjects are written as text, never as HTML, and are
      never translated. A TCI's message is the participant's text, not an instruction to anyone.
    - Online is never claimed: "Zuletzt aktiv" is the last access the server logged, nothing more.
-   - A new key is shown once and only held in this page until it is closed.
+   - A new key is shown once and only held in this page until it is closed. 0.9.57: so is a new
+     connection code, with which a TCI that signs in over MCP connects (connect.html).
    - A send carries its own request key; a send that got no answer is sent again with the same key,
      so the server keeps one message.
    - Opening a conversation reports the messages to the account as read (when the bridge is not
@@ -43,6 +44,7 @@
     addPersonSave: $('teamAddPersonSave'), addPersonCancel: $('teamAddPersonCancel'), addPersonHint: $('teamAddPersonHint'),
     secret: $('teamSecret'), secretValue: $('teamSecretValue'), secretCopy: $('teamSecretCopy'), secretClose: $('teamSecretClose'),
     secretHint: $('teamSecretHint'),
+    code: $('teamCode'), codeValue: $('teamCodeValue'), codeCopy: $('teamCodeCopy'), codeClose: $('teamCodeClose'), codeHint: $('teamCodeHint'),
     access: $('teamAccess'), accessState: $('teamAccessState'), accessAddress: $('teamAccessAddress'), accessMissing: $('teamAccessMissing'), accessEndpoint: $('teamAccessEndpoint'),
     areas: $('teamAreas'), tileThreads: $('teamTileThreads'), tilePeople: $('teamTilePeople'), tileAdmin: $('teamTileAdmin'),
     tabChat: $('teamTabChat'), tabAreas: $('teamTabAreas')
@@ -50,7 +52,7 @@
 
   var s = {
     csrf: '', bridge: null, me: null, participants: [], threads: [], thread: null, messages: [], cursor: null,
-    view: 'chat', pending: null, reading: false, keys: {}, pollTimer: 0, statusTimer: 0, loadingThread: 0, state: 'loading'
+    view: 'chat', pending: null, reading: false, keys: {}, conns: {}, pollTimer: 0, statusTimer: 0, loadingThread: 0, state: 'loading'
   };
 
   // --- Server ------------------------------------------------------------------------------------
@@ -574,8 +576,13 @@
         if (p.transport === 'rest' || p.transport === 'test') {
           actions.appendChild(button(s.keys[p.agent_id] ? 'SCHLÜSSEL AUSBLENDEN' : 'SCHLÜSSEL', 'team-action quiet small', function () { toggleKeys(p); }));
         }
+        // 0.9.57: a TCI that signs in over MCP (a synthetic test one too) connects with a connection code.
+        if (p.transport === 'mcp' || p.transport === 'test') {
+          actions.appendChild(button(s.conns[p.agent_id] ? 'VERBINDUNGEN AUSBLENDEN' : 'VERBINDUNGEN', 'team-action quiet small', function () { toggleConns(p); }));
+        }
         li.appendChild(actions);
         if (s.keys[p.agent_id]) li.appendChild(keysBlock(p));
+        if (s.conns[p.agent_id]) li.appendChild(connsBlock(p));
       }
       el.peopleList.appendChild(li);
     });
@@ -692,6 +699,126 @@
     el.secret.hidden = true;
   }
 
+  // --- 0.9.57: connection codes and connections (the OAuth sign-in of MCP applications) ----------
+
+  function toggleConns(p) {
+    if (s.conns[p.agent_id]) { delete s.conns[p.agent_id]; renderPeople(); return; }
+    s.conns[p.agent_id] = {loading: true, invites: [], connections: [], hint: ''};
+    renderPeople();
+    loadConns(p);
+  }
+
+  function loadConns(p) {
+    return api('connections', {agent_id: p.agent_id}).then(function (d) {
+      if (s.conns[p.agent_id]) s.conns[p.agent_id] = {loading: false, invites: d.invites || [], connections: d.connections || [], hint: ''};
+    }).catch(function (error) {
+      if (s.conns[p.agent_id]) s.conns[p.agent_id] = {loading: false, invites: [], connections: [], hint: reason(error)};
+    }).then(renderPeople);
+  }
+
+  function connHint(p, error) {
+    if (s.conns[p.agent_id]) s.conns[p.agent_id].hint = reason(error);
+    renderPeople();
+  }
+
+  function connsBlock(p) {
+    var box = s.conns[p.agent_id];
+    var wrap = node('div', 'team-keys team-conns');
+    if (box.loading) { wrap.appendChild(node('p', 'team-note', 'Verbindungen werden geladen …')); return wrap; }
+    if (box.hint) wrap.appendChild(node('p', 'team-hint', box.hint)).setAttribute('data-state', 'error');
+    wrap.appendChild(node('p', 'team-note', 'Eine Anwendung mit MCP verbindet sich für diese TCI erst, wenn du ihre Anmeldung auf der Freigabeseite mit einem Verbindungscode bestätigst.'));
+    if (!box.connections.length && !box.invites.length) wrap.appendChild(node('p', 'team-note', 'Noch keine Verbindung.'));
+    box.connections.forEach(function (c) {
+      var row = node('div', 'team-conn' + (c.state === 'active' ? '' : ' off'));
+      row.appendChild(node('code', '', c.client_host, true));
+      var info = [T.connectionState(c.state), (c.scopes || []).map(T.scope).join(', '), 'Gültig bis ' + T.when(c.expires_at)];
+      info.push(c.last_used_at ? 'Zuletzt benutzt: ' + T.when(c.last_used_at) : 'Noch nie benutzt');
+      row.appendChild(node('small', '', info.join(' · ')));
+      if (c.state === 'active') {
+        var actions = node('span', 'team-row-actions');
+        actions.appendChild(button('TRENNEN', 'team-action quiet small', function () { disconnect(p, c); }));
+        row.appendChild(actions);
+      }
+      wrap.appendChild(row);
+    });
+    box.invites.forEach(function (i) {
+      var row = node('div', 'team-conn' + (i.state === 'open' ? '' : ' off'));
+      row.appendChild(node('code', '', i.hint + '-…', true));
+      var info = ['Verbindungscode', T.inviteState(i.state), (i.scopes || []).map(T.scope).join(', ')];
+      info.push(i.grant_days === 1 ? 'Verbindung gilt 1 Tag' : 'Verbindung gilt ' + i.grant_days + ' Tage');
+      if (i.state === 'open') info.push('Gültig bis ' + T.when(i.expires_at));
+      row.appendChild(node('small', '', info.join(' · ')));
+      if (i.state === 'open') {
+        var actions = node('span', 'team-row-actions');
+        actions.appendChild(button('ZURÜCKZIEHEN', 'team-action quiet small', function () { withdrawCode(p, i); }));
+        row.appendChild(actions);
+      }
+      wrap.appendChild(row);
+    });
+    if (s.state === 'open' && p.enabled) wrap.appendChild(codeForm(p));
+    return wrap;
+  }
+
+  function codeForm(p) {
+    var form = node('div', 'team-issue');
+    var scopes = node('div', 'team-scopes');
+    ['read', 'write', 'confirm'].forEach(function (sc) {
+      var label = node('label', 'team-check');
+      var box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = true;
+      box.setAttribute('data-scope', sc);
+      label.appendChild(box);
+      label.appendChild(node('span', '', T.scope(sc)));
+      scopes.appendChild(label);
+    });
+    form.appendChild(scopes);
+    // How long the connection made with the code lasts: at most seven days, then the application signs in again.
+    var days = document.createElement('select');
+    [1, 3, 7].forEach(function (n) {
+      var option = node('option', '', n === 1 ? 'Verbindung gilt 1 Tag' : 'Verbindung gilt ' + n + ' Tage');
+      option.value = String(n);
+      if (n === 7) option.selected = true;
+      days.appendChild(option);
+    });
+    form.appendChild(days);
+    form.appendChild(button('NEUER VERBINDUNGSCODE', 'team-action small', function () {
+      var chosen = Array.prototype.filter.call(scopes.querySelectorAll('[data-scope]'), function (b) { return b.checked; })
+        .map(function (b) { return b.getAttribute('data-scope'); });
+      if (!chosen.length) { s.conns[p.agent_id].hint = T.reason('invalid_scopes'); renderPeople(); return; }
+      api('connect_code', {agent_id: p.agent_id}, {scopes: chosen, days: Number(days.value)}).then(function (d) {
+        showCode(d.code);
+        return loadConns(p);
+      }).catch(function (error) { connHint(p, error); });
+    }));
+    return form;
+  }
+
+  function withdrawCode(p, i) {
+    api('connect_code_revoke', {invite_id: i.invite_id}, {}).then(function () { return loadConns(p); })
+      .catch(function (error) { connHint(p, error); });
+  }
+
+  function disconnect(p, c) {
+    if (!window.confirm('Diese Verbindung trennen? Die Anwendung kommt danach nicht mehr herein, auch nicht mit ihrem Erneuerungsschlüssel.')) return;
+    api('disconnect', {connection_id: c.connection_id}, {}).then(function () { return loadConns(p); })
+      .catch(function (error) { connHint(p, error); });
+  }
+
+  /* The new connection code, once. It lives in this element only until the person closes it. */
+  function showCode(code) {
+    if (!code) return;
+    el.codeValue.textContent = String(code);
+    hint(el.codeHint, '');
+    el.code.hidden = false;
+    if (typeof el.code.scrollIntoView === 'function') el.code.scrollIntoView({block: 'nearest'});
+  }
+
+  function closeCode() {
+    el.codeValue.textContent = '';
+    el.code.hidden = true;
+  }
+
   // --- Events ------------------------------------------------------------------------------------
 
   el.composer.addEventListener('submit', function (event) {
@@ -775,6 +902,17 @@
   });
   el.secretClose.addEventListener('click', closeSecret);
   window.addEventListener('pagehide', closeSecret);
+  el.codeCopy.addEventListener('click', function () {
+    var text = el.codeValue.textContent;
+    if (!text || !navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+      hint(el.codeHint, 'Kopieren geht hier nicht. Bitte den Code markieren und kopieren.', 'warn');
+      return;
+    }
+    navigator.clipboard.writeText(text).then(function () { hint(el.codeHint, 'Kopiert.', 'ok'); },
+      function () { hint(el.codeHint, 'Kopieren geht hier nicht. Bitte den Code markieren und kopieren.', 'warn'); });
+  });
+  el.codeClose.addEventListener('click', closeCode);
+  window.addEventListener('pagehide', closeCode);
 
   document.addEventListener('visibilitychange', function () { if (!document.hidden) { refresh(); poll(); } });
 

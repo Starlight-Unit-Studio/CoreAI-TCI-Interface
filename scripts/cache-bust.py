@@ -17,7 +17,7 @@ from pathlib import Path
 
 PAGES = (
     'index.html', 'login.html', 'app.html', 'settings.html',
-    'protocols.html', 'team.html', 'admin/index.html',
+    'protocols.html', 'team.html', 'connect.html', 'admin/index.html',
 )
 ASSET = re.compile(
     r'(?P<start>\b(?:href|src)\s*=\s*[\"\'])'

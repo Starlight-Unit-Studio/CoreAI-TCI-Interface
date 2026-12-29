@@ -7,21 +7,21 @@
   <meta http-equiv="Accept-Language" content="de-DE, de;q=0.9, en;q=0.8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="application-name" content="CoreAI: TCI Interface" />
-  <meta name="application-version" content="0.9.56" />
+  <meta name="application-version" content="0.9.57" />
   <meta name="robots" content="noindex,nofollow" />
   <title>CoreAI: TCI Interface - Team-Brücke</title>
   <link rel="stylesheet" href="./css/console.css?v=0682079371388413098745674" />
   <link rel="stylesheet" href="./css/coreui-theme.css?v=0811414017836201231739959" />
-  <script src="./js/console-gate.js?v=0498738013210959905700868"></script>
+  <script src="./js/console-gate.js?v=0078819021656505157608539"></script>
   <script src="./js/coreui-preferences.js?v=0640482205043228853645977"></script>
-  <script src="./js/coreui-ui-lang-en.js?v=0814200545713908897729605"></script>
+  <script src="./js/coreui-ui-lang-en.js?v=0217055772056505711049107"></script>
   <script src="./js/coreui-ui-language.js?v=1205950517467291490836145"></script>
   <link rel="stylesheet" href="./css/coreui-softglass.css?v=0153004357286450490722998" />
   <link rel="stylesheet" href="./css/coreui-shell.css?v=0509962867709226412469373" />
-  <link rel="stylesheet" href="./css/coreui-team.css?v=0871771491263168069558484" />
+  <link rel="stylesheet" href="./css/coreui-team.css?v=0764424041764509701869193" />
   <script src="./js/coreui-shell.js?v=0808257179647433334213551" defer></script>
-  <script src="./js/coreui-team-bridge-texts.js?v=1030577417033250078880084" defer></script>
-  <script src="./js/coreui-team-bridge.js?v=0630126692024615108787494" defer></script>
+  <script src="./js/coreui-team-bridge-texts.js?v=0052276334644255414661133" defer></script>
+  <script src="./js/coreui-team-bridge.js?v=0184959289944494138226279" defer></script>
 </head>
 <body class="team-page">
   <div class="team-shell">
@@ -31,7 +31,7 @@
       </button>
       <div class="team-chip" id="teamChip">
         <strong id="teamTitle">Team-Brücke</strong>
-        <small id="teamSubtitle">COREAI: TCI INTERFACE // N-73 // v0.9.56</small>
+        <small id="teamSubtitle">COREAI: TCI INTERFACE // N-73 // v0.9.57</small>
       </div>
       <button class="team-round" id="teamPeopleButton" type="button" aria-label="Teilnehmer und Schlüssel" title="Teilnehmer und Schlüssel" aria-controls="teamPeople" aria-expanded="false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="9" r="3.2" /><path d="M3.5 19c.8-3 3-4.6 5.5-4.6s4.7 1.6 5.5 4.6" /><circle cx="17" cy="8" r="2.4" /><path d="M16 13.6c2.2 0 3.9 1.3 4.5 3.6" /></svg>
@@ -102,7 +102,7 @@
         <form class="team-card team-form" id="teamAddPerson" novalidate hidden>
           <h3>Teilnehmer anlegen</h3>
           <label class="team-field">NAME<input id="teamAddAlias" type="text" maxlength="48" autocomplete="off" /></label>
-          <label class="team-field">VERBINDUNG<select id="teamAddTransport"><option value="test">Testverbindung</option><option value="rest">REST-Schlüssel</option></select></label>
+          <label class="team-field">VERBINDUNG<select id="teamAddTransport"><option value="test">Testverbindung</option><option value="rest">REST-Schlüssel</option><option value="mcp">MCP-Anmeldung</option></select></label>
           <label class="team-check"><input id="teamAddTest" type="checkbox" checked /> <span>Als Testteilnehmer kennzeichnen</span></label>
           <div class="team-form-actions">
             <button class="team-action" id="teamAddPersonSave" type="submit">ANLEGEN</button>
@@ -118,6 +118,17 @@
             <button class="team-action" id="teamSecretCopy" type="button">KOPIEREN</button>
             <button class="team-action quiet" id="teamSecretClose" type="button">ICH HABE IHN GESICHERT</button>
             <span class="team-hint" id="teamSecretHint" role="status" aria-live="polite"></span>
+          </div>
+        </div>
+        <!-- 0.9.57: a new connection code for a TCI that signs in over MCP, shown once. -->
+        <div class="team-card team-secret" id="teamCode" role="alert" hidden>
+          <h3>Neuer Verbindungscode</h3>
+          <p class="team-note">Dieser Code wird nur jetzt angezeigt und gilt 15 Minuten für eine einzige Anmeldung. Gib ihn auf der Freigabeseite von CoreAI ein, wenn die Anwendung ihre Anmeldung öffnet, und gib ihn niemandem weiter. CoreAI speichert ihn nicht lesbar.</p>
+          <code class="team-secret-value" id="teamCodeValue" data-no-translate></code>
+          <div class="team-form-actions">
+            <button class="team-action" id="teamCodeCopy" type="button">KOPIEREN</button>
+            <button class="team-action quiet" id="teamCodeClose" type="button">FERTIG</button>
+            <span class="team-hint" id="teamCodeHint" role="status" aria-live="polite"></span>
           </div>
         </div>
         <ul class="team-list" id="teamPeopleList"></ul>

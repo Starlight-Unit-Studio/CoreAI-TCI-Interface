@@ -21,7 +21,7 @@ const lists = templates.map(allowlist);
 assert.deepEqual([...lists[0]].sort(), [...lists[1]].sort(), 'both nginx templates allow the same endpoints');
 
 const sources = fs.readdirSync(path.join(root, 'js')).filter(f => f.endsWith('.js')).map(f => 'js/' + f)
-  .concat(['app.html', 'index.html', 'login.html', 'settings.html', 'protocols.html', 'team.html', 'admin/index.html'].filter(f => fs.existsSync(path.join(root, f))));
+  .concat(['app.html', 'index.html', 'login.html', 'settings.html', 'protocols.html', 'team.html', 'connect.html', 'admin/index.html'].filter(f => fs.existsSync(path.join(root, f))));
 const used = new Map();
 // Only names inside string literals count, after comments are removed ("see api/x.php" is no call).
 const code = text => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/<!--[\s\S]*?-->/g, '').replace(/(^|[\s;{}(),])\/\/[^\n]*/g, '$1');

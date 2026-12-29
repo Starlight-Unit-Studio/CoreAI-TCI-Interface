@@ -4,7 +4,10 @@
    everything again). The card shows the opened account's participants and its newest log rows:
    time, participant, action, result and reason, never a message, a subject or a key. 0.9.56: the
    release of the access from outside, with the security check the server runs before it releases
-   (api/team_bridge_store.php coreui_team_bridge_external_check). Everything
+   (api/team_bridge_store.php coreui_team_bridge_external_check). 0.9.57: the applications that may
+   sign in for a TCI over MCP with OAuth 2.1 and PKCE (api/admin.php team_bridge_oauth_save and
+   team_bridge_oauth_check; api/team_bridge_oauth_store.php checks everything again), each with the
+   address of its description document and its callbacks, and the check of a document. Everything
    the server sends is written as text, never as HTML. Admins never see the card; the server
    answers them owner_only anyway. */
 (function () {
@@ -37,8 +40,19 @@
   var logWrap = document.getElementById('teamBridgeLogWrap');
   var logEmpty = document.getElementById('teamBridgeLogEmpty');
   var counts = document.getElementById('teamBridgeCounts');
+  var oauthStatus = document.getElementById('teamBridgeOauthStatus');
+  var oauthUrls = document.getElementById('teamBridgeOauthUrls');
+  var oauthIssuer = document.getElementById('teamBridgeOauthIssuer');
+  var oauthResource = document.getElementById('teamBridgeOauthResource');
+  var oauthForm = document.getElementById('teamBridgeOauthForm');
+  var oauthClients = document.getElementById('teamBridgeOauthClients');
+  var oauthEmpty = document.getElementById('teamBridgeOauthEmpty');
+  var oauthAdd = document.getElementById('teamBridgeOauthAdd');
+  var oauthSave = document.getElementById('teamBridgeOauthSave');
+  var oauthHint = document.getElementById('teamBridgeOauthHint');
 
   var state = null;
+  var oauth = null;
   var csrf = '';
   var loaded = false;
   var loading = false;
@@ -139,6 +153,226 @@
     external.disabled = !released && !ready;
   }
 
+  // --- 0.9.57: the applications that may sign in (OAuth 2.1 with PKCE) ----------------------------
+
+  function oauthHintSet(text, kind) {
+    oauthHint.textContent = text || '';
+    if (kind) oauthHint.setAttribute('data-state', kind); else oauthHint.removeAttribute('data-state');
+  }
+
+  function lines(value) {
+    return String(value || '').split(/\r?\n/).map(function (line) { return line.trim(); }).filter(function (line) { return line !== ''; });
+  }
+
+  function renderOauthStatus() {
+    if (!oauth) return;
+    var released = !!(state && state.setting && state.setting.external);
+    var text;
+    if (!oauth.available) {
+      text = 'Diese Installation bietet die Anmeldung nicht an. Sie braucht eine HTTPS-Adresse ohne Unterpfad (STU_PUBLIC_BASE_URL in api/config.local.php).';
+    } else {
+      text = (released ? '' : 'Der Zugang von außen ist nicht freigegeben, deshalb meldet sich gerade keine Anwendung an. ')
+        + 'Zugelassene Anwendungen: ' + (oauth.clients || []).length + '. Aktive Verbindungen: ' + (oauth.active_connections || 0) + '.';
+    }
+    oauthStatus.textContent = text;
+    oauthStatus.setAttribute('data-state', oauth.available && released ? 'ready' : 'warn');
+  }
+
+  function fieldHead(title, note) {
+    var head = document.createElement('span');
+    var strong = document.createElement('strong');
+    strong.textContent = title;
+    var small = document.createElement('small');
+    small.textContent = note;
+    head.appendChild(strong);
+    head.appendChild(small);
+    return head;
+  }
+
+  /* One application: the address of its description document and its callbacks, one per line. */
+  function clientEntry(client) {
+    var box = document.createElement('fieldset');
+    box.className = 'team-bridge-client';
+    var idLabel = document.createElement('label');
+    idLabel.className = 'settings-field';
+    idLabel.appendChild(fieldHead('ADRESSE DES BESCHREIBUNGSDOKUMENTS', 'HTTPS, genau so, wie die Anwendung sie als client_id angibt.'));
+    var id = document.createElement('input');
+    id.type = 'url';
+    id.setAttribute('data-field', 'client_id');
+    id.setAttribute('data-no-translate', '');
+    id.maxLength = 255;
+    id.spellcheck = false;
+    id.autocomplete = 'off';
+    id.placeholder = 'https://';
+    id.value = client ? String(client.client_id) : '';
+    idLabel.appendChild(id);
+    box.appendChild(idLabel);
+    var uriLabel = document.createElement('label');
+    uriLabel.className = 'settings-field';
+    uriLabel.appendChild(fieldHead('RÜCKSPRUNGADRESSEN', 'Eine je Zeile, höchstens ' + Number(oauth ? oauth.max_redirects : 4) + ', jede genau so, wie die Anwendung sie angibt.'));
+    var uris = document.createElement('textarea');
+    uris.rows = 2;
+    uris.spellcheck = false;
+    uris.setAttribute('data-field', 'redirect_uris');
+    uris.setAttribute('data-no-translate', '');
+    uris.value = client ? (client.redirect_uris || []).join('\n') : '';
+    uriLabel.appendChild(uris);
+    box.appendChild(uriLabel);
+    var actions = document.createElement('div');
+    actions.className = 'form-actions';
+    var check = document.createElement('button');
+    check.type = 'button';
+    check.className = 'settings-action compact';
+    check.textContent = 'PRÜFEN';
+    var remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'settings-action compact';
+    remove.textContent = 'ENTFERNEN';
+    actions.appendChild(check);
+    actions.appendChild(remove);
+    box.appendChild(actions);
+    var result = document.createElement('div');
+    result.className = 'team-bridge-client-check';
+    result.setAttribute('role', 'status');
+    result.hidden = true;
+    box.appendChild(result);
+    check.addEventListener('click', function () { checkClient(box, check); });
+    remove.addEventListener('click', function () {
+      box.remove();
+      oauthEmpty.hidden = !!oauthClients.children.length;
+      oauthAdd.disabled = !oauth || oauthClients.children.length >= oauth.max_clients;
+      oauthHintSet('Entfernt. Erst nach dem Speichern gilt die Liste.', 'warn');
+    });
+    return box;
+  }
+
+  function renderOauth(data) {
+    if (!data) return;
+    oauth = data;
+    renderOauthStatus();
+    oauthUrls.hidden = !oauth.urls;
+    oauthIssuer.textContent = oauth.urls ? String(oauth.urls.issuer) : '';
+    oauthResource.textContent = oauth.urls ? String(oauth.urls.resource) : '';
+    oauthClients.textContent = '';
+    (oauth.clients || []).forEach(function (client) { oauthClients.appendChild(clientEntry(client)); });
+    oauthEmpty.hidden = !!(oauth.clients || []).length;
+    oauthAdd.disabled = oauthClients.children.length >= oauth.max_clients;
+  }
+
+  function line(target, label, value, match) {
+    var p = document.createElement('p');
+    p.style.margin = '0';
+    if (label) p.appendChild(document.createTextNode(label));
+    if (value !== undefined) {
+      var code = document.createElement('code');
+      code.textContent = String(value);
+      code.setAttribute('data-no-translate', '');
+      p.appendChild(code);
+    }
+    if (match) {
+      var mark = document.createElement('strong');
+      mark.setAttribute('data-match', match === 'yes' ? 'yes' : 'no');
+      mark.textContent = match === 'yes' ? ' eingetragen' : ' nicht eingetragen';
+      p.appendChild(mark);
+    }
+    target.appendChild(p);
+  }
+
+  /* What the application's document says, beside what this entry holds (both compared exactly). */
+  function checkClient(box, button) {
+    var id = box.querySelector('[data-field="client_id"]');
+    var listed = lines(box.querySelector('[data-field="redirect_uris"]').value);
+    var result = box.querySelector('.team-bridge-client-check');
+    var value = String(id.value || '').trim();
+    result.textContent = '';
+    result.removeAttribute('data-state');
+    result.hidden = false;
+    if (!/^https:\/\/\S+$/.test(value)) {
+      id.setAttribute('aria-invalid', 'true');
+      result.setAttribute('data-state', 'error');
+      result.textContent = 'Bitte eine HTTPS-Adresse eintragen.';
+      return;
+    }
+    id.removeAttribute('aria-invalid');
+    button.disabled = true;
+    result.textContent = 'Dokument wird gelesen …';
+    request('team_bridge_oauth_check', {client_id: value}).then(function (data) {
+      var c = data.check || {};
+      result.textContent = '';
+      if (!c.ok) {
+        result.setAttribute('data-state', 'error');
+        line(result, T.problem(c.problem));
+        return;
+      }
+      line(result, 'Dokument gelesen: ', c.client_name);
+      line(result, 'Anmeldeart: ' + T.authMethod(c.auth_method));
+      line(result, 'Rücksprungadressen im Dokument:');
+      (c.document_redirect_uris || []).forEach(function (uri) {
+        line(result, '', uri, listed.indexOf(uri) !== -1 ? 'yes' : 'no');
+      });
+      listed.forEach(function (uri) {
+        if ((c.document_redirect_uris || []).indexOf(uri) === -1) line(result, 'Nicht im Dokument, gilt deshalb nicht: ', uri);
+      });
+      if (!c.listed) line(result, 'Noch nicht gespeichert. Erst nach dem Speichern gilt die Liste.');
+    }).catch(function (error) {
+      result.setAttribute('data-state', 'error');
+      result.textContent = error.message;
+    }).then(function () { button.disabled = false; });
+  }
+
+  /* The list as the form holds it; an entry left empty is dropped, a half-filled one is marked. */
+  function collectOauth() {
+    var out = [];
+    var bad = null;
+    Array.prototype.forEach.call(oauthClients.children, function (box) {
+      var id = box.querySelector('[data-field="client_id"]');
+      var uris = box.querySelector('[data-field="redirect_uris"]');
+      var value = String(id.value || '').trim();
+      var list = lines(uris.value);
+      if (value === '' && !list.length) return;
+      var idOk = /^https:\/\/\S+$/.test(value) && value.length <= 255;
+      var urisOk = list.length >= 1 && list.length <= (oauth ? oauth.max_redirects : 4) && list.every(function (u) { return /^https:\/\/\S+$/.test(u) && u.length <= 255; });
+      if (idOk) id.removeAttribute('aria-invalid'); else id.setAttribute('aria-invalid', 'true');
+      if (urisOk) uris.removeAttribute('aria-invalid'); else uris.setAttribute('aria-invalid', 'true');
+      if (!idOk || !urisOk) { if (!bad) bad = idOk ? uris : id; return; }
+      out.push({client_id: value, redirect_uris: list});
+    });
+    return bad ? {bad: bad} : {value: out};
+  }
+
+  oauthAdd.addEventListener('click', function () {
+    if (!oauth || oauthClients.children.length >= oauth.max_clients) return;
+    var entry = clientEntry(null);
+    oauthClients.appendChild(entry);
+    oauthEmpty.hidden = true;
+    oauthAdd.disabled = oauthClients.children.length >= oauth.max_clients;
+    var first = entry.querySelector('input');
+    if (first && typeof first.focus === 'function') first.focus();
+  });
+
+  oauthForm.addEventListener('submit', function (event) {
+    event.preventDefault();
+    if (!oauth || busy) return;
+    var c = collectOauth();
+    if (c.bad) {
+      oauthHintSet(T.reason('invalid_settings'), 'error');
+      if (typeof c.bad.focus === 'function') c.bad.focus();
+      return;
+    }
+    busy = true;
+    oauthSave.disabled = true;
+    oauthHintSet('Wird gespeichert …');
+    request('team_bridge_oauth_save', {clients: c.value}).then(function (data) {
+      renderOauth(data.team_bridge_oauth);
+      oauthHintSet('Gespeichert. Die Anmeldung nutzt die Liste ab sofort.', 'ok');
+    }).catch(function (error) {
+      oauthHintSet(error.message, 'error');
+    }).then(function () {
+      busy = false;
+      oauthSave.disabled = false;
+    });
+  });
+
   function render(data) {
     if (!data || !data.team_bridge || !data.team_bridge.setting) return false;
     state = data.team_bridge;
@@ -175,6 +409,7 @@
     stop.disabled = opened === null || !!setting.paused;
     renderParticipants(state.participants || []);
     renderLog(state.log || [], state.log_counts || {});
+    if (data.team_bridge_oauth) renderOauth(data.team_bridge_oauth); else renderOauthStatus();
     return true;
   }
 

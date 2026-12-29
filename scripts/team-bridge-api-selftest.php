@@ -113,10 +113,12 @@ $expect(coreui_team_bridge_api($none, ['via' => 'token', 'user_id' => 0, 'agent_
   'not_authenticated', 401, 'a key without an account');
 $expect(coreui_team_bridge_api($none, $key1, 'POST', ['action' => 'send', 'thread_id' => '1'], ['body' => 'x', 'request_id' => 'k']), 'scope_missing', 403,
   'a key without the write scope');
-foreach (['thread_open', 'thread_close', 'participant_add', 'participant_state', 'token_issue', 'token_rotate', 'token_revoke'] as $manage) {
+foreach (['thread_open', 'thread_close', 'participant_add', 'participant_state', 'token_issue', 'token_rotate', 'token_revoke', 'connect_code',
+    'connect_code_revoke', 'disconnect'] as $manage) {
   $expect(coreui_team_bridge_api($none, $key1 + [], 'POST', ['action' => $manage], []), 'manage_not_allowed', 403, "a key never manages: {$manage}");
 }
 $expect(coreui_team_bridge_api($none, $key1, 'GET', ['action' => 'tokens'], []), 'manage_not_allowed', 403, 'a key never lists keys');
+$expect(coreui_team_bridge_api($none, $key1, 'GET', ['action' => 'connections'], []), 'manage_not_allowed', 403, 'a key never lists connections');
 $writer = ['scopes' => ['read', 'write', 'confirm']] + $key1;
 foreach (['sender_id', 'sender', 'owner_id', 'user_id', 'agent_id', 'from'] as $field) {
   $expect(coreui_team_bridge_api($none, $writer, 'POST', ['action' => 'send', 'thread_id' => '1'], ['body' => 'x', 'request_id' => 'k', $field => 9]),
@@ -177,7 +179,7 @@ foreach (["CHECK (audience IN ('rest', 'mcp'))", "COALESCE(revoked_reason, '') =
   api_test(str_contains($migration, $rule), "migration 073: {$rule}");
 }
 foreach (['config/nginx.conf.template', 'config/runtime/nginx.conf.template'] as $nginx) {
-  api_test(str_contains((string)file_get_contents($root . '/' . $nginx), '|site_icon|team_bridge|update|'), "{$nginx} lets api/team_bridge.php through");
+  api_test(str_contains((string)file_get_contents($root . '/' . $nginx), '|site_icon|team_bridge|team_bridge_oauth|update|'), "{$nginx} lets api/team_bridge.php through");
 }
 api_test(str_contains($apiSrc, "require_once __DIR__ . '/team_bridge_store.php';") && str_contains($endpoint, "require_once __DIR__ . '/team_bridge_api.php';"),
   'one service under the access');
@@ -428,10 +430,14 @@ try {
   // The owner's list: every key of the account with its state, never a key or a checksum.
   $list = $okay($call($me, 'GET', 'tokens'), 200, 'the owner lists the keys')['tokens'];
   $states = array_count_values(array_column($list, 'state'));
-  // Alpha: replaced, its new key, the second one revoked; Beta: revoked, the reserved other access; Gamma: expired, active.
-  api_test(count($list) === 7 && ($states['active'] ?? 0) === 3 && ($states['revoked'] ?? 0) === 2 && ($states['rotated'] ?? 0) === 1
-    && ($states['expired'] ?? 0) === 1, 'seven keys: three active, two revoked, one replaced, one expired: ' . json_encode($states));
-  api_test(count(array_filter($list, static fn(array $t): bool => $t['audience'] === 'mcp')) === 1, 'the list shows the access of each key');
+  // Alpha: replaced, its new key, the second one revoked; Beta: revoked; Gamma: expired, active. 0.9.57: a key of
+  // the MCP access is the access token of an OAuth connection: the list of connections shows it, this list does not.
+  api_test(count($list) === 6 && ($states['active'] ?? 0) === 2 && ($states['revoked'] ?? 0) === 2 && ($states['rotated'] ?? 0) === 1
+    && ($states['expired'] ?? 0) === 1, 'six REST keys: two active, two revoked, one replaced, one expired: ' . json_encode($states));
+  api_test(array_column($list, 'audience') === array_fill(0, 6, 'rest') && !in_array($mcpId, array_column($list, 'token_id'), true),
+    'the owner\'s key list shows the REST access only');
+  api_test($count("SELECT COUNT(*) FROM stu_team_bridge_tokens WHERE user_id = ? AND audience = 'mcp' AND id = ?", [$a, $mcpId]) === 1,
+    'the key of the MCP access is still stored (it only is not listed here)');
   $listJson = (string)json_encode($list);
   foreach ([$alphaKey, $newKey, $betaKey, $mcpKey, hash('sha256', $newKey), 'token_sha256', $foreignKey] as $secret) {
     api_test(!str_contains($listJson, $secret), 'the list holds no key, no checksum and nothing of the other account');
