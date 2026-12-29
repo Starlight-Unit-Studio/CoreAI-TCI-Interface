@@ -218,6 +218,33 @@
     uris.value = client ? (client.redirect_uris || []).join('\n') : '';
     uriLabel.appendChild(uris);
     box.appendChild(uriLabel);
+    // 0.9.58: optional, in addition to the sign-in: the client certificate the application shows. Both fields, or none.
+    var dnsLabel = document.createElement('label');
+    dnsLabel.className = 'settings-field';
+    dnsLabel.appendChild(fieldHead('NAME IM CLIENTZERTIFIKAT', 'Freiwillig. Der DNS-Name, den das Zertifikat der Anwendung tragen muss. Leer lassen: kein Zertifikat verlangt.'));
+    var dns = document.createElement('input');
+    dns.type = 'text';
+    dns.setAttribute('data-field', 'cert_dns_name');
+    dns.setAttribute('data-no-translate', '');
+    dns.maxLength = 253;
+    dns.spellcheck = false;
+    dns.autocomplete = 'off';
+    dns.value = client && client.cert ? String(client.cert.dns_name) : '';
+    dnsLabel.appendChild(dns);
+    box.appendChild(dnsLabel);
+    var caLabel = document.createElement('label');
+    caLabel.className = 'settings-field';
+    caLabel.appendChild(fieldHead('AUSSTELLER DES CLIENTZERTIFIKATS', 'Zwischen- und Wurzelzertifikat im PEM-Format, höchstens ' + Number(oauth ? oauth.cert_ca_max : 4)
+      + '. Gilt zusätzlich zur Anmeldung und nur, wenn der Webserver davor das Zertifikat weiterreicht.'));
+    var ca = document.createElement('textarea');
+    ca.rows = 3;
+    ca.spellcheck = false;
+    ca.setAttribute('data-field', 'cert_ca');
+    ca.setAttribute('data-no-translate', '');
+    ca.placeholder = '-----BEGIN CERTIFICATE-----';
+    ca.value = client && client.cert ? String(client.cert.ca) : '';
+    caLabel.appendChild(ca);
+    box.appendChild(caLabel);
     var actions = document.createElement('div');
     actions.className = 'form-actions';
     var check = document.createElement('button');
@@ -327,15 +354,29 @@
     Array.prototype.forEach.call(oauthClients.children, function (box) {
       var id = box.querySelector('[data-field="client_id"]');
       var uris = box.querySelector('[data-field="redirect_uris"]');
+      var dns = box.querySelector('[data-field="cert_dns_name"]');
+      var ca = box.querySelector('[data-field="cert_ca"]');
       var value = String(id.value || '').trim();
       var list = lines(uris.value);
-      if (value === '' && !list.length) return;
+      var dnsValue = String(dns.value || '').trim().toLowerCase();
+      var caValue = String(ca.value || '').trim();
+      var certWanted = dnsValue !== '' || caValue !== '';
+      if (value === '' && !list.length && !certWanted) return;
       var idOk = /^https:\/\/\S+$/.test(value) && value.length <= 255;
       var urisOk = list.length >= 1 && list.length <= (oauth ? oauth.max_redirects : 4) && list.every(function (u) { return /^https:\/\/\S+$/.test(u) && u.length <= 255; });
-      if (idOk) id.removeAttribute('aria-invalid'); else id.setAttribute('aria-invalid', 'true');
-      if (urisOk) uris.removeAttribute('aria-invalid'); else uris.setAttribute('aria-invalid', 'true');
-      if (!idOk || !urisOk) { if (!bad) bad = idOk ? uris : id; return; }
-      out.push({client_id: value, redirect_uris: list});
+      // As api/team_bridge_client_cert.php: a DNS name of two labels or more, no wildcard, no address; the server checks the certificates themselves.
+      var dnsOk = !certWanted || (dnsValue.length <= 253 && /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(dnsValue));
+      var caOk = !certWanted || (caValue.indexOf('-----BEGIN CERTIFICATE-----') !== -1 && caValue.length <= 16384);
+      [[id, idOk], [uris, urisOk], [dns, dnsOk], [ca, caOk]].forEach(function (pair) {
+        if (pair[1]) pair[0].removeAttribute('aria-invalid'); else pair[0].setAttribute('aria-invalid', 'true');
+      });
+      if (!idOk || !urisOk || !dnsOk || !caOk) {
+        if (!bad) bad = !idOk ? id : !urisOk ? uris : !dnsOk ? dns : ca;
+        return;
+      }
+      var entry = {client_id: value, redirect_uris: list};
+      if (certWanted) entry.cert = {dns_name: dnsValue, ca: caValue};
+      out.push(entry);
     });
     return bad ? {bad: bad} : {value: out};
   }

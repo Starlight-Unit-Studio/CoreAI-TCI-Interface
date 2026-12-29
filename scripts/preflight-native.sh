@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.57: team bridge OAuth 2.1 sign-in for MCP applications: discovery (RFC 8414, RFC 9728), PKCE with S256 only, Client ID Metadata Documents against the owner's list in Admin Core, iss on every way back (RFC 9207), tokens bound to /mcp (RFC 8707), one-time connection codes from the team bridge page and the connect page (connect.html); the maintained library league/oauth2-server kept unchanged in third_party/ with a checksum per file (migration 074); the MCP endpoint, a sign-in by a real MCP client and real external TCI connections remain pending.
+# CoreAI: TCI Interface 0.9.58: team bridge MCP access at /mcp with the official MCP SDK for PHP (mcp/sdk 0.10.0 in third_party/): five tools mapped to the bridge service (status, threads, read, send with request_id, confirm), the OAuth access token checked by the bridge with its scope, no sessions, foreign origins refused, an optional client certificate per allowed application checked against the CA certificates the owner entered (from a trusted proxy only), and an MCP test client with PKCE; a sign-in by a real MCP client and real external TCI connections remain pending.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -578,8 +578,15 @@ UI_FILES=(
   api/team_bridge_oauth_store.php
   scripts/team-bridge-oauth-selftest.php
   js/coreui-team-connect.js
+  api/team_bridge_mcp.php
+  api/team_bridge_mcp_server.php
+  api/team_bridge_client_cert.php
+  scripts/team-bridge-mcp-selftest.php
+  tools/team-bridge-mcp-test-client.py
+  scripts/team-bridge-mcp-test-client-selftest.py
   third_party/autoload.php
   third_party/autoload_map.php
+  third_party/autoload_files.php
   third_party/MANIFEST.json
   third_party/NOTICE.md
   third_party/composer.json
@@ -1003,6 +1010,15 @@ if team_bridge_client_test="$(python3 "$PROJECT_ROOT/scripts/team-bridge-test-cl
   ok 'Team bridge test client: HTTPS only, no redirect, private key file, PING, PONG and explicit ACK, texts never run, report without key verified (stand-in).'
 else
   fail "Team bridge test client self-test: ${team_bridge_client_test:-Unknown error}"
+fi
+
+# 0.9.58: the MCP test client of the team bridge, against a stand-in on this machine, with real TLS and a client
+# certificate (the real sign-in, from another machine, is the operator's).
+team_bridge_mcp_client_test=''
+if team_bridge_mcp_client_test="$(python3 "$PROJECT_ROOT/scripts/team-bridge-mcp-test-client-selftest.py" 2>&1)"; then
+  ok 'Team bridge MCP test client: HTTPS only, PKCE (S256) with state and iss, metadata on the own origin only, private token file, the five tools, PING, PONG and explicit ACK, a client certificate over real TLS, texts never run verified (stand-in).'
+else
+  fail "Team bridge MCP test client self-test: ${team_bridge_mcp_client_test:-Unknown error}"
 fi
 
 # 0.9.57: the vendored PHP libraries of the OAuth sign-in (third_party/): every file as published, by its
@@ -1798,6 +1814,17 @@ if command -v php >/dev/null 2>&1; then
     ok 'Team bridge OAuth sign-in: connection codes, PKCE (S256) only, the client document against the owner list, iss on every way back, resource binding, refresh and reuse, the owner switches and logs without secrets verified (with rollback; a real MCP client remains pending).'
   else
     fail "Team bridge OAuth self-test: ${team_bridge_oauth_test:-Unknown error}"
+  fi
+
+  # 0.9.58: the MCP access of the team bridge: the five tools through the official MCP SDK with the real token
+  # check, scopes, one connection per application, the optional client certificate, the owner's switches and the
+  # same over HTTP through the real entry (on the database, the test's own rows removed afterwards; synthetic
+  # participants and a synthetic client, never a real one).
+  team_bridge_mcp_test=''
+  if team_bridge_mcp_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/team-bridge-mcp-selftest.php" 2>&1)"; then
+    ok 'Team bridge MCP access: the five tools with the real token check, scopes, one connection per application, the optional client certificate, the owner switches, logs without message text and the real HTTP entry verified (test rows removed; a real MCP client remains pending).'
+  else
+    fail "Team bridge MCP self-test: ${team_bridge_mcp_test:-Unknown error}"
   fi
 
   # 0.9.8 (#453): leftovers of deleted accounts: found from the data map, counted without account numbers,

@@ -253,7 +253,8 @@ function coreui_team_bridge_token_rotate(PDO $pdo, int $uid, int $actorId, mixed
 
 /**
  * The caller behind a key, for the access $audience: ['via' => 'token', 'user_id', 'agent_id', 'token_id',
- * 'scopes', 'audience', 'expires_at']. Refused with 401: a string that is no key or no key of this
+ * 'scopes', 'audience', 'expires_at'], and for the MCP access (0.9.58) also 'client_id', the application
+ * whose sign-in made the connection (its optional client certificate check needs it). Refused with 401: a string that is no key or no key of this
  * installation (invalid_token), a key of another access (invalid_token), an expired key (token_expired),
  * a revoked or replaced one (token_revoked). Refused with 403: a key of the opened account while the
  * Inhaber has not released the access from outside (external_access_off), and a locked account
@@ -284,7 +285,7 @@ function coreui_team_bridge_token_caller(PDO $pdo, mixed $raw, string $audience)
   if ($audience === 'mcp') {
     $grant = null;
     try {
-      $grant = coreui_team_bridge_row($pdo, "SELECT g.id FROM stu_team_bridge_oauth_tokens o JOIN stu_team_bridge_oauth_grants g ON g.id = o.grant_id AND g.user_id = o.user_id "
+      $grant = coreui_team_bridge_row($pdo, "SELECT g.id, g.client_id FROM stu_team_bridge_oauth_tokens o JOIN stu_team_bridge_oauth_grants g ON g.id = o.grant_id AND g.user_id = o.user_id "
         . "WHERE o.key_id = ? AND o.user_id = ? AND o.kind = 'access' AND o.revoked_at IS NULL AND g.agent_id = ? AND g.revoked_at IS NULL AND g.expires_at > NOW(3)",
         [(int)$row['id'], $uid, $agentId]);
     } catch (Throwable) {}
@@ -307,6 +308,8 @@ function coreui_team_bridge_token_caller(PDO $pdo, mixed $raw, string $audience)
   } catch (Throwable) {
     // The time of use is a hint for the owner; a failed update does not stop the call.
   }
-  return ['via' => 'token', 'user_id' => $uid, 'agent_id' => $agentId, 'token_id' => (int)$row['id'], 'scopes' => $scopes,
+  $caller = ['via' => 'token', 'user_id' => $uid, 'agent_id' => $agentId, 'token_id' => (int)$row['id'], 'scopes' => $scopes,
     'audience' => $audience, 'expires_at' => (string)$row['expires_at']];
+  if ($audience === 'mcp') $caller['client_id'] = (string)$grant['client_id'];
+  return $caller;
 }

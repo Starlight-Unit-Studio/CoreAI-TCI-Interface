@@ -227,7 +227,7 @@ function admin(start) {
       as_metadata: 'https://bridge.test.invalid/.well-known/oauth-authorization-server',
       resource_metadata: 'https://bridge.test.invalid/.well-known/oauth-protected-resource/mcp'},
     clients: [{client_id: 'https://client.test.invalid/oauth/client.json', redirect_uris: ['https://client.test.invalid/callback']}],
-    max_clients: 4, max_redirects: 4, active_connections: 1},
+    max_clients: 4, max_redirects: 4, cert_ca_max: 4, active_connections: 1},
     documents: {
       'https://client.test.invalid/oauth/client.json': {ok: true, client_id: 'https://client.test.invalid/oauth/client.json', client_name: '<b>Test-Client</b>',
         auth_method: 'private_key_jwt', document_redirect_uris: ['https://client.test.invalid/callback', 'https://client.test.invalid/other']},
@@ -262,7 +262,10 @@ function admin(start) {
     }
     if (action === 'team_bridge_oauth_save') {
       const list = body.clients;
-      const good = Object.keys(body).join(',') === 'clients' && Array.isArray(list) && list.length <= 4 && list.every(c => Object.keys(c).sort().join(',') === 'client_id,redirect_uris'
+      // 0.9.58: an entry may carry a client certificate rule, exactly its two fields.
+      const good = Object.keys(body).join(',') === 'clients' && Array.isArray(list) && list.length <= 4 && list.every(c => (Object.keys(c).sort().join(',') === 'client_id,redirect_uris'
+        || (Object.keys(c).sort().join(',') === 'cert,client_id,redirect_uris' && c.cert && Object.keys(c.cert).sort().join(',') === 'ca,dns_name'
+          && typeof c.cert.dns_name === 'string' && typeof c.cert.ca === 'string'))
         && /^https:\/\//.test(c.client_id) && Array.isArray(c.redirect_uris) && c.redirect_uris.length >= 1 && c.redirect_uris.length <= 4);
       if (!good) return {status: 422, json: {ok: false, error: 'invalid_settings', csrf_token: 'tok-tb'}};
       box.oauth = Object.assign({}, box.oauth, {clients: list});
@@ -1089,6 +1092,44 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
       {client_id: 'https://secret.test.invalid/client.json', redirect_uris: ['https://secret.test.invalid/cb', 'https://secret.test.invalid/cb2']}]}]);
     assert.equal(await page.$$eval('#teamBridgeOauthClients .team-bridge-client', l => l.length), 2, 'drawn again from the answer');
     assert.match(await text(page, '#teamBridgeOauthStatus'), /Zugelassene Anwendungen: 2\./);
+    // 0.9.58: an application's optional client certificate: both fields or none, and kept when the list is saved again.
+    const firstEntry = '#teamBridgeOauthClients .team-bridge-client:nth-child(1)';
+    assert.deepEqual(await page.$$eval(firstEntry + ' .settings-field strong', l => l.map(x => x.textContent)),
+      ['ADRESSE DES BESCHREIBUNGSDOKUMENTS', 'RÜCKSPRUNGADRESSEN', 'NAME IM CLIENTZERTIFIKAT', 'AUSSTELLER DES CLIENTZERTIFIKATS']);
+    assert.deepEqual(await page.$$eval(firstEntry + ' .settings-field small', l => l.slice(2).map(x => x.textContent)), [
+      'Freiwillig. Der DNS-Name, den das Zertifikat der Anwendung tragen muss. Leer lassen: kein Zertifikat verlangt.',
+      'Zwischen- und Wurzelzertifikat im PEM-Format, höchstens 4. Gilt zusätzlich zur Anmeldung und nur, wenn der Webserver davor das Zertifikat weiterreicht.']);
+    assert.deepEqual(await page.$$eval(firstEntry + ' [data-field^="cert_"]', l => l.map(f => f.value)), ['', ''], 'no rule: both fields empty');
+    const savesBefore = srv.adminCalls.filter(c => c.action === 'team_bridge_oauth_save').length;
+    await page.fill(firstEntry + ' [data-field="cert_dns_name"]', 'Client.Test.Invalid');
+    await page.click('#teamBridgeOauthSave');
+    assert.equal(await text(page, '#teamBridgeOauthHint'), 'Bitte die Werte prüfen.');
+    assert.equal(await page.getAttribute(firstEntry + ' [data-field="cert_ca"]', 'aria-invalid'), 'true', 'a name without issuers is marked');
+    const pem = '-----BEGIN CERTIFICATE-----\nMIIBtest\n-----END CERTIFICATE-----';
+    await page.fill(firstEntry + ' [data-field="cert_ca"]', pem);
+    for (const wrong of ['*.test.invalid', '192.0.2.1', 'localhost']) {
+      await page.fill(firstEntry + ' [data-field="cert_dns_name"]', wrong);
+      await page.click('#teamBridgeOauthSave');
+      assert.equal(await page.getAttribute(firstEntry + ' [data-field="cert_dns_name"]', 'aria-invalid'), 'true', 'no wildcard, address or single label: ' + wrong);
+    }
+    assert.equal(srv.adminCalls.filter(c => c.action === 'team_bridge_oauth_save').length, savesBefore, 'nothing half-filled leaves the page');
+    await page.fill(firstEntry + ' [data-field="cert_dns_name"]', 'Client.Test.Invalid');
+    await page.click('#teamBridgeOauthSave');
+    await waitText(page, '#teamBridgeOauthHint', /Gespeichert/);
+    const withCert = [
+      {client_id: 'https://client.test.invalid/oauth/client.json', redirect_uris: ['https://client.test.invalid/callback'], cert: {dns_name: 'client.test.invalid', ca: pem}},
+      {client_id: 'https://secret.test.invalid/client.json', redirect_uris: ['https://secret.test.invalid/cb', 'https://secret.test.invalid/cb2']}];
+    assert.deepEqual(srv.adminCalls.filter(c => c.action === 'team_bridge_oauth_save').pop().body, {clients: withCert}, 'the rule goes with its application');
+    assert.deepEqual(await page.$$eval(firstEntry + ' [data-field^="cert_"]', l => l.map(f => f.value)), ['client.test.invalid', pem], 'drawn again with its rule');
+    await page.click('#teamBridgeOauthSave');
+    await waitText(page, '#teamBridgeOauthHint', /Gespeichert/);
+    assert.deepEqual(srv.adminCalls.filter(c => c.action === 'team_bridge_oauth_save').pop().body, {clients: withCert}, 'saving again keeps the rule');
+    await page.fill(firstEntry + ' [data-field="cert_dns_name"]', '');
+    await page.fill(firstEntry + ' [data-field="cert_ca"]', '  ');
+    await page.click('#teamBridgeOauthSave');
+    await waitText(page, '#teamBridgeOauthHint', /Gespeichert/);
+    assert.deepEqual(srv.adminCalls.filter(c => c.action === 'team_bridge_oauth_save').pop().body.clients[0],
+      {client_id: 'https://client.test.invalid/oauth/client.json', redirect_uris: ['https://client.test.invalid/callback']}, 'both emptied: no rule');
     // At most four applications; removing one counts only once saved.
     await page.click('#teamBridgeOauthAdd');
     await page.click('#teamBridgeOauthAdd');
@@ -1375,12 +1416,13 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
     assert.deepEqual(errors, []);
     await context.close();
 
-    console.log('CoreAI team bridge UI 0.9.57: conversation with receipts per recipient, messages as text, read on opening, confirm, '
+    console.log('CoreAI team bridge UI 0.9.58: conversation with receipts per recipient, messages as text, read on opening, confirm, '
       + 'send with CSRF and request key, lost answer sent again as one message, byte limit, 429, new and closed conversation, '
       + 'switch-off asks first, keys of hours or days shown once and cleared, connection codes shown once (two open at most, withdrawn, '
       + 'none while paused), connections ended only after asking, access from outside and its address, paused, closed and unreachable, '
       + 'English, phone; Admin Core card for the Inhaber only, release after the check, ended by another account, exact save, stop asks '
-      + 'first, log without text, allowed applications checked against their document and saved exactly, English; connect page with '
+      + 'first, log without text, allowed applications checked against their document and saved exactly, their optional client certificate '
+      + '(both fields or none, kept on saving again), English; connect page with '
       + 'who asks as text, code checked first, back only to the HTTPS callback with state and iss, declined, ended and refused requests, '
       + 'no sign-in or referrer sent, English, phone OK');
   } finally {

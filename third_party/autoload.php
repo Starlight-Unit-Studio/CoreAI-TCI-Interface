@@ -6,7 +6,9 @@ declare(strict_types=1);
  * (third_party/NOTICE.md lists them, MANIFEST.json their versions and checksums). A class is looked up
  * only below the directories third_party/autoload_map.php names for its namespace, never elsewhere; a
  * name with ".." or a null byte is never loaded. Only the code that uses a library includes this file
- * (the team bridge's OAuth authorization server); nothing else in CoreAI loads it.
+ * (the team bridge's OAuth authorization server and, since 0.9.58, its MCP access); nothing else in CoreAI
+ * loads it. 0.9.58: the files third_party/autoload_files.php names (two small packages that define
+ * functions only) are included once, after the class loader, and only from below third_party/packages.
  */
 
 (static function (): void {
@@ -32,4 +34,8 @@ declare(strict_types=1);
       return;
     }
   }, true, false);
+  foreach (require __DIR__ . '/autoload_files.php' as $relative) {
+    if (!is_string($relative) || str_contains($relative, '..') || str_contains($relative, "\0") || !str_ends_with($relative, '.php')) continue;
+    if (is_file($base . $relative)) require_once $base . $relative;
+  }
 })();

@@ -114,6 +114,9 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     # 0.9.57: the OAuth 2.1 sign-in of an MCP client, and the vendored libraries it uses.
     "scripts/team-bridge-oauth-selftest.php",
     "scripts/third-party-selftest.py",
+    # 0.9.58: the MCP access with its five tools and the optional client certificate, and the MCP test client.
+    "scripts/team-bridge-mcp-selftest.php",
+    "scripts/team-bridge-mcp-test-client-selftest.py",
     # 0.9.10 (#452): cookies and browser storage against docs/DEVICE_STORAGE.md.
     "scripts/device-storage-selftest.cjs",
     # 0.9.10 (#452): website icons fetched by the server, never by the visitor's browser.
@@ -166,6 +169,8 @@ CI_PRIVACY_TESTS = ("php scripts/legal-notice-selftest.php", "python3 scripts/le
     "python3 scripts/team-bridge-test-client-selftest.py",
     "COREUI_SELFTEST_DB=0 php scripts/team-bridge-oauth-selftest.php",
     "python3 scripts/third-party-selftest.py",
+    "COREUI_SELFTEST_DB=0 php scripts/team-bridge-mcp-selftest.php",
+    "python3 scripts/team-bridge-mcp-test-client-selftest.py",
     "node scripts/device-storage-selftest.cjs",
     "php scripts/site-icon-selftest.php",
     "COREUI_SELFTEST_DB=0 php scripts/account-file-erasure-selftest.php",
@@ -364,6 +369,11 @@ def verify_ci(root: Path) -> list[str]:
     if not re.search(r"(?m)^\s+set -euo pipefail\n\s+php scripts/team-bridge-oauth-selftest\.php \| tee team-bridge-oauth\.out\s*$", job) \
             or not re.search(r"(?m)^\s+grep -q 'logs without secrets and the deletion OK \(database\)\$' team-bridge-oauth\.out\s*$", job):
         failures.append("CI: the team bridge OAuth test does not run against the job's real MariaDB")
+    # 0.9.58: the MCP access on the job's real MariaDB, the five tools and the same over real HTTP, with the 429.
+    if not re.search(r"(?m)^\s+set -euo pipefail\n\s+php scripts/team-bridge-mcp-selftest\.php \| tee team-bridge-mcp\.out\s*$", job) \
+            or not re.search(r"(?m)^\s+grep -q 'the 429 after 20 wrong tokens and the forwarded client certificate OK \(\[0-9\]\* checks, database\)\$' "
+                             r"team-bridge-mcp\.out\s*$", job):
+        failures.append("CI: the team bridge MCP test does not run against the job's real MariaDB over real HTTP")
     if not re.search(r"(?m)^\s+php scripts/run-state-history-selftest\.php \| tee run-state\.out\s*$", job) \
             or not re.search(r"(?m)^\s+grep -q 'OK \(database\)\$' run-state\.out\s*$", job) \
             or not re.search(r"(?m)^\s+set -euo pipefail\n\s+php scripts/run-state-history-selftest\.php", job):

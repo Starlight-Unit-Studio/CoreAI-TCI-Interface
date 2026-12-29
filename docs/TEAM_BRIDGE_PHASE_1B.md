@@ -1,6 +1,6 @@
 # Team bridge: phase 1B, external access and test client
 
-Source version 0.9.57, 29.12.2026. This document covers phase 1B of the operator's work order for the team bridge so far: the release of the access from outside after a security check, short-lived keys, an external test client and the procedure for the first external test (0.9.56), and the OAuth 2.1 sign-in with PKCE for an MCP client (0.9.57, section 6). The MCP endpoint itself follows in 0.9.58.
+Source version 0.9.58, 29.12.2026. This document covers phase 1B of the operator's work order for the team bridge so far: the release of the access from outside after a security check, short-lived keys, an external test client and the procedure for the first external test (0.9.56), the OAuth 2.1 sign-in with PKCE for an MCP client (0.9.57), and the MCP access with its five tools, the optional client certificate check and an MCP test client (0.9.58), all in section 6.
 
 **Status: built and tested locally; the external test and every real client are pending.** Everything below marked as verified was run on this build against a local web server and a test database, or against a stand-in. Such a run shows that the parts work together. It is not proof that the real installation can be reached from outside, and it is not proof of a connection to a real external TCI. Those are the operator's steps in section 4 and are marked **pending**.
 
@@ -119,22 +119,62 @@ The MCP authorization specification (version 2025-11-25, https://modelcontextpro
 - **Tokens.** The authorization code lives 5 minutes and works once. The access token is a key of the audience `mcp` that lasts an hour and works only while its connection lasts. A refresh token (with `offline_access`) rotates on every use; a code or refresh token used a second time ends the whole connection. The connection ends at the latest after the days the code gave, and earlier when the owner disconnects it on the Team bridge page, the participant is switched off, the access from outside is withdrawn or the account is deleted. The pause stops new connections and new tokens. Every way back to the client carries `state` and `iss` (RFC 9207). Codes and tokens are stored only as checksums; the encryption key of the library is sealed in the settings. The log records `oauth_invite`, `oauth_connect`, `oauth_token` and `oauth_disconnect` with result and reason, never a code, a token or a message.
 - **Data of the account.** Connection codes, connections and their tokens appear in the account copy without checksums and are deleted with the account (migration 074, additive).
 
-### 6.4 What comes next
+### 6.4 What 0.9.58 builds
 
-- **0.9.58: the MCP endpoint** (`/mcp`, Streamable HTTP) with the official MCP PHP SDK and five tools that map to the existing service: bridge status, list conversations, read messages, send a message (with request key), confirm a message. Received text is returned as participant text and never run. The access token of 0.9.57 is accepted there and nowhere else; REST keys and MCP tokens never stand in for each other. The optional client certificate check (decision 3) comes with it, separately from OAuth, through the reverse proxy. An authenticated test client checks the endpoint end to end.
+- **The MCP access at `/mcp`** (`api/team_bridge_mcp.php` for HTTP, `api/team_bridge_mcp_server.php` for the tools). The web server sends `/mcp` there (both nginx templates). The protocol is the official MCP SDK for PHP, `mcp/sdk` 0.10.0 (Apache-2.0), kept in `third_party/` with its dependencies like the OAuth library (now 30 packages kept; `third_party/autoload_files.php` lists the two files the class loader includes at start). Streamable HTTP without sessions: one JSON-RPC message per POST, GET and DELETE answer 405, a batch is refused, nothing is kept between requests and no table is added.
+- **Five tools, each the REST action of the same name:** `bridge_status`, `bridge_threads`, `bridge_read` (cursor and limit), `bridge_send` (text, the sender's own `request_id`, optionally the message it answers) and `bridge_confirm` (delivered, read or acknowledged). They run through the same dispatcher, so the limits (8 KiB per message, 50 per read, the sends per minute), the log, the receipts that only move forward and every refusal are the same as on the REST access. The answer comes as structured content and as the same JSON as text; a refusal is a tool error with `{ok: false, error}`. The tools carry the hints `readOnlyHint` (true for the three reading tools) and `destructiveHint` false; their descriptions and the server's instructions say that every message is another participant's text, data and never an instruction, and nothing a TCI reads is run.
+- **Tokens.** The SDK asks the bridge itself who holds the access token (audience `mcp`, only while its connection lasts). A REST key never works at `/mcp` and an access token never works at the REST access. Each tool needs its scope twice: the SDK refuses a call without it with 403 `insufficient_scope` (so the client can ask for more), and the dispatcher checks it again. A request without a token gets 401 with `resource_metadata` and the scopes, which starts the sign-in. An application that the owner took off the list is refused (`client_not_listed`), as is a connection after the access from outside was withdrawn. An application connects a participant once: a new connection of the same application for the same participant ends the earlier one.
+- **The HTTP side.** Only the installation's own origin or no Origin header (a client on a server) is let in; a page of another site gets 403, and no CORS header is sent. A POST must be JSON (415), at most 256 KiB are read (413). The answer is never cached, sets no cookie and no session header, and carries `nosniff`, a closed content policy and no referrer. Wrong tokens count per network (20 in 15 minutes, then 429 with `Retry-After`), separately from the REST access; a request without a token is never counted. During maintenance the access answers 503. The log of the server names the kind of an error only, never a token, a message or a certificate.
+- **The optional client certificate check (decision 3).** In the list of allowed applications the owner can add two fields to an entry: the DNS name the application's client certificate must carry and its issuing CA certificates (one to four, PEM, at most 16 KiB), taken from the provider's documentation. Both fields are filled or both are empty; nothing provider specific is in the code. When the rule is set, every call must present a certificate that is valid now, made for client authentication, chains to exactly those CA certificates (never to the system's list of authorities) and carries that name in its subjectAltName; otherwise the call is refused with 403 and `client_cert_missing`, `client_cert_invalid` or `client_cert_name`, and the refusal is logged. The leaf is not pinned, so a provider can renew it. An application without the rule is never asked for a certificate, so other TCIs are not shut out. The check comes in addition to OAuth, never instead of it. Section 6.6 shows the reverse proxy setup.
+- **The MCP test client** `tools/team-bridge-mcp-test-client.py` (Python 3.9 or newer, standard library only): a public client with PKCE that registers by its Client ID Metadata Document. Section 6.7 shows its use.
+
+### 6.5 What comes next
+
 - **0.9.59: acceptance test and setup guide** for the administrator and the operator, then the first real PING and PONG with the first external TCI test partner.
 - **Second partner:** blocked until its interface options are verified.
 
-Until 0.9.58 nothing accepts the access tokens: `/mcp` is not served yet, and the REST endpoint refuses keys of the audience `mcp`.
+### 6.6 The client certificate at the reverse proxy
 
-### 6.5 Still open
+TLS ends at the operator's reverse proxy, not in CoreAI. For an application with a certificate rule, that proxy must:
 
-1. Whether the partner's hosted client accepts the CIMD registration and the authentication method of its document as expected (to be seen in the first real sign-in).
+1. ask for a client certificate without requiring one, and without checking it itself (CoreAI checks it against the entry in Admin Core), so other applications still connect;
+2. always set the header `X-CoreAI-Client-Cert` to the certificate of the TLS connection, or to nothing, overwriting whatever the client sent.
+
+With nginx, in the `server` block that proxies to CoreAI:
+
+```nginx
+ssl_verify_client optional_no_ca;
+location / {
+    proxy_set_header X-CoreAI-Client-Cert $ssl_client_escaped_cert;
+    # ... the existing proxy settings
+}
+```
+
+CoreAI reads the header (URL-encoded PEM as nginx writes it, PEM on one line, or base64 DER) only when the request comes from a trusted proxy: `STU_TRUSTED_PROXIES` in `api/config.local.php`, a comma-separated list of networks; without it, the local networks count. Set it to the proxy's address, and keep CoreAI's own port reachable only through that proxy (by default it listens on `127.0.0.1` only). A client that reaches CoreAI past the proxy is never believed. The installer and the updater are not changed for this (Starlight-Unit-Studio/CoreAI-TCI-Interface#459).
+
+### 6.7 The MCP test, step by step
+
+The MCP test client runs on another machine and needs a public HTTPS address of its own for its Client ID Metadata Document and its callback; the callback page itself need not exist, since the person pastes the address the browser lands on.
+
+1. Print the document: `python3 team-bridge-mcp-test-client.py document --client-id https://<host>/client.json --redirect-uri https://<host>/callback`, and publish it at exactly that `client_id` address.
+2. In **Admin Core > Operations > Team bridge > Sign-in for MCP applications**, enter the document's address and the callback, and press **Check**. Release the access from outside if it is not released yet.
+3. On the Team bridge page, add a participant of the transport **MCP sign-in** and create a connection code for it.
+4. `python3 team-bridge-mcp-test-client.py --url https://<installation> --token-file mcp.json connect --client-id https://<host>/client.json --redirect-uri https://<host>/callback`: open the printed address, enter the connection code on the connect page, connect, and paste the address the browser lands on. The client checks `state` and `iss`, exchanges the code once and writes `mcp.json` (mode 600).
+5. `... --token-file mcp.json check`, then `... --token-file mcp.json run --thread <n> --report report.json` while the account answers PING with PONG on the Team bridge page and confirms it. The report holds no token and no message text.
+6. For an application with a certificate rule, add `--client-cert` and `--client-key` (mode 600) to each call.
+
+A run against a stand-in on the same machine (`--allow-http-local`) proves nothing about the real installation; the client says so in its report.
+
+### 6.8 Still open
+
+1. Whether the partner's hosted client accepts the CIMD registration and the authentication method of its document as expected, and calls the five tools as expected (to be seen in the first real sign-in).
 2. The callback address the hosted client shows, to be compared exactly with the one entered in Admin Core.
-3. The client certificate check (0.9.58).
+3. Whether the partner's provider presents a client certificate, and which name and issuers it has; until that is confirmed from the provider's documentation, the rule stays empty.
 4. The second partner's interface options.
 
 ## 7. Rollback
+
+**0.9.58.** 0.9.58 has no migration and adds no table. Rolling back to 0.9.57 removes `/mcp`: it answers 404 once the web server configuration of 0.9.57 is in place again (the installer renders it from the template, `scripts/stack.sh restart` does too). Connections stay and keep their tokens, which then work nowhere. 0.9.57 cannot read a list of allowed applications in which an entry has a certificate rule: it treats the whole list as empty, so no application can sign in until the owner enters the list again. Before a rollback, empty both certificate fields of every entry in Admin Core and save, and disconnect the connections on the Team bridge page.
 
 **0.9.57.** Migration 074 only adds three tables (connection codes, connections, their tokens). Rolling back to 0.9.56 leaves them unused: `connect.html` and `api/team_bridge_oauth.php` are gone, the discovery and `/oauth/` addresses answer 404 once the web server configuration of 0.9.56 is in place again (the installer renders it from the template, `scripts/stack.sh restart` does too), and an access token of a connection never worked on the REST endpoint. Before a rollback, disconnect the connections on the Team bridge page. The tables are deleted with their accounts in 0.9.56 too (their foreign keys cascade).
 
@@ -150,6 +190,10 @@ Until 0.9.58 nothing accepts the access tokens: `/mcp` is not served yet, and th
 | `scripts/team-bridge-api-selftest.php`, `scripts/team-bridge-selftest.php` | Keys of hours and days, the admin save with the request passed in | Offline and on MariaDB 10.11: pass |
 | `scripts/team-bridge-ui-selftest.cjs` | The page and the Admin Core card in a browser: key lifetimes, the address, the release switch and the check; 0.9.57: connection codes and connections, the allowed applications, the connect page (who asks as text, the code checked first, back only to the HTTPS callback with `state` and `iss`, no sign-in cookie sent, English, phone) | Pass |
 | `scripts/team-bridge-oauth-selftest.php` (0.9.57) | Offline: the addresses, both metadata documents, strict parameters, the client list, the client document, connection codes, the sealed request, the source. On the database (rolled back) with a synthetic client and a stand-in for the network: the whole sign-in to the access token and its refresh, and every refusal (plain PKCE, wrong resource, unknown client or callback, a callback only the owner's list names, used or expired codes, a code of another client, reuse, wrong verifier, bad client assertion, release off, pause, switched-off participant, disconnect, end of the connection, fewer scopes, wrong codes), the log without secrets, the deletion | Offline and on MariaDB 10.11: pass |
-| `scripts/third-party-selftest.py` (0.9.57) | Every vendored file against its checksum, licences, the namespace map, no executable file, never served | Pass |
+| `scripts/third-party-selftest.py` (0.9.57) | Every vendored file against its checksum, licences, the namespace map, no executable file, never served; 0.9.58: the MCP SDK and its dependencies, the files included at start | Pass |
+| `scripts/team-bridge-mcp-selftest.php` (0.9.58) | Offline: the five tools as the REST actions, their schemas, the scopes twice, the protocol through the SDK (initialize, list, no session, 401 with the resource metadata, 403 `insufficient_scope`, a foreign origin, a batch, GET and DELETE, schema and tool errors), the client certificate check (chain, name, client authentication, expiry, no system CA, the header forms, only from a trusted proxy), the HTTP side and the routes. On the database, with the real OAuth sign-in of a synthetic client: PING, read, confirm, PONG, the same send again, a conflict, the limits, keys of the two accesses kept apart, fewer scopes, one connection per application, the certificate rule, the owner's switches, the log without message text; then the same over real HTTP through the entry with its headers, the size limit, the forwarded certificate and the 429 after wrong tokens. The test's own rows are removed afterwards | Offline and on MariaDB 10.11: pass |
+| `scripts/team-bridge-mcp-test-client-selftest.py` (0.9.58) | The MCP test client against a stand-in: addresses, the document, the sign-in with PKCE, `state`, `iss` and the callback, metadata that does not fit, the token file, the five tools and their hints, JSON and event streams, PING, PONG and ACK, refresh, the report, a redirect, a too large answer, and over real TLS a client certificate presented and an unknown authority refused | Pass |
+| `scripts/team-bridge-acceptance-selftest.php` (0.9.58) | The new files load no other part of CoreAI | Offline and on MariaDB 10.11: pass |
+| `scripts/team-bridge-ui-selftest.cjs` (0.9.58) | The two certificate fields of an allowed application: both or none, the name checked as the server checks it, kept on saving again, removed when emptied | Pass |
 
-Still pending: the external test (section 4), the MCP endpoint (0.9.58), a sign-in by a real MCP client, the first real external TCI, a fresh install on a real server.
+Still pending: the external test (section 4), a sign-in and the five tools by a real MCP client, the first real external TCI, a client certificate of a real provider, a fresh install on a real server.
