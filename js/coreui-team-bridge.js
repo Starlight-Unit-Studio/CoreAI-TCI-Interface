@@ -50,7 +50,7 @@
     tabChat: $('teamTabChat'), tabAreas: $('teamTabAreas'),
     // 0.9.60: the sidebar on the PC (the same as in Mara's chat) with the conversations in place of the chat list.
     sideList: $('teamSideThreadList'), sideEmpty: $('teamSideThreadsEmpty'), sideNewThread: $('teamSideNewThread'),
-    sideAdmin: $('teamSideAdmin'), sideSettings: $('btnSettings'), sideLogout: $('btnLogout')
+    sideSettings: $('btnSettings'), sideLogout: $('btnLogout')
   };
 
   var s = {
@@ -316,7 +316,6 @@
       if (!d || !d.ok) { location.replace('login.html'); throw fail('not_authenticated'); }
       s.csrf = d.csrf_token || s.csrf;
       el.tileAdmin.hidden = !!d.is_guest || !(Number(d.permission_level) <= 1);
-      if (el.sideAdmin) el.sideAdmin.hidden = el.tileAdmin.hidden;
     });
   }
 

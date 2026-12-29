@@ -1,4 +1,5 @@
 /* CoreAI: TCI Interface 0.9.60: one frame for Mara's chat (app.html) and the team bridge (team.html).
+   0.9.61: the tab bar at the bottom is lower (about 45 instead of 59 pixels on the phone), the icons keep their size.
    The layout of the team bridge page: a button on the left, the name in a chip in the middle, a button on the
    right. From 900 pixels on the sidebar is the way around CoreAI on both pages (logo, ticker, every area);
    below 900 pixels, where it folds away, three tabs at the bottom do that work (Mara's chat, the team bridge,
@@ -101,7 +102,7 @@
 .coreui-tabs,
 .team-tabs {
   position: relative; z-index: 3; display: flex; justify-content: center; gap: 18px;
-  padding: 8px 14px calc(env(safe-area-inset-bottom, 0px) + 8px);
+  padding: 4px 14px calc(env(safe-area-inset-bottom, 0px) + 4px);
   border-top: 1px solid var(--line-strong);
   background: linear-gradient(90deg, rgba(255, 255, 255, 0.94), rgba(248, 251, 255, 0.8)), var(--panel);
   backdrop-filter: blur(24px) saturate(150%);
@@ -116,7 +117,7 @@
 .coreui-tabs { flex: 0 0 auto; }
 .coreui-tab,
 .team-tab {
-  width: 74px; height: 46px; display: grid; place-items: center; cursor: pointer; text-decoration: none;
+  width: 74px; height: 38px; display: grid; place-items: center; cursor: pointer; text-decoration: none;
   color: var(--muted); background: transparent; border-color: transparent; box-shadow: none;
 }
 .coreui-tab svg,
@@ -235,7 +236,8 @@ html[data-coreui-theme="dark"] .team-tabs {
   .header-trailing { gap: 8px; }
   .team-top { min-height: 72px; }
   .team-chip { padding: 6px 16px 7px; }
-  .coreui-tabs, .team-tabs { gap: 14px; padding-top: 6px; padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); }
+  .coreui-tabs, .team-tabs { gap: 14px; }
+  .coreui-tab, .team-tab { width: 70px; height: 36px; }
   .coreui-tile, .team-tile { min-height: 100px; padding: 16px; }
 }
 @media (max-width: 620px) {

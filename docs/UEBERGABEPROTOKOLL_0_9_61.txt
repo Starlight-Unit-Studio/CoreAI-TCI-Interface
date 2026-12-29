@@ -1,0 +1,23 @@
+COREAI: TCI INTERFACE // ADMIN CORE OUT OF THE SIDEBAR, LOWER TAB BAR // 29.12.2026
+Source version: 0.9.61; base main 0.9.60 / PR #535 (merged). The operator looked at 0.9.60 on a phone and asked for two changes with screenshots: the Admin Core row in the sidebar takes too much room and has to go, and the tab bar at the bottom is very tall for its small icons.
+
+What changed:
+- app.html: the Admin Core row (sidebarAdminRow, sidebarAdmin) is gone from the chat sidebar. Logs stays.
+- team.html: the Admin Core link (teamSideAdmin) is gone from the team page sidebar; js/coreui-team-bridge.js no longer sets it.
+- Admin Core is still reached by the owner and admins in Settings > Admin Core (the gear at the top of the sidebar) and, below 900 pixels, in the Admin Core tile of the areas sheet (only permission level 0 or 1, as before).
+- css/coreui-frame.css: the tab bar is lower: 45 pixels on the phone (up to 760 pixels), 47 between 761 and 899 pixels, 59 before. Tabs 36 pixels high on the phone, 38 above; the icons stay 24 pixels.
+- Version 0.9.61 in VERSION, the HTML pages, js/console-gate.js, scripts/branding-license-selftest.py, README.md and line 2 of both preflights; cache-bust run. README: the layout line as current state. ROADMAP and docs/TEAM_BRIDGE_PHASE_1B.md: the acceptance test, the setup guide and the first real PING and PONG move to 0.9.62.
+
+Tests (run here):
+- scripts/coreui-frame-ui-selftest.cjs: 113 checks pass (105 before). New: no Admin Core link or row in either sidebar for levels 0, 1, 2 and 4; the Admin Core tile by role on both pages; Settings keeps its Admin Core link; at 390, 760 and 899 pixels on both pages a bar of at most 48 pixels, tabs of at least 36 and icons of 24.
+- 5 deliberate faults (Admin Core row back in the chat sidebar, back in the team sidebar, tabs 46 pixels, tabs 30 pixels, the tile for every account): all 5 caught.
+- scripts/team-bridge-ui-selftest.cjs passes with its three sidebar checks turned to "no Admin Core in the sidebar" for the owner, an admin and a normal account.
+- Gates (run here): the chat menu tests (chat-menu-ui-selftest.cjs; chat-menu-selftest.php without its database part), ui-language, ui-language-admin, tci-language, terran-terminology, terminal-language, branding-license, the sync gate plain and with --ci, preflight-package, preflight-summary, preflight-update-guard, version-merge-check from 0.9.60, cache-bust --verify, bash -n on both preflights, the workflow parsed as YAML.
+- Full suite on a copy of the checkout: 333 of 343 pass. The 10 that fail are the same 10 as for 0.9.60, and only because this machine lacks what they need: Playwright for Python (browse-image), the c2pa module and the signing runtime (the three content-origin tests), posix_spawn with setsid (image-service), folder owners as on a server (image-store-diagnostic), a database (python-worker, voice-hear-check, voice-live-check) and the file owners of the project folder (tests/artifacts/test_artifacts.py, which passes there).
+
+For the operator:
+- After the merge and the update: the sidebar on the phone and the PC ends with Logs; Admin Core is under Settings (the gear) and, on the phone, in the Areas tab. The bar at the bottom of the phone is lower.
+- Not run here: the two preflights on the real server, the update itself, a look on a real phone.
+
+Rollback: no migration, no server change. Back on 0.9.60 the sidebar has the Admin Core row again and the bar is 59 pixels high.
+Next: 0.9.62 the acceptance test with the first external TCI test partner, the setup guide and the first real PING and PONG.

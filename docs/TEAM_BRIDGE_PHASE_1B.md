@@ -130,8 +130,8 @@ The MCP authorization specification (version 2025-11-25, https://modelcontextpro
 
 ### 6.5 What comes next
 
-- **0.9.59** fixed the MCP self-test on real installations (its test web server now answers as the test installation also where `api/config.local.php` names the installation's own address). **0.9.60** gives Mara's chat and the team bridge one layout (the sidebar on the PC, tabs on the phone).
-- **0.9.61: acceptance test and setup guide** for the administrator and the operator, then the first real PING and PONG with the first external TCI test partner.
+- **0.9.59** fixed the MCP self-test on real installations (its test web server now answers as the test installation also where `api/config.local.php` names the installation's own address). **0.9.60** gives Mara's chat and the team bridge one layout (the sidebar on the PC, tabs on the phone). **0.9.61** takes the Admin Core row out of the sidebar (it stays in Settings and in the areas tiles) and lowers the tab bar on the phone.
+- **0.9.62: acceptance test and setup guide** for the administrator and the operator, then the first real PING and PONG with the first external TCI test partner.
 - **Second partner:** blocked until its interface options are verified.
 
 ### 6.6 The client certificate at the reverse proxy
