@@ -1,4 +1,5 @@
 // CoreAI 0.8.31: the note at the end of the chat (0.9.62; before above the input), with the set assistant name, and the retry at an answer whose run broke off.
+// 0.9.64: also at the end of the personal TCI's page, with the TCI's name.
 // node scripts/retry-hint-ui-selftest.cjs
 'use strict';
 const assert = require('node:assert/strict');
@@ -29,7 +30,14 @@ const welcomeNote = '<p class="chat-ai-note welcome-ai-note" data-ai-note>' + no
 const welcome = app.slice(app.indexOf('<section class="welcome-screen"'), app.indexOf('</section>', app.indexOf('<section class="welcome-screen"')));
 assert(welcome.includes(welcomeNote) && welcome.indexOf(welcomeNote) > welcome.lastIndexOf('</button>'),
   'the welcome screen shows the note below the examples');
-assert.equal(app.split('data-ai-note').length - 1, 2, 'exactly two notes: chat end and welcome screen');
+// 0.9.64: the personal TCI's page (app.html?area=tci) ends with the same note under its start; the note then names
+// the TCI (state.assistantName is the TCI's name there), and it is hidden while no TCI exists yet.
+const tciHome = app.slice(app.indexOf('<section class="tci-home" id="tciHome"'), app.indexOf('</section>', app.indexOf('<section class="tci-home" id="tciHome"')));
+assert(tciHome.length > 100 && tciHome.trim().endsWith(welcomeNote), 'the TCI page ends with the note');
+assert.equal(app.split('data-ai-note').length - 1, 3, 'exactly three notes: chat end, welcome screen and the TCI page');
+assert(/\.coreui-tci-none \.tci-home \[data-ai-note\] \{ display: none; \}/.test(read('css/coreui-personal-tci.css')),
+  'no note on the TCI page while there is no TCI');
+assert(/state\.assistantName = state\.tci \? String\(state\.tci\.name/.test(client), 'the note names the TCI on its page');
 // No rule anywhere (also inside the phone media queries) hides the note.
 const noteRules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(m => /chat-ai-note|welcome-ai-note/.test(m[1]));
 assert(noteRules.length >= 3 && noteRules.every(m => !/display\s*:\s*none|visibility\s*:\s*hidden/.test(m[2])),

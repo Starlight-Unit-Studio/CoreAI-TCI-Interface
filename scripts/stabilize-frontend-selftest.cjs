@@ -400,6 +400,7 @@ test('C3', 'no research view again once the reply arrived', async () => {
 test('L3', 'the welcome screen ends the research view of the chat it leaves', async () => {
   let closed = 0;
   const ctx = {
+    TCI_MODE: false, // 0.9.64: Mara's chat, not the personal TCI's page
     inputEl: {}, window: {}, messagesInner: new El('div'), chatFollow: null, jumpLatest: null, welcomeScreen: null,
     welcomeError: null, messagesArea: { classList: { add() {} } },
     headerSessionName: { removeAttribute() {}, setAttribute() {} }, // 0.8.82: chat titles are marked translate="no"
@@ -507,6 +508,7 @@ test('M2', 'a finished action in a closed chat does not abort or relabel the ope
 test('M3', 'a session list refresh keeps the welcome screen on its own draft', async () => {
   const store = { 'emberCoreUI.activeSession.7': 'cs_otherTab1' };
   const ctx = {
+    TCI_MODE: false, // 0.9.64: Mara's chat, not the personal TCI's page
     API_BASE: '/api', String, Array, URLSearchParams, Error, location: { search: '', pathname: '/app.html', hash: '' },
     history: { replaceState() {} }, localStorage: { getItem: k => store[k] || null, setItem: (k, v) => { store[k] = v; } },
     window: { dispatchEvent() {} }, CustomEvent: function () {},

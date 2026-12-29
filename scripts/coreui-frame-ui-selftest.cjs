@@ -6,7 +6,8 @@
 // Serves both pages with stand-ins for api/auth.php, api/console_sessions.php and api/team_bridge.php (only
 // synthetic test data). Checks the rule of 0.9.60: from 900 pixels on the sidebar is the way around CoreAI on
 // both pages and no tab is shown; below 900 pixels the sidebar folds away and the tabs at the bottom do that
-// work; there is never both. The chat sidebar names Protokolle.
+// work; there is never both. The chat sidebar names Protokolle. 0.9.64: both sidebars lead to the personal TCI's page
+// (app.html?area=tci); the team bridge stays a row of its own.
 // The team page shows the chat's sidebar with its conversations (the open one marked, a click opens it, the
 // plus opens a new conversation; the button at the top stays for the full list), its settings and sign-out buttons, and its Projekte entry opens the project
 // overview of the chat. The areas sheet of the chat closes when the window grows past 900 pixels. English, the
@@ -100,7 +101,8 @@ const bar = ([barSel, tabSel]) => {
       const {ctx, tab, errors} = await open(browser, 'app.html', {width, height: 860}, {level: 0});
       ok(await shown(tab, '#drawer'), `chat ${width}: the sidebar is shown`);
       ok(!(await shown(tab, '#appTabs')), `chat ${width}: no tabs beside the sidebar`);
-      for (const id of ['#sidebarTeamBridge', '#sidebarProtocols']) ok(await shown(tab, id), `chat ${width}: ${id} in the sidebar`);
+      for (const id of ['#sidebarPersonalTci', '#sidebarTeamBridge', '#sidebarProtocols']) ok(await shown(tab, id), `chat ${width}: ${id} in the sidebar`);
+      ok(await tab.getAttribute('#sidebarPersonalTci', 'href') === 'app.html?area=tci', 'the personal TCI goes to its page (0.9.64)');
       ok(await tab.getAttribute('#sidebarProtocols', 'href') === 'protocols.html', 'Protokolle goes to protocols.html');
       ok(await tab.evaluate(noAdminIn, '#drawer'), `chat ${width}: no Admin Core row in the sidebar`);
       ok(await sideways(tab) <= 0, `chat ${width}: no sideways scrolling`);
@@ -156,6 +158,7 @@ const bar = ([barSel, tabSel]) => {
       ok(await tab.getAttribute('#teamSideProjects', 'href') === 'app.html?projects=1', 'team PC: Projekte opens the project overview of the chat');
       ok(await tab.getAttribute('#teamSideBridge', 'aria-current') === 'page', 'team PC: the team bridge is the current entry');
       ok(await tab.getAttribute('#teamSideProtocols', 'href') === 'protocols.html', 'team PC: Protokolle');
+      ok(await tab.getAttribute('#teamSideTci', 'href') === 'app.html?area=tci', 'team PC: the personal TCI (0.9.64)');
       const rows = await tab.$$eval('#teamSideThreadList li', l => l.map(n => [n.querySelector('strong').textContent, n.querySelector('small').textContent, n.classList.contains('current')]));
       ok(rows.length === 2 && rows[0][0] === 'Test Abstimmung' && rows[0][1] === 'Offen · 2 unbestätigt' && rows[1][1] === 'Geschlossen', 'team PC: both conversations in the sidebar ' + JSON.stringify(rows));
       ok(await tab.evaluate(() => document.getElementById('teamSideThreadsEmpty').hidden), 'team PC: no empty note beside conversations');
@@ -232,7 +235,7 @@ const bar = ([barSel, tabSel]) => {
     {
       const {ctx, tab} = await open(browser, 'team.html', {width: 1280, height: 860}, {level: 0, lang: 'en'});
       const side = await tab.evaluate(() => Array.from(document.querySelectorAll('#teamDrawer .sidebar-projects-link span, #teamDrawer .hud-button-copy strong, #teamSideThreadsTitle')).map(n => n.textContent.trim()));
-      ok(JSON.stringify(side) === JSON.stringify(['New chat', 'Projects', 'Team bridge', 'Logs', 'Conversations']), 'team PC in English: ' + JSON.stringify(side));
+      ok(JSON.stringify(side) === JSON.stringify(['New chat', 'Projects', 'Personal TCI', 'Team bridge', 'Logs', 'Conversations']), 'team PC in English: ' + JSON.stringify(side));
       ok(await tab.evaluate(() => document.querySelector('#teamSideThreadList li small').textContent) === 'Open · 2 unconfirmed', 'team PC in English: the state of a conversation');
       ok(await tab.evaluate(() => document.querySelector('#teamSideThreadList li strong').textContent) === 'Test Abstimmung', 'team PC in English: the subject stays as written');
       await ctx.close();

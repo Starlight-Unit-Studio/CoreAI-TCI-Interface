@@ -137,6 +137,10 @@ try {
 } catch (Throwable $e) {
   stu_json(['ok' => false, 'error' => 'session_not_found'], 404);
 }
+// 0.9.64: the call with the person's own TCI is a later stage (roadmap); its conversations take none yet.
+if (function_exists('coreui_tci_current') && coreui_tci_current() !== null) {
+  stu_json(['ok' => false, 'error' => 'not_available_for_tci'], 409);
+}
 // 0.8.52: memories from this call record this chat; the memory block marks its own entries.
 ember_mem_chat_session_set($sessionId);
 

@@ -184,6 +184,8 @@ const RUNS = ['Lauf vom ' + WHEN + ': 9 von 10 Bildern erzeugt, 1 Fehler (siehe 
   'Lauf vom ' + WHEN + ': 11 von 12 Stimmen gesprochen, Hörproben mit 4 Kernen, 2 Fehler (siehe report.md).',
   'Lauf vom ' + WHEN + ': 12 von 12 Stimmen gesprochen, Hörproben mit 1 Kernen.'];
 const PARTS = {
+  // 0.9.64: js/coreui-admin-personal-tci.js, the switch and how many accounts have a personal TCI.
+  'Konten haben eine persönliche TCI': ['Eingeschaltet · 3 Konten haben eine persönliche TCI', 'Ausgeschaltet · 1 Konto hat eine persönliche TCI'],
   // js/admin.js
   // 0.9.8 (#453): the leftover report and the cleanup result.
   'Reste von': ['Reste von 3 gelöschten Konten: 41 Datenbankzeilen in 6 Tabellen, 2 Protokolleinträge mit Namen, 1 Ordner.',
@@ -391,7 +393,7 @@ const SAME = new Set(['ADMIN', 'Browser', 'Python', 'Limits', 'Plan', 'PLAN', 'E
 const FILES = ['js/admin.js', 'js/coreui-admin-legal.js', 'js/coreui-uninstall-admin.js', 'js/coreui-image-ab.js', 'js/coreui-image-samples.js', 'js/coreui-voice-samples.js',
   'js/coreui-admin-websearch.js', 'js/coreui-admin-mail.js', 'js/coreui-admin-deep-research.js', 'js/coreui-admin-browser-tasks.js',
   // 0.9.54: the team bridge card, its shared texts and the team bridge page (team.html).
-  'js/coreui-admin-team-bridge.js', 'js/coreui-team-bridge-texts.js', 'js/coreui-team-bridge.js',
+  'js/coreui-admin-team-bridge.js', 'js/coreui-team-bridge-texts.js', 'js/coreui-team-bridge.js', 'js/coreui-admin-personal-tci.js',
   // 0.9.57: the connect page of the team bridge's OAuth sign-in (connect.html).
   'js/coreui-team-connect.js'];
 const usedParts = new Set();

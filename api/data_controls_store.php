@@ -20,9 +20,13 @@ require_once __DIR__ . '/console_chat_lock_store.php';
 const COREUI_DATA_CONTROLS_ARCHIVE_CONFIRM = 'ARCHIVE_ALL_CHATS';
 const COREUI_DATA_CONTROLS_DELETE_CONFIRM = 'DELETE_ALL_CHATS';
 
-/** SQL for chats that are not locked (empty without migration 038). */
+/**
+ * SQL for chats that are not locked (empty without migration 038). 0.9.64: and chats with Mara only:
+ * the conversations of the person's own TCI stay with the TCI (deleted with it or one by one there).
+ */
 function coreui_data_controls_unlocked(PDO $pdo): string {
-  return coreui_console_chat_lock_ready($pdo) ? ' AND locked_at IS NULL' : '';
+  $mara = function_exists('coreui_tci_schema_ready') && coreui_tci_schema_ready($pdo) ? ' AND personal_tci_id IS NULL' : '';
+  return (coreui_console_chat_lock_ready($pdo) ? ' AND locked_at IS NULL' : '') . $mara;
 }
 
 /** Counts of the account's chats: active, archived (both without the locked ones) and locked. */

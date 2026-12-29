@@ -11,7 +11,7 @@
   />
   <meta name="theme-color" content="#f0f4fa" />
   <meta name="color-scheme" content="light" />
-  <meta name="application-version" content="0.9.63" />
+  <meta name="application-version" content="0.9.64" />
   <meta name="application-name" content="CoreAI: TCI Interface" />
   <meta name="robots" content="noindex,nofollow" />
   <title>CoreAI: TCI Interface | Quantum Software</title>
@@ -23,9 +23,9 @@
   <link rel="stylesheet" href="./css/coreui-image-viewer.css?v=0313973833849871527956213" />
   <link rel="stylesheet" href="./css/coreui-chat-tci-layout.css?v=0692552423704018413771136" />
   <link rel="stylesheet" href="./css/coreui-feedback.css?v=0248446518621718122238802" />
-  <script src="./js/console-gate.js?v=0094784167654153049051597"></script>
+  <script src="./js/console-gate.js?v=0955654953749849957115645"></script>
   <script src="./js/coreui-preferences.js?v=0640482205043228853645977"></script>
-  <script src="./js/coreui-ui-lang-en.js?v=1039880623597817460236501"></script>
+  <script src="./js/coreui-ui-lang-en.js?v=0564237360873764368165577"></script>
   <script src="./js/coreui-ui-language.js?v=1205950517467291490836145"></script>
   <link rel="stylesheet" href="./css/coreui-projects.css?v=0291267436532057077454055" />
   <link rel="stylesheet" href="./css/coreui-project-files.css?v=0170985091358670413778928" />
@@ -37,7 +37,9 @@
   <link rel="stylesheet" href="./css/coreui-chat-skills.css?v=0514646381451118155453685" />
   <link rel="stylesheet" href="./css/coreui-softglass.css?v=0153004357286450490722998" />
   <link rel="stylesheet" href="./css/coreui-shell.css?v=0509962867709226412469373" />
-  <link rel="stylesheet" href="./css/coreui-frame.css?v=0084624549905028717087243" />
+  <link rel="stylesheet" href="./css/coreui-frame.css?v=0960535988596417731079667" />
+  <link rel="stylesheet" href="./css/coreui-profile-crop.css?v=0852949496159567452926853" />
+  <link rel="stylesheet" href="./css/coreui-personal-tci.css?v=0026287393739024688317821" />
   <script src="./js/coreui-shell.js?v=0808257179647433334213551" defer></script>
   <script src="./js/coreui-welcome.js?v=0699503042756406137451240"></script>
 </head>
@@ -161,7 +163,7 @@
         <div class="brand-copy">
           <div class="brand-kicker">QUANTUM SOFTWARE</div>
           <div class="brand-title">COREAI:<span class="brand-product-part">TCI INTERFACE</span></div>
-          <div class="brand-signature">TERRA-NET MATRIX // N-73 // v0.9.63</div>
+          <div class="brand-signature">TERRA-NET MATRIX // N-73 // v0.9.64</div>
         </div>
       </div>
 
@@ -193,9 +195,17 @@
       </button>
 
       <section class="projects-nav" id="projectsNav" aria-labelledby="projectsNavTitle">
-        <div class="projects-nav-heading">
+        <div class="projects-nav-heading coreui-projects-heading">
           <button id="sidebarProjectsToggle" class="sidebar-projects-link" type="button" aria-label="Projektübersicht öffnen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h6"/></svg><span id="projectsNavTitle">Projekte</span></button>
           <button id="projectsCreateBtn" type="button" aria-label="Neues Projekt" title="Neues Projekt"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16M4 12h16"/></svg></button>
+        </div>
+        <!-- 0.9.64: the account's personal TCI, its own page with its own conversations (js/coreui-personal-tci.js).
+             On that page the first row leads back to Mara's chat (#mara: it stays there, also as start screen). -->
+        <div class="projects-nav-heading coreui-side-link-row coreui-tci-only">
+          <a id="sidebarMaraChat" class="sidebar-projects-link" href="app.html#mara"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 5.5h15v10h-9l-4.5 3.5v-3.5H4.5z"/></svg><span>Maras Chat</span></a>
+        </div>
+        <div class="projects-nav-heading coreui-side-link-row" data-coreui-tci-link>
+          <a id="sidebarPersonalTci" class="sidebar-projects-link" href="app.html?area=tci"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/><path d="M18.5 3.5v3M17 5h3"/></svg><span>Persönliche TCI</span></a>
         </div>
         <div class="projects-nav-heading team-bridge-nav">
           <a id="sidebarTeamBridge" class="sidebar-projects-link" href="team.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6.5h14v9H10l-4 3.5v-3.5H5z"/><path d="M9 11h.01M12 11h.01M15 11h.01"/></svg><span>Team-Brücke</span></a>
@@ -332,6 +342,30 @@
         <!-- 0.9.62: the note stands at the end of the screen, below the examples, not above the input. -->
         <p class="chat-ai-note welcome-ai-note" data-ai-note>Mara ist eine KI und kann Fehler machen. Bricht ein Lauf ab, tippe unter der Antwort auf ↻.</p>
       </section>
+      <!-- 0.9.64: the start of the personal TCI's page (app.html?area=tci): its picture and name at the top with
+           its role and menu, or the way to make one (js/coreui-personal-tci.js). -->
+      <section class="tci-home" id="tciHome" aria-label="Persönliche TCI" hidden>
+        <div class="tci-home-head" id="tciHomeHead" hidden>
+          <span class="tci-avatar tci-home-avatar" id="tciHomeAvatar" aria-hidden="true"></span>
+          <div class="tci-home-title">
+            <h2 class="tci-home-name" id="tciHomeName" translate="no"></h2>
+            <button class="tci-menu-btn" id="tciMenuBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="tciMenu" aria-label="Menü der persönlichen TCI" title="Menü der persönlichen TCI">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="19" cy="12" r="1.7" /></svg>
+            </button>
+          </div>
+          <p class="tci-home-role" id="tciHomeRole"></p>
+          <p class="tci-home-state" id="tciHomeState" role="status" aria-live="polite" hidden></p>
+          <p class="tci-home-lead" id="tciHomeLead"></p>
+        </div>
+        <div class="tci-create" id="tciCreate" hidden>
+          <span class="tci-avatar tci-home-avatar tci-create-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/><path d="M18.5 3.5v3M17 5h3"/></svg></span>
+          <h2>Deine persönliche TCI</h2>
+          <p>Eine eigene TCI nur für dich: mit eigenem Namen, eigenem Bild, eigenem Chat und eigenen Erinnerungen. Mara bleibt, wie sie ist.</p>
+          <button class="tci-primary" id="tciCreateBtn" type="button">Persönliche TCI erstellen</button>
+        </div>
+        <p class="tci-unavailable" id="tciUnavailable" role="status" hidden></p>
+        <p class="chat-ai-note welcome-ai-note" data-ai-note>Mara ist eine KI und kann Fehler machen. Bricht ein Lauf ab, tippe unter der Antwort auf ↻.</p>
+      </section>
       <section class="project-directory project-home" id="coreuiProjectDirectory" hidden aria-label="Alle Projekte">
         <div class="project-home-content">
           <div class="project-directory-topbar">
@@ -429,6 +463,8 @@
     <aside class="core-insights" id="coreInsights" aria-label="Core-Informationen" hidden></aside>
 
     <footer class="composer">
+      <!-- 0.9.64: a paused personal TCI takes no messages; the bar takes the place of the input row. -->
+      <div class="tci-paused-bar" id="tciPausedBar" role="status" aria-live="polite" hidden><span id="tciPausedText"></span><button type="button" id="tciResumeBtn">Fortsetzen</button></div>
       <div class="composer-attachments" id="attachList" hidden aria-label="Ausgewählte Anhänge"></div>
       <div class="composer-upload-state" id="attachUploadState" hidden role="status" aria-live="polite">
         <span class="attach-icon" aria-hidden="true">⇧</span>
@@ -645,13 +681,14 @@
       </div>
     </section>
 
-    <!-- 0.9.60: below 900 pixels, where the sidebar folds away, the same three tabs as on team.html: Mara's chat, the team bridge, the areas. -->
+    <!-- 0.9.60: below 900 pixels, where the sidebar folds away, the same three tabs as on team.html. 0.9.64: Mara's chat,
+         the personal TCI, the areas (the team bridge is one of the areas). -->
     <nav class="coreui-tabs" id="appTabs" aria-label="Bereiche">
       <button class="coreui-tab active" id="appTabHome" type="button" aria-label="Start" title="Start" aria-current="page">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z" /></svg>
       </button>
-      <a class="coreui-tab" id="appTabTeam" href="team.html" aria-label="Team-Brücke" title="Team-Brücke">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6.5h14v9H10l-4 3.5v-3.5H5z" /><path d="M9 11h.01M12 11h.01M15 11h.01" /></svg>
+      <a class="coreui-tab" id="appTabTci" href="app.html?area=tci" aria-label="Persönliche TCI" title="Persönliche TCI" data-coreui-tci-link>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" /><path d="M18.5 3.5v3M17 5h3" /></svg>
       </a>
       <button class="coreui-tab" id="appTabAreas" type="button" aria-label="Bereiche" title="Bereiche" aria-controls="appAreas" aria-expanded="false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.5" cy="7.5" r="2.8" /><circle cx="16.5" cy="7.5" r="2.8" /><circle cx="7.5" cy="16.5" r="2.8" /><circle cx="16.5" cy="16.5" r="2.8" /></svg>
@@ -856,7 +893,7 @@
   <script src="./js/coreui-voice-read.js?v=0478836976425824839668688"></script>
   <script src="./js/coreui-recordings.js?v=1017337787241714945048880"></script>
   <script src="./js/coreui-voice-input.js?v=1118567573076694417702051"></script>
-  <script src="./js/coreui-voice-live.js?v=0937661285197751916468625"></script>
+  <script src="./js/coreui-voice-live.js?v=0944851860908776983156460"></script>
   <script src="./js/coreui-composer-menu.js?v=0033462041774445390420227"></script>
   <script src="./js/coreui-deep-research.js?v=0654823201002446666950204"></script>
   <script src="./js/coreui-notify.js?v=0216725685306799371838583"></script>
@@ -865,7 +902,7 @@
   <script src="./js/coreui-shortcuts.js?v=0482832987385640130925630"></script>
   <script src="./js/coreui-pet-dock.js?v=0017317102097640680395691"></script>
   <script src="./js/coreui-time.js?v=0700070417263562213164853"></script>
-  <script src="./js/console-app.js?v=0560214599802762539550589"></script>
+  <script src="./js/console-app.js?v=0182819831395565392068479"></script>
   <script src="./js/coreui-core-mode.js?v=0847184833002543036544537"></script>
   <script src="./js/coreui-reasoning-effort.js?v=0841430074250571687831422"></script>
   <script src="./js/coreui-composer-phone.js?v=0978506359534617645708158"></script>
@@ -910,6 +947,90 @@
         <button class="project-modal-primary" type="button" disabled>Link kopieren</button>
       </div>
       <p class="project-modal-error" id="projectModalError" role="alert"></p>
+    </section>
+  </div>
+
+  <!-- 0.9.64: menu and dialogs of the personal TCI (js/coreui-personal-tci.js) -->
+  <div class="chat-menu tci-menu" id="tciMenu" role="menu" aria-label="Menü der persönlichen TCI" hidden>
+    <button class="chat-menu-item" type="button" role="menuitem" data-tci-action="edit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3zM14 7.5l3 3" /></svg><span>Namen und Bild bearbeiten</span></button>
+    <button class="chat-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" id="tciMenuHome" data-tci-action="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h5v-5.5h3V20h5V9.5" /></svg><span>Als Startbildschirm festlegen</span><i class="tci-menu-check" aria-hidden="true">✓</i></button>
+    <button class="chat-menu-item" type="button" role="menuitem" data-tci-action="memories"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a6 6 0 0 0-3.5 10.9V18h7v-3.1A6 6 0 0 0 12 4zM9.5 21h5" /></svg><span>Erinnerungen</span></button>
+    <button class="chat-menu-item" type="button" role="menuitem" data-tci-action="pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6v12M15 6v12" /></svg><span id="tciMenuPauseLabel">Pausieren</span></button>
+    <button class="chat-menu-item danger" type="button" role="menuitem" data-tci-action="delete"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v6M14 11v6" /></svg><span>Löschen</span></button>
+  </div>
+  <p class="chat-menu-toast" id="tciToast" role="status" aria-live="polite" hidden></p>
+
+  <div class="tci-dialog" id="tciEditDialog" role="dialog" aria-modal="true" aria-labelledby="tciEditTitle" hidden>
+    <div class="chat-dialog-box tci-edit-box">
+      <div class="chat-dialog-head"><h2 id="tciEditTitle">Persönliche TCI erstellen</h2><button class="chat-dialog-close" type="button" data-tci-close aria-label="Schließen">×</button></div>
+      <form class="tci-edit-form" id="tciEditForm" novalidate>
+        <div class="tci-edit-picture">
+          <span class="tci-avatar tci-edit-avatar" id="tciEditAvatar" aria-hidden="true"></span>
+          <div class="tci-edit-picture-copy">
+            <div class="tci-edit-picture-actions">
+              <label class="tci-file-btn"><input id="tciPictureFile" type="file" accept="image/png,image/jpeg" /><span>Bild wählen</span></label>
+              <button class="tci-link-btn" id="tciPictureDelete" type="button" hidden>Bild entfernen</button>
+            </div>
+            <small id="tciPictureNote">PNG oder JPG bis 4 MB. Das Bild wird quadratisch zugeschnitten.</small>
+          </div>
+        </div>
+        <label class="tci-field" for="tciName"><span>Name</span><input id="tciName" type="text" maxlength="48" autocomplete="off" spellcheck="false" required /></label>
+        <label class="tci-field" for="tciRole"><span>Rolle <small>optional</small></span><input id="tciRole" type="text" maxlength="160" autocomplete="off" placeholder="Zum Beispiel: Assistenz für Termine und Recherche" /></label>
+        <label class="tci-field" for="tciInstructions"><span>Anweisungen <small>optional</small></span><textarea id="tciInstructions" maxlength="4000" rows="5" placeholder="Wie soll deine TCI arbeiten und antworten?"></textarea><small class="tci-field-count" id="tciInstructionsCount"></small></label>
+        <label class="chat-dialog-check" for="tciReadMemories"><input id="tciReadMemories" type="checkbox" /><span>Darf lesen, was Mara über dich weiß<small>Sonst kennt deine TCI nur das, was du ihr selbst erzählst.</small></span></label>
+        <p class="chat-dialog-error" id="tciEditError" role="alert"></p>
+        <div class="chat-dialog-actions stacked"><button class="chat-dialog-primary" id="tciEditSave" type="submit">Erstellen</button><button class="chat-dialog-secondary" type="button" data-tci-close>Abbrechen</button></div>
+      </form>
+    </div>
+  </div>
+  <div class="tci-dialog" id="tciDeleteDialog" role="dialog" aria-modal="true" aria-labelledby="tciDeleteTitle" hidden>
+    <div class="chat-dialog-box">
+      <h2 id="tciDeleteTitle">Persönliche TCI löschen?</h2>
+      <p id="tciDeleteText"></p>
+      <label class="tci-field" for="tciDeleteName"><span>Gib zur Bestätigung den Namen ein</span><input id="tciDeleteName" type="text" autocomplete="off" spellcheck="false" /></label>
+      <p class="chat-dialog-error" id="tciDeleteError" role="alert"></p>
+      <div class="chat-dialog-actions stacked"><button class="chat-dialog-danger" id="tciDeleteOk" type="button" disabled>Endgültig löschen</button><button class="chat-dialog-secondary" type="button" data-tci-close>Abbrechen</button></div>
+    </div>
+  </div>
+  <div class="tci-dialog" id="tciMemoriesDialog" role="dialog" aria-modal="true" aria-labelledby="tciMemoriesTitle" hidden>
+    <div class="chat-dialog-box">
+      <div class="chat-dialog-head"><h2 id="tciMemoriesTitle">Erinnerungen</h2><button class="chat-dialog-close" type="button" data-tci-close aria-label="Schließen">×</button></div>
+      <p id="tciMemoriesLead"></p>
+      <ul class="tci-memories" id="tciMemoriesList"></ul>
+      <p class="chat-dialog-note" id="tciMemoriesEmpty" hidden>Noch keine Erinnerungen.</p>
+      <p class="chat-dialog-error" id="tciMemoriesError" role="alert"></p>
+    </div>
+  </div>
+  <!-- 0.9.64: the square crop for the TCI's picture, the same as in Settings (js/coreui-profile-crop.js). -->
+  <div id="profileCropDialog" class="coreui-crop-backdrop" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="profileCropTitle" aria-describedby="profileCropNote" hidden>
+    <section class="coreui-crop-panel">
+      <header>
+        <h2 id="profileCropTitle">Bild zuschneiden</h2>
+        <p id="profileCropNote">Wähle den gewünschten Ausschnitt. Das Original bleibt erhalten.</p>
+      </header>
+      <div class="coreui-crop-stage" id="profileCropStage">
+        <canvas id="profileCropCanvas" aria-label="Foto mit verschiebbarem Zuschneidebereich"></canvas>
+        <div id="profileCropBox" class="coreui-crop-box" aria-hidden="true"></div>
+      </div>
+      <div class="coreui-crop-formats" role="group" aria-label="Zuschnittformat">
+        <button type="button" data-crop-ratio="free" aria-pressed="true">FREI</button>
+        <button type="button" data-crop-ratio="2:3" aria-pressed="false">2:3</button>
+        <button type="button" data-crop-ratio="3:4" aria-pressed="false">3:4</button>
+        <button type="button" data-crop-ratio="1:1" aria-pressed="false">1:1</button>
+      </div>
+      <div id="profileCropSizeFields" class="coreui-crop-slider-group" hidden>
+        <label for="profileCropSize">Größe <input id="profileCropSize" type="range" min="10" max="100" value="90" /></label>
+      </div>
+      <div id="profileCropFreeFields" class="coreui-crop-free-controls">
+        <label for="profileCropWidth">Breite <input id="profileCropWidth" type="range" min="10" max="100" value="100" /></label>
+        <label for="profileCropHeight">Höhe <input id="profileCropHeight" type="range" min="10" max="100" value="100" /></label>
+      </div>
+      <p id="profileCropStatus" class="coreui-crop-status" role="status" aria-live="polite"></p>
+      <div class="coreui-crop-actions">
+        <button id="profileCropReset" type="button">ZURÜCKSETZEN</button>
+        <button id="profileCropCancel" type="button">ABBRECHEN</button>
+        <button id="profileCropApply" class="coreui-crop-confirm" type="button">ÜBERNEHMEN</button>
+      </div>
     </section>
   </div>
 
@@ -1002,6 +1123,8 @@
   <script src="./js/coreui-chat-menu.js?v=0849581872424448013260001"></script>
   <script src="./js/coreui-chat-lock.js?v=1010347577925834331557538"></script>
   <script src="./js/coreui-shortcuts-app.js?v=0377632378607135633789546"></script>
-  <script src="./js/coreui-app-tabs.js?v=0735780423634364244088086"></script>
+  <script src="./js/coreui-app-tabs.js?v=1021257864745450613845131"></script>
+  <script src="./js/coreui-profile-crop.js?v=1144379354558788010633861"></script>
+  <script src="./js/coreui-personal-tci.js?v=0892875513951214010212446"></script>
 </body>
 </html>

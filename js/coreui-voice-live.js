@@ -69,6 +69,13 @@
     var send = document.getElementById('btnSend');
     var inner = send && send.parentNode;
     if (!inner) return;
+    // 0.9.64: the call with the personal TCI is a later stage; its page keeps the send button (the server
+    // refuses the live talk in its conversations as well).
+    if (document.documentElement.classList.contains('coreui-tci-mode')) {
+      inner.classList.remove('has-live');
+      if (button) button.hidden = true;
+      return;
+    }
     if (!button) {
       button = document.createElement('button');
       button.type = 'button';

@@ -1,8 +1,19 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/console_task_journal.php';
+require_once __DIR__ . '/personal_tci_store.php';
 
 /** Durable bindings, never a competing queue or an inference/replay runner. */
+/**
+ * 0.9.64: the id the assistant's replies carry in this conversation: Mara's, or in a conversation of
+ * the person's own TCI the TCI's (api/personal_tci_store.php).
+ */
+function coreui_task_jobs_speaker_id(PDO $pdo,int $uid,string $session): string {
+  $mara=function_exists('ember_mara_character_id')?ember_mara_character_id()
+    :(defined('STU_EMBER_CHARACTER_ID')?(string)STU_EMBER_CHARACTER_ID:'ember');
+  return coreui_tci_session_speaker_id($pdo,$uid,$session,$mara);
+}
+
 function coreui_task_jobs_ready(PDO $pdo): bool {
   try {
     $pdo->query('SELECT job_kind,job_id,run_id,user_id,session_id,step_no,source_sha256,job_sha256,intent_sha256 FROM stu_console_task_jobs LIMIT 0');
@@ -132,8 +143,7 @@ function coreui_task_jobs_outcome(PDO $pdo,string $kind,array $job,int $uid,stri
     $id=(int)($job['result_message_id']??0);
     $q=$pdo->prepare("SELECT message FROM stu_chat_messages WHERE id=? AND user_id=? AND session_id=? "
       ."AND reply_to_id=? AND channel='console' AND deleted_at IS NULL AND character_id=? LIMIT 1");
-    $character=function_exists('ember_character_id')?ember_character_id()
-      :(defined('STU_EMBER_CHARACTER_ID')?(string)STU_EMBER_CHARACTER_ID:'ember');
+    $character=coreui_task_jobs_speaker_id($pdo,$uid,$session);
     $q->execute([$id,$uid,$session,$turn,$character]);
     $artifact=$q->fetchColumn(); $proof['response_message_id']=$id;
   } else {
@@ -316,8 +326,7 @@ const COREUI_TASK_JOBS_RESEARCH_MARK_RE = '~^\s*\[\[deep-research:(\d{1,18})\]\]
  */
 function coreui_task_jobs_research_plan_reply(PDO $pdo,int $uid,string $session,int $turnId,int $jobId): int {
   if ($turnId<=0 || $jobId<=0) return 0;
-  $character=function_exists('ember_character_id')?ember_character_id()
-    :(defined('STU_EMBER_CHARACTER_ID')?(string)STU_EMBER_CHARACTER_ID:'ember');
+  $character=coreui_task_jobs_speaker_id($pdo,$uid,$session);
   $q=$pdo->prepare("SELECT id,message FROM stu_chat_messages WHERE user_id=? AND session_id=? AND reply_to_id=? "
     ."AND channel='console' AND deleted_at IS NULL AND character_id=? ORDER BY id LIMIT 20");
   $q->execute([$uid,$session,$turnId,$character]);
@@ -442,8 +451,7 @@ function coreui_task_jobs_handoff(PDO $pdo,int $uid,string $session,string $run)
   if ($results===[]) return '';
   $parent=coreui_task_jobs_parent($pdo,$uid,$session,$run);
   if ($parent===null) return '';
-  $character=function_exists('ember_character_id')?ember_character_id()
-    :(defined('STU_EMBER_CHARACTER_ID')?(string)STU_EMBER_CHARACTER_ID:'ember');
+  $character=coreui_task_jobs_speaker_id($pdo,$uid,$session);
   $blocks=[]; $research=false;
   try {
     foreach ($results as $result) {

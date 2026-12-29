@@ -212,6 +212,8 @@ function coreui_project_delete(PDO $pdo, int $uid, string $projectId): array {
 function coreui_project_assign(PDO $pdo, int $uid, string $sessionId, string $projectId): ?array {
   if (!coreui_project_schema_ready($pdo)) throw new RuntimeException('project_migration_required');
   coreui_console_session_require($pdo, $uid, $sessionId, true);
+  // 0.9.64: a conversation of the person's TCI stays with the TCI, never in a project.
+  if (function_exists('coreui_tci_current') && coreui_tci_current() !== null) throw new RuntimeException('not_available_for_tci');
   $project = $projectId !== '' ? coreui_project_require_managed($pdo,$uid,$projectId) : null;
   // Moving a whole chat into an isolated project is intentional; existing
   // global memories are not retroactively purged or exported into the project.

@@ -23,6 +23,12 @@
   var USE_STREAM        = (typeof window !== 'undefined' && 'EventSource' in window);
   var STREAM_IDLE_MS    = 780000; // Server sendet sichere Heartbeats; erst nach 13 Minuten ausweichen.
   var BROWSE_IDLE_MS    = 720000; // Mehrstufige lokale Recherche darf bis zu 12 Minuten dauern.
+  // 0.9.64: app.html?area=tci is the page of the account's personal TCI: its own conversations, name,
+  // picture and memories (api/personal_tci.php, js/coreui-personal-tci.js). The same chat, a second speaker.
+  var TCI_MODE          = (function () {
+    try { return new URLSearchParams(location.search).get('area') === 'tci'; } catch (e) { return false; }
+  })();
+  if (TCI_MODE) document.documentElement.classList.add('coreui-tci-mode');
   var uiPreferences     = window.CoreUIPreferences
     ? window.CoreUIPreferences.load()
     : { thinkingExpanded: false, liveFrameMotion: true };
@@ -131,6 +137,8 @@
     assistantName: 'Mara',
     userAvatarUrl: null,
     assistantAvatarUrl: null,
+    tciState:      null,
+    tci:           null,
     csrfToken:     '',
     sessions:        [],
     activeSessionId: null,
@@ -294,6 +302,10 @@
     var ses = activeSession();
     // Cosmetic only. The authenticated server session, not this label, owns
     // the tool/file permissions; both chat types may use general tools.
+    if (TCI_MODE) {
+      inputEl.placeholder = 'Schreibe eine Nachricht an ' + (state.tci ? state.tci.name : 'deine TCI') + '…';
+      return;
+    }
     inputEl.placeholder = (state.draftProjectId || (ses && ses.project_id))
       ? 'Nachricht im Projekt…'
       : 'Nachricht an ' + (state.assistantName || 'CoreAI') + '…';
@@ -304,7 +316,87 @@
   }
 
   function activeSessionStorageKey() {
-    return 'emberCoreUI.activeSession.' + String(state.uid || 'guest');
+    return 'emberCoreUI.activeSession.' + (TCI_MODE ? 'tci.' : '') + String(state.uid || 'guest');
+  }
+
+  // 0.9.64: a cleaned address keeps the area, so a reload stays on the TCI's page.
+  function cleanAddress() {
+    return location.pathname + (TCI_MODE ? '?area=tci' : '') + location.hash;
+  }
+
+  // ── 0.9.64: the personal TCI ─────────────────────────────
+  // The state comes from api/personal_tci.php; js/coreui-personal-tci.js draws its page, menu and dialogs
+  // and reports every change back through CoreAIChatApp.tciChanged. The server decides who may talk to it.
+  function loadTci() {
+    return fetch(API_BASE + '/personal_tci.php?action=get', { credentials: 'include', cache: 'no-store' })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (d) {
+          if (!r.ok || !d || !d.ok) throw new Error((d && d.error) || ('HTTP ' + r.status));
+          return d;
+        });
+      });
+  }
+
+  function applyTciSpeaker() {
+    if (!TCI_MODE) return;
+    state.assistantName = state.tci ? String(state.tci.name || 'TCI') : 'TCI';
+    state.assistantAvatarUrl = state.tci && state.tci.avatar_url ? String(state.tci.avatar_url) : null;
+  }
+
+  function tciUsable() {
+    return !!(state.tci && state.tciState && state.tciState.available);
+  }
+
+  function applyTciState(d) {
+    state.tciState = d && typeof d === 'object' ? d : { ok: false, available: false, reason: 'load_failed', tci: null };
+    state.tci = state.tciState.tci && typeof state.tciState.tci === 'object' ? state.tciState.tci : null;
+    applyTciSpeaker();
+    var root = document.documentElement;
+    root.classList.toggle('coreui-tci-none', TCI_MODE && !tciUsable());
+    root.classList.toggle('coreui-tci-paused', TCI_MODE && tciUsable() && !!state.tci.paused);
+    refreshComposerPlaceholder();
+    try { window.dispatchEvent(new CustomEvent('coreai:personal-tci', { detail: { state: state.tciState } })); } catch (e) {}
+  }
+
+  function showTciHome(on) {
+    var home = document.getElementById('tciHome');
+    if (home) home.hidden = !on;
+  }
+
+  // "Als Startbildschirm festlegen": opening CoreAI (after signing in, from the start page, a bookmark or a typed
+  // address) opens the personal TCI. Moving inside CoreAI (a link from another page; the way back to Mara from the
+  // TCI's page carries #mara), a reload, going back and links to a chat, a draft or the projects keep Mara's chat.
+  // Nothing is stored on the device for it.
+  function tciHomeArrival() {
+    if (location.hash === '#mara') {
+      try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+      return false;
+    }
+    try {
+      var nav = performance.getEntriesByType ? performance.getEntriesByType('navigation')[0] : null;
+      if (nav && nav.type && nav.type !== 'navigate') return false;
+    } catch (e) {}
+    var from = String(document.referrer || '');
+    if (!from) return true;
+    try {
+      var url = new URL(from);
+      if (url.origin !== location.origin) return true;
+      return /(?:^|\/)(?:login\.html|index\.html)?$/.test(url.pathname);
+    } catch (e) {
+      return false;
+    }
+  }
+  function tciHomeRedirect() {
+    var params = null;
+    try { params = new URLSearchParams(location.search); } catch (e) {}
+    if (TCI_MODE || state.guest || !params || params.get('session') || params.get('draft') || params.get('projects') || !tciHomeArrival()) {
+      return Promise.resolve(false);
+    }
+    return loadTci().then(function (d) {
+      if (!(d && d.available && d.tci && d.tci.home_screen)) return false;
+      location.replace(location.pathname + '?area=tci' + location.hash);
+      return true;
+    }, function () { return false; });
   }
 
   function rememberActiveSession(sessionId) {
@@ -319,7 +411,7 @@
       var linked = new URLSearchParams(location.search).get('session') || '';
       if (/^cs_[A-Za-z0-9]{6,64}$/.test(linked)) {
         rememberActiveSession(linked);
-        history.replaceState(null, '', location.pathname + location.hash);
+        history.replaceState(null, '', cleanAddress());
         return linked;
       }
     } catch (e) {}
@@ -574,6 +666,7 @@
   function showDraftChat() {
     state.draftProjectId = null;
     inputEl.placeholder = 'Nachricht an CoreAI…';
+    if (TCI_MODE) refreshComposerPlaceholder();
     if (window.CoreAIProjects && window.CoreAIProjects.closeHome) window.CoreAIProjects.closeHome();
     if (state.draftSessionPromise) return;
     if (state.bgTimer) clearTimeout(state.bgTimer);
@@ -594,7 +687,9 @@
     if (jumpLatest) jumpLatest.hidden = true;
     messagesArea.classList.add('is-welcome');
     showSessionInsights(false);
-    if (welcomeScreen) welcomeScreen.hidden = false;
+    // 0.9.64: on the TCI's page its own start (picture, name, menu) takes the place of Mara's welcome.
+    if (welcomeScreen) welcomeScreen.hidden = TCI_MODE;
+    if (TCI_MODE) showTciHome(true);
     if (welcomeError) { welcomeError.textContent = ''; welcomeError.hidden = true; }
     updateWelcomeGreeting();
     rotateWelcomeSuggestions();
@@ -628,7 +723,14 @@
 
   // ── DB: Sessions laden ───────────────────────────────────
   function dbLoadSessions(useRemembered) {
+    // 0.9.64: the TCI's page lists its conversations only; without a TCI there are none to list.
+    if (TCI_MODE && !(state.tci && state.tciState && state.tciState.available)) {
+      state.sessions = [];
+      state.activeSessionId = null;
+      return Promise.resolve();
+    }
     var url = API_BASE + '/console_sessions.php?action=list'
+      + (TCI_MODE ? '&area=tci' : '')
       + (state.showArchived ? '&include_archived=1' : '');
     return fetch(url, {
       credentials: 'include'
@@ -649,7 +751,7 @@
       if (selected && sessionById(selected)) state.activeSessionId = selected;
       // Project navigation loads after login and whenever the session list
       // refreshes. The project's first pre-auth request may have failed.
-      if (window.CoreAIProjects && typeof window.CoreAIProjects.refresh === 'function') {
+      if (!TCI_MODE && window.CoreAIProjects && typeof window.CoreAIProjects.refresh === 'function') {
         window.CoreAIProjects.refresh().catch(function () {});
       }
     });
@@ -661,7 +763,8 @@
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'create', title: title || '', project_id: projectId || '' })
+      body: JSON.stringify(TCI_MODE ? { action: 'create', title: title || '', area: 'tci' }
+        : { action: 'create', title: title || '', project_id: projectId || '' })
     })
     .then(function(r) { return r.json(); })
     .then(function(d) {
@@ -1199,6 +1302,7 @@
     messagesArea.classList.remove('is-welcome');
     showSessionInsights(true);
     if (welcomeScreen) welcomeScreen.hidden = true;
+    if (TCI_MODE) showTciHome(false);
     if (state.editingMessage && String(state.editingMessage.session_id) !== String(ses.id)) {
       clearMessageEdit(false);
     }
@@ -2839,10 +2943,12 @@
     actions.appendChild(continueButton);
 
     // 0.7.74 (P09 C): a new chat that goes on from this reply; this chat stays as it is.
-    var branchButton = createActionButton('branch', 'In neuem Chat abzweigen');
-    branchButton.classList.add('is-branch');
-    branchButton.addEventListener('click', function () { branchFromReply(record, branchButton); });
-    actions.appendChild(branchButton);
+    if (!TCI_MODE) {
+      var branchButton = createActionButton('branch', 'In neuem Chat abzweigen');
+      branchButton.classList.add('is-branch');
+      branchButton.addEventListener('click', function () { branchFromReply(record, branchButton); });
+      actions.appendChild(branchButton);
+    }
 
     var variants = record && Array.isArray(record._variantGroup) ? record._variantGroup : [];
     if (variants.length > 1) {
@@ -3880,6 +3986,11 @@
           'guest_daily_limit':   '\u26a0 Der Gast-Zugang ist für heute ausgelastet. Mit einem eigenen Konto geht es weiter.',
           'guest_console_only':  '\u26a0 Als Gast chattest du nur im privaten CoreAI-Chat.',
           'duplicate_message':   '\u26a0 Diese Nachricht wurde gerade schon gesendet.',
+          'tci_paused':          state.tci ? '\u26a0 ' + state.tci.name + ' ist pausiert. Setze sie fort, um ihr wieder zu schreiben.'
+                                   : '\u26a0 Deine TCI ist pausiert. Setze sie fort, um ihr wieder zu schreiben.',
+          'personal_tci_disabled':'\u26a0 Die persönliche TCI ist auf diesem Server ausgeschaltet.',
+          'tci_not_found':       '\u26a0 Diese persönliche TCI gibt es nicht mehr.',
+          'not_available_for_tci':'\u26a0 Das geht in Unterhaltungen mit deiner persönlichen TCI nicht.',
           'daily_message_limit': '\u26a0 Dein Tageslimit an Nachrichten ist erreicht.'
             + (d.retry_at ? ' Wieder möglich ab ' + new Date(d.retry_at).toLocaleString('de-DE', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) + '.' : '')
         };
@@ -6131,6 +6242,7 @@
         state.assistantName = d.assistant_name || 'Mara';
         state.userAvatarUrl = d.avatars && d.avatars.user ? d.avatars.user : null;
         state.assistantAvatarUrl = d.avatars && d.avatars.assistant ? d.avatars.assistant : null;
+        applyTciSpeaker();
         refreshComposerPlaceholder();
         updateWelcomeGreeting();
         state.guest = d.is_guest && d.guest ? d.guest : null;
@@ -6175,6 +6287,7 @@
         state.assistantName = d.profile.assistant_name || state.assistantName || 'Mara';
         state.userAvatarUrl = d.profile.avatars && d.profile.avatars.user ? d.profile.avatars.user : null;
         state.assistantAvatarUrl = d.profile.avatars && d.profile.avatars.assistant ? d.profile.avatars.assistant : null;
+        applyTciSpeaker();
         refreshComposerPlaceholder();
         updateWelcomeGreeting();
         var ses = activeSession();
@@ -6388,6 +6501,28 @@
       sendMessage(String(message));
     },
     refresh: function () { return dbLoadSessions().then(renderSessionList); },
+    // 0.9.64: what the personal TCI's page (js/coreui-personal-tci.js) needs from the chat.
+    tciMode: TCI_MODE,
+    csrf: function () { return state.csrfToken; },
+    tciState: function () { return state.tciState; },
+    newChat: function () { showDraftChat(); closeDrawer(); if (inputEl && tciUsable()) inputEl.focus(); },
+    tciChanged: function (d) {
+      var before = state.tci ? String(state.tci.id) : '';
+      var wasUsable = tciUsable();
+      applyTciState(d);
+      var after = state.tci ? String(state.tci.id) : '';
+      if (before !== after || wasUsable !== tciUsable()) {
+        // Made, deleted, switched on or off: its conversations are loaded anew (or there are none).
+        state.sessions.forEach(function (s) { clearSessionRuntime(String(s.id)); delete state.messageCacheBySession[String(s.id)]; });
+        state.sessions = [];
+        state.activeSessionId = null;
+        return dbLoadSessions().then(function () { showDraftChat(); }, function () { showDraftChat(); });
+      }
+      var ses = activeSession();
+      if (ses && isActiveSession(ses.id)) renderHistory(ses);
+      renderSessionList();
+      return Promise.resolve();
+    },
     removed: function (sessionId) {
       var id = String(sessionId || '');
       clearSessionRuntime(id);
@@ -6406,7 +6541,7 @@
     try {
       var linked = new URLSearchParams(location.search).get('session') || '';
       if (!/^cs_[A-Za-z0-9]{6,64}$/.test(linked)) return '';
-      history.replaceState(null, '', location.pathname + location.hash);
+      history.replaceState(null, '', cleanAddress());
       return linked;
     } catch (e) { return ''; }
   }
@@ -6417,7 +6552,7 @@
     try {
       var draft = new URLSearchParams(location.search).get('draft') || '';
       if (!draft.trim()) return '';
-      history.replaceState(null, '', location.pathname + location.hash);
+      history.replaceState(null, '', cleanAddress());
       return draft.slice(0, 4000);
     } catch (e) { return ''; }
   }
@@ -6429,9 +6564,18 @@
     // 0.7.1: the pet of Settings > Pets for Mara's work line (js/coreui-pets.js).
     if (window.CoreAIPets && typeof window.CoreAIPets.loadCurrent === 'function') window.CoreAIPets.loadCurrent();
 
+    var redirected = false;
     checkAuth()
-      .then(loadCharacter)
+      .then(function () {
+        if (TCI_MODE) {
+          tciHomeRedirect();
+          return loadTci().then(applyTciState, function () { applyTciState(null); });
+        }
+        return tciHomeRedirect().then(function (moved) { redirected = moved; });
+      })
+      .then(function () { if (!redirected) return loadCharacter(); })
       .then(function() {
+        if (redirected) return;
         if (!state.characterId) {
           setStatus('error', 'KEIN CHARAKTER');
           appendMessageEl('system', '\u26a0 Kein Charakter gefunden. Bitte erst im Spiel einen Charakter anlegen.');

@@ -15,7 +15,7 @@ function coreui_content_origin_match_text(PDO $pdo,int $uid,string $text): ?arra
   try {
     $st=$pdo->prepare("SELECT msg.message FROM stu_chat_messages msg
       JOIN stu_console_sessions ses ON ses.id=msg.session_id AND ses.user_id=msg.user_id
-      WHERE msg.user_id=? AND msg.channel='console' AND LOWER(msg.character_id)=?
+      WHERE msg.user_id=? AND msg.channel='console' AND (LOWER(msg.character_id)=? OR LOWER(msg.character_id) LIKE 'tci!_%' ESCAPE '!')
       AND msg.deleted_at IS NULL AND msg.alliance_id IS NULL AND ses.locked_at IS NULL
       ORDER BY msg.id DESC LIMIT 1000");
     $st->execute([$uid,$assistant]);

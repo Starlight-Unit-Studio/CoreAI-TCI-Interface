@@ -56,7 +56,7 @@ jobs:
       - name: Apply the actual migrations and repeat the new migration
         run: |
           set -eu
-          for migration in database/migrations/*.sql database/migrations/068_core_context_preferences.sql database/migrations/069_guest_retention.sql database/migrations/070_account_file_erasures.sql database/migrations/071_audit_retention_index.sql database/migrations/072_team_bridge.sql database/migrations/073_team_bridge_tokens.sql database/migrations/074_team_bridge_oauth.sql; do
+          for migration in database/migrations/*.sql database/migrations/068_core_context_preferences.sql database/migrations/069_guest_retention.sql database/migrations/070_account_file_erasures.sql database/migrations/071_audit_retention_index.sql database/migrations/072_team_bridge.sql database/migrations/073_team_bridge_tokens.sql database/migrations/074_team_bridge_oauth.sql database/migrations/075_personal_tci.sql; do
             docker exec -i coreai-ci-mariadb sh -ec 'exec mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" "$MARIADB_DATABASE"' < "$migration"
           done
       - name: Verify native context writes, account export and deletion with rollback
@@ -118,6 +118,11 @@ jobs:
           PHP
           php scripts/team-bridge-mcp-selftest.php | tee team-bridge-mcp-config.out
           grep -q 'the 429 after 20 wrong tokens and the forwarded client certificate OK ([0-9]* checks, database)$' team-bridge-mcp-config.out
+      - name: Personal TCI on real rows (rolled back), the deletion with its conversations committed in the test database
+        run: |
+          set -euo pipefail
+          php scripts/personal-tci-selftest.php | tee personal-tci.out
+          grep -q '(database, rolled back; deletion with conversations: done)$' personal-tci.out
       - name: Run state after a reload on real rows (rolled back)
         run: |
           set -euo pipefail
@@ -292,6 +297,7 @@ jobs:
             scripts/team-bridge-acceptance-selftest.php scripts/team-bridge-external-selftest.php \
             api/team_bridge_oauth.php api/team_bridge_oauth_server.php api/team_bridge_oauth_store.php scripts/team-bridge-oauth-selftest.php \
             api/team_bridge_mcp.php api/team_bridge_mcp_server.php api/team_bridge_client_cert.php scripts/team-bridge-mcp-selftest.php \
+            api/personal_tci_store.php api/personal_tci.php scripts/personal-tci-selftest.php \
             third_party/autoload.php third_party/autoload_files.php; do
             php -l "$file"
           done
@@ -427,6 +433,7 @@ jobs:
           COREUI_SELFTEST_DB=0 php scripts/team-bridge-external-selftest.php
           python3 scripts/team-bridge-test-client-selftest.py
           COREUI_SELFTEST_DB=0 php scripts/team-bridge-oauth-selftest.php
+          COREUI_SELFTEST_DB=0 php scripts/personal-tci-selftest.php
           python3 scripts/third-party-selftest.py
           COREUI_SELFTEST_DB=0 php scripts/team-bridge-mcp-selftest.php
           python3 scripts/team-bridge-mcp-test-client-selftest.py
@@ -471,6 +478,7 @@ jobs:
       - run: node scripts/lost-run-wait-selftest.cjs
       - run: node scripts/project-menu-ui-selftest.cjs
       - run: node scripts/composer-phone-ui-selftest.cjs
+      - run: node scripts/personal-tci-ui-selftest.cjs
       - run: node scripts/ui-language-selftest.cjs
       - run: node scripts/ui-language-en-ui-selftest.cjs
       - run: node scripts/ui-language-work-selftest.cjs

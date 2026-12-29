@@ -9,8 +9,8 @@ declare(strict_types=1);
  *   source_kind 'admin': entered by an owner or admin under Admin Core > Memory.
  *   NULL: stored before 0.8.52, origin unknown.
  * A chat's memories are deleted with the chat only when the person ticks that in the delete dialog.
- * Only the account's own memories (scope user, or character of its own characters) are counted or
- * deleted here, never global ones.
+ * Only the account's own memories (scope user, or character of its own characters, or since 0.9.64
+ * those of its personal TCI) are counted or deleted here, never global ones.
  */
 
 const COREUI_MEMORY_ORIGIN_KINDS = ['chat', 'manual', 'admin'];
@@ -30,10 +30,18 @@ function coreui_memory_origin_kind($kind): string {
   return in_array($kind, COREUI_MEMORY_ORIGIN_KINDS, true) ? $kind : '';
 }
 
-/** SQL for the account's own memories; binds the user id twice. */
+/** SQL for the account's own memories; binds the user id three times. */
 function coreui_memory_origin_own_sql(): string {
   return "((scope = 'user' AND user_id = ?) OR (scope = 'character' AND character_id IN "
-    . '(SELECT id FROM stu_characters WHERE user_id = ?)))';
+    . '(SELECT id FROM stu_characters WHERE user_id = ?)) OR ' . coreui_memory_tci_own_sql() . ')';
+}
+
+/**
+ * 0.9.64: what the account's personal TCI noted about it (api/personal_tci_store.php): scope
+ * 'character', the TCI's id ('tci_' and 24 hex digits) and this account. Binds the user id once.
+ */
+function coreui_memory_tci_own_sql(): string {
+  return "(scope = 'character' AND user_id = ? AND character_id LIKE 'tci!_%' ESCAPE '!')";
 }
 
 /** How many of the account's own memories came from this chat. */
@@ -43,7 +51,7 @@ function coreui_memory_origin_chat_count(PDO $pdo, int $uid, string $sessionId):
     "SELECT COUNT(*) FROM ember_memories WHERE source_kind = 'chat' AND source_session_id = ? AND "
     . coreui_memory_origin_own_sql()
   );
-  $st->execute([$sessionId, $uid, $uid]);
+  $st->execute([$sessionId, $uid, $uid, $uid]);
   return (int)$st->fetchColumn();
 }
 
@@ -54,7 +62,7 @@ function coreui_memory_origin_delete_chat(PDO $pdo, int $uid, string $sessionId)
     "DELETE FROM ember_memories WHERE source_kind = 'chat' AND source_session_id = ? AND "
     . coreui_memory_origin_own_sql()
   );
-  $st->execute([$sessionId, $uid, $uid]);
+  $st->execute([$sessionId, $uid, $uid, $uid]);
   return $st->rowCount();
 }
 

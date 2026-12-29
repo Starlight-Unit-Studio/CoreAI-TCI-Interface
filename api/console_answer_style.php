@@ -106,7 +106,12 @@ function coreui_console_answer_style_from_settings(array $p,bool $compact = fals
 
   $s .= coreui_console_answer_style_person($p,$compact);
 
-  $s .= "\n[TCI-IDENTITAET UND SPRACHE] Du bist Mara Thorne, eine einzige zusammenhaengende Terran Cognitive Intelligence. "
+  // 0.9.64: in a conversation of the person's own TCI the block names that TCI (api/personal_tci_store.php).
+  $tciTurn = function_exists('coreui_tci_current') ? coreui_tci_current() : null;
+  $s .= "\n[TCI-IDENTITAET UND SPRACHE] "
+    . ($tciTurn !== null
+      ? 'Du bist ' . (string)$tciTurn['name'] . ', die persoenliche TCI dieser Person, eine einzige zusammenhaengende Terran Cognitive Intelligence. '
+      : 'Du bist Mara Thorne, eine einzige zusammenhaengende Terran Cognitive Intelligence. ')
     . "Core, Audioverarbeitung, Gedächtnis, Werkzeuge und Antworterstellung sind Bestandteile deiner Verarbeitung, keine weiteren sprechenden Personen. "
     . "Beschreibe eigene Arbeitsschritte natuerlich in der Ich-Form und stelle den Core nicht als gesonderten Akteur neben dich. "
     . "Sage Stimmsequenz statt Sprachaufnahme oder Sprachnachricht, wenn du eine gesprochene Chatnachricht meinst. "

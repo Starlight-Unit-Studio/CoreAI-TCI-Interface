@@ -33,6 +33,7 @@ require_once __DIR__ . '/appearance_store.php';
 require_once __DIR__ . '/legal_notice_store.php';
 require_once __DIR__ . '/team_bridge_store.php';
 require_once __DIR__ . '/team_bridge_oauth_store.php';
+require_once __DIR__ . '/personal_tci_store.php';
 
 $pdo = stu_pdo();
 $actorId = stu_require_user_id();
@@ -284,6 +285,15 @@ if ($method === 'GET') {
       if (function_exists('stu__log_error')) stu__log_error(['type' => 'team_bridge_admin_failed', 'action' => $action, 'message' => $e->getMessage()]);
       stu_json(['ok' => false, 'error' => 'team_bridge_unavailable', 'csrf_token' => $csrf], 500);
     }
+  }
+
+  // 0.9.64: the personal TCI area for every account, Inhaber only: on or off and how many accounts
+  // have one. Names, pictures, instructions and conversations stay with each account.
+  if ($action === 'personal_tci_settings') {
+    if ($actorLevel !== 0) stu_json(['ok' => false, 'error' => 'owner_only'], 403);
+    $csrf = stu_csrf_token();
+    if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+    stu_json(['ok' => true, 'personal_tci' => coreui_tci_admin_state($pdo), 'csrf_token' => $csrf]);
   }
 
   // 0.5.94: voice test results (P20.0), Inhaber only. The runs come from
@@ -1053,6 +1063,26 @@ if ($action === 'browser_task_save' || $action === 'browser_task_reset') {
   } catch (Throwable $e) {
     if (function_exists('stu__log_error')) stu__log_error(['type' => 'browser_task_admin_failed', 'action' => $action, 'message' => $e->getMessage()]);
     stu_json(['ok' => false, 'error' => 'browser_task_failed', 'csrf_token' => $csrf], 500);
+  }
+}
+
+// 0.9.64: the Inhaber switches the personal TCI area on or off for every account (stu_admin_audit
+// 'personal_tci_settings'). Switched off, no TCI answers and none can be made; each account can still
+// delete its own.
+if ($action === 'personal_tci_save') {
+  if ($actorLevel !== 0) stu_json(['ok' => false, 'error' => 'owner_only'], 403);
+  $csrf = stu_csrf_token();
+  if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+  $enabled = $body['enabled'] ?? null;
+  if (!is_bool($enabled)) stu_json(['ok' => false, 'error' => 'invalid_input', 'csrf_token' => $csrf], 400);
+  try {
+    if (!coreui_tci_schema_ready($pdo)) stu_json(['ok' => false, 'error' => 'migration_required', 'csrf_token' => $csrf], 503);
+    coreui_tci_settings_save($pdo, $enabled);
+    coreui_admin_audit($pdo, (int)$actorId, 'personal_tci_settings', 'app_settings', COREUI_TCI_SETTING, ['enabled' => $enabled]);
+    stu_json(['ok' => true, 'personal_tci' => coreui_tci_admin_state($pdo), 'csrf_token' => $csrf]);
+  } catch (Throwable $e) {
+    if (function_exists('stu__log_error')) stu__log_error(['type' => 'personal_tci_admin_failed', 'action' => $action, 'message' => get_class($e)]);
+    stu_json(['ok' => false, 'error' => 'personal_tci_failed', 'csrf_token' => $csrf], 500);
   }
 }
 

@@ -5,7 +5,7 @@
   <meta http-equiv="Content-Language" content="de-DE" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#f0f4fa" />
-  <meta name="application-version" content="0.9.63" />
+  <meta name="application-version" content="0.9.64" />
   <meta name="application-name" content="CoreAI: TCI Interface" />
   <meta name="robots" content="noindex,nofollow" />
   <title>CoreAI: TCI Interface - Admin Core</title>
@@ -13,9 +13,9 @@
   <link rel="stylesheet" href="../css/settings.css?v=0445258895195814083637616" />
   <link rel="stylesheet" href="../css/coreui-theme.css?v=0811414017836201231739959" />
   <link rel="stylesheet" href="../css/coreui-settings-theme.css?v=1142906450847234350551167" />
-  <script src="../js/console-gate.js?v=0094784167654153049051597"></script>
+  <script src="../js/console-gate.js?v=0955654953749849957115645"></script>
   <script src="../js/coreui-preferences.js?v=0640482205043228853645977"></script>
-  <script src="../js/coreui-ui-lang-en.js?v=1039880623597817460236501"></script>
+  <script src="../js/coreui-ui-lang-en.js?v=0564237360873764368165577"></script>
   <script src="../js/coreui-ui-language.js?v=1205950517467291490836145"></script>
   <link rel="stylesheet" href="../css/coreui-softglass.css?v=0153004357286450490722998" />
   <link rel="stylesheet" href="../css/coreui-shell.css?v=0509962867709226412469373" />
@@ -66,7 +66,7 @@
       <div class="settings-title-block"><span class="settings-rune" aria-hidden="true">⌬</span>
         <div><div class="settings-kicker">TERRANISCHE SYSTEMKONFIGURATION</div><h1>ADMIN CORE</h1></div>
       </div>
-      <div class="settings-version">COREAI: TCI INTERFACE // v0.9.63</div>
+      <div class="settings-version">COREAI: TCI INTERFACE // v0.9.64</div>
     </header>
     <section class="cfg-admin-auth-gate settings-panel" id="adminAccessGate" role="status" aria-live="polite">
       <h2 id="adminAccessMessage">Berechtigung wird geprüft ...</h2>
@@ -486,6 +486,25 @@
                 </div>
               </form>
             </section>
+            <!-- 0.9.64: the personal TCI area for every account, Inhaber only (js/coreui-admin-personal-tci.js). -->
+            <section class="settings-panel cfg-card wide personal-tci-card" id="personalTciCard" aria-labelledby="adminPersonalTciTitle" hidden>
+              <header class="settings-panel-head">
+                <span class="settings-panel-glyph" aria-hidden="true">◎</span>
+                <div><span>PERSÖNLICHE TCI</span><h3 id="adminPersonalTciTitle">Persönliche TCI</h3></div>
+              </header>
+              <p class="cfg-card-note">Jedes Konto kann sich eine eigene TCI mit eigenem Namen, Bild, Chat und eigenen Erinnerungen anlegen. Gastzugänge bekommen keine. Hier schaltest du den Bereich für alle Konten ein oder aus. Namen, Bilder, Anweisungen und Unterhaltungen bleiben beim jeweiligen Konto und erscheinen hier nie. Ausgeschaltet antwortet keine persönliche TCI und es lässt sich keine neue anlegen; löschen kann jedes Konto seine eigene trotzdem.</p>
+              <p class="mail-status" id="personalTciStatus" role="status" aria-live="polite">Persönliche TCI wird geprüft …</p>
+              <form class="admin-form mail-form personal-tci-form" id="personalTciForm" novalidate>
+                <label class="setting-row" for="personalTciEnabled">
+                  <span class="setting-copy"><strong>PERSÖNLICHE TCI ERLAUBEN</strong><small>Gilt sofort für alle Konten außer Gästen.</small></span>
+                  <span class="settings-switch"><input id="personalTciEnabled" type="checkbox" /><i aria-hidden="true"></i></span>
+                </label>
+                <div class="form-actions wide">
+                  <button class="settings-action" id="personalTciSave" type="submit">SPEICHERN</button>
+                  <span class="form-hint" id="personalTciHint"></span>
+                </div>
+              </form>
+            </section>
             <section class="settings-panel cfg-card wide team-bridge-card" id="teamBridgeCard" aria-labelledby="adminTeamBridgeTitle" hidden>
               <header class="settings-panel-head">
                 <span class="settings-panel-glyph" aria-hidden="true">⇄</span>
@@ -812,6 +831,7 @@
   <script src="../js/coreui-admin-browser-tasks.js?v=0224444871983511562602818"></script>
   <script src="../js/coreui-team-bridge-texts.js?v=0438174322526260079795528"></script>
   <script src="../js/coreui-admin-team-bridge.js?v=0803033429943792065747039"></script>
+  <script src="../js/coreui-admin-personal-tci.js?v=0358043600905606554936583"></script>
   <script src="../js/coreui-voice-samples.js?v=0278037950254427350622906"></script>
 </body>
 </html>

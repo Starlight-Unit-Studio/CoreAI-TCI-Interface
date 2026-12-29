@@ -780,13 +780,25 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
     await page.click('#teamTabAreas');
     await page.waitForSelector('#teamAreas:not([hidden])');
     assert.equal(await page.getAttribute('#teamTabAreas', 'aria-current'), 'page');
-    assert.equal(await page.getAttribute('#teamTabChat', 'aria-current'), null);
+    // 0.9.64: the middle tab is the personal TCI (its own page); the team bridge is the first tile in the areas.
+    assert.equal(await page.getAttribute('#teamTabTci', 'aria-current'), null);
+    assert.equal(await page.getAttribute('#teamTabTci', 'href'), 'app.html?area=tci');
+    assert.equal(await page.getAttribute('#teamTabAreas', 'aria-expanded'), 'true');
+    assert.equal(await page.isVisible('#teamTileChat'), true);
     assert.equal(await page.isVisible('#teamTileAdmin'), true);
     assert.equal(await page.getAttribute('#teamTileAdmin', 'href'), 'admin/');
     assert.equal(await text(page, '.team-footer'), '© 2023-2026 Patrick Schildgen · Starlight Unit Studios. Alle Rechte vorbehalten.');
     await page.click('#teamTileThreads');
     await page.waitForSelector('#teamThreads:not([hidden])');
-    await page.click('#teamTabChat');
+    await page.click('#teamTabAreas');
+    await page.waitForSelector('#teamAreas:not([hidden])');
+    await page.click('#teamTileChat');
+    await page.waitForSelector('#teamChat:not([hidden])');
+    assert.equal(await page.getAttribute('#teamTabAreas', 'aria-expanded'), 'false');
+    // A second tap on the areas tab closes them again, back to the conversation.
+    await page.click('#teamTabAreas');
+    await page.waitForSelector('#teamAreas:not([hidden])');
+    await page.click('#teamTabAreas');
     await page.waitForSelector('#teamChat:not([hidden])');
     await page.setViewportSize({width: 1280, height: 860});
     // Every POST carried the token; no request named a sender or an account.
@@ -978,7 +990,8 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
       assert.ok(tabs && tabs.y + tabs.height <= 844 + 1 && tabs.y > 600 && tabs.x >= 0 && tabs.x + tabs.width <= 390, 'tabs at the bottom: ' + view + JSON.stringify(tabs));
       if (shots) await page.screenshot({path: path.join(shots, 'team-bridge-phone-' + view + '.png')});
     }
-    await page.click('#teamTabChat');
+    await page.click('#teamTileChat');
+    await page.waitForSelector('#teamChat:not([hidden])');
     const bubble = await page.locator('#teamMessages .theirs .team-bubble').boundingBox();
     assert.ok(bubble.x >= 0 && bubble.x + bubble.width <= 390, 'a long message wraps');
     const field = await page.locator('#teamInput').boundingBox();

@@ -255,6 +255,9 @@ vi_test(str_contains($chat, '$userMsgClean : \'\', $audioClips, $voiceTerms, $vo
 // ("[Bildbeschreibung: zwei Haende mit Brot ...]", operator's screenshot, 06.11.2026).
 if (preg_match('~^function ember_attachment_prompt_note\(.*?^}~ms', $chat, $fn) !== 1) vi_test(false, 'ember_attachment_prompt_note missing');
 eval($fn[0]);
+// 0.9.64: the line names the one who answers (Mara, or the person's own TCI in its conversation).
+if (preg_match('~^function ember_turn_speaker\(.*?^}~ms', $chat, $fnSpeaker) !== 1) vi_test(false, 'ember_turn_speaker missing');
+eval($fnSpeaker[0]);
 $imageLine = "\n[Bild wurde mitgesendet - beschreibe und kommentiere es als Mara.]";
 $GLOBALS['STU_EMBER_ATTACHMENT_VISION_META'] = [['type' => 'audio'], ['type' => 'audio']];
 vi_test(ember_attachment_prompt_note(['a.wav', 'b.wav']) === '', 'voice messages: no picture line');
@@ -265,8 +268,15 @@ vi_test(ember_attachment_prompt_note(['f1.jpg']) === $imageLine, 'video frames: 
 unset($GLOBALS['STU_EMBER_ATTACHMENT_VISION_META']);
 vi_test(ember_attachment_prompt_note('data:image/png;base64,AAA') === $imageLine && ember_attachment_prompt_note(null) === '',
   'a picture without a description: the line; no media: nothing');
+require_once $root . '/api/personal_tci_store.php';
+coreui_tci_bind(['id' => 'tci_' . str_repeat('a', 24), 'user_id' => 7, 'name' => 'Nova', 'role' => '', 'instructions' => '',
+  'status' => 'active', 'read_account_memories' => false]);
+vi_test(ember_attachment_prompt_note('data:image/png;base64,AAA') === "\n[Bild wurde mitgesendet - beschreibe und kommentiere es als Nova.]",
+  'in a conversation of the person\'s own TCI the line names the TCI');
+coreui_tci_bind(null);
+vi_test(ember_attachment_prompt_note('data:image/png;base64,AAA') === $imageLine, 'back with Mara the line names Mara');
 vi_test(substr_count($chat, '. ember_attachment_prompt_note($imageUrl);') === 2
-  && substr_count($chat, '[Bild wurde mitgesendet - beschreibe und kommentiere es als Mara.]') === 1,
+  && substr_count($chat, '[Bild wurde mitgesendet - beschreibe und kommentiere es als " . ember_turn_speaker() . ".]') === 1,
   'both prompt builders ask first');
 // 0.6.23: the hearing check on the server uses the very same transcription as CoreAI.
 $check = (string)file_get_contents($root . '/scripts/voice-hear-check.php');

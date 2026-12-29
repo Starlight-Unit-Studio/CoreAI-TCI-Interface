@@ -141,6 +141,9 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     "scripts/coreui-frame-ui-selftest.cjs",
     # 0.9.63: the input box on the phone (one box, thinking bar, Core list from the bottom edge) in a browser.
     "scripts/composer-phone-ui-selftest.cjs",
+    # 0.9.64: the personal TCI (store, endpoint, its own chat and memories, deletion) and its page in a browser.
+    "scripts/personal-tci-selftest.php",
+    "scripts/personal-tci-ui-selftest.cjs",
     # 0.9.21: the update guard (a running update stops a preflight, changes during a run are named).
     "scripts/preflight-update-guard-selftest.py",
     # 0.9.25 (#374): the classes of a Core call without answer text, local and external.
@@ -172,6 +175,7 @@ CI_PRIVACY_TESTS = ("php scripts/legal-notice-selftest.php", "python3 scripts/le
     "COREUI_SELFTEST_DB=0 php scripts/team-bridge-external-selftest.php",
     "python3 scripts/team-bridge-test-client-selftest.py",
     "COREUI_SELFTEST_DB=0 php scripts/team-bridge-oauth-selftest.php",
+    "COREUI_SELFTEST_DB=0 php scripts/personal-tci-selftest.php",
     "python3 scripts/third-party-selftest.py",
     "COREUI_SELFTEST_DB=0 php scripts/team-bridge-mcp-selftest.php",
     "python3 scripts/team-bridge-mcp-test-client-selftest.py",
@@ -335,9 +339,9 @@ def verify_ci(root: Path) -> list[str]:
     if not re.search(r"(?m)^\s+- run: node scripts/async-continuation-ui-selftest\.cjs\s*$", ci):
         failures.append("CI: async continuation chat page regression is not executed")
     # 0.9.46 (#374): the end of a lost run while the chat waits, and the three-dot menu of a project on a phone.
-    # 0.9.63: the input box on the phone.
+    # 0.9.63: the input box on the phone. 0.9.64: the personal TCI's page.
     for test, what in (("lost-run-wait-selftest.cjs", "lost run wait"), ("project-menu-ui-selftest.cjs", "project menu"),
-                       ("composer-phone-ui-selftest.cjs", "phone input box")):
+                       ("composer-phone-ui-selftest.cjs", "phone input box"), ("personal-tci-ui-selftest.cjs", "personal TCI page")):
         if not re.search(r"(?m)^\s+- run: node scripts/" + re.escape(test) + r"\s*$", ci):
             failures.append(f"CI: {what} chat page regression is not executed")
     for line in CI_SETTINGS_TESTS:
@@ -381,6 +385,10 @@ def verify_ci(root: Path) -> list[str]:
             or not re.search(r"(?m)^\s+grep -q 'the 429 after 20 wrong tokens and the forwarded client certificate OK \(\[0-9\]\* checks, database\)\$' "
                              r"team-bridge-mcp\.out\s*$", job):
         failures.append("CI: the team bridge MCP test does not run against the job's real MariaDB over real HTTP")
+    # 0.9.64: the personal TCI on the job's real MariaDB (rolled back), the deletion with its conversations in the test database.
+    if not re.search(r"(?m)^\s+set -euo pipefail\n\s+php scripts/personal-tci-selftest\.php \| tee personal-tci\.out\s*$", job) \
+            or not re.search(r"(?m)^\s+grep -q '\(database, rolled back; deletion with conversations: done\)\$' personal-tci\.out\s*$", job):
+        failures.append("CI: the personal TCI test does not run against the job's real MariaDB with the deletion of its conversations")
     if not re.search(r"(?m)^\s+php scripts/run-state-history-selftest\.php \| tee run-state\.out\s*$", job) \
             or not re.search(r"(?m)^\s+grep -q 'OK \(database\)\$' run-state\.out\s*$", job) \
             or not re.search(r"(?m)^\s+set -euo pipefail\n\s+php scripts/run-state-history-selftest\.php", job):

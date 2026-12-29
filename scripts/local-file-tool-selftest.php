@@ -590,7 +590,7 @@ $wantedFunctions = ['ember_py_max_code_chars','ember_py_extract_marker','ember_w
   'ember_console_file_model_status','ember_console_local_source_failure',
   'ember_console_local_gemma_file_incomplete','ember_py_code_writes_output',
   'ember_truncation_meta','ember_model_is_cloud','ember_py_prefers_project_builder',
-  'ember_py_capability_hint','ember_console_prompt_profile'];
+  'ember_py_capability_hint','ember_console_prompt_profile','ember_turn_speaker'];
 for ($i = 0; $i < count($tokens); $i++) {
   if (!is_array($tokens[$i]) || $tokens[$i][0] !== T_FUNCTION) continue;
   $j = $i + 1;
