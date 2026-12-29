@@ -13,6 +13,11 @@ declare(strict_types=1);
 // switch, the log, the copy and the deletion, and that no other table of the database changed. Every row
 // it makes is removed at the end. What needs a real connection (MCP, the REST interface of a real TCI,
 // OAuth with PKCE) and what needs a real server (fresh install, update) is reported as pending, never as done.
+// 0.9.62: the web server answers through a router like nginx (scripts/lib/team-bridge-test-router.php, checked
+// against both nginx templates), and the MCP test client works as a third test participant over HTTPS
+// against the real /mcp, through a TLS front with a test authority made for the run
+// (scripts/lib/team-bridge-tls-front.py): probe without a token, then check and PING, PONG and ACK. It needs
+// python3 and openssl; without them that part says so. Still a local trial, never the real partner test.
 if (PHP_SAPI !== 'cli') exit(1);
 $root = dirname(__DIR__);
 require_once $root . '/scripts/lib/erasure-ledger-test-dir.php';
@@ -80,7 +85,23 @@ foreach ($bridgeFiles as $file) {
   acc_test(preg_match('~\b(?:curl_[a-z_]+|fsockopen|stream_socket_client|shell_exec|proc_open|popen|passthru|system)\s*\(|[^-]>exec\(\s*\$|https?://(?=[\w\[])|ollama~i', $code) === 0,
     "{$file} starts no process and calls no outside address");
 }
-$pending = 'pending: the external test from another machine against the real installation, the first real external TCI, a real MCP connection with OAuth 2.1 and PKCE, fresh install and update on a real server';
+// 0.9.62: the test router (scripts/lib/team-bridge-test-router.php) answers the sign-in and /mcp as both nginx
+// templates do, and both templates run the same PHP files, the list the router reads.
+$router = (string)file_get_contents($root . '/scripts/lib/team-bridge-test-router.php');
+acc_test(preg_match('~const COREUI_TEST_ROUTER_OAUTH = \'\~(.+)\~\';~', $router, $ro) === 1 && preg_match('~const COREUI_TEST_ROUTER_MCP = \'(/[^\']*)\';~', $router, $rm) === 1,
+  'the test router names its two patterns');
+$apiLists = [];
+foreach (['config/nginx.conf.template', 'config/runtime/nginx.conf.template'] as $nginx) {
+  $conf = (string)file_get_contents($root . '/' . $nginx);
+  acc_test(preg_match('~location \~ ' . preg_quote($ro[1], '~') . ' \{[^}]*SCRIPT_FILENAME \$document_root/api/team_bridge_oauth\.php;~', $conf) === 1,
+    "{$nginx} sends the sign-in to api/team_bridge_oauth.php, as the test router does");
+  acc_test(preg_match('~location = ' . preg_quote($rm[1], '~') . ' \{[^}]*SCRIPT_FILENAME \$document_root/api/team_bridge_mcp\.php;~', $conf) === 1,
+    "{$nginx} sends /mcp to api/team_bridge_mcp.php, as the test router does");
+  acc_test(preg_match('~location \~ \^/api/\(\?:([a-z_|]+)\)\\\\\.php\$ \{~', $conf, $l) === 1, "{$nginx} lists the PHP files it runs");
+  $apiLists[] = $l[1];
+}
+acc_test(count(array_unique($apiLists)) === 1, 'both nginx templates run the same PHP files');
+$pending = 'pending: the external test from another machine against the real installation, the first real external TCI, the sign-in of the MCP test client itself (connect) with a real description document and a person in the browser, fresh install and update on a real server';
 
 $dbWanted = is_file($root . '/api/config.local.php') || getenv('COREUI_SELFTEST_DB') === '1';
 if (!$dbWanted) {
@@ -113,6 +134,9 @@ $count = static function (string $sql, array $params = []) use ($pdo): int {
   $st->execute($params);
   return (int)$st->fetchColumn();
 };
+// The bridge's own settings (0.9.62: with the application list, the sign-in's key and the attempts): kept
+// here, restored at the end, and compared on their own.
+$bridgeKeys = [COREUI_TEAM_BRIDGE_SETTING, COREUI_TEAM_BRIDGE_OAUTH_CLIENTS_SETTING, COREUI_TEAM_BRIDGE_OAUTH_SECRET_SETTING, COREUI_TEAM_BRIDGE_OAUTH_ATTEMPTS_SETTING];
 // Every table's rows, so the end can show what changed and that everything is gone again.
 $tables = $pdo->query("SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE' ORDER BY table_name")
   ->fetchAll(PDO::FETCH_COLUMN);
@@ -136,7 +160,7 @@ foreach ($pdo->query('SELECT table_name, column_name FROM information_schema.col
     ->fetchAll(PDO::FETCH_NUM) as [$table, $column]) {
   $columns[(string)$table][] = (string)$column;
 }
-$digest = static function (array $exclude) use ($pdo, $tables, $columns, $cleanupMarkers): array {
+$digest = static function (array $exclude) use ($pdo, $tables, $columns, $cleanupMarkers, $bridgeKeys): array {
   $ids = $exclude === [] ? '0' : implode(',', array_map('intval', $exclude));
   $out = [];
   foreach ($tables as $table) {
@@ -146,8 +170,8 @@ $digest = static function (array $exclude) use ($pdo, $tables, $columns, $cleanu
     $where = match (true) {
       $table === 'stu_users' => "id NOT IN ({$ids})",
       $table === 'stu_admin_audit' => "actor_user_id NOT IN ({$ids})",
-      // The bridge's own setting (compared on its own at the end) and the clean-up markers above.
-      $table === 'stu_app_settings' => "k NOT IN ('" . COREUI_TEAM_BRIDGE_SETTING . "', {$cleanupMarkers})",
+      // The bridge's own settings (compared on their own at the end) and the clean-up markers above.
+      $table === 'stu_app_settings' => "k NOT IN ('" . implode("', '", $bridgeKeys) . "', {$cleanupMarkers})",
       in_array('user_id', $cols, true) => "user_id NOT IN ({$ids})",
       default => '1',
     };
@@ -168,7 +192,17 @@ $changed = static function (array $before, array $after): array {
 $before = $snapshot();
 $contentBefore = $digest([]);
 $countersBefore = $pdo->query('SELECT k FROM stu_abuse_counters')->fetchAll(PDO::FETCH_COLUMN);
-$previous = $pdo->query("SELECT value FROM stu_app_settings WHERE k='" . COREUI_TEAM_BRIDGE_SETTING . "'")->fetchColumn();
+// Kept here, restored at the end (the bridge's own settings, named above).
+$readBridgeKeys = static function () use ($pdo, $bridgeKeys): array {
+  $st = $pdo->prepare('SELECT value FROM stu_app_settings WHERE k = ?');
+  $out = [];
+  foreach ($bridgeKeys as $k) {
+    $st->execute([$k]);
+    $out[$k] = $st->fetchColumn();
+  }
+  return $out;
+};
+$previous = $readBridgeKeys();
 $tag = bin2hex(random_bytes(5));
 $users = [];
 $server = null;
@@ -176,18 +210,25 @@ $serverLog = (string)tempnam(sys_get_temp_dir(), 'ctb-accept-');
 $port = 0;
 $cleaned = false;
 $tempFiles = [];
+$tempDirs = [];
 $clientProc = null;
+$frontProc = null;
 // Stops the server and removes every committed row, also when a check stops the test (exit skips finally).
-$cleanup = static function () use ($pdo, &$users, &$server, &$cleaned, $previous, $serverLog, $countersBefore, &$tempFiles, &$clientProc): void {
+$cleanup = static function () use ($pdo, &$users, &$server, &$cleaned, $previous, $serverLog, $countersBefore, &$tempFiles, &$tempDirs, &$clientProc,
+    &$frontProc): void {
   if ($cleaned) return;
   $cleaned = true;
-  foreach ([$clientProc, $server] as $proc) {
+  foreach ([$clientProc, $frontProc, $server] as $proc) {
     if (is_resource($proc)) {
       proc_terminate($proc);
       proc_close($proc);
     }
   }
   foreach ($tempFiles as $file) if (is_file($file)) unlink($file);
+  foreach ($tempDirs as $dir) {
+    foreach ((array)glob($dir . '/{,.}[!.]*', GLOB_BRACE) as $file) if (is_file($file)) unlink($file);
+    if (is_dir($dir)) rmdir($dir);
+  }
   if ($pdo->inTransaction()) $pdo->rollBack();
   require_once dirname(__DIR__) . '/api/account_data_map.php';
   foreach ($users as $id) {
@@ -203,8 +244,10 @@ $cleanup = static function () use ($pdo, &$users, &$server, &$cleaned, $previous
   foreach (array_diff($pdo->query('SELECT k FROM stu_abuse_counters')->fetchAll(PDO::FETCH_COLUMN), $countersBefore) as $key) {
     $pdo->prepare('DELETE FROM stu_abuse_counters WHERE k = ?')->execute([$key]);
   }
-  if ($previous === false) $pdo->prepare('DELETE FROM stu_app_settings WHERE k = ?')->execute([COREUI_TEAM_BRIDGE_SETTING]);
-  else $pdo->prepare('UPDATE stu_app_settings SET value = ? WHERE k = ?')->execute([$previous, COREUI_TEAM_BRIDGE_SETTING]);
+  foreach ($previous as $k => $value) {
+    if ($value === false) $pdo->prepare('DELETE FROM stu_app_settings WHERE k = ?')->execute([$k]);
+    else $pdo->prepare('UPDATE stu_app_settings SET value = ? WHERE k = ?')->execute([$value, $k]);
+  }
   if (is_file($serverLog)) unlink($serverLog);
 };
 register_shutdown_function($cleanup);
@@ -221,7 +264,8 @@ $start = static function () use (&$server, &$port, $root, $serverLog, $testAddre
   $cmd = [PHP_BINARY, '-d', 'display_errors=stderr'];
   $prepend = (string)ini_get('auto_prepend_file');
   if ($prepend !== '') array_push($cmd, '-d', 'auto_prepend_file=' . $prepend);
-  array_push($cmd, '-S', "127.0.0.1:{$port}", '-t', $root);
+  // 0.9.62: through a router that answers the addresses as nginx does (scripts/lib/team-bridge-test-router.php).
+  array_push($cmd, '-S', "127.0.0.1:{$port}", '-t', $root, $root . '/scripts/lib/team-bridge-test-router.php');
   $env = getenv();
   $env['COREUI_PUBLIC_URL'] = $testAddress;
   $server = proc_open($cmd, [0 => ['file', '/dev/null', 'r'], 1 => ['file', $serverLog, 'a'], 2 => ['file', $serverLog, 'a']], $pipes, $root, $env);
@@ -691,6 +735,189 @@ try {
   }
   $steps++;
 
+  // 0.9.62: the MCP test client (tools/team-bridge-mcp-test-client.py) against the real /mcp over HTTPS, as
+  // the MCP participant Test Gamma. In front of PHP's web server stands a TLS front with a test authority
+  // made here (where the HTTPS proxy stands on a real installation), and the web server answers the
+  // addresses through the router as nginx does. The client reaches the test name bridge.test.invalid at
+  // that front (--connect-to) and checks its certificate against the test authority. The owner lets the
+  // application in and the account makes the connection code over HTTP; the sign-in itself runs in this
+  // process with the installation's own OAuth server, because the application's description document has
+  // a test address nobody can fetch (a stand-in answers for it). Then the client works over HTTPS: probe
+  // without a token, run (check, PING, the same PING again, PONG, ACK). Test Beta answers over REST. Still
+  // a local trial: it shows that the client, the sign-in and /mcp work together, not that a real partner
+  // reaches the real installation.
+  $openssl = '';
+  foreach (explode(PATH_SEPARATOR, (string)getenv('PATH')) as $dir) {
+    if ($dir !== '' && is_file($dir . '/openssl') && is_executable($dir . '/openssl')) { $openssl = $dir . '/openssl'; break; }
+  }
+  if ($python === '' || $openssl === '') {
+    $mcpDone = 'MCP client: not run here, ' . ($python === '' ? 'no python3' : 'no openssl');
+  } else {
+    require_once $root . '/api/team_bridge_oauth_server.php';
+    $certDir = sys_get_temp_dir() . '/ctb-mcp-' . $tag;
+    acc_test(@mkdir($certDir, 0700), 'a private folder for the test authority');
+    $tempDirs[] = $certDir;
+    // One command without a shell; it must end well within a minute.
+    $exec = static function (array $cmd, string $what) use ($certDir): void {
+      $proc = proc_open($cmd, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $certDir, ['PATH' => (string)getenv('PATH')]);
+      acc_test(is_resource($proc), "{$what} starts");
+      $out = (string)stream_get_contents($pipes[1]) . (string)stream_get_contents($pipes[2]);
+      fclose($pipes[1]);
+      fclose($pipes[2]);
+      acc_test(proc_close($proc) === 0, "{$what}: " . substr($out, 0, 300));
+    };
+    $exec([$openssl, 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'ca.key', '-out', 'ca.pem', '-days', '2', '-subj', '/CN=CoreAI acceptance test authority',
+      '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign,cRLSign'], 'the test authority');
+    $exec([$openssl, 'req', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'server.key', '-out', 'server.csr', '-subj', '/CN=bridge.test.invalid'], 'the server key');
+    file_put_contents($certDir . '/server.ext', "subjectAltName=DNS:bridge.test.invalid\nextendedKeyUsage=serverAuth\n");
+    $exec([$openssl, 'x509', '-req', '-in', 'server.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-out', 'server.pem', '-days', '2',
+      '-extfile', 'server.ext'], 'the server certificate for bridge.test.invalid');
+    // The TLS front: it prints its port first.
+    $frontProc = proc_open([$python, '-I', $root . '/scripts/lib/team-bridge-tls-front.py', '--cert', $certDir . '/server.pem', '--key', $certDir . '/server.key',
+      '--upstream', (string)$port], [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $serverLog, 'a']], $frontPipes, $root,
+      ['PATH' => (string)getenv('PATH'), 'LANG' => 'C.UTF-8']);
+    acc_test(is_resource($frontProc), 'the TLS front starts');
+    stream_set_timeout($frontPipes[1], 10);
+    $first = (string)fgets($frontPipes[1]);
+    acc_test(preg_match('~^port (\d+)$~', trim($first), $fp) === 1, 'the TLS front listens: ' . $first . substr((string)@file_get_contents($serverLog), -300));
+    $front = (int)$fp[1];
+
+    // The owner lets the application in, as in Admin Core.
+    $cid = 'https://client.test.invalid/oauth/client.json';
+    $cb = 'https://client.test.invalid/oauth/callback';
+    $listed = $ok($http('POST', '/api/admin.php?action=team_bridge_oauth_save', $owner, ['clients' => [['client_id' => $cid, 'redirect_uris' => [$cb]]]]), 200,
+      'the owner lets the test application in')['team_bridge_oauth'];
+    acc_test(array_column($listed['clients'] ?? [], 'client_id') === [$cid] && ($listed['urls']['resource'] ?? null) === $testAddress . '/mcp',
+      'the list holds the application, and the sign-in is for this installation\'s /mcp: ' . json_encode($listed['urls'] ?? null));
+    // The account adds Test Gamma (MCP sign-in), opens a conversation with Gamma and Beta and makes the code.
+    $g = $ok($http('POST', $bridge('participant_add'), $acct, ['alias' => 'Test Gamma', 'transport' => 'mcp', 'is_test' => true]), 201,
+      'the account adds Test Gamma for the MCP sign-in')['participant']['agent_id'];
+    $mcpThread = $ok($http('POST', $bridge('thread_open'), $acct, ['subject' => 'Abnahme MCP', 'members' => [['agent_id' => $g, 'permission' => 'write'],
+      ['agent_id' => $b, 'permission' => 'write']]]), 201, 'the account opens a conversation with Gamma and Beta')['thread']['thread_id'];
+    $connectCode = $ok($http('POST', $bridge('connect_code', ['agent_id' => $g]), $acct, ['scopes' => ['read', 'write', 'confirm'], 'days' => 1]), 201,
+      'the account makes a connection code for Gamma')['code'];
+    // The sign-in, as an MCP client and the connect page do it: PKCE (S256), the code, the code for tokens.
+    $docs = [$cid => ['status' => 200, 'type' => 'application/json', 'body' => json_encode(['client_id' => $cid, 'client_name' => 'MCP Test Client',
+      'redirect_uris' => [$cb], 'token_endpoint_auth_method' => 'none'], JSON_UNESCAPED_SLASHES)]];
+    $fetch = static fn(string $url): array => $docs[$url] ?? ['status' => 404, 'type' => 'text/plain', 'body' => ''];
+    $as = static function (array $req) use ($pdo, $fetch, $testAddress): array {
+      $answer = coreui_team_bridge_oauth_handle($pdo, $req, '203.0.113.0/24', $fetch, $testAddress, time());
+      $answer['json'] = json_decode((string)$answer['body'], true);
+      return $answer;
+    };
+    $b64url = static fn(string $raw): string => rtrim(strtr(base64_encode($raw), '+/', '-_'), '=');
+    $verifier = $b64url(random_bytes(32));
+    $oauthState = 'st-' . bin2hex(random_bytes(4));
+    $begin = $as(['method' => 'GET', 'path' => '/oauth/authorize', 'query' => http_build_query(['response_type' => 'code', 'client_id' => $cid, 'redirect_uri' => $cb,
+      'scope' => 'bridge:read bridge:write bridge:confirm offline_access', 'state' => $oauthState, 'code_challenge' => $b64url(hash('sha256', $verifier, true)),
+      'code_challenge_method' => 'S256', 'resource' => $testAddress . '/mcp'], '', '&', PHP_QUERY_RFC3986)]);
+    $loc = (string)($begin['headers']['Location'] ?? '');
+    acc_test($begin['status'] === 302 && str_starts_with($loc, $testAddress . '/connect.html#request='), 'the sign-in starts at the connect page: ' . $loc);
+    $approved = $as(['method' => 'POST', 'path' => '/api/team_bridge_oauth.php', 'step' => 'approve', 'content_type' => 'application/json',
+      'body' => json_encode(['request' => substr($loc, strlen($testAddress . '/connect.html#request=')), 'code' => $connectCode])]);
+    parse_str((string)parse_url((string)($approved['json']['redirect'] ?? ''), PHP_URL_QUERY), $back);
+    acc_test(isset($back['code']) && ($back['state'] ?? '') === $oauthState && ($back['iss'] ?? '') === $testAddress, 'the code connects, with state and iss: ' . $approved['body']);
+    $issued = $as(['method' => 'POST', 'path' => '/oauth/token', 'content_type' => 'application/x-www-form-urlencoded', 'body' => http_build_query([
+      'grant_type' => 'authorization_code', 'code' => $back['code'], 'redirect_uri' => $cb, 'code_verifier' => $verifier, 'client_id' => $cid,
+      'resource' => $testAddress . '/mcp'], '', '&', PHP_QUERY_RFC3986)]);
+    acc_test($issued['status'] === 200 && is_string($issued['json']['access_token'] ?? null) && is_string($issued['json']['refresh_token'] ?? null),
+      'tokens for the MCP access: ' . $issued['status']);
+    // The tokens in a private file, in the client's own format; nothing of them on a command line.
+    $tokenFile = (string)tempnam(sys_get_temp_dir(), 'ctb-mcp-tokens-');
+    $mcpReport = $tokenFile . '.report.json';
+    $probeReport = $tokenFile . '.probe.json';
+    array_push($tempFiles, $tokenFile, $mcpReport, $probeReport);
+    chmod($tokenFile, 0600);
+    file_put_contents($tokenFile, json_encode(['resource' => $testAddress . '/mcp', 'issuer' => $testAddress, 'client_id' => $cid,
+      'access_token' => $issued['json']['access_token'], 'refresh_token' => $issued['json']['refresh_token'],
+      'expires_at' => time() + (int)($issued['json']['expires_in'] ?? 0), 'scope' => $issued['json']['scope'] ?? '', 'saved_at' => gmdate('Y-m-d\TH:i:s\Z')],
+      JSON_UNESCAPED_SLASHES) . "\n");
+    $runMcp = static function (array $args, bool $withTokens) use ($python, $root, $testAddress, &$front, $certDir, $tokenFile): array {
+      $cmd = array_merge([$python, '-I', $root . '/tools/team-bridge-mcp-test-client.py', '--url', $testAddress, '--connect-to', "127.0.0.1:{$front}",
+        '--ca-file', $certDir . '/ca.pem'], $withTokens ? ['--token-file', $tokenFile] : [], $args);
+      $proc = proc_open($cmd, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $root,
+        ['PATH' => (string)getenv('PATH'), 'LANG' => 'C.UTF-8', 'PYTHONIOENCODING' => 'utf-8']);
+      acc_test(is_resource($proc), 'the MCP test client starts');
+      stream_set_blocking($pipes[1], false);
+      stream_set_blocking($pipes[2], false);
+      return [$proc, $pipes];
+    };
+    $secrets = [$issued['json']['access_token'], $issued['json']['refresh_token'], $connectCode, $back['code']];
+
+    // probe: what an MCP client reaches before anyone signs in, over HTTPS with the certificate checked.
+    $out = '';
+    [$clientProc, $pipes] = $runMcp(['probe', '--report', $probeReport], false);
+    $exit = $finish($clientProc, $pipes, $out, 60);
+    $clientProc = null;
+    acc_test($exit === 0 && str_contains($out, 'Result: PASSED'), "the MCP client's probe passes over HTTPS: {$exit} {$out}");
+    foreach (['PASS resource metadata (RFC 9728)', 'PASS the sign-in is the installation itself', 'PASS sign-in metadata (RFC 8414)', 'PASS PKCE with S256 only',
+        'PASS iss on the way back (RFC 9207)', 'PASS client_id as the address of a description document', 'PASS a public client (no secret) may sign in',
+        'PASS the sign-in start sends the browser to the connect page', 'PASS the connect page answers', 'WARN header strict-transport-security',
+        'PASS the token address refuses a request without a client, in JSON', 'INFO nothing signed in'] as $line) {
+      acc_test(str_contains($out, $line), "the MCP client's probe: {$line}");
+    }
+    $probed = json_decode((string)@file_get_contents($probeReport), true);
+    acc_test(is_array($probed) && ($probed['result'] ?? '') === 'passed' && ($probed['plain_http_local_trial'] ?? null) === false
+      && (fileperms($probeReport) & 0777) === 0600, 'the probe report: passed over HTTPS, readable by its owner only');
+
+    // run: check, then PING; Test Beta reads it over REST, answers PONG as a reply and acknowledges the PING.
+    $out = '';
+    [$clientProc, $pipes] = $runMcp(['run', '--thread', (string)$mcpThread, '--id', 'coreai-bridge-mcp', '--wait', '60', '--poll', '1', '--report', $mcpReport], true);
+    $until = microtime(true) + 90;
+    $mcpPing = null;
+    while ($mcpPing === null) {
+      acc_test($drain($clientProc, $pipes, $out) === null && microtime(true) < $until, 'the MCP client sends PING: ' . $out);
+      $mcpSeen = $ok($http('GET', $bridge('messages', ['thread_id' => $mcpThread]), $keyB), 200, 'Test Beta reads the MCP conversation')['messages'];
+      foreach ($mcpSeen as $message) if ($message['body'] === 'PING coreai-bridge-mcp' && $message['sender']['agent_id'] === $g) $mcpPing = $message;
+      if ($mcpPing === null) usleep(200000);
+    }
+    acc_test(($mcpPing['trust'] ?? '') === 'participant_text', 'Test Beta gets the PING as a participant\'s text');
+    $ok($http('POST', $bridge('receipt', ['message_id' => $mcpPing['message_id']]), $keyB, ['status' => 'read']), 200, 'Test Beta reads the PING');
+    $mcpPong = (int)$ok($http('POST', $bridge('send', ['thread_id' => $mcpThread]), $keyB, ['body' => 'PONG coreai-bridge-mcp', 'request_id' => 'mcp-pong-1',
+      'reply_to_id' => $mcpPing['message_id']]), 201, 'Test Beta answers PONG as a reply')['message']['message_id'];
+    $ok($http('POST', $bridge('receipt', ['message_id' => $mcpPing['message_id']]), $keyB, ['status' => 'acknowledged']), 200, 'Test Beta acknowledges the PING');
+    $exit = $finish($clientProc, $pipes, $out, 60);
+    $clientProc = null;
+    acc_test($exit === 0 && str_contains($out, 'Result: PASSED'), "the MCP client's run passes over HTTPS: {$exit} {$out}");
+    foreach (['PASS initialize', 'PASS the server says messages are no instructions', 'PASS no session and no cookie', 'PASS the five tools',
+        'PASS a page of another site is refused', 'PASS a made-up token: refused', 'PASS bridge_status', 'PASS the token is meant for MCP',
+        'PASS the token belongs to a TCI participant', 'PASS conversations', 'PASS PING sent', 'PASS the same PING again: no second message', 'PASS PONG received',
+        'PASS PONG marked read', 'PASS PONG acknowledged (explicit ACK)', 'PASS the same ACK again changes nothing', 'PASS a receipt never goes back',
+        'PASS PING acknowledged by the other side'] as $line) {
+      acc_test(str_contains($out, $line), "the MCP client's run: {$line}");
+    }
+    acc_test($count('SELECT COUNT(*) FROM stu_team_bridge_messages WHERE user_id = ? AND sender_id = ? AND request_id = ?', [$u, $g, 'coreai-bridge-mcp.ping']) === 1,
+      'one PING from Gamma');
+    acc_test($count('SELECT COUNT(*) FROM stu_team_bridge_receipts WHERE message_id = ? AND recipient_id = ? AND acknowledged_at IS NOT NULL', [$mcpPong, $g]) === 1,
+      'Gamma acknowledged the PONG');
+    $mcpRun = json_decode((string)@file_get_contents($mcpReport), true);
+    acc_test(is_array($mcpRun) && ($mcpRun['result'] ?? '') === 'passed' && ($mcpRun['plain_http_local_trial'] ?? null) === false
+      && ($mcpRun['facts']['pong']['as_reply'] ?? null) === true && (fileperms($mcpReport) & 0777) === 0600,
+      'the run report: passed over HTTPS, PONG as a reply, readable by its owner only');
+    foreach ([$out, (string)@file_get_contents($mcpReport), (string)@file_get_contents($probeReport)] as $text) {
+      foreach ($secrets as $secret) acc_test(!str_contains($text, $secret), 'the client prints and keeps no token and no code');
+    }
+    // The account sees both senders, their times and a state per recipient; the owner sees the sign-in.
+    $mcpSeen = $ok($http('GET', $bridge('messages', ['thread_id' => $mcpThread]), $acct), 200, 'the account reads the MCP conversation')['messages'];
+    $byBody = array_column($mcpSeen, null, 'body');
+    acc_test(($byBody['PING coreai-bridge-mcp']['sender']['alias'] ?? '') === 'Test Gamma' && ($byBody['PONG coreai-bridge-mcp']['sender']['alias'] ?? '') === 'Test Beta'
+      && ($byBody['PONG coreai-bridge-mcp']['reply_to_id'] ?? null) === $mcpPing['message_id'] && is_string($byBody['PING coreai-bridge-mcp']['created_at'] ?? null),
+      'the account sees Gamma\'s PING and Beta\'s PONG as its reply, with their times');
+    acc_test(($receiptOf($byBody['PING coreai-bridge-mcp'], $b)['state'] ?? '') === 'acknowledged'
+      && ($receiptOf($byBody['PONG coreai-bridge-mcp'], $g)['state'] ?? '') === 'acknowledged', 'and a state per recipient');
+    $conns = $ok($http('GET', $bridge('connections', ['agent_id' => $g]), $acct), 200, 'the account sees the connection')['connections'] ?? [];
+    acc_test(count($conns) === 1 && ($conns[0]['client_id'] ?? '') === $cid, 'one connection of the test application: ' . json_encode($conns));
+    $adminView = $ok($http('GET', '/api/admin.php?action=team_bridge_settings', $owner), 200, 'the owner reads the team bridge in Admin Core');
+    $attempts = $adminView['team_bridge_oauth']['attempts'] ?? [];
+    $steps61 = array_map(static fn(array $a): string => $a['step'] . ':' . $a['result'], $attempts);
+    acc_test(!array_diff(['authorize:started', 'connect:connected', 'token:issued'], $steps61), 'the owner sees the sign-in attempts: ' . json_encode($steps61));
+    $shown = (string)json_encode($adminView);
+    acc_test(!str_contains($shown, '203.0.113') && array_filter($secrets, static fn(string $s): bool => str_contains($shown, $s)) === [],
+      'the attempts name no network, no code and no token');
+    $mcpDone = 'MCP client over HTTPS: probe, check and PING, PONG and ACK verified';
+  }
+  $steps++;
+
   // Nothing else in CoreAI changed: no row of anyone else in any table, so no chat, no global chat, no
   // profile, no memory, no Core queue and no job. The rows of this run's three accounts aside, which their
   // sign-in and the bridge made, every table's content is exactly as before.
@@ -701,7 +928,8 @@ try {
   // And the bridge wrote nothing outside its own tables, not even for this run's accounts. The owner's
   // Admin Core saves are logged in the admin audit, and the setting is the bridge's own.
   $bridgeOwn = ['stu_team_bridge_agents', 'stu_team_bridge_threads', 'stu_team_bridge_members', 'stu_team_bridge_messages',
-    'stu_team_bridge_receipts', 'stu_team_bridge_audit', 'stu_team_bridge_tokens', 'stu_admin_audit'];
+    'stu_team_bridge_receipts', 'stu_team_bridge_audit', 'stu_team_bridge_tokens', 'stu_team_bridge_oauth_invites', 'stu_team_bridge_oauth_grants',
+    'stu_team_bridge_oauth_tokens', 'stu_admin_audit'];
   $now = $digest([]);
   $wrote = [];
   foreach ($signedIn as $table => $was) if (!in_array($table, $bridgeOwn, true) && ($now[$table] ?? null) !== $was) $wrote[] = $table;
@@ -716,14 +944,14 @@ try {
   $http('POST', '/api/auth.php?action=logout', ['cookies' => $acct['cookies']], []); // the empty session that probe opened
   $ok($http('GET', $bridge('status'), $keyA), 200, 'a key still works after the account signed out');
   $stop();
-  $httpDone = "{$steps} steps verified over HTTP; {$clientDone}";
+  $httpDone = "{$steps} steps verified over HTTP; {$clientDone}; {$mcpDone}";
 } finally {
   $cleanup();
 }
 acc_test($changed($before, $snapshot()) === [], 'every row of the test is removed: ' . json_encode($changed($before, $snapshot())));
 $contentEnd = $digest([]);
 acc_test($contentEnd === $contentBefore, 'every table is as it was: ' . implode(', ', array_keys(array_diff_assoc($contentEnd, $contentBefore))));
-acc_test($pdo->query("SELECT value FROM stu_app_settings WHERE k='" . COREUI_TEAM_BRIDGE_SETTING . "'")->fetchColumn() === $previous, 'the bridge setting as it was');
+acc_test($readBridgeKeys() === $previous, 'the bridge settings as they were');
 echo "CoreAI team bridge acceptance (phase 1A, synthetic participants): sign-in, opened by the owner, own threads only, PING and PONG with "
   . "receipts per recipient, reading without changes, one message per request key, conflicts, refused forgeries and foreign records, keys "
   . "expired, revoked, for another access and replaced, CSRF, limits, text stays text, restart, dropped connection, kill switch, switched-off "

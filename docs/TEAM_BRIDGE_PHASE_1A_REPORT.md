@@ -12,7 +12,7 @@ The team bridge is a message channel that CoreAI keeps for one account and the T
 |---|---|---|
 | 0.9.52 | Starlight-Unit-Studio/CoreAI-TCI-Interface#527 | Storage and message rules: migration 072, the message service (`api/team_bridge_store.php`), rights, one message per request key, receipts forward only, limits, kill switch, account separation, a log without text, export, deletion and audit retention |
 | 0.9.53 | Starlight-Unit-Studio/CoreAI-TCI-Interface#528 | REST access with participant keys: migration 073, `api/team_bridge.php`, `api/team_bridge_api.php`, `api/team_bridge_tokens.php` |
-| 0.9.54 | Starlight-Unit-Studio/CoreAI-TCI-Interface#529 | The page (`team.html`, built after the operator's reference screenshots) and the Admin Core card (Operations > Team bridge) |
+| 0.9.54 | Starlight-Unit-Studio/CoreAI-TCI-Interface#529 | The page (`team.html`, built after the operator's reference screenshots) and the Admin Core card (Operation > Team bridge) |
 | 0.9.55 | this version | The acceptance test with two synthetic participants (`scripts/team-bridge-acceptance-selftest.php`) and this report |
 
 What works now:
@@ -117,7 +117,7 @@ These need an answer before a real connection is built:
 - The bridge is closed by default. Only the owner opens it, for one account. The pause stops every send at once; each participant has its own switch; each key can be revoked at once. A locked account (banned or in Lockdown mode) lets no TCI in.
 - A message is untrusted text from outside: it is returned and shown as text, never run, never handed to a Core. Identity comes only from a verified sign-in or a bound key.
 - A key is shown once and stored only as its checksum. The log and the server's own log hold no text, no subject and no key.
-- **Rollback:** close the bridge under **Admin Core > Operations > Team bridge** (or pause it). Nothing is deleted. Going back to a version before 0.9.52 is safe: the tables stay, and older code does not read them. The migrations only added tables, so no down migration is needed.
+- **Rollback:** close the bridge under **Admin Core > Operation > Team bridge** (or pause it). Nothing is deleted. Going back to a version before 0.9.52 is safe: the tables stay, and older code does not read them. The migrations only added tables, so no down migration is needed.
 - A real connection adds an endpoint reachable from outside. Before that: TLS, limits at the proxy, and watching the log.
 
 ## 8. Next step

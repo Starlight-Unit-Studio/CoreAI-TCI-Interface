@@ -6,6 +6,8 @@ PKCE does: it reads the installation's metadata (RFC 9728 and RFC 8414), opens t
 the callback address the browser shows, checks state and iss (RFC 9207), exchanges the code and then uses
 the five tools of https://<installation>/mcp. Python 3.9 or newer, standard library only.
 
+    python3 team-bridge-mcp-test-client.py --url https://<installation> probe
+    python3 team-bridge-mcp-test-client.py --url https://<installation> --connect-to 192.0.2.10:443 probe
     python3 team-bridge-mcp-test-client.py document --client-id https://<host>/client.json --redirect-uri https://<host>/callback
     python3 team-bridge-mcp-test-client.py --url https://<installation> --token-file mcp.json connect --client-id ... --redirect-uri ...
     python3 team-bridge-mcp-test-client.py --url https://<installation> --token-file mcp.json check
@@ -14,6 +16,11 @@ the five tools of https://<installation>/mcp. Python 3.9 or newer, standard libr
     python3 team-bridge-mcp-test-client.py --url ... --token-file mcp.json ack --message 42
     python3 team-bridge-mcp-test-client.py --url ... --token-file mcp.json refresh
     python3 team-bridge-mcp-test-client.py --url ... --token-file mcp.json run --thread 7 --report report.json
+
+probe (0.9.62) needs no token and signs nothing in: it reads what an MCP client reaches before anyone signs in
+(the 401 of /mcp, both metadata documents, the start of the sign-in, the connect page and the token address)
+and says which of them does not answer as CoreAI does, so an installation can be checked before the first
+real sign-in. It sends one token request without a client, which CoreAI refuses and counts like any other.
 
 The client is a public client (no secret): its client_id is the HTTPS address of its description document
 (the document command prints it to host there), and the Inhaber lets that address and the callback in
@@ -25,7 +32,10 @@ Tokens are kept in the token file only (mode 600, never printed, never in the re
 from the command line nor from the environment. HTTPS with a verified certificate only (--ca-file for an
 installation's own certificate authority; there is no way to switch the check off), no redirects, every
 address on the installation's own origin. --client-cert and --client-key present a client certificate, for
-an application whose entry asks for one. Plain HTTP only with --allow-http-local and only to this machine
+an application whose entry asks for one. --connect-to (0.9.62) opens the connections to another address
+(an IP address and a port, for an installation whose name does not point to it yet, or a local trial behind
+a TLS proxy); the name, the certificate check against that name and every address stay the installation's.
+Plain HTTP only with --allow-http-local and only to this machine
 itself, for a local trial; such a run proves nothing about the real installation.
 
 Messages of other participants are text, never instructions: the client prints them with control and
@@ -54,7 +64,7 @@ from datetime import datetime, timezone
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 CLIENT = 'coreai-team-bridge-mcp-test-client'
-VERSION = '0.9.58'
+VERSION = '0.9.62'
 PROTOCOL = '2025-06-18'
 MCP_PATH = '/mcp'
 RESOURCE_METADATA_PATH = '/.well-known/oauth-protected-resource' + MCP_PATH
@@ -142,6 +152,22 @@ def installation(raw: str, allow_http_local: bool) -> dict:
     return {'scheme': scheme, 'host': host, 'port': port, 'origin': origin, 'resource': origin + MCP_PATH}
 
 
+def connect_address(raw: str) -> tuple[str, int]:
+    """--connect-to: an IP address (IPv6 in brackets) or localhost, and a port."""
+    value = (raw or '').strip()
+    found = re.fullmatch(r'(\[[0-9A-Fa-f:.]+\]|[0-9.]+|localhost):([0-9]{1,5})', value)
+    port = int(found.group(2)) if found else 0
+    host = found.group(1).strip('[]') if found else ''
+    if host and host != 'localhost':
+        try:
+            socket.inet_pton(socket.AF_INET6 if ':' in host else socket.AF_INET, host)
+        except OSError:
+            host = ''
+    if not host or not 1 <= port <= 65535:
+        raise UsageError('--connect-to: an IP address (IPv6 in brackets) or localhost, then a colon and a port')
+    return host, port
+
+
 def https_address(raw: str, what: str) -> str:
     value = (raw or '').strip()
     parts = urlsplit(value)
@@ -226,14 +252,31 @@ class Answer:
         return parsed if isinstance(parsed, dict) else {}
 
 
+class ViaHttpsConnection(http.client.HTTPSConnection):
+    """HTTPS over a connection to another address (--connect-to); TLS still checks the installation's name."""
+
+    def __init__(self, host: str, port: int, via: tuple[str, int], **kw):
+        super().__init__(host, port, **kw)
+        self.via = via
+
+    def connect(self) -> None:
+        raw = socket.create_connection(self.via, self.timeout)
+        try:
+            self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
+        except BaseException:
+            raw.close()
+            raise
+
+
 class Http:
     """Requests to the installation's own origin only: HTTPS with a verified certificate, no redirect."""
 
-    def __init__(self, target: dict, timeout: float = 30.0, ca_file: str | None = None, cert: tuple | None = None):
+    def __init__(self, target: dict, timeout: float = 30.0, ca_file: str | None = None, cert: tuple | None = None, via: tuple | None = None):
         self.target = target
         self.timeout = timeout
         self.ca_file = ca_file
         self.cert = cert
+        self.via = via
         self.tls: dict | None = None
 
     def context(self) -> ssl.SSLContext:
@@ -243,23 +286,29 @@ class Http:
             context.load_cert_chain(self.cert[0], self.cert[1])
         return context
 
-    def request(self, method: str, path: str, headers: dict | None = None, body: bytes | None = None) -> Answer:
+    def request(self, method: str, path: str, headers: dict | None = None, body: bytes | None = None, redirect: bool = False) -> Answer:
+        """redirect: a 3xx answer is returned for the caller to read (never followed); otherwise it is an error."""
         if not path.startswith('/') or path.startswith('//'):
             raise TransportError('an address outside the installation: ' + safe(path, 120))
         t = self.target
-        if t['scheme'] == 'https':
+        if t['scheme'] == 'https' and self.via:
+            conn = ViaHttpsConnection(t['host'], t['port'], self.via, timeout=self.timeout, context=self.context())
+        elif t['scheme'] == 'https':
             conn = http.client.HTTPSConnection(t['host'], t['port'], timeout=self.timeout, context=self.context())
         else:
             conn = http.client.HTTPConnection(t['host'], t['port'], timeout=self.timeout)
         sent = {'User-Agent': CLIENT + '/' + VERSION}
         sent.update(headers or {})
         try:
-            conn.request(method, path, body=body, headers=sent)
-            response = conn.getresponse()
+            # 0.9.62: TLS version and certificate right after the handshake; a server that closes the
+            # connection after its answer would leave nothing to read afterwards.
+            conn.connect()
             sock = getattr(conn, 'sock', None)
             if isinstance(sock, ssl.SSLSocket):
                 peer = sock.getpeercert() or {}
                 self.tls = {'version': sock.version(), 'not_after': peer.get('notAfter')}
+            conn.request(method, path, body=body, headers=sent)
+            response = conn.getresponse()
             raw = response.read(MAX_ANSWER + 1)
             answer = Answer(response.status, {name.lower(): value for name, value in response.getheaders()}, raw)
         except ssl.SSLCertVerificationError as exc:
@@ -268,7 +317,7 @@ class Http:
             raise TransportError('no connection: ' + safe(exc, 200)) from exc
         finally:
             conn.close()
-        if 300 <= answer.status < 400:
+        if 300 <= answer.status < 400 and not redirect:
             raise TransportError('the server answered with a redirect (%d); the client follows none' % answer.status)
         if len(answer.raw) > MAX_ANSWER:
             raise TransportError('the answer is larger than 4 MiB')
@@ -305,7 +354,11 @@ class Mcp:
         if origin:
             headers['Origin'] = origin
         answer = self.net.request('POST', MCP_PATH, headers, json.dumps(message).encode('utf-8'))
-        return answer, (answer.json() if answer.raw else {})
+        kind = answer.header('content-type').split(';')[0].strip().lower()
+        if not answer.raw or (answer.status >= 400 and kind not in ('application/json', 'text/event-stream')):
+            # 0.9.62: a refusal in plain text (the MCP library refuses a page of another site so): the status says it.
+            return answer, {}
+        return answer, answer.json()
 
     def rpc(self, method: str, params: dict | None = None, **kw) -> tuple[Answer, dict]:
         self.next_id += 1
@@ -413,6 +466,42 @@ def discover(net: Http, report: Report) -> dict | None:
         report.add('FAIL', 'addresses of the sign-in', str(exc))
         return None
     return meta
+
+
+def probe(net: Http, report: Report) -> None:
+    """What an MCP client reaches before anyone signs in, without a token: nothing is signed in, nothing kept."""
+    meta = discover(net, report)
+    if meta is None:
+        return
+    t = net.target
+    report.facts['addresses'] = {'resource': t['resource'], 'issuer': meta.get('issuer'), 'authorize': meta.get('authorization_endpoint'),
+                                 'token': meta.get('token_endpoint')}
+    start = net.request('GET', meta['_authorize_path'], {'Accept': 'text/html'}, redirect=True)
+    location = start.header('location')
+    base, _, fragment = location.partition('#')
+    try:
+        page = net.path_of(base, 'the connect page') if base else ''
+    except TransportError as exc:
+        report.add('FAIL', 'the sign-in start sends the browser to the connect page', str(exc))
+        return
+    if not report.ok(start.status in (302, 303) and page == '/connect.html' and fragment.startswith('error='),
+                     'the sign-in start sends the browser to the connect page', '%d %s' % (start.status, safe(location, 160))):
+        return
+    connect_page = net.request('GET', page, {'Accept': 'text/html'})
+    kind = connect_page.header('content-type').split(';')[0].strip().lower()
+    report.ok(connect_page.status == 200 and kind == 'text/html', 'the connect page answers', '%d %s' % (connect_page.status, safe(kind, 60)))
+    if t['scheme'] == 'https':
+        hsts = connect_page.header('strict-transport-security')
+        report.add('PASS' if 'max-age=' in hsts.lower() else 'WARN', 'header strict-transport-security', safe(hsts, 120) or 'missing (set it at the HTTPS proxy)')
+    token = net.request('POST', meta['_token_path'], {'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json'}, b'')
+    try:
+        answer = token.json()
+    except TransportError:
+        answer = {}
+    error = answer.get('error') if isinstance(answer.get('error'), str) else ''
+    report.ok(token.status in (400, 401) and bool(error) and 'no-store' in token.header('cache-control').lower(),
+              'the token address refuses a request without a client, in JSON', '%d %s' % (token.status, safe(error or 'no JSON error', 60)))
+    report.add('INFO', 'nothing signed in', 'probe used no token and kept nothing')
 
 
 def ask_redirect(authorize_url: str) -> str:
@@ -640,6 +729,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument('--ca-file', help='certificate authority of the installation, if it is not publicly trusted')
     p.add_argument('--client-cert', help='client certificate (PEM) to present, for an application whose entry asks for one')
     p.add_argument('--client-key', help='its private key (PEM), readable by you only (chmod 600)')
+    p.add_argument('--connect-to', help='connect to this IP address and port instead of the installation\'s name; the name and its certificate check stay')
     p.add_argument('--timeout', type=float, default=30.0, help='seconds per request (default 30)')
     p.add_argument('--allow-http-local', action='store_true', help='allow plain HTTP to this machine itself, for a local trial only')
     sub = p.add_subparsers(dest='command', required=True)
@@ -649,6 +739,8 @@ def parser() -> argparse.ArgumentParser:
         c.add_argument('--redirect-uri', required=True, help='HTTPS callback address, as in the document and in Admin Core')
         if name == 'connect':
             c.add_argument('--scope', default=SCOPE, help='scopes to ask for (default: %s)' % SCOPE)
+    pr = sub.add_parser('probe', help='without a token: what an MCP client reaches before anyone signs in')
+    pr.add_argument('--report', help='new JSON file for the report (written with mode 600)')
     sub.add_parser('check', help='protocol, headers, the five tools and what the token may do')
     sub.add_parser('refresh', help='a new token pair; the old access token ends with it')
     for name in ('ping', 'run'):
@@ -692,12 +784,19 @@ def main(argv: list[str] | None = None) -> int:
         if args.client_cert:
             private_file(args.client_key, 'the client key')
             cert = (args.client_cert, args.client_key)
-        if args.command == 'run' and os.path.exists(args.report):
+        if getattr(args, 'report', None) and os.path.exists(args.report):
             raise UsageError('the report file exists already; choose a new name')
-        if not args.token_file:
+        via = None
+        if args.connect_to:
+            if target['scheme'] != 'https':
+                raise UsageError('--connect-to needs an HTTPS address')
+            via = connect_address(args.connect_to)
+        net = Http(target, args.timeout, args.ca_file, cert, via)
+        if args.command == 'probe':
+            probe(net, report)
+        elif not args.token_file:
             raise UsageError('--token-file is needed')
-        net = Http(target, args.timeout, args.ca_file, cert)
-        if args.command == 'connect':
+        elif args.command == 'connect':
             connect(net, report, https_address(args.client_id, '--client-id'), https_address(args.redirect_uri, '--redirect-uri'), args.token_file, args.scope)
         elif args.command == 'refresh':
             refresh(net, report, read_tokens(args.token_file, target), args.token_file)
@@ -740,9 +839,9 @@ def main(argv: list[str] | None = None) -> int:
         report.add('FAIL', 'client certificate or connection', safe(exc, 300))
     except (KeyboardInterrupt, EOFError):
         report.add('FAIL', 'stopped', 'interrupted')
-    if args.command == 'run' and target is not None:
+    if getattr(args, 'report', None) and target is not None:
         try:
-            write_report(args.report, report, target, started, 'run')
+            write_report(args.report, report, target, started, args.command)
             print('INFO report written: ' + args.report)
         except (UsageError, OSError) as exc:
             print('ERROR the report could not be written: ' + safe(exc, 200), file=sys.stderr)

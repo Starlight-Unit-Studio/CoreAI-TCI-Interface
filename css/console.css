@@ -10950,17 +10950,18 @@ a.insight-file-name:hover { text-decoration: underline; }
 .core-install-pgen-license-guard small { font-size: 12px; line-height: 1.4; color: var(--muted); }
 .core-install-pgen-license-guard .core-install-btn { min-height: 38px; }
 
-/* 0.8.31: one quiet line above the input (also on phones), and a visible retry at a run that broke off. */
-.composer-ai-note {
-  width: min(1120px, 100%);
-  align-self: center;
-  margin: 0 0 4px;
+/* 0.8.31: one quiet line (also on phones), and a visible retry at a run that broke off.
+   0.9.62: the line stands at the end of the chat, below the last message, and at the end of the welcome screen. */
+.chat-ai-note {
+  margin: 14px auto 0;
   padding: 0 4px;
+  max-width: 720px;
   color: #6f7d92;
   font-size: 11.5px;
   line-height: 1.35;
   text-align: center;
 }
+.welcome-ai-note { margin-top: 12px; }
 .msg-retry-hint {
   display: flex;
   flex-wrap: wrap;
@@ -10988,7 +10989,7 @@ a.insight-file-name:hover { text-decoration: underline; }
 .msg-retry-btn:hover, .msg-retry-btn:focus-visible { background: #fdebd0; }
 .msg-retry-btn:disabled { opacity: .6; cursor: wait; }
 .msg-action.is-retry-suggested { color: #b0721a; border-color: rgba(212, 140, 40, 0.55); }
-:root[data-coreui-theme="dark"] .composer-ai-note { color: #9aa7bb; }
+:root[data-coreui-theme="dark"] .chat-ai-note { color: #9aa7bb; }
 :root[data-coreui-theme="dark"] .msg-retry-hint { background: rgba(80, 56, 20, 0.55); color: #f1d6a8; border-color: rgba(230, 170, 80, 0.5); }
 :root[data-coreui-theme="dark"] .msg-retry-btn { background: rgba(30, 24, 14, 0.9); color: #f3c278; }
 /* #374 (0.9.26): the reason below a turn that ended without a recorded step, and a cancelled turn (the

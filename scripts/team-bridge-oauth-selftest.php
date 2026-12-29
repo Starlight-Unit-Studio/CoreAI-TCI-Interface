@@ -587,6 +587,75 @@ try {
   oauth_test($blocked['status'] === 429 && $blocked['json']['error'] === 'too_many_attempts', 'too many wrong codes from one network');
   oauth_test($connect('preview', ['request' => $handle, 'code' => 'ZZZZ-ZZZZ-ZZZZ'], '192.0.2.0/24')['json']['error'] === 'invalid_code', 'another network still tries');
 
+  // 0.9.62: the owner's list of the last sign-in attempts, on a network of its own.
+  $net = '198.18.2.0/24';
+  oauth_refused(static fn() => coreui_team_bridge_oauth_attempts_clear($pdo, $a, 4), 'owner_only', 'only the Inhaber empties the list of sign-in attempts');
+  coreui_team_bridge_oauth_attempts_clear($pdo, $boss, 0);
+  oauth_test(coreui_team_bridge_oauth_attempts($pdo) === []
+    && $count("SELECT COUNT(*) FROM stu_admin_audit WHERE actor_user_id = ? AND action_name = 'team_bridge_oauth_attempts_clear'", [$boss]) === 1,
+    'the owner empties the list, and the administration log says so');
+  $stranger = 'https://stranger.test.invalid/oauth/client.json';
+  $strangerCb = 'https://stranger.test.invalid/oauth/callback';
+  $authorize(['client_id' => $stranger, 'redirect_uri' => $strangerCb, 'state' => 'secret-state-' . $tag]);
+  $authorize(['client_id' => $stranger, 'redirect_uri' => $strangerCb]);
+  $authorize(['redirect_uri' => 'https://client.test.invalid/other']);
+  $authorize(['resource' => 'https://other.test.invalid/mcp']);
+  $authorize(['code_challenge_method' => 'plain', 'code_challenge' => $verifier]);
+  $docs[$cid] = $json(['client_secret' => 'x'] + $doc);
+  $authorize();
+  $docs[$cid] = $json($doc);
+  $h(['method' => 'GET', 'path' => '/oauth/authorize', 'query' => '']);
+  $authorize(['client_id' => 'http://plain.test.invalid/c.json']);
+  $tokenReq(['grant_type' => 'password']);
+  $oauthError($exchange('not-a-code', ['resource' => 'https://other.test.invalid/mcp']), 400, 'invalid_target', 'a token request for another resource');
+  $oauthError($tokenReq(['grant_type' => 'authorization_code', 'code' => 'not-a-code', 'redirect_uri' => $cb, 'code_verifier' => $verifier,
+    'resource' => 'https://other.test.invalid/mcp', 'client_assertion_type' => 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer', 'client_assertion' => $assert()]),
+    400, 'invalid_target', 'the same from a client that names itself in its assertion only');
+  $flowed = $connectFlow(['read'], 1);
+  $attempts = coreui_team_bridge_oauth_attempts($pdo);
+  $pick = static function (string $step, string $result, ?string $client = null) use ($attempts, $cid): array {
+    foreach ($attempts as $x) if ($x['step'] === $step && $x['result'] === $result && $x['client_id'] === ($client ?? $cid)) return $x;
+    oauth_test(false, "a sign-in attempt {$step} {$result}: " . json_encode($attempts));
+  };
+  oauth_test(count($attempts) === 9 && $attempts[0]['step'] === 'token' && $attempts[0]['result'] === 'issued', 'nine attempts, the newest first: ' . json_encode($attempts));
+  $s = $pick('authorize', 'client_not_listed', $stranger);
+  oauth_test($s['count'] === 2 && $s['listed'] === false && $s['redirect_uri'] === $strangerCb && $s['first'] <= $s['last']
+    && preg_match('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/D', $s['last']) === 1, 'an application not on the list, with the callback it asked for, counted twice');
+  oauth_test($pick('authorize', 'callback_not_accepted')['redirect_uri'] === 'https://client.test.invalid/other' && $pick('authorize', 'callback_not_accepted')['listed'] === true,
+    'a callback CoreAI does not accept for a listed application');
+  $t = $pick('authorize', 'invalid_target');
+  oauth_test($t['resource'] === 'https://other.test.invalid/mcp' && $t['detail'] === "the resource must be {$addr}/mcp", 'the resource the client named, beside the one it must name');
+  oauth_test($pick('authorize', 'invalid_request')['detail'] === 'PKCE with S256 is required', 'PKCE without S256');
+  oauth_test($pick('authorize', 'document_refused')['detail'] === 'document_secret', 'a document CoreAI refuses, by its short code');
+  oauth_test($pick('authorize', 'started')['count'] === 1 && $pick('connect', 'connected')['redirect_uri'] === $cb && $pick('token', 'issued')['count'] === 1
+    && $pick('token', 'invalid_target')['detail'] === "the resource must be {$addr}/mcp" && $pick('token', 'invalid_target')['count'] === 2,
+    'started, connected, the token issued, and a token request refused twice (once named by its assertion only)');
+  $many = [];
+  for ($i = 0; $i < 25; $i++) $many[] = ['step' => 'authorize', 'client_id' => "https://many.test.invalid/c{$i}.json", 'redirect_uri' => null, 'result' => 'client_not_listed',
+    'first' => gmdate('Y-m-d\TH:i:s\Z'), 'last' => gmdate('Y-m-d\TH:i:s\Z'), 'count' => 1];
+  $many[] = ['step' => 'authorize', 'client_id' => 'javascript:alert(1)', 'result' => 'client_not_listed', 'first' => gmdate('c'), 'last' => gmdate('c')];
+  oauth_test(count(coreui_team_bridge_oauth_attempts_decode(json_encode(['version' => 1, 'attempts' => $many]), time())) === 20
+    && coreui_team_bridge_oauth_attempts_decode(json_encode(['version' => 1, 'attempts' => array_slice($many, 25)]), time()) === []
+    && coreui_team_bridge_oauth_attempts_decode('{"version":2,"attempts":[]}', time()) === [], 'a stored list is read back with at most 20 attempts, each in the expected form');
+  oauth_test($flowed['access_token'] !== '' && coreui_team_bridge_oauth_admin_state($pdo, 0, $addr)['attempts'] === $attempts
+    && coreui_team_bridge_oauth_admin_state($pdo, 0, $addr)['attempts_days'] === 7, 'Admin Core shows the same list and how long it is kept');
+  $rawAttempts = (string)$pdo->query("SELECT value FROM stu_app_settings WHERE k = 'team_bridge_oauth_attempts'")->fetchColumn();
+  foreach (['secret-state-', $challenge, $verifier, 'not-a-code', $flowed['access_token'], $flowed['refresh_token'], '198.18.', 'plain.test.invalid'] as $secret) {
+    oauth_test(!str_contains($rawAttempts, $secret), 'the list holds no state, PKCE value, code, token, network or address that is none');
+  }
+  coreui_team_bridge_oauth_attempts_clear($pdo, $boss, 0);
+  $net = '198.18.3.0/24';
+  for ($i = 1; $i <= 35; $i++) $authorize(['client_id' => "https://flood.test.invalid/c{$i}.json"]);
+  $attempts = coreui_team_bridge_oauth_attempts($pdo);
+  oauth_test(count($attempts) === 20 && $attempts[0]['client_id'] === 'https://flood.test.invalid/c30.json'
+    && $attempts[19]['client_id'] === 'https://flood.test.invalid/c11.json', 'at most 30 attempts per network in 15 minutes, at most 20 kept');
+  coreui_team_bridge_oauth_attempts_clear($pdo, $boss, 0);
+  coreui_team_bridge_oauth_attempt_note($pdo, 'authorize', '198.18.4.0/24', $stranger, $strangerCb, 'client_not_listed', null, null, time() - 8 * 86400);
+  oauth_test(coreui_team_bridge_oauth_attempts($pdo) === [], 'an attempt older than seven days is gone');
+  coreui_team_bridge_oauth_attempt_note($pdo, 'authorize', '198.18.4.0/24', $stranger, $strangerCb, 'not a code', null, null);
+  coreui_team_bridge_oauth_attempt_note($pdo, 'other', '198.18.4.0/24', $stranger, $strangerCb, 'client_not_listed', null, null);
+  oauth_test(coreui_team_bridge_oauth_attempts($pdo) === [], 'only known steps and short result codes are noted');
+
   // The request seal ends; the log keeps no secrets.
   oauth_test($h(['method' => 'POST', 'path' => '/api/team_bridge_oauth.php', 'step' => 'pending', 'content_type' => 'application/json',
     'body' => json_encode(['request' => $handle])], time() + 700)['json']['error'] === 'request_expired', 'the connect request ends after ten minutes');
@@ -608,6 +677,13 @@ try {
   foreach (['stu_team_bridge_oauth_invites', 'stu_team_bridge_oauth_grants', 'stu_team_bridge_oauth_tokens', 'stu_team_bridge_tokens'] as $table) {
     oauth_test($count("SELECT COUNT(*) FROM {$table} WHERE user_id = ?", [$a]) === 0, "nothing of the deleted account left in {$table}");
   }
+
+  // 0.9.62: while the bridge is open for nobody, no attempt is noted.
+  coreui_team_bridge_oauth_attempts_clear($pdo, $boss, 0);
+  coreui_team_bridge_settings_save($pdo, $boss, 0, ['accounts' => []], [], $addr);
+  $net = '198.18.5.0/24';
+  $authorize(['client_id' => $stranger, 'redirect_uri' => $strangerCb]);
+  oauth_test(coreui_team_bridge_oauth_attempts($pdo) === [], 'nothing is noted while the bridge is closed');
 } finally {
   if ($pdo->inTransaction()) $pdo->rollBack();
 }

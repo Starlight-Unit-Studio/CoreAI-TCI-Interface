@@ -7,7 +7,10 @@
    (api/team_bridge_store.php coreui_team_bridge_external_check). 0.9.57: the applications that may
    sign in for a TCI over MCP with OAuth 2.1 and PKCE (api/admin.php team_bridge_oauth_save and
    team_bridge_oauth_check; api/team_bridge_oauth_store.php checks everything again), each with the
-   address of its description document and its callbacks, and the check of a document. Everything
+   address of its description document and its callbacks, and the check of a document. 0.9.62: the
+   last sign-in attempts as CoreAI saw them (step, application, callback, result), with a button that
+   copies an application not yet listed into the form above (the owner still checks and saves it), and
+   one that empties the list (team_bridge_oauth_attempts_clear). Everything
    the server sends is written as text, never as HTML. Admins never see the card; the server
    answers them owner_only anyway. */
 (function () {
@@ -50,6 +53,11 @@
   var oauthAdd = document.getElementById('teamBridgeOauthAdd');
   var oauthSave = document.getElementById('teamBridgeOauthSave');
   var oauthHint = document.getElementById('teamBridgeOauthHint');
+  var attemptsWrap = document.getElementById('teamBridgeAttemptsWrap');
+  var attemptsBody = document.getElementById('teamBridgeAttempts');
+  var attemptsEmpty = document.getElementById('teamBridgeAttemptsEmpty');
+  var attemptsClear = document.getElementById('teamBridgeAttemptsClear');
+  var attemptsHint = document.getElementById('teamBridgeAttemptsHint');
 
   var state = null;
   var oauth = null;
@@ -284,7 +292,129 @@
     (oauth.clients || []).forEach(function (client) { oauthClients.appendChild(clientEntry(client)); });
     oauthEmpty.hidden = !!(oauth.clients || []).length;
     oauthAdd.disabled = oauthClients.children.length >= oauth.max_clients;
+    renderAttempts(oauth.attempts || []);
   }
+
+  // --- 0.9.62: the last sign-in attempts ---------------------------------------------------------
+
+  function attemptsHintSet(text, kind) {
+    attemptsHint.textContent = text || '';
+    if (kind) attemptsHint.setAttribute('data-state', kind); else attemptsHint.removeAttribute('data-state');
+  }
+
+  /* A label and an address or a technical hint as code, which stays as written in every language. */
+  function addressLine(target, label, value) {
+    var p = document.createElement('p');
+    if (label) {
+      var small = document.createElement('small');
+      small.textContent = label;
+      p.appendChild(small);
+    }
+    var code = document.createElement('code');
+    code.textContent = String(value);
+    code.setAttribute('data-no-translate', '');
+    p.appendChild(code);
+    target.appendChild(p);
+  }
+
+  /* The entry of the form above that holds this application, if there is one. */
+  function entryFor(clientId) {
+    var found = null;
+    Array.prototype.forEach.call(oauthClients.children, function (box) {
+      var id = box.querySelector('[data-field="client_id"]');
+      if (id && String(id.value || '').trim() === clientId) found = box;
+    });
+    return found;
+  }
+
+  /* Copies an attempt's application and callback into the form; nothing is saved here. */
+  function takeOver(a) {
+    var box = entryFor(a.client_id);
+    if (!box) {
+      if (!oauth || oauthClients.children.length >= oauth.max_clients) {
+        attemptsHintSet('Die Liste ist voll. Bitte erst eine Anwendung entfernen.', 'error');
+        return;
+      }
+      box = clientEntry({client_id: a.client_id, redirect_uris: []});
+      oauthClients.appendChild(box);
+      oauthEmpty.hidden = true;
+      oauthAdd.disabled = oauthClients.children.length >= oauth.max_clients;
+    }
+    var uris = box.querySelector('[data-field="redirect_uris"]');
+    var list = lines(uris.value);
+    if (a.redirect_uri && list.indexOf(a.redirect_uri) === -1) {
+      if (list.length >= (oauth ? oauth.max_redirects : 4)) {
+        attemptsHintSet('Diese Anwendung hat schon die größte Zahl an Rücksprungadressen.', 'error');
+        return;
+      }
+      list.push(a.redirect_uri);
+      uris.value = list.join('\n');
+    }
+    attemptsHintSet('Übernommen. Bitte die Anwendung PRÜFEN und dann ANWENDUNGEN SPEICHERN.', 'warn');
+    oauthHintSet('Erst nach dem Speichern gilt die Liste.', 'warn');
+    var check = box.querySelector('.form-actions button');
+    if (check && typeof check.focus === 'function') check.focus();
+  }
+
+  function renderAttempts(list) {
+    attemptsBody.textContent = '';
+    attemptsWrap.hidden = !list.length;
+    attemptsEmpty.hidden = !!list.length;
+    attemptsClear.hidden = !list.length;
+    list.forEach(function (a) {
+      var row = document.createElement('tr');
+      row.setAttribute('data-result', String(a.result));
+      cell(row, T.when(a.last));
+      cell(row, T.attemptStep(a.step));
+      var app = document.createElement('td');
+      addressLine(app, '', a.client_id);
+      if (a.redirect_uri) addressLine(app, 'Rücksprungadresse', a.redirect_uri);
+      row.appendChild(app);
+      var result = document.createElement('td');
+      var what = document.createElement('p');
+      what.textContent = T.attemptResult(a.result);
+      result.appendChild(what);
+      if (a.detail && T.isProblem(a.detail)) {
+        var problem = document.createElement('small');
+        problem.textContent = T.problem(a.detail);
+        result.appendChild(problem);
+      } else if (a.detail) {
+        addressLine(result, 'Hinweis von CoreAI', a.detail);
+      }
+      if (a.resource) addressLine(result, 'Genannte MCP-Adresse', a.resource);
+      row.appendChild(result);
+      cell(row, String(a.count));
+      var act = document.createElement('td');
+      var canTake = a.step === 'authorize' && a.redirect_uri && (!a.listed || a.result === 'callback_not_accepted');
+      if (canTake) {
+        var take = document.createElement('button');
+        take.type = 'button';
+        take.className = 'settings-action compact';
+        take.textContent = 'IN DIE LISTE ÜBERNEHMEN';
+        take.addEventListener('click', function () { takeOver(a); });
+        act.appendChild(take);
+      }
+      row.appendChild(act);
+      attemptsBody.appendChild(row);
+    });
+  }
+
+  attemptsClear.addEventListener('click', function () {
+    if (busy) return;
+    busy = true;
+    attemptsClear.disabled = true;
+    request('team_bridge_oauth_attempts_clear', {}).then(function (data) {
+      // Only the list below is drawn again: unsaved changes in the form above stay.
+      if (oauth && data.team_bridge_oauth) oauth.attempts = data.team_bridge_oauth.attempts || [];
+      renderAttempts(data.team_bridge_oauth ? data.team_bridge_oauth.attempts || [] : []);
+      attemptsHintSet('Die Liste ist leer.', 'ok');
+    }).catch(function (error) {
+      attemptsHintSet(error.message, 'error');
+    }).then(function () {
+      busy = false;
+      attemptsClear.disabled = false;
+    });
+  });
 
   function line(target, label, value, match) {
     var p = document.createElement('p');

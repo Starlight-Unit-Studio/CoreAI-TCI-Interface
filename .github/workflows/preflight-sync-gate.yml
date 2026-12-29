@@ -79,11 +79,11 @@ jobs:
           set -euo pipefail
           php scripts/team-bridge-api-selftest.php | tee team-bridge-api.out
           grep -q 'http: real requests verified, throttled after 20 wrong keys)$' team-bridge-api.out
-      - name: Team bridge acceptance with two synthetic participants over real HTTP
+      - name: Team bridge acceptance with synthetic participants over real HTTP, and the MCP test client over HTTPS
         run: |
           set -euo pipefail
           php scripts/team-bridge-acceptance-selftest.php | tee team-bridge-acceptance.out
-          grep -q 'steps verified over HTTP; client: check and PING, PONG and ACK verified; pending: ' team-bridge-acceptance.out
+          grep -q 'steps verified over HTTP; client: check and PING, PONG and ACK verified; MCP client over HTTPS: probe, check and PING, PONG and ACK verified; pending: ' team-bridge-acceptance.out
       - name: Team bridge access from outside, released after the security check, on real rows (rolled back)
         run: |
           set -euo pipefail

@@ -2548,6 +2548,10 @@ html[data-coreui-theme="dark"] .settings-body .notify-planned { color: var(--amb
 .settings-body .team-bridge-client textarea { font: inherit; font-size: .9rem; color: var(--txt); background: var(--panel-solid); border: 1px solid var(--line);
   border-radius: 12px; padding: 9px 12px; resize: vertical; min-height: 3.4em; width: 100%; box-sizing: border-box; }
 .settings-body .team-bridge-client-check { font-size: .86rem; display: grid; gap: 4px; overflow-wrap: anywhere; }
+/* 0.9.62: the last sign-in attempts; long addresses wrap inside their cell. */
+.settings-body .team-bridge-attempts td { vertical-align: top; overflow-wrap: anywhere; }
+.settings-body .team-bridge-attempts td p { margin: 0; }
+.settings-body .team-bridge-attempts td small { display: block; color: var(--muted, inherit); }
 .settings-body .team-bridge-client-check[hidden] { display: none; }
 .settings-body .team-bridge-client-check [data-match="yes"] { color: var(--green); }
 .settings-body .team-bridge-client-check [data-match="no"] { color: var(--amb, inherit); }

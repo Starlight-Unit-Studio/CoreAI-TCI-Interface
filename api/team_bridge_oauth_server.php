@@ -464,21 +464,30 @@ const COREUI_TEAM_BRIDGE_OAUTH_AUTHORIZE_KEEP = ['response_type', 'client_id', '
 
 /**
  * Checks an authorization request up to where its client and callback are known. Returns [client, the
- * parameters to keep, null] or [client|null, params, an answer] when it must stop: to the connect page
- * while the callback is not known to be the client's, to the client (with iss) once it is.
+ * parameters to keep, null, why] or [client|null, params, an answer, why] when it must stop: to the connect
+ * page while the callback is not known to be the client's, to the client (with iss) once it is. 0.9.62: why
+ * is [result, detail] for the owner's list of sign-in attempts (api/team_bridge_oauth_store.php).
  */
 function coreui_team_bridge_oauth_authorize_check(CoreuiTbOauthContext $ctx, array $params): array {
   $urls = $ctx->urls;
   $clientId = $params['client_id'] ?? '';
   try {
     $client = coreui_team_bridge_oauth_client($ctx->pdo, $clientId, $ctx->fetch);
-  } catch (CoreuiTeamBridgeOauthError) {
-    return [null, $params, coreui_team_bridge_oauth_page_error($urls, 'unknown_client')];
+  } catch (CoreuiTeamBridgeOauthError $e) {
+    $why = match (true) {
+      $e->hint === 'this client is not let in' => ['client_not_listed', null],
+      $e->hint === 'no callback is both let in and in the document' => ['no_common_callback', null],
+      default => ['document_refused', COREUI_TEAM_BRIDGE_OAUTH_DOCUMENT_PROBLEMS[$e->hint] ?? null],
+    };
+    return [null, $params, coreui_team_bridge_oauth_page_error($urls, 'unknown_client'), $why];
   }
   $redirect = $params['redirect_uri'] ?? '';
-  if (!in_array($redirect, $client['redirect_uris'], true)) return [$client, $params, coreui_team_bridge_oauth_page_error($urls, 'unknown_callback')];
+  if (!in_array($redirect, $client['redirect_uris'], true)) {
+    return [$client, $params, coreui_team_bridge_oauth_page_error($urls, 'unknown_callback'), ['callback_not_accepted', null]];
+  }
   $back = static fn(string $error, string $hint): array => [$client, $params, coreui_team_bridge_oauth_redirect(coreui_team_bridge_oauth_with_iss(
-    coreui_team_bridge_oauth_redirect_url($redirect, ['error' => $error, 'error_description' => $hint, 'state' => $params['state'] ?? null]), $urls['issuer']))];
+    coreui_team_bridge_oauth_redirect_url($redirect, ['error' => $error, 'error_description' => $hint, 'state' => $params['state'] ?? null]), $urls['issuer'])),
+    [$error, $hint]];
   $state = $params['state'] ?? null;
   if ($state !== null && (strlen($state) > 2048 || preg_match('/^[\x20-\x7E]*$/D', $state) !== 1)) return $back('invalid_request', 'state is too long or not printable');
   if (($params['response_type'] ?? '') !== 'code') return $back('unsupported_response_type', 'only the authorization code flow');
@@ -500,23 +509,30 @@ function coreui_team_bridge_oauth_authorize_check(CoreuiTbOauthContext $ctx, arr
   try {
     coreui_team_bridge_oauth_server($ctx)->validateAuthorizationRequest(coreui_team_bridge_oauth_psr_authorize($urls, $keep));
   } catch (OAuthServerException $e) {
+    $why = [substr(preg_replace('/[^a-z_]/', '', $e->getErrorType()) ?: 'invalid_request', 0, 40), null];
     if ($e->hasRedirect()) {
       $location = $e->generateHttpResponse((new Psr17Factory())->createResponse())->getHeaderLine('Location');
-      return [$client, $keep, coreui_team_bridge_oauth_redirect(coreui_team_bridge_oauth_with_iss($location, $urls['issuer']))];
+      return [$client, $keep, coreui_team_bridge_oauth_redirect(coreui_team_bridge_oauth_with_iss($location, $urls['issuer'])), $why];
     }
-    return [$client, $keep, coreui_team_bridge_oauth_page_error($urls, 'invalid_request')];
+    return [$client, $keep, coreui_team_bridge_oauth_page_error($urls, 'invalid_request'), $why];
   }
-  return [$client, $keep, null];
+  return [$client, $keep, null, ['started', null]];
 }
 
-/** GET /oauth/authorize: checks the request and sends the browser to the connect page with it sealed. */
-function coreui_team_bridge_oauth_authorize(CoreuiTbOauthContext $ctx, string $query, int $now): array {
+/**
+ * GET /oauth/authorize: checks the request and sends the browser to the connect page with it sealed.
+ * 0.9.62: the outcome goes into the owner's list of sign-in attempts (a request that names no application
+ * by a valid address is not noted), with the resource the client named when that was the problem.
+ */
+function coreui_team_bridge_oauth_authorize(CoreuiTbOauthContext $ctx, string $query, int $now, ?string $network = null): array {
   try {
     $params = coreui_team_bridge_oauth_params($query);
   } catch (CoreuiTeamBridgeOauthError) {
     return coreui_team_bridge_oauth_page_error($ctx->urls, 'invalid_request');
   }
-  [, $keep, $stop] = coreui_team_bridge_oauth_authorize_check($ctx, $params);
+  [, $keep, $stop, $why] = coreui_team_bridge_oauth_authorize_check($ctx, $params);
+  coreui_team_bridge_oauth_attempt_note($ctx->pdo, 'authorize', $network, $params['client_id'] ?? null, $params['redirect_uri'] ?? null, $why[0], $why[1],
+    $why[0] === 'invalid_target' ? ($params['resource'] ?? '(none)') : null, $now);
   if ($stop !== null) return $stop;
   return coreui_team_bridge_oauth_redirect($ctx->urls['connect'] . '#request=' . coreui_team_bridge_oauth_request_seal($keep, $now));
 }
@@ -557,6 +573,7 @@ function coreui_team_bridge_oauth_connect(CoreuiTbOauthContext $ctx, string $ste
     foreach (array_keys($in) as $key) if (!in_array($key, ['request', 'code'], true)) coreui_team_bridge_fail('unknown_field', 422);
     if ($step === 'deny') {
       [, $keep] = coreui_team_bridge_oauth_pending_check($ctx, $in['request'] ?? null, $now);
+      coreui_team_bridge_oauth_attempt_note($pdo, 'connect', $network, $keep['client_id'] ?? null, $keep['redirect_uri'] ?? null, 'declined', null, null, $now);
       $location = coreui_team_bridge_oauth_redirect_url($keep['redirect_uri'], ['error' => 'access_denied',
         'error_description' => 'the connection was not confirmed', 'state' => $keep['state'] ?? null]);
       return coreui_team_bridge_oauth_answer(200, ['ok' => true, 'redirect' => coreui_team_bridge_oauth_with_iss($location, $ctx->urls['issuer'])]);
@@ -598,6 +615,7 @@ function coreui_team_bridge_oauth_connect(CoreuiTbOauthContext $ctx, string $ste
       return $response->getHeaderLine('Location');
     });
     if ($location === '') throw new RuntimeException('team_bridge_oauth_no_location');
+    coreui_team_bridge_oauth_attempt_note($pdo, 'connect', $network, $keep['client_id'] ?? null, $keep['redirect_uri'] ?? null, 'connected', null, null, $now);
     return coreui_team_bridge_oauth_answer(200, ['ok' => true, 'redirect' => coreui_team_bridge_oauth_with_iss($location, $ctx->urls['issuer'])]);
   } catch (CoreuiTeamBridgeError $e) {
     return coreui_team_bridge_oauth_answer($e->status, ['ok' => false, 'error' => $e->reason]);
@@ -632,8 +650,10 @@ function coreui_team_bridge_oauth_token(CoreuiTbOauthContext $ctx, array $req, ?
   if ($failKey !== null && coreui_abuse_count($pdo, $failKey, COREUI_TEAM_BRIDGE_OAUTH_CODE_WINDOW, 0, $now)['n'] >= COREUI_TEAM_BRIDGE_OAUTH_TOKEN_FAILS) {
     return coreui_team_bridge_oauth_answer(429, ['error' => 'slow_down', 'error_description' => 'too many failed requests'], ['Retry-After' => '900']);
   }
-  $failed = static function (array $answer) use ($pdo, $failKey, $now): array {
+  $named = null; // the client the request names, for the owner's list of sign-in attempts (0.9.62)
+  $failed = static function (array $answer, string $error, ?string $hint = null) use ($pdo, $failKey, $now, $network, &$named): array {
     if ($failKey !== null && $answer['status'] >= 400) coreui_abuse_count($pdo, $failKey, COREUI_TEAM_BRIDGE_OAUTH_CODE_WINDOW, 1, $now);
+    coreui_team_bridge_oauth_attempt_note($pdo, 'token', $network, $named, null, substr(preg_replace('/[^a-z_]/', '', $error) ?: 'invalid_request', 0, 40), $hint, null, $now);
     return $answer;
   };
   try {
@@ -644,6 +664,14 @@ function coreui_team_bridge_oauth_token(CoreuiTbOauthContext $ctx, array $req, ?
     if (strlen((string)($req['body'] ?? '')) > 16384) coreui_team_bridge_oauth_fail('invalid_request', 'the request is too large');
     if (($req['authorization'] ?? '') !== '') coreui_team_bridge_oauth_fail('invalid_client', 'CoreAI accepts no client secret', 401);
     $form = coreui_team_bridge_oauth_params((string)($req['body'] ?? ''));
+    $named = $form['client_id'] ?? null;
+    if ($named === null && is_string($form['client_assertion'] ?? null)) {
+      try {
+        $named = (new JwtParser(new JoseEncoder()))->parse($form['client_assertion'])->claims()->get('sub'); // checked below, only named here
+      } catch (Throwable) {
+        $named = null;
+      }
+    }
     if (isset($form['client_secret'])) coreui_team_bridge_oauth_fail('invalid_client', 'CoreAI accepts no client secret', 401);
     $grantType = $form['grant_type'] ?? '';
     if (!in_array($grantType, ['authorization_code', 'refresh_token'], true)) coreui_team_bridge_oauth_fail('unsupported_grant_type', 'authorization_code or refresh_token');
@@ -660,7 +688,7 @@ function coreui_team_bridge_oauth_token(CoreuiTbOauthContext $ctx, array $req, ?
         $sub = null;
       }
       if (!is_string($sub) || ($clientId !== null && $clientId !== $sub)) coreui_team_bridge_oauth_fail('invalid_client', 'the client assertion names another client', 401);
-      $clientId = $sub;
+      $clientId = $named = $sub;
     } elseif (isset($form['client_assertion_type'])) {
       coreui_team_bridge_oauth_fail('invalid_client', 'client_assertion is missing', 401);
     }
@@ -680,9 +708,10 @@ function coreui_team_bridge_oauth_token(CoreuiTbOauthContext $ctx, array $req, ?
     $server = coreui_team_bridge_oauth_server($ctx);
     $response = coreui_team_bridge_tx($pdo, static fn() => $server->respondToAccessTokenRequest($psr, (new Psr17Factory())->createResponse()));
     if ($ctx->grant !== null) coreui_team_bridge_audit($pdo, $ctx->grant['user_id'], $ctx->grant['agent_id'], 'oauth_token', 'grant', $ctx->grant['grant_id'], 'ok', $grantType === 'refresh_token' ? 'refresh' : 'code', false);
+    if ($grantType === 'authorization_code') coreui_team_bridge_oauth_attempt_note($pdo, 'token', $network, $named, null, 'issued', null, null, $now);
     return coreui_team_bridge_oauth_psr_answer($response);
   } catch (CoreuiTeamBridgeOauthError $e) {
-    return $failed(coreui_team_bridge_oauth_error_answer($e));
+    return $failed(coreui_team_bridge_oauth_error_answer($e), $e->error, $e->hint);
   } catch (OAuthServerException $e) {
     if ($ctx->reuse !== null) {
       $reuse = $ctx->reuse;
@@ -695,7 +724,7 @@ function coreui_team_bridge_oauth_token(CoreuiTbOauthContext $ctx, array $req, ?
       coreui_team_bridge_audit($pdo, $ctx->grant['user_id'], $ctx->grant['agent_id'], 'oauth_token', 'grant', $ctx->grant['grant_id'], 'refused',
         substr($e->getErrorType(), 0, 40), false);
     }
-    return $failed(coreui_team_bridge_oauth_psr_answer($e->generateHttpResponse((new Psr17Factory())->createResponse())));
+    return $failed(coreui_team_bridge_oauth_psr_answer($e->generateHttpResponse((new Psr17Factory())->createResponse())), $e->getErrorType());
   }
 }
 
@@ -720,7 +749,7 @@ function coreui_team_bridge_oauth_handle(PDO $pdo, array $req, ?string $network 
       : coreui_team_bridge_oauth_answer(405, ['error' => 'invalid_request'], ['Allow' => 'GET']);
   }
   if ($path === COREUI_TEAM_BRIDGE_OAUTH_AUTHORIZE_PATH) {
-    return $method === 'GET' ? coreui_team_bridge_oauth_authorize($ctx, (string)($req['query'] ?? ''), $now)
+    return $method === 'GET' ? coreui_team_bridge_oauth_authorize($ctx, (string)($req['query'] ?? ''), $now, $network)
       : coreui_team_bridge_oauth_answer(405, ['error' => 'invalid_request'], ['Allow' => 'GET']);
   }
   if ($path === COREUI_TEAM_BRIDGE_OAUTH_TOKEN_PATH) return coreui_team_bridge_oauth_token($ctx, $req, $network, $now);

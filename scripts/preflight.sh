@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.61: Admin Core is no row in the sidebar of the chat and the team bridge any more (it stays in Settings and in the areas tiles), and the tab bar at the bottom of the phone is lower.
+# CoreAI: TCI Interface 0.9.62: the team bridge notes the last sign-in attempts of MCP applications for the owner (Admin Core, with a take-over into the application list), the MCP test client gains a probe without a token, and the acceptance test runs the MCP test client over HTTPS through a router that answers as both nginx templates; a setup guide and the phase 1B report document the run; the note that the assistant can make mistakes stands at the end of the chat instead of above the input; the external test and the first real external TCI remain pending.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -1072,7 +1072,7 @@ fi
 # certificate (the real sign-in, from another machine, is the operator's).
 team_bridge_mcp_client_test=''
 if team_bridge_mcp_client_test="$(python3 "$PROJECT_ROOT/scripts/team-bridge-mcp-test-client-selftest.py" 2>&1)"; then
-  ok 'Team bridge MCP test client: HTTPS only, PKCE (S256) with state and iss, metadata on the own origin only, private token file, the five tools, PING, PONG and explicit ACK, a client certificate over real TLS, texts never run verified (stand-in).'
+  ok 'Team bridge MCP test client: HTTPS only, probe without a token, PKCE (S256) with state and iss, metadata on the own origin only, private token file, the five tools, PING, PONG and explicit ACK, a client certificate over real TLS, texts never run verified (stand-in).'
 else
   fail "Team bridge MCP test client self-test: ${team_bridge_mcp_client_test:-Unknown error}"
 fi
@@ -2243,9 +2243,10 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
   # 0.9.55: the bridge's acceptance list with two synthetic participants: migrations that only add tables, the
   # bridge inside its own tables, and in a test database the whole flow over real HTTP (sign-in, PING and PONG,
   # receipts, refusals, keys, limits, restart, kill switch, copy and deletion). Real connections stay pending.
+  # 0.9.62: with the MCP test client over HTTPS (a TLS front with a test authority, a router like nginx).
   team_bridge_acceptance_test=''
   if team_bridge_acceptance_test="$(compose exec -T php php scripts/team-bridge-acceptance-selftest.php 2>&1)"; then
-    ok 'Team bridge acceptance (phase 1A): additive migrations and a bridge that stays inside its own tables verified; the full HTTP flow and the local test client run only in a test database, and the external test from another machine, real MCP, OAuth and external TCI connections remain pending.'
+    ok 'Team bridge acceptance: additive migrations, a bridge that stays inside its own tables and a test router that answers like both nginx templates verified; the full HTTP flow, the REST test client and the MCP test client over HTTPS run only in a test database, and the external test from another machine, the sign-in of the MCP test client with a real description document and real external TCI connections remain pending.'
   else
     fail "Team bridge acceptance self-test: ${team_bridge_acceptance_test:-Unknown error}"
   fi
@@ -3169,9 +3170,9 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
       fail 'Web search: source carousel shows an incorrect sequence or is broken.'
     fi
     if node "$PROJECT_ROOT/scripts/retry-hint-ui-selftest.cjs" >/dev/null 2>&1; then
-      ok 'Chat: a note above the input and a retry button at a run that broke off.'
+      ok 'Chat: a note at the end of the chat and a retry button at a run that broke off.'
     else
-      fail 'Chat: the note above the input or the retry at a broken-off run is missing.'
+      fail 'Chat: the note at the end of the chat or the retry at a broken-off run is missing.'
     fi
     if node "$PROJECT_ROOT/scripts/stabilize-frontend-selftest.cjs" >/dev/null 2>&1; then
       ok 'Chat: follow-ups, server errors, stop, research panel, chat switch and polls verified.'
@@ -3477,7 +3478,7 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     # 0.9.54: the team bridge page and its Admin Core card; needs Playwright for Node.
     if node -e "require('playwright')" >/dev/null 2>&1; then
       if node "$PROJECT_ROOT/scripts/team-bridge-ui-selftest.cjs" >/dev/null 2>&1; then
-        ok 'Team bridge page: receipts per recipient, messages as text, one message per request key, keys shown once, paused/closed/unreachable states, owner card, English, phone verified in browser.'
+        ok 'Team bridge page: receipts per recipient, messages as text, one message per request key, keys shown once, paused/closed/unreachable states, owner card with the last sign-in attempts, English, phone verified in browser.'
       else
         fail 'Team bridge page: UI test failed.'
       fi

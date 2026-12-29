@@ -16,7 +16,8 @@
 // applications that may sign in on the card (the exact save body, the check of a document beside the entry),
 // and the connect page with a stand-in for api/team_bridge_oauth.php: who asks shown as text, the code checked
 // before connecting, back to the application's own callback only, refused codes, ended requests, no CoreAI
-// sign-in sent, English, a phone.
+// sign-in sent, English, a phone. 0.9.62: the last sign-in attempts on the card, as text, an application
+// taken over into the form without saving it, the list emptied with an empty body, English.
 const {chromium} = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -227,7 +228,22 @@ function admin(start) {
       as_metadata: 'https://bridge.test.invalid/.well-known/oauth-authorization-server',
       resource_metadata: 'https://bridge.test.invalid/.well-known/oauth-protected-resource/mcp'},
     clients: [{client_id: 'https://client.test.invalid/oauth/client.json', redirect_uris: ['https://client.test.invalid/callback']}],
-    max_clients: 4, max_redirects: 4, cert_ca_max: 4, active_connections: 1},
+    max_clients: 4, max_redirects: 4, cert_ca_max: 4, active_connections: 1, attempts_days: 7,
+    // 0.9.62: the last sign-in attempts, newest first (coreui_team_bridge_oauth_attempts); the times are UTC.
+    attempts: [
+      {step: 'token', client_id: 'https://client.test.invalid/oauth/client.json', redirect_uri: '', result: 'issued', detail: '', resource: '',
+        first: '2026-12-28T09:09:00Z', last: '2026-12-28T09:09:00Z', count: 1, listed: true},
+      {step: 'authorize', client_id: 'https://stranger.test.invalid/<b>client</b>.json', redirect_uri: 'https://stranger.test.invalid/cb',
+        result: 'client_not_listed', detail: '', resource: '', first: '2026-12-28T09:05:00Z', last: '2026-12-28T09:08:00Z', count: 2, listed: false},
+      {step: 'authorize', client_id: 'https://client.test.invalid/oauth/client.json', redirect_uri: 'https://client.test.invalid/other',
+        result: 'callback_not_accepted', detail: '', resource: '', first: '2026-12-28T09:07:00Z', last: '2026-12-28T09:07:00Z', count: 1, listed: true},
+      {step: 'authorize', client_id: 'https://secret.test.invalid/client.json', redirect_uri: 'https://secret.test.invalid/cb',
+        result: 'document_refused', detail: 'document_secret', resource: '', first: '2026-12-28T09:06:00Z', last: '2026-12-28T09:06:00Z', count: 1, listed: false},
+      {step: 'authorize', client_id: 'https://client.test.invalid/oauth/client.json', redirect_uri: 'https://client.test.invalid/callback',
+        result: 'invalid_target', detail: '<i>resource is not this server</i>', resource: 'https://elsewhere.test.invalid/mcp',
+        first: '2026-12-28T09:04:00Z', last: '2026-12-28T09:04:00Z', count: 1, listed: true},
+      {step: 'connect', client_id: 'https://client.test.invalid/oauth/client.json', redirect_uri: 'https://client.test.invalid/callback',
+        result: 'declined', detail: '', resource: '', first: '2026-12-28T09:03:00Z', last: '2026-12-28T09:03:00Z', count: 1, listed: true}]},
     documents: {
       'https://client.test.invalid/oauth/client.json': {ok: true, client_id: 'https://client.test.invalid/oauth/client.json', client_name: '<b>Test-Client</b>',
         auth_method: 'private_key_jwt', document_redirect_uris: ['https://client.test.invalid/callback', 'https://client.test.invalid/other']},
@@ -259,6 +275,11 @@ function admin(start) {
       const found = box.documents[body.client_id] || {ok: false, problem: 'document_unreadable'};
       const listed = box.oauth.clients.some(c => c.client_id === body.client_id);
       return {json: {ok: true, check: Object.assign({listed}, found), csrf_token: 'tok-tb'}};
+    }
+    if (action === 'team_bridge_oauth_attempts_clear') {
+      if (Object.keys(body).length) return {status: 422, json: {ok: false, error: 'invalid_settings', csrf_token: 'tok-tb'}};
+      box.oauth = Object.assign({}, box.oauth, {attempts: []});
+      return {json: {ok: true, team_bridge_oauth: box.oauth, csrf_token: 'tok-tb'}};
     }
     if (action === 'team_bridge_oauth_save') {
       const list = body.clients;
@@ -1187,6 +1208,86 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
     assert.deepEqual(errors, []);
     await context.close();
 
+    // 0.9.62: the last sign-in attempts. What CoreAI saw, as text; an application not yet listed (or a callback not
+    // accepted) is copied into the form, never saved by itself; the list is emptied with exactly an empty body.
+    ({page, srv, errors, context} = await open(browser, 'admin/index.html#admin-betrieb', 0, {}, {external: true}));
+    await waitText(page, '#teamBridgeOauthStatus', /Zugelassene/);
+    const attemptRows = () => page.$$eval('#teamBridgeAttempts tr', l => l.map(r => ({result: r.getAttribute('data-result'),
+      cells: Array.from(r.cells, c => Array.from(c.querySelectorAll('p, small, code')).length
+        ? Array.from(c.children, x => Array.from(x.childNodes, n => n.textContent).join('|')) : [c.textContent]),
+      button: r.querySelector('button') ? r.querySelector('button').textContent : null})));
+    assert.equal(await page.isVisible('#teamBridgeAttemptsWrap'), true);
+    assert.equal(await page.isHidden('#teamBridgeAttemptsEmpty'), true);
+    assert.deepEqual(await page.$$eval('#teamBridgeAttemptsWrap th', l => l.map(x => x.textContent)), ['ZEIT', 'SCHRITT', 'ANWENDUNG', 'ERGEBNIS', 'ANZAHL', '']);
+    assert.deepEqual(await attemptRows(), [
+      {result: 'issued', cells: [['28.12.2026, 10:09 Uhr'], ['Zugang'], ['https://client.test.invalid/oauth/client.json'], ['Zugang ausgestellt'], ['1'], ['']], button: null},
+      {result: 'client_not_listed', cells: [['28.12.2026, 10:08 Uhr'], ['Anfrage'],
+        ['https://stranger.test.invalid/<b>client</b>.json', 'Rücksprungadresse|https://stranger.test.invalid/cb'],
+        ['Die Anwendung steht nicht in der Liste'], ['2'], ['IN DIE LISTE ÜBERNEHMEN']], button: 'IN DIE LISTE ÜBERNEHMEN'},
+      {result: 'callback_not_accepted', cells: [['28.12.2026, 10:07 Uhr'], ['Anfrage'],
+        ['https://client.test.invalid/oauth/client.json', 'Rücksprungadresse|https://client.test.invalid/other'],
+        ['Diese Rücksprungadresse ist nicht zugelassen'], ['1'], ['IN DIE LISTE ÜBERNEHMEN']], button: 'IN DIE LISTE ÜBERNEHMEN'},
+      {result: 'document_refused', cells: [['28.12.2026, 10:06 Uhr'], ['Anfrage'],
+        ['https://secret.test.invalid/client.json', 'Rücksprungadresse|https://secret.test.invalid/cb'],
+        ['Das Beschreibungsdokument wurde abgelehnt', 'Das Dokument enthält ein Geheimnis. CoreAI nimmt keine Anwendung mit geteiltem Geheimnis an.'],
+        ['1'], ['IN DIE LISTE ÜBERNEHMEN']], button: 'IN DIE LISTE ÜBERNEHMEN'},
+      {result: 'invalid_target', cells: [['28.12.2026, 10:04 Uhr'], ['Anfrage'],
+        ['https://client.test.invalid/oauth/client.json', 'Rücksprungadresse|https://client.test.invalid/callback'],
+        ['Die Anwendung nennt eine andere MCP-Adresse', 'Hinweis von CoreAI|<i>resource is not this server</i>',
+          'Genannte MCP-Adresse|https://elsewhere.test.invalid/mcp'], ['1'], ['']], button: null},
+      {result: 'declined', cells: [['28.12.2026, 10:03 Uhr'], ['Anmeldeseite'],
+        ['https://client.test.invalid/oauth/client.json', 'Rücksprungadresse|https://client.test.invalid/callback'],
+        ['Auf der Anmeldeseite abgelehnt'], ['1'], ['']], button: null}]);
+    assert.equal(await page.$$eval('#teamBridgeAttempts b, #teamBridgeAttempts i', l => l.length), 0, 'what CoreAI saw is text');
+    assert.equal(await page.isVisible('#teamBridgeAttemptsClear'), true);
+    // Taking over a stranger: a new entry with its address and callback; nothing is sent.
+    const callsBefore = srv.adminCalls.length;
+    await page.click('#teamBridgeAttempts tr:nth-child(2) button');
+    const entries = () => page.$$eval('#teamBridgeOauthClients .team-bridge-client', l => l.map(f => [f.querySelector('[data-field="client_id"]').value,
+      f.querySelector('[data-field="redirect_uris"]').value]));
+    assert.deepEqual(await entries(), [['https://client.test.invalid/oauth/client.json', 'https://client.test.invalid/callback'],
+      ['https://stranger.test.invalid/<b>client</b>.json', 'https://stranger.test.invalid/cb']]);
+    assert.equal(await text(page, '#teamBridgeAttemptsHint'), 'Übernommen. Bitte die Anwendung PRÜFEN und dann ANWENDUNGEN SPEICHERN.');
+    assert.equal(await text(page, '#teamBridgeOauthHint'), 'Erst nach dem Speichern gilt die Liste.');
+    assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.textContent), 'PRÜFEN', 'on to the check');
+    // Taking it over again changes nothing; a callback not accepted goes to the entry already listed.
+    await page.click('#teamBridgeAttempts tr:nth-child(2) button');
+    await page.click('#teamBridgeAttempts tr:nth-child(3) button');
+    assert.deepEqual(await entries(), [['https://client.test.invalid/oauth/client.json', 'https://client.test.invalid/callback\nhttps://client.test.invalid/other'],
+      ['https://stranger.test.invalid/<b>client</b>.json', 'https://stranger.test.invalid/cb']]);
+    assert.equal(srv.adminCalls.length, callsBefore, 'taking over sends nothing');
+    // The list is full at four: a fifth application is not taken over.
+    await page.click('#teamBridgeAttempts tr:nth-child(4) button');
+    await page.click('#teamBridgeOauthAdd');
+    assert.equal(await page.isDisabled('#teamBridgeOauthAdd'), true);
+    await page.evaluate(() => { document.querySelector('#teamBridgeOauthClients .team-bridge-client:nth-child(2) [data-field="client_id"]').value = 'https://other.test.invalid/c.json'; });
+    await page.click('#teamBridgeAttempts tr:nth-child(2) button');
+    assert.equal(await text(page, '#teamBridgeAttemptsHint'), 'Die Liste ist voll. Bitte erst eine Anwendung entfernen.');
+    assert.equal(await page.$$eval('#teamBridgeOauthClients .team-bridge-client', l => l.length), 4);
+    // Emptying the list: exactly an empty body, the form above keeps what is not saved yet.
+    await page.click('#teamBridgeAttemptsClear');
+    assert.equal(await waitText(page, '#teamBridgeAttemptsHint', /leer/), 'Die Liste ist leer.');
+    const cleared = srv.adminCalls.filter(c => c.action === 'team_bridge_oauth_attempts_clear');
+    assert.deepEqual(cleared.map(c => [c.method, c.csrf, c.body]), [['POST', 'tok-tb', {}]]);
+    assert.equal(await page.isHidden('#teamBridgeAttemptsWrap'), true);
+    assert.equal(await page.isVisible('#teamBridgeAttemptsEmpty'), true);
+    assert.equal(await text(page, '#teamBridgeAttemptsEmpty'), 'Noch keine Anmeldeversuche.');
+    assert.equal(await page.isHidden('#teamBridgeAttemptsClear'), true);
+    assert.equal(await page.$$eval('#teamBridgeOauthClients .team-bridge-client', l => l.length), 4, 'the unsaved form stays');
+    assert.equal(srv.adminCalls.filter(c => c.action === 'team_bridge_oauth_save').length, 0, 'nothing saved by itself');
+    if (shots) await page.locator('#teamBridgeCard').screenshot({path: path.join(shots, 'admin-team-bridge-attempts.png')});
+    assert.deepEqual(errors, []);
+    await context.close();
+    // A refused clear is named and the list stays.
+    ({page, srv, errors, context} = await open(browser, 'admin/index.html#admin-betrieb', 0, {}, {external: true}));
+    await waitText(page, '#teamBridgeOauthStatus', /Zugelassene/);
+    srv.a.box.fail = 500;
+    await page.click('#teamBridgeAttemptsClear');
+    assert.equal(await waitText(page, '#teamBridgeAttemptsHint', /Fehlerprotokoll/), 'Die Team-Brücke ist gerade nicht erreichbar. Details stehen im Fehlerprotokoll.');
+    assert.equal(await page.$$eval('#teamBridgeAttempts tr', l => l.length), 6);
+    assert.equal(await page.isDisabled('#teamBridgeAttemptsClear'), false);
+    await context.close();
+
     // A load error is named on the card.
     ({page, srv, errors, context} = await open(browser, 'admin/index.html#admin-betrieb', 0, {}, {fail: 500}));
     assert.equal(await waitText(page, '#teamBridgeStatus', /Fehlerprotokoll/), 'Team-Brücke: Die Team-Brücke ist gerade nicht erreichbar. Details stehen im Fehlerprotokoll.');
@@ -1230,6 +1331,30 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
       return card.textContent.replace(/\s+/g, ' ');
     });
     assert.doesNotMatch(english, GERMAN, 'no German left with the applications: ' + english);
+    // 0.9.62: the last sign-in attempts in English; addresses and CoreAI's hints stay as written.
+    assert.deepEqual(await page.$$eval('#teamBridgeAttemptsWrap th', l => l.map(x => x.textContent)), ['TIME', 'STEP', 'APPLICATION', 'RESULT', 'COUNT', '']);
+    assert.deepEqual(await page.$$eval('#teamBridgeAttempts tr', l => l.map(r => [r.cells[0].textContent, r.cells[1].textContent,
+      Array.from(r.cells[3].children, x => Array.from(x.childNodes, n => n.textContent).join('|')), r.querySelector('button') ? r.querySelector('button').textContent : null])), [
+      ['28/12/2026, 10:09', 'Access', ['Access issued'], null],
+      ['28/12/2026, 10:08', 'Request', ['The application is not on the list'], 'ADD TO THE LIST'],
+      ['28/12/2026, 10:07', 'Request', ['This callback address is not allowed'], 'ADD TO THE LIST'],
+      ['28/12/2026, 10:06', 'Request', ['The description document was refused', 'The document holds a secret. CoreAI accepts no application with a shared secret.'], 'ADD TO THE LIST'],
+      ['28/12/2026, 10:04', 'Request', ['The application names another MCP address', 'Hint from CoreAI|<i>resource is not this server</i>',
+        'MCP address named|https://elsewhere.test.invalid/mcp'], null],
+      ['28/12/2026, 10:03', 'Connect page', ['Declined on the connect page'], null]]);
+    assert.equal(await page.$$eval('#teamBridgeAttempts tr:nth-child(2) td:nth-child(3) small', l => l.map(x => x.textContent).join()), 'Callback address');
+    await page.click('#teamBridgeAttempts tr:nth-child(2) button');
+    assert.equal(await text(page, '#teamBridgeAttemptsHint'), 'Added. Please CHECK the application and then SAVE APPLICATIONS.');
+    assert.equal(await text(page, '#teamBridgeOauthHint'), 'The list applies only once it is saved.');
+    english = await page.evaluate(() => {
+      const card = document.getElementById('teamBridgeCard').cloneNode(true);
+      card.querySelectorAll('[data-no-translate], option, code, textarea, input').forEach(n => n.remove());
+      return card.textContent.replace(/\s+/g, ' ');
+    });
+    assert.doesNotMatch(english, GERMAN, 'no German left with the attempts: ' + english);
+    await page.click('#teamBridgeAttemptsClear');
+    assert.equal(await waitText(page, '#teamBridgeAttemptsHint', /empty/), 'The list is empty.');
+    assert.equal(await text(page, '#teamBridgeAttemptsEmpty'), 'No sign-in attempts yet.');
     await page.click('#teamBridgeSave');
     assert.equal(await waitText(page, '#teamBridgeHint', /Saved/), 'Saved. The team bridge uses these values from now on.');
     assert.deepEqual(errors, []);
@@ -1332,8 +1457,8 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
 
     // A reason from CoreAI, no request at all, an ended request: the end of the page, nothing asked or sent.
     for (const [target, start, expected, steps] of [
-      ['connect.html#error=unknown_client', {}, 'Diese Anwendung ist nicht zugelassen, oder ihr Beschreibungsdokument ließ sich nicht lesen. Der Inhaber trägt erlaubte Anwendungen in Admin Core unter Betrieb > Team-Brücke ein.', []],
-      ['connect.html#error=unknown_callback', {}, 'Die Rücksprungadresse dieser Anwendung ist nicht zugelassen. Der Inhaber prüft sie in Admin Core unter Betrieb > Team-Brücke.', []],
+      ['connect.html#error=unknown_client', {}, 'Diese Anwendung ist nicht zugelassen, oder ihr Beschreibungsdokument ließ sich nicht lesen. Der Inhaber trägt erlaubte Anwendungen in Admin Core unter Betrieb > Team-Brücke ein; unter Letzte Anmeldeversuche steht dort, was CoreAI gesehen hat.', []],
+      ['connect.html#error=unknown_callback', {}, 'Die Rücksprungadresse dieser Anwendung ist nicht zugelassen. Der Inhaber prüft sie in Admin Core unter Betrieb > Team-Brücke, unter Letzte Anmeldeversuche.', []],
       ['connect.html', {}, 'Diese Seite wurde ohne Anmeldung geöffnet.', []],
       ['connect.html#other=1', {}, 'Diese Seite wurde ohne Anmeldung geöffnet.', []],
       [CONNECT, {expired: true}, 'Die Anmeldung hat zu lange gedauert. Bitte in der Anwendung neu beginnen.', ['pending']],
@@ -1427,13 +1552,13 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
     assert.deepEqual(errors, []);
     await context.close();
 
-    console.log('CoreAI team bridge UI 0.9.58: conversation with receipts per recipient, messages as text, read on opening, confirm, '
+    console.log('CoreAI team bridge UI 0.9.62: conversation with receipts per recipient, messages as text, read on opening, confirm, '
       + 'send with CSRF and request key, lost answer sent again as one message, byte limit, 429, new and closed conversation, '
       + 'switch-off asks first, keys of hours or days shown once and cleared, connection codes shown once (two open at most, withdrawn, '
       + 'none while paused), connections ended only after asking, access from outside and its address, paused, closed and unreachable, '
       + 'English, phone; Admin Core card for the Inhaber only, release after the check, ended by another account, exact save, stop asks '
       + 'first, log without text, allowed applications checked against their document and saved exactly, their optional client certificate '
-      + '(both fields or none, kept on saving again), English; connect page with '
+      + '(both fields or none, kept on saving again), the last sign-in attempts taken over and emptied, English; connect page with '
       + 'who asks as text, code checked first, back only to the HTTPS callback with state and iss, declined, ended and refused requests, '
       + 'no sign-in or referrer sent, English, phone OK');
   } finally {

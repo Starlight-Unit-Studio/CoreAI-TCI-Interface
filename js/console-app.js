@@ -191,10 +191,18 @@
   var welcomeGreeting = document.getElementById('welcomeGreeting');
   var welcomeError = document.getElementById('welcomeError');
   var jumpLatest    = document.getElementById('jumpLatest');
+  var chatAiNote    = document.getElementById('chatAiNote');
+  // 0.9.62: the end of a chat is the note below its last message, so following the chat stops below the
+  // note and never cuts it off. Without a message, or while the feed is not shown, the latest row as before.
+  function followEnd() {
+    var row = state.typingEl || (messagesInner && messagesInner.lastElementChild);
+    if (row && chatAiNote && chatAiNote.getClientRects().length) return chatAiNote;
+    return row;
+  }
   var chatFollow    = window.CoreUIChatFollow
     ? window.CoreUIChatFollow.create(messagesArea, jumpLatest,
         function () { return state.waitingEmber || !!state.typingEl; },
-        function () { return state.typingEl || (messagesInner && messagesInner.lastElementChild); },
+        followEnd,
         messagesInner)
     : null;
   // The four session insight controls exist only for an active conversation.
@@ -271,14 +279,17 @@
     return state.sessions.find(function(s) { return String(s.id) === id; }) || null;
   }
 
-  // 0.8.31: the note above the input names the assistant the person has set.
-  function refreshComposerAiNote() {
-    var note = document.getElementById('composerAiNote');
-    if (note) note.textContent = (state.assistantName || 'Mara') + ' ist eine KI und kann Fehler machen. Bricht ein Lauf ab, tippe unter der Antwort auf ↻.';
+  // 0.8.31: the note names the assistant the person has set. 0.9.62: it stands at the end of the chat
+  // and at the end of the welcome screen (every element marked data-ai-note), no longer above the input.
+  function refreshChatAiNote() {
+    var text = (state.assistantName || 'Mara') + ' ist eine KI und kann Fehler machen. Bricht ein Lauf ab, tippe unter der Antwort auf ↻.';
+    Array.prototype.forEach.call(document.querySelectorAll('[data-ai-note]'), function(note) {
+      if (note.textContent !== text) note.textContent = text;
+    });
   }
 
   function refreshComposerPlaceholder() {
-    refreshComposerAiNote();
+    refreshChatAiNote();
     if (!inputEl) return;
     var ses = activeSession();
     // Cosmetic only. The authenticated server session, not this label, owns
