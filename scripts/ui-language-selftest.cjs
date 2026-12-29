@@ -107,14 +107,14 @@ const found = new Set();
 const markup = body.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<style[\s\S]*?<\/style>/g, '');
 for (const m of markup.matchAll(/\b(?:placeholder|title|aria-label)="([^"]+)"/g)) found.add(m[1]);
 for (const m of markup.matchAll(/>([^<>]+)</g)) found.add(m[1].replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim());
-// Names, brands, glyphs and things that read the same in English.
+// Names, brands, glyphs and things that read the same in English (0.9.60: the tab Start and the entry Admin Core).
 const SAME = new Set(['CoreAI', 'CoreAI: TCI Interface', 'NARU-YONE', 'IRENU-ATHAR', 'SEKHEN-KUN', 'QUANTUM SOFTWARE', 'COREAI:', 'TCI INTERFACE',
   'SHA ANU-RESH · IRENU-ATHAR SEKHEN-KUN · CORE N-73 ·', 'COREAI: TCI INTERFACE // PRIVATE', 'CORE CHANNEL', 'LINK', 'PRIVATE', 'NODE',
   'LOCAL', 'CHANNEL // CONSOLE', 'TRANSMISSION', 'PRIVATE CORE LINK', 'Core', 'CORE', 'Status', 'Name', 'Chats', 'Filter', 'Code', 'Enter',
   'Shift+Enter', 'Ollama', 'Hugging Face', 'Ollama + Hugging Face', 'PGEN CORE', 'QUANTUM GEN ENGINE', 'pGen Engine Standard (4B)',
   'pGen Engine Magic (4B)', 'pGen Engine Standard (9B)', 'pGen Engine Magic (9B)', 'UPDATES', 'AUTO-UPDATE', '(OPTIONAL)',
   'FLUX Non-Commercial License v2.1', 'Normal', '.md', 'COREAI // WORKSPACE', 'Text', 'Android (Chrome):', 'Computer:',
-  'Navigation', '© 2023-2026 Patrick Schildgen · Starlight Unit Studios', '> Text', '[Text](https://…)', '`Code`', '```', '##', '######', '| A | B |', '| --- | --- |', '---', '\\*', '/komprimieren', '+']);
+  'Navigation', '© 2023-2026 Patrick Schildgen · Starlight Unit Studios', 'Start', 'Admin Core', '> Text', '[Text](https://…)', '`Code`', '```', '##', '######', '| A | B |', '| --- | --- |', '---', '\\*', '/komprimieren', '+']);
 const missing = [];
 for (const text of found) {
   if (!text || !/[A-Za-zÄÖÜäöüß]{2}/.test(text) || SAME.has(text) || /^TERRA-NET MATRIX \/\/ N-73 \/\/ v\d+\.\d+\.\d+$/.test(text)) continue;

@@ -1,0 +1,305 @@
+/* CoreAI: TCI Interface 0.9.60: one frame for Mara's chat (app.html) and the team bridge (team.html).
+   The layout of the team bridge page: a button on the left, the name in a chip in the middle, a button on the
+   right. From 900 pixels on the sidebar is the way around CoreAI on both pages (logo, ticker, every area);
+   below 900 pixels, where it folds away, three tabs at the bottom do that work (Mara's chat, the team bridge,
+   the areas). There is always one of the two, never both. The look is the STU theme of the chat: the light
+   header bar with its blue and amber line, cut corners with amber and blue brackets, the Terran mono labels.
+   Colours come from the theme (css/console.css, css/coreui-theme.css), so light, dark and the optional skin
+   apply as everywhere. Loaded after the page's own stylesheets. */
+
+/* --- The cut corner with its two brackets, shared by buttons, the chip, tabs and tiles. --- */
+.coreui-frame-cut,
+.app-header .header-title-block,
+.team-round,
+.team-chip,
+.coreui-tab,
+.team-tab,
+.coreui-tile,
+.team-tile {
+  position: relative;
+  border: 1px solid rgba(91, 146, 255, 0.42);
+  border-radius: 0;
+  background: rgba(255, 255, 255, 0.74);
+  box-shadow: var(--shadow-tight);
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+}
+.app-header .header-title-block::before,
+.team-round::before,
+.team-chip::before,
+.coreui-tab.active::before,
+.team-tab.active::before,
+.coreui-tile::before,
+.team-tile::before {
+  position: absolute; top: 4px; left: 4px; width: 10px; height: 10px; content: "";
+  border-top: 1px solid var(--amb); border-left: 1px solid var(--amb); pointer-events: none;
+}
+.app-header .header-title-block::after,
+.team-round::after,
+.team-chip::after,
+.coreui-tab.active::after,
+.team-tab.active::after,
+.coreui-tile::after,
+.team-tile::after {
+  position: absolute; right: 4px; bottom: 4px; width: 10px; height: 10px; content: "";
+  border-right: 1px solid var(--cx); border-bottom: 1px solid var(--cx); pointer-events: none;
+}
+
+/* --- The top: the chat's header bar, on the team page too. --- */
+.app-header {
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr);
+  gap: 16px;
+}
+.app-header .header-leading { justify-self: start; }
+.header-trailing {
+  display: flex; min-width: 0; align-items: center; justify-content: flex-end; gap: 18px; justify-self: end;
+}
+.app-header .header-title-block {
+  justify-self: center; display: grid; justify-items: center; gap: 3px; max-width: 100%; min-width: 0;
+  padding: 8px 22px 9px; box-sizing: border-box; text-align: center;
+}
+.app-header .header-title-block .header-eyebrow { justify-content: center; }
+.app-header .header-title-block .header-title-row { justify-content: center; margin-top: 0; max-width: 100%; }
+
+/* The team page: the same bar across the whole width, with the same blue and amber line and corner. */
+.team-top {
+  position: relative; z-index: 2;
+  margin: calc(-12px - env(safe-area-inset-top, 0px)) calc(50% - 50vw) 0;
+  padding: calc(env(safe-area-inset-top, 0px) + 10px) max(14px, calc(50vw - 476px)) 10px;
+  min-height: 72px; box-sizing: border-box;
+  border-bottom: 1px solid var(--line-strong);
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.94), rgba(248, 251, 255, 0.8)), var(--panel);
+  box-shadow: 0 12px 36px rgba(41, 67, 112, 0.08);
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+}
+.team-top::before {
+  position: absolute; right: 0; bottom: -2px; width: 35%; height: 3px; content: "";
+  background: linear-gradient(90deg, transparent, var(--cx) 52%, var(--amb)); opacity: 0.72;
+}
+.team-top::after {
+  position: absolute; top: 0; right: 0; width: 34px; height: 34px; content: "";
+  border-top: 2px solid var(--amb); border-right: 2px solid var(--amb);
+}
+.team-round {
+  width: 46px; height: 46px; color: var(--cx);
+  transition: background 160ms ease, transform 180ms ease, box-shadow 180ms ease;
+}
+.team-round:hover:not(:disabled) { background: rgba(91, 146, 255, 0.1); box-shadow: var(--shadow-tight), var(--glow-cx); transform: translateY(-1px); }
+.team-round[aria-expanded="true"] { background: rgba(91, 146, 255, 0.12); box-shadow: var(--shadow-tight), var(--glow-cx); }
+.team-round svg { width: 22px; height: 22px; stroke-width: 1.8; }
+.team-chip { padding: 8px 22px 9px; }
+.team-chip strong {
+  font-size: clamp(16px, 1.6vw, 20px); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; line-height: 1.1;
+}
+.team-chip small {
+  color: var(--cx); font-family: "Share Tech Mono", monospace; font-size: 11px; letter-spacing: 0.1em;
+  text-shadow: 0 0 14px rgba(91, 146, 255, 0.27);
+}
+.team-banner { margin-top: 12px; }
+
+/* --- The three tabs at the bottom: a bar like the header, the current tab marked with its brackets. --- */
+.coreui-tabs,
+.team-tabs {
+  position: relative; z-index: 3; display: flex; justify-content: center; gap: 18px;
+  padding: 8px 14px calc(env(safe-area-inset-bottom, 0px) + 8px);
+  border-top: 1px solid var(--line-strong);
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.94), rgba(248, 251, 255, 0.8)), var(--panel);
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+}
+.coreui-tabs::before,
+.team-tabs::before {
+  position: absolute; left: 0; top: -2px; width: 35%; height: 3px; content: "";
+  background: linear-gradient(90deg, var(--amb), var(--cx) 48%, transparent); opacity: 0.72;
+}
+.team-tabs { margin: 10px calc(50% - 50vw) calc(-10px - env(safe-area-inset-bottom, 0px)); }
+.coreui-tabs { flex: 0 0 auto; }
+.coreui-tab,
+.team-tab {
+  width: 74px; height: 46px; display: grid; place-items: center; cursor: pointer; text-decoration: none;
+  color: var(--muted); background: transparent; border-color: transparent; box-shadow: none;
+}
+.coreui-tab svg,
+.team-tab svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.coreui-tab:hover,
+.team-tab:hover { color: var(--cx); }
+.coreui-tab.active,
+.team-tab.active {
+  color: var(--cx); background: rgba(91, 146, 255, 0.1); border-color: rgba(91, 146, 255, 0.42);
+  box-shadow: var(--shadow-tight), var(--glow-cx);
+}
+
+/* --- The areas: tiles in two columns, opened with the tab on the right. --- */
+.coreui-areas {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; box-sizing: border-box; width: 100%; max-width: 980px; margin: 0 auto;
+  padding: 22px 18px 18px;
+}
+.coreui-areas[hidden] { display: none; }
+.coreui-areas h2,
+.team-sheet h2 {
+  margin: 0; color: var(--txt); font-size: 18px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase;
+}
+.coreui-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 16px; }
+.coreui-tile,
+.team-tile {
+  display: grid; align-content: space-between; gap: 22px; min-height: 112px; padding: 18px 20px; text-align: left;
+  color: var(--txt); text-decoration: none; font: inherit; cursor: pointer; box-sizing: border-box;
+  transition: background 160ms ease, transform 180ms ease, box-shadow 180ms ease;
+}
+.coreui-tile[hidden] { display: none; }
+.coreui-tile:hover,
+.team-tile:hover:not(:disabled) { background: rgba(91, 146, 255, 0.08); box-shadow: var(--shadow-tight), var(--glow-cx); transform: translateY(-1px); }
+.coreui-tile strong,
+.team-tile strong { font-size: 15px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.coreui-tile-icon,
+.team-tile-icon {
+  width: 30px; height: 30px; display: block; border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+}
+.coreui-tile-icon.chat, .team-tile-icon.chat { background: var(--cx); }
+.coreui-tile-icon.projects { background: var(--violet); }
+.coreui-tile-icon.team, .team-tile-icon.threads { background: var(--violet); }
+.team-tile-icon.people { background: var(--green); }
+.coreui-tile-icon.logs, .team-tile-icon.logs { background: var(--amb); }
+.coreui-tile-icon.settings, .team-tile-icon.settings { background: var(--muted-soft); }
+.coreui-tile-icon.admin, .team-tile-icon.admin { background: var(--red); }
+
+/* While the areas are open, they take the place of the chat and its writing field. */
+.app-shell.coreui-areas-open .messages-area,
+.app-shell.coreui-areas-open .composer,
+.app-shell.coreui-areas-open .jump-latest { display: none; }
+
+/* The telemetry needs the room of a wide screen; below it the chip stays free in the middle. */
+@media (max-width: 1899px) {
+  .app-header .header-telemetry { display: none; }
+}
+
+/* --- The team page's content in the same STU look: cut corners instead of round ones. --- */
+.team-action {
+  border-radius: 0; font-family: "Share Tech Mono", monospace; letter-spacing: 0.1em;
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+}
+.team-action.quiet { background: rgba(255, 255, 255, 0.74); border-color: rgba(91, 146, 255, 0.42); color: var(--cx); }
+.team-banner, .team-card, .team-row, .team-member, .team-secret-value,
+.team-field input, .team-field select, .team-pick select, .team-issue select {
+  border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+}
+.team-card, .team-row { background: rgba(255, 255, 255, 0.74); border-color: rgba(91, 146, 255, 0.28); }
+.team-bubble {
+  border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+}
+.team-sender strong { font-family: "Share Tech Mono", monospace; letter-spacing: 0.08em; text-transform: uppercase; font-size: 0.78rem; }
+.team-composer {
+  position: relative; border-radius: 0; border-color: rgba(91, 146, 255, 0.42); background: rgba(255, 255, 255, 0.86);
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+}
+.team-composer::before {
+  position: absolute; top: 5px; left: 5px; width: 12px; height: 12px; content: "";
+  border-top: 1px solid var(--amb); border-left: 1px solid var(--amb); pointer-events: none;
+}
+.team-composer::after {
+  position: absolute; right: 5px; bottom: 5px; width: 12px; height: 12px; content: "";
+  border-right: 1px solid var(--cx); border-bottom: 1px solid var(--cx); pointer-events: none;
+}
+.team-send {
+  border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 9px 100%, 0 calc(100% - 9px));
+}
+
+/* --- Dark theme: the same parts on the dark panels. --- */
+html[data-coreui-theme="dark"] .app-header .header-title-block,
+html[data-coreui-theme="dark"] .team-round,
+html[data-coreui-theme="dark"] .team-chip,
+html[data-coreui-theme="dark"] .coreui-tile,
+html[data-coreui-theme="dark"] .team-tile,
+html[data-coreui-theme="dark"] .team-card,
+html[data-coreui-theme="dark"] .team-row,
+html[data-coreui-theme="dark"] .team-composer,
+html[data-coreui-theme="dark"] .team-action.quiet { background: rgba(14, 24, 44, 0.78); }
+html[data-coreui-theme="dark"] .team-top,
+html[data-coreui-theme="dark"] .coreui-tabs,
+html[data-coreui-theme="dark"] .team-tabs {
+  background: linear-gradient(90deg, rgba(10, 18, 34, 0.94), rgba(12, 22, 40, 0.86)), var(--panel);
+}
+
+/* --- Phone: the chip shows the channel and the chat, the long label above goes. --- */
+@media (max-width: 760px) {
+  .app-header { grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; }
+  .app-header .header-title-block { padding: 6px 16px 7px; }
+  .app-header .header-title-block .header-eyebrow { display: none; }
+  .app-header .header-title-row { flex-direction: column; align-items: center; gap: 2px; }
+  .app-header .header-divider { display: none; }
+  .app-header .header-session-name { display: block; max-width: 100%; font-size: 11px; }
+  .header-trailing { gap: 8px; }
+  .team-top { min-height: 72px; }
+  .team-chip { padding: 6px 16px 7px; }
+  .coreui-tabs, .team-tabs { gap: 14px; padding-top: 6px; padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); }
+  .coreui-tile, .team-tile { min-height: 100px; padding: 16px; }
+}
+@media (max-width: 620px) {
+  .team-round { width: 41px; height: 41px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .team-round, .coreui-tile, .team-tile { transition: none; }
+}
+html.pref-reduced-motion .team-round,
+html.pref-reduced-motion .coreui-tile,
+html.pref-reduced-motion .team-tile { transition: none; }
+
+/* --- 0.9.60: sidebar on the PC, tabs on the phone. A hidden row stays hidden through the rule of css/console.css. --- */
+
+/* The sidebar of the team page: the chat's sidebar, with the conversations in place of the chat list. Its
+   wrapper carries the chat's body class so the chat's sidebar styles apply, but makes no box of its own. */
+.coreui-team-side { display: contents; }
+.team-drawer .coreui-side-nav { display: grid; gap: 2px; margin: 14px 0 6px; }
+.team-drawer .sidebar-projects-link {
+  display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 10px 12px; box-sizing: border-box;
+  color: var(--txt); text-decoration: none; font: 600 16px var(--coreui-font, "Rajdhani"), sans-serif;
+}
+.team-drawer .sidebar-projects-link svg { width: 23px; height: 23px; flex: 0 0 23px; color: var(--cx); }
+.team-drawer .sidebar-projects-link:hover,
+.team-drawer .sidebar-projects-link:focus-visible,
+.team-drawer .team-side-open:hover,
+.team-drawer .team-side-open:focus-visible {
+  background: var(--panel-cx); outline: 2px solid var(--line-strong); outline-offset: -2px;
+}
+.team-drawer .sidebar-projects-link.current { background: var(--panel-cx); color: var(--cx); }
+.team-drawer a.btn-new-session { text-decoration: none; }
+.team-drawer .team-side-threads .section-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.team-side-new {
+  display: grid; place-items: center; width: 30px; height: 30px; padding: 0; cursor: pointer;
+  border: 1px solid rgba(91, 146, 255, 0.42); background: transparent; color: var(--cx);
+  clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 7px 100%, 0 calc(100% - 7px));
+}
+.team-side-new svg { width: 16px; height: 16px; }
+.team-side-new:disabled { opacity: .45; cursor: default; }
+.team-side-empty { margin: 8px 12px; color: var(--muted); font-size: 14px; }
+.team-drawer .team-side-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.team-drawer .team-side-row { display: block; min-width: 0; }
+.team-side-open {
+  display: grid; gap: 2px; width: 100%; padding: 9px 12px; text-align: left; cursor: pointer; box-sizing: border-box;
+  border: 0; background: transparent; color: var(--txt); font: inherit;
+}
+.team-side-open strong { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-side-open small { color: var(--muted); font-size: 12px; }
+.team-side-row.current .team-side-open { background: var(--panel-cx); box-shadow: inset 3px 0 0 var(--cx); }
+
+@media (min-width: 900px) {
+  /* The sidebar does the work of the tabs and of the areas sheet. */
+  .coreui-tabs,
+  .team-tabs,
+  .coreui-areas { display: none !important; }
+  /* The team page beside its sidebar; its content stays in a column of at most 980 pixels. */
+  .team-page { --team-pad: max(14px, calc((100vw - var(--drawer-expanded) - 980px) / 2)); }
+  .team-page .team-shell {
+    max-width: none; margin: 0 0 0 var(--drawer-expanded);
+    padding-left: var(--team-pad); padding-right: var(--team-pad);
+    grid-template-rows: auto auto 1fr;
+  }
+  .team-page .team-top { margin-left: calc(-1 * var(--team-pad)); margin-right: calc(-1 * var(--team-pad)); padding-left: var(--team-pad); padding-right: var(--team-pad); }
+}
+@media (max-width: 899px) {
+  .team-drawer { display: none !important; }
+}

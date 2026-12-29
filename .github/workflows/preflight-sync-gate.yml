@@ -465,6 +465,7 @@ jobs:
       - run: node scripts/admin-deep-research-ui-selftest.cjs
       - run: node scripts/admin-browser-task-ui-selftest.cjs
       - run: node scripts/team-bridge-ui-selftest.cjs
+      - run: node scripts/coreui-frame-ui-selftest.cjs
       - run: node scripts/failed-turn-history-ui-selftest.cjs
       - run: node scripts/async-continuation-ui-selftest.cjs
       - run: node scripts/lost-run-wait-selftest.cjs

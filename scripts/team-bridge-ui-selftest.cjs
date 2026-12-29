@@ -749,7 +749,14 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
     assert.match(await text(page, '#teamPeopleList'), /Test EpsilonTCI · MCP-Anmeldung · Testteilnehmer · EingeschaltetNoch nie verbunden/);
     assert.deepEqual(await page.$$eval('#teamPeopleList > li:last-child button', l => l.map(b => b.textContent)), ['ABSCHALTEN', 'VERBINDUNGEN']);
 
-    // The areas: the tab bar, the tiles, Admin Core for the Inhaber.
+    // 0.9.60: on the PC the sidebar of the chat is the way around CoreAI, with Admin Core for the Inhaber; no tabs.
+    assert.equal(await page.isVisible('#teamDrawer'), true);
+    assert.equal(await page.isVisible('.team-tabs'), false, 'no tabs beside the sidebar');
+    assert.equal(await page.isVisible('#teamSideAdmin'), true);
+    assert.equal(await page.getAttribute('#teamSideAdmin', 'href'), 'admin/');
+    // The areas: the tab bar, the tiles, Admin Core for the Inhaber (below 900 pixels, where the sidebar folds away).
+    await page.setViewportSize({width: 820, height: 860});
+    assert.equal(await page.isVisible('#teamDrawer'), false);
     await page.click('#teamTabAreas');
     await page.waitForSelector('#teamAreas:not([hidden])');
     assert.equal(await page.getAttribute('#teamTabAreas', 'aria-current'), 'page');
@@ -761,6 +768,7 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
     await page.waitForSelector('#teamThreads:not([hidden])');
     await page.click('#teamTabChat');
     await page.waitForSelector('#teamChat:not([hidden])');
+    await page.setViewportSize({width: 1280, height: 860});
     // Every POST carried the token; no request named a sender or an account.
     assert.ok(srv.b.calls.filter(c => c.method === 'POST').every(c => c.csrf === 'tok-team'));
     assert.ok(srv.b.calls.every(c => !/sender|owner|user_id|account/.test(JSON.stringify([Object.keys(c.query), c.body && Object.keys(c.body)]))));
@@ -793,6 +801,8 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
     await page.waitForSelector('#teamPeopleList > li:nth-child(2) .team-conn');
     assert.equal(await page.$$eval('#teamPeopleList .team-conns .team-issue', l => l.length), 0, 'no new code while paused');
     assert.deepEqual(await page.$$eval('#teamPeopleList .team-conn button', l => l.map(b => b.textContent)), ['TRENNEN'], 'ending stays possible');
+    assert.equal(await page.isVisible('#teamSideAdmin'), true, 'an Admin sees Admin Core in the sidebar too');
+    await page.setViewportSize({width: 820, height: 860});
     await page.click('#teamTabAreas');
     assert.equal(await page.isVisible('#teamTileAdmin'), true, 'an Admin sees the tile too');
     assert.deepEqual(errors, []);
@@ -802,6 +812,7 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
     ({page, srv, errors, context} = await open(browser, 'team.html', 2));
     await waitText(page, '#teamTitle', /Test Abstimmung/);
     assert.equal(await page.isHidden('#teamTileAdmin'), true, 'no Admin Core tile for a normal account');
+    assert.equal(await page.isHidden('#teamSideAdmin'), true, 'no Admin Core in the sidebar for a normal account');
     srv.b.o.fail = {action: 'send', error: 'bridge_paused', status: 503};
     await page.fill('#teamInput', 'Kurz vor der Pause');
     await page.click('#teamSend');
@@ -912,6 +923,7 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
     await page.waitForTimeout(100);
     // The browser's own box asks in English too; the name stays as written.
     assert.deepEqual(asked, ['Switch off “Test Beta”? The participant then no longer reads or writes, not even with its key.']);
+    await page.setViewportSize({width: 820, height: 860});
     await page.click('#teamTabAreas');
     english = await ownWords(page);
     assert.doesNotMatch(english, GERMAN, 'no German left in the areas: ' + english);

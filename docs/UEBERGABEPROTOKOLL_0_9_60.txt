@@ -1,0 +1,29 @@
+COREAI: TCI INTERFACE // ONE LAYOUT FOR CHAT AND TEAM BRIDGE // 29.12.2026
+Source version: 0.9.60; base main 0.9.59 / PR #534 (merged). The operator asked that Mara's chat and the team bridge read as one piece, in the layout of the team bridge page and in the STU theme, and agreed to the split: on the PC everything in the sidebar, on the phone the tabs at the bottom. The operator saw the draft pictures before the build.
+
+The rule:
+- From 900 pixels on (where the chat's sidebar stays open, css/console.css) the sidebar is the way around CoreAI on both pages; below 900 pixels three tabs at the bottom (Start, Team bridge, Areas) do that work. Never both. A window that grows past 900 pixels closes an open areas sheet.
+- Admin Core shows only for permission level 0 or 1 (api/auth.php?action=me); a guest, any other level and a failed request keep it hidden. Settings stay on the gear.
+
+What changed:
+- app.html: the top bar has the button on the left, the chip with channel and chat name in the middle and the state with the chat menu on the right (telemetry from 1900 pixels on). Two sidebar rows below Team bridge: Logs and Admin Core (by role). On the phone the areas sheet (New chat, Projects, Team bridge, Logs, Settings, Admin Core by role) and the three tabs. All existing ids stay.
+- team.html: the chat's sidebar on the PC (vector field, logo with signature and version, ticker, gear, sign-out, New chat, Projects, Team bridge, Logs, Admin Core by role) and the account's conversations in place of the chat list; the content beside the sidebar in a column of at most 980 pixels. It loads the chat's sidebar styles (css/coreui-sidebar-refresh.css, css/coreui-project-theme.css) through a wrapper with display: contents. The phone keeps the tabs.
+- css/coreui-frame.css (new): the frame of both pages in the STU theme (header bar, cut corners with amber and blue brackets, tabs, tiles, dark theme) and the sidebar-or-tabs rule.
+- js/coreui-app-tabs.js (new): the chat's tabs and areas sheet, Escape, the Admin Core rule, closing the sheet when the window grows.
+- js/coreui-team-bridge.js: the conversations in the sidebar (subject as written, open or closed, unconfirmed count; the open one marked), the plus for a new conversation, the gear and sign-out, Admin Core in the sidebar by the same rule as the tile.
+- Tests: scripts/coreui-frame-ui-selftest.cjs (new, registered in both preflights, the sync gate and the CI workflow); scripts/team-bridge-ui-selftest.cjs checks the tabs below 900 pixels and the sidebar on the PC; the two language tests list the words that read the same in English.
+- Version 0.9.60 in VERSION, the HTML pages, js/console-gate.js, scripts/branding-license-selftest.py, README.md and line 2 of both preflights; cache-bust run. README: the layout as current state.
+
+Tests (run here):
+- The new browser test scripts/coreui-frame-ui-selftest.cjs: 105 checks pass (chat at 900, 1280, 1920; Admin Core for levels 0, 1, 2, 4; the team page on the PC; phone widths 390, 760, 899; growing window; English; dark theme).
+- 16 deliberate faults in the stylesheet, the two scripts and the two pages: all 16 caught (two only after the test also checked the keyboard on the phone and the places of the sidebar parts).
+- The team bridge page test, the chat menu test, ui-language and ui-language-admin pass after their updates (tabs checked below 900 pixels; the words that read the same in English listed).
+- Gates: sync gate (plain and --ci), preflight-package, preflight-summary, preflight-update-guard, terminal-language, tci-language, terran-terminology, branding-license, version-merge-check, cache-bust --verify; bash -n, the workflow as YAML.
+- The full local suite: 343 self-tests, 333 pass; the same 8 as in 0.9.59 need what this container does not have; two more read the files as another system user, which the scratch copy does not allow; in the project folder both pass.
+
+For the operator:
+- After the merge and the update: on the PC the chat's sidebar has Logs and, for you, Admin Core; the team bridge page has the same sidebar with your conversations. On the phone both pages have the three tabs at the bottom.
+- Not run here: the two preflights on the real server, the update itself, a look on a real phone.
+
+Rollback: no migration, no server change. Back on 0.9.59 the chat has its old top bar and the team bridge page has no sidebar.
+Next: 0.9.61 the acceptance test with the first external TCI test partner, the setup guide and the first real PING and PONG.

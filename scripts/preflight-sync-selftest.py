@@ -137,6 +137,8 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     "scripts/admin-browser-task-ui-selftest.cjs",
     # 0.9.54: the team bridge page and its Admin Core card in a browser.
     "scripts/team-bridge-ui-selftest.cjs",
+    # 0.9.60: one layout for the chat and the team bridge in a browser.
+    "scripts/coreui-frame-ui-selftest.cjs",
     # 0.9.21: the update guard (a running update stops a preflight, changes during a run are named).
     "scripts/preflight-update-guard-selftest.py",
     # 0.9.25 (#374): the classes of a Core call without answer text, local and external.
@@ -177,10 +179,10 @@ CI_PRIVACY_TESTS = ("php scripts/legal-notice-selftest.php", "python3 scripts/le
     "python3 scripts/account-file-erasure-worker-selftest.py")
 CI_RELEASE_TESTS = ("python3 scripts/release-verification-selftest.py",)
 # 0.9.15: the Deep Research settings in Admin Core, offline and in a browser; 0.9.17: the browser task settings;
-# 0.9.54: the team bridge page and its Admin Core card.
+# 0.9.54: the team bridge page and its Admin Core card; 0.9.60: one layout for the chat and the team bridge.
 CI_SETTINGS_TESTS = ("php scripts/deep-research-settings-selftest.php", "node scripts/admin-deep-research-ui-selftest.cjs",
                      "php scripts/browser-task-settings-selftest.php", "node scripts/admin-browser-task-ui-selftest.cjs",
-                     "node scripts/team-bridge-ui-selftest.cjs")
+                     "node scripts/team-bridge-ui-selftest.cjs", "node scripts/coreui-frame-ui-selftest.cjs")
 RULE_FILES = ("AGENTS.md", "CLAUDE.md", "docs/VERSIONING_POLICY.md")
 # 0.9.20: native installs use the distribution's MariaDB: 10.11 on Debian 12 and Ubuntu 24.04, 11.8 on Debian 13.
 NATIVE_MARIADB = ("10.11", "11.8")

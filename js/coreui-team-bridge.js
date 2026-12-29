@@ -47,7 +47,10 @@
     code: $('teamCode'), codeValue: $('teamCodeValue'), codeCopy: $('teamCodeCopy'), codeClose: $('teamCodeClose'), codeHint: $('teamCodeHint'),
     access: $('teamAccess'), accessState: $('teamAccessState'), accessAddress: $('teamAccessAddress'), accessMissing: $('teamAccessMissing'), accessEndpoint: $('teamAccessEndpoint'),
     areas: $('teamAreas'), tileThreads: $('teamTileThreads'), tilePeople: $('teamTilePeople'), tileAdmin: $('teamTileAdmin'),
-    tabChat: $('teamTabChat'), tabAreas: $('teamTabAreas')
+    tabChat: $('teamTabChat'), tabAreas: $('teamTabAreas'),
+    // 0.9.60: the sidebar on the PC (the same as in Mara's chat) with the conversations in place of the chat list.
+    sideList: $('teamSideThreadList'), sideEmpty: $('teamSideThreadsEmpty'), sideNewThread: $('teamSideNewThread'),
+    sideAdmin: $('teamSideAdmin'), sideSettings: $('btnSettings'), sideLogout: $('btnLogout')
   };
 
   var s = {
@@ -171,6 +174,7 @@
     el.tilePeople.disabled = !open;
     el.addPersonButton.disabled = state !== 'open';
     el.newThreadButton.disabled = state !== 'open';
+    if (el.sideNewThread) el.sideNewThread.disabled = state !== 'open';
     if (state === 'open') banner('');
     else if (state === 'paused') banner('Die Team-Brücke ist angehalten. Du kannst lesen und Teilnehmer abschalten; gesendet wird nichts.', 'warn');
     else if (state === 'closed') banner('Die Team-Brücke ist für dein Konto nicht geöffnet. Der Inhaber öffnet sie in Admin Core unter Betrieb > Team-Brücke.', 'warn');
@@ -312,6 +316,7 @@
       if (!d || !d.ok) { location.replace('login.html'); throw fail('not_authenticated'); }
       s.csrf = d.csrf_token || s.csrf;
       el.tileAdmin.hidden = !!d.is_guest || !(Number(d.permission_level) <= 1);
+      if (el.sideAdmin) el.sideAdmin.hidden = el.tileAdmin.hidden;
     });
   }
 
@@ -373,6 +378,7 @@
     hint(el.composerHint, '');
     show('chat');
     renderChat();
+    renderSideThreads();
     var ticket = ++s.loadingThread;
     return fetchAfter(thread.thread_id, null, 1).then(function () {
       if (ticket !== s.loadingThread) return;
@@ -485,6 +491,28 @@
       open.addEventListener('click', function () { openThread(t); });
       li.appendChild(open);
       el.threadList.appendChild(li);
+    });
+    renderSideThreads();
+  }
+
+  /* 0.9.60: the same conversations in the sidebar on the PC, one row each, like the chats in Mara's sidebar. */
+  function renderSideThreads() {
+    if (!el.sideList) return;
+    el.sideList.textContent = '';
+    if (el.sideEmpty) el.sideEmpty.hidden = !!s.threads.length;
+    s.threads.forEach(function (t) {
+      var current = !!(s.thread && s.thread.thread_id === t.thread_id);
+      var li = node('li', 'team-side-row' + (current ? ' current' : ''));
+      var open = node('button', 'team-side-open');
+      open.type = 'button';
+      if (current) open.setAttribute('aria-current', 'true');
+      open.appendChild(node('strong', '', t.subject, true));
+      var parts = [t.state === 'open' ? 'Offen' : 'Geschlossen'];
+      if (t.unacknowledged) parts.push(t.unacknowledged + ' unbestätigt');
+      open.appendChild(node('small', '', parts.join(' · ')));
+      open.addEventListener('click', function () { openThread(t); });
+      li.appendChild(open);
+      el.sideList.appendChild(li);
     });
   }
 
@@ -846,6 +874,11 @@
   el.emptyNewThread.addEventListener('click', openNewThread);
   el.emptyPeople.addEventListener('click', function () { show('people'); openAddPerson(); });
   el.newThreadButton.addEventListener('click', openNewThread);
+  if (el.sideNewThread) el.sideNewThread.addEventListener('click', openNewThread);
+  if (el.sideSettings) el.sideSettings.addEventListener('click', function () { location.href = 'settings.html'; });
+  if (el.sideLogout) el.sideLogout.addEventListener('click', function () {
+    fetch(AUTH + '?action=logout', {method: 'POST', credentials: 'include'}).finally(function () { location.replace('login.html'); });
+  });
   el.newThreadCancel.addEventListener('click', function () { el.newThread.hidden = true; });
 
   el.newThread.addEventListener('submit', function (event) {
