@@ -14,7 +14,14 @@ declare(strict_types=1);
  *
  * 0.9.53: the REST access (api/team_bridge.php through api/team_bridge_api.php) is the first transport; a
  * TCI proves who it is with its own key (api/team_bridge_tokens.php). The page and the admin view follow.
+ *
+ * 0.9.56: a key works only while the Inhaber has released the access from outside (the setting's
+ * "external"), and the Inhaber can release it only when the security check below passes: the
+ * installation has an HTTPS address, the opened account is ready, and every valid key ends within days.
  */
+
+require_once __DIR__ . '/security_store.php'; // lockdown mode and sign-in methods of the opened account
+require_once __DIR__ . '/abuse_guard.php'; // the proxies CoreAI trusts, for the HTTPS hint of the check
 
 /** A refused action: a short code for the caller and the HTTP status a transport answers with. */
 final class CoreuiTeamBridgeError extends RuntimeException {
@@ -36,6 +43,10 @@ const COREUI_TEAM_BRIDGE_MAX_ACCOUNTS = 1;
 const COREUI_TEAM_BRIDGE_PERSON_ALIAS = 'Inhaber';
 // A participant that keeps asking for the same thing is logged once a minute for it, not on every call.
 const COREUI_TEAM_BRIDGE_READ_LOG_SECONDS = 60;
+// While the access from outside is released, no valid key may last longer than this (test operation).
+const COREUI_TEAM_BRIDGE_EXTERNAL_KEY_DAYS = 7;
+// The path of the REST access below the installation's address.
+const COREUI_TEAM_BRIDGE_REST_PATH = '/api/team_bridge.php';
 
 function coreui_team_bridge_fail(string $reason, int $status): never {
   throw new CoreuiTeamBridgeError($reason, $status);
@@ -46,10 +57,11 @@ function coreui_team_bridge_fail(string $reason, int $status): never {
 /**
  * The installation's bridge setting. Fails closed: a missing or broken setting opens the bridge for
  * nobody. "accounts" are the account numbers the owner opened it for; "paused" stops every action of
- * a TCI and every change, the account itself can still read.
+ * a TCI and every change, the account itself can still read; "external" (0.9.56) lets keys in at all.
+ * A setting saved before 0.9.56 has no "external" and lets no key in until the Inhaber releases it.
  */
 function coreui_team_bridge_settings_decode(mixed $raw): array {
-  $closed = ['valid' => false, 'accounts' => [], 'paused' => false, 'limits' => COREUI_TEAM_BRIDGE_DEFAULT_LIMITS];
+  $closed = ['valid' => false, 'accounts' => [], 'paused' => false, 'limits' => COREUI_TEAM_BRIDGE_DEFAULT_LIMITS, 'external' => false];
   if (!is_string($raw) || $raw === '') return $closed;
   $data = json_decode($raw, true);
   if (!is_array($data) || ($data['version'] ?? null) !== 1) return $closed;
@@ -80,8 +92,111 @@ function coreui_team_bridge_settings_normalise(array $in): array {
     if ($value < $min || $value > $max) coreui_team_bridge_fail('invalid_settings', 422);
     $limits[$key] = $value;
   }
+  $external = $in['external'] ?? false;
+  if (!is_bool($external)) coreui_team_bridge_fail('invalid_settings', 422);
   sort($ids);
-  return ['accounts' => array_values($ids), 'paused' => $paused, 'limits' => $limits];
+  // Released for nobody is no release: a closed bridge lets no key in.
+  return ['accounts' => array_values($ids), 'paused' => $paused, 'limits' => $limits, 'external' => $external && $ids !== []];
+}
+
+/**
+ * The installation's own address (COREUI_PUBLIC_URL, STU_PUBLIC_BASE_URL; or $raw) when TCIs may use it from
+ * outside: HTTPS, a host name or address that is not this machine, no user name, query or fragment, and
+ * at most a plain path. Returned without a trailing slash; null for anything else (pure).
+ */
+function coreui_team_bridge_public_base(?string $raw = null): ?string {
+  $raw = rtrim(trim($raw ?? (defined('STU_PUBLIC_BASE_URL') ? (string)STU_PUBLIC_BASE_URL : '')), '/');
+  if ($raw === '' || strlen($raw) > 512 || preg_match('~[\s\\\\]~', $raw) === 1) return null;
+  $parts = parse_url($raw);
+  if (!is_array($parts) || strtolower((string)($parts['scheme'] ?? '')) !== 'https') return null;
+  foreach (['user', 'pass', 'query', 'fragment'] as $key) if (isset($parts[$key])) return null;
+  $host = strtolower((string)($parts['host'] ?? ''));
+  $ip = trim($host, '[]');
+  if (filter_var($ip, FILTER_VALIDATE_IP) !== false) {
+    if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_RES_RANGE) === false) return null; // this machine (127.x, ::1) and other reserved ranges
+  } elseif (preg_match('~^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$~D', $host) !== 1
+      || $host === 'localhost' || str_ends_with($host, '.localhost')) {
+    return null;
+  }
+  $path = (string)($parts['path'] ?? '');
+  if ($path !== '' && (preg_match('#^(?:/[A-Za-z0-9._~-]+)+$#D', $path) !== 1 || preg_match('#/\.\.?(?:/|$)#', $path) === 1)) return null;
+  return $raw;
+}
+
+/** The REST access at the installation's address, or null without a usable HTTPS address (pure). */
+function coreui_team_bridge_endpoint(?string $raw = null): ?string {
+  $base = coreui_team_bridge_public_base($raw);
+  return $base === null ? null : $base . COREUI_TEAM_BRIDGE_REST_PATH;
+}
+
+/**
+ * Whether this request reached CoreAI over HTTPS: directly, or through a proxy CoreAI trusts that says
+ * so in X-Forwarded-Proto (pure apart from the list of trusted proxies).
+ */
+function coreui_team_bridge_request_https(array $server): bool {
+  if (!empty($server['HTTPS']) && strtolower((string)$server['HTTPS']) !== 'off') return true;
+  $remote = coreui_ip_normalise((string)($server['REMOTE_ADDR'] ?? ''));
+  if ($remote === '') return false;
+  $trusted = false;
+  foreach (coreui_trusted_proxies() as $cidr) if (coreui_ip_in_cidr($remote, (string)$cidr)) $trusted = true;
+  $proto = strtolower(trim(explode(',', (string)($server['HTTP_X_FORWARDED_PROTO'] ?? ''))[0]));
+  return $trusted && $proto === 'https';
+}
+
+/**
+ * The security check before the access from outside is released, for the setting $settings (the stored
+ * one, or the one the Inhaber wants to save). Required: the installation has a usable HTTPS address
+ * (https_address), the opened account is a real account that is not banned or in lockdown mode
+ * (account_ready), and no valid key of it lasts more than seven more days (short_keys). Shown, not
+ * required: the limits are no looser than the defaults (limits), this request came over HTTPS
+ * (request_https) and to the installation's host (request_host), and the account signs in with a second
+ * factor (second_factor). Numbers and yes or no only; never a key, a name or an e-mail address.
+ * $address is the installation's address (STU_PUBLIC_BASE_URL) unless a self-test gives its own.
+ */
+function coreui_team_bridge_external_check(PDO $pdo, array $settings, array $server, ?string $address = null): array {
+  $base = coreui_team_bridge_public_base($address);
+  $account = $settings['accounts'][0] ?? null;
+  $accountOk = false;
+  $second = false;
+  $active = 0;
+  $long = 0;
+  if (is_int($account)) {
+    $row = coreui_team_bridge_row($pdo, 'SELECT is_guest, banned_until > NOW() AS banned FROM stu_users WHERE id = ?', [$account]);
+    $locked = true; // a lockdown state that cannot be read counts as locked
+    $methods = [];
+    try {
+      $methods = coreui_security_methods($pdo, $account);
+      $locked = !empty($methods['lockdown']);
+    } catch (Throwable) {}
+    $accountOk = $row !== null && (int)$row['is_guest'] === 0 && (int)($row['banned'] ?? 0) !== 1 && !$locked;
+    $second = !empty($methods['totp']) || !empty($methods['email']) || (int)($methods['passkeys'] ?? 0) > 0;
+    $keys = coreui_team_bridge_row($pdo, 'SELECT COUNT(*) AS n, COALESCE(SUM(expires_at > NOW(3) + INTERVAL ' . COREUI_TEAM_BRIDGE_EXTERNAL_KEY_DAYS
+      . ' DAY), 0) AS long_n FROM stu_team_bridge_tokens WHERE user_id = ? AND revoked_at IS NULL AND expires_at > NOW(3)', [$account]);
+    $active = (int)($keys['n'] ?? 0);
+    $long = (int)($keys['long_n'] ?? 0);
+  }
+  $loose = [];
+  foreach (COREUI_TEAM_BRIDGE_DEFAULT_LIMITS as $key => $default) {
+    if ((int)($settings['limits'][$key] ?? $default) > $default) $loose[] = $key;
+  }
+  $host = strtolower((string)($server['HTTP_HOST'] ?? ''));
+  $baseHost = '';
+  if ($base !== null) {
+    $parts = parse_url($base);
+    $baseHost = strtolower((string)($parts['host'] ?? '')) . (isset($parts['port']) ? ':' . (int)$parts['port'] : '');
+  }
+  $items = [
+    ['id' => 'https_address', 'required' => true, 'ok' => $base !== null],
+    ['id' => 'account_ready', 'required' => true, 'ok' => $accountOk],
+    ['id' => 'short_keys', 'required' => true, 'ok' => $long === 0, 'active' => $active, 'long' => $long, 'max_days' => COREUI_TEAM_BRIDGE_EXTERNAL_KEY_DAYS],
+    ['id' => 'limits', 'required' => false, 'ok' => $loose === [], 'looser' => $loose],
+    ['id' => 'request_https', 'required' => false, 'ok' => coreui_team_bridge_request_https($server)],
+    ['id' => 'request_host', 'required' => false, 'ok' => $baseHost !== '' && $host === $baseHost],
+    ['id' => 'second_factor', 'required' => false, 'ok' => $second],
+  ];
+  $ready = true;
+  foreach ($items as $item) if ($item['required'] && !$item['ok']) $ready = false;
+  return ['ready' => $ready, 'items' => $items, 'endpoint' => coreui_team_bridge_endpoint($address)];
 }
 
 /** A participant's name as others see it: letters, digits, space, dot, underscore, hyphen; 1 to 48 characters. */
@@ -294,20 +409,26 @@ function coreui_team_bridge_visible_thread(PDO $pdo, array $actor, int $threadId
 // --- The owner's setting --------------------------------------------------------------------------------
 
 /** Saves the installation's setting; the owner (level 0) only. Each opened account must be a real account. */
-function coreui_team_bridge_settings_save(PDO $pdo, int $actorUid, int $level, array $in): array {
+function coreui_team_bridge_settings_save(PDO $pdo, int $actorUid, int $level, array $in, ?array $server = null, ?string $address = null): array {
   if ($level !== 0 || $actorUid <= 0) coreui_team_bridge_fail('owner_only', 403);
   $settings = coreui_team_bridge_settings_normalise($in);
-  coreui_team_bridge_tx($pdo, static function () use ($pdo, $actorUid, $settings): void {
+  $server = $server ?? []; // the HTTP side passes the request; without it the request hints stay unknown
+  coreui_team_bridge_tx($pdo, static function () use ($pdo, $actorUid, $settings, $server, $address): void {
     foreach ($settings['accounts'] as $id) {
       $row = coreui_team_bridge_row($pdo, 'SELECT is_guest FROM stu_users WHERE id = ?', [$id]);
       if ($row === null || (int)$row['is_guest'] !== 0) coreui_team_bridge_fail('invalid_settings', 422);
+    }
+    // The access from outside is released only for a setting that passes the security check.
+    if ($settings['external'] && !coreui_team_bridge_external_check($pdo, $settings, $server, $address)['ready']) {
+      coreui_team_bridge_fail('security_check_failed', 422);
     }
     $json = json_encode(['version' => 1] + $settings, JSON_THROW_ON_ERROR);
     $pdo->prepare('INSERT INTO stu_app_settings (k, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)')
       ->execute([COREUI_TEAM_BRIDGE_SETTING, $json]);
     // The administration log: how many accounts, paused or not, the limits; no account names.
     $pdo->prepare("INSERT INTO stu_admin_audit (actor_user_id, action_name, target_type, target_id, detail_json) VALUES (?, 'team_bridge_settings', 'app_settings', 'team_bridge', ?)")
-      ->execute([$actorUid, json_encode(['accounts' => count($settings['accounts']), 'paused' => $settings['paused'], 'limits' => $settings['limits']], JSON_THROW_ON_ERROR)]);
+      ->execute([$actorUid, json_encode(['accounts' => count($settings['accounts']), 'paused' => $settings['paused'], 'limits' => $settings['limits'],
+        'external' => $settings['external']], JSON_THROW_ON_ERROR)]);
   });
   return coreui_team_bridge_settings($pdo);
 }
@@ -321,9 +442,11 @@ const COREUI_TEAM_BRIDGE_ADMIN_ACCOUNTS = 500;
  * The Inhaber's view in Admin Core (level 0 only): the setting as it is stored, the accounts it may open
  * (real accounts, no guests), and for the opened account its participants and its newest log rows with a
  * count per result over the last 24 hours. Numbers, names of participants and reason codes only; never a
- * text, a subject, a key or a checksum. Reading it changes nothing and logs nothing.
+ * text, a subject, a key or a checksum. 0.9.56: whether the access from outside is released, and the
+ * security check for the stored setting with the address TCIs use; $server is the request as the HTTP
+ * side (api/admin.php) passes it, for the two request hints. Reading it changes nothing and logs nothing.
  */
-function coreui_team_bridge_admin_state(PDO $pdo, int $level): array {
+function coreui_team_bridge_admin_state(PDO $pdo, int $level, ?array $server = null, ?string $address = null): array {
   if ($level !== 0) coreui_team_bridge_fail('owner_only', 403);
   $settings = coreui_team_bridge_settings($pdo);
   $opened = $settings['accounts'][0] ?? null;
@@ -353,29 +476,41 @@ function coreui_team_bridge_admin_state(PDO $pdo, int $level): array {
       if (isset($counts[$row['result']])) $counts[$row['result']] = (int)$row['n'];
     }
   }
-  return ['setting' => ['valid' => $settings['valid'], 'accounts' => $settings['accounts'], 'paused' => $settings['paused'], 'limits' => $settings['limits']],
+  return ['setting' => ['valid' => $settings['valid'], 'accounts' => $settings['accounts'], 'paused' => $settings['paused'], 'limits' => $settings['limits'],
+      'external' => $settings['external']],
     'defaults' => COREUI_TEAM_BRIDGE_DEFAULT_LIMITS, 'bounds' => COREUI_TEAM_BRIDGE_LIMIT_BOUNDS,
-    'accounts' => $accounts, 'participants' => $participants, 'log' => $log, 'log_counts' => $counts];
+    'accounts' => $accounts, 'participants' => $participants, 'log' => $log, 'log_counts' => $counts,
+    'external_check' => coreui_team_bridge_external_check($pdo, $settings, $server ?? [], $address)];
 }
 
 /**
  * The Inhaber's form in Admin Core: account_id (a number, or null to close the bridge), paused (true or
- * false) and the three limits as numbers. Anything else, or a value of another type, is refused before
+ * false), the three limits as numbers and (0.9.56) external, true or false: the access from outside.
+ * Without "external" a release stays as it is while the account stays the same, and ends when the
+ * account changes or the bridge closes; a new account is released only by saving external true again,
+ * which runs the security check for it. Anything else, or a value of another type, is refused before
  * anything is saved; the service itself checks the account and the bounds again.
  */
-function coreui_team_bridge_admin_save(PDO $pdo, int $actorUid, int $level, mixed $in): array {
+function coreui_team_bridge_admin_save(PDO $pdo, int $actorUid, int $level, mixed $in, ?array $server = null, ?string $address = null): array {
   if ($level !== 0 || $actorUid <= 0) coreui_team_bridge_fail('owner_only', 403);
   if (!is_array($in) || array_is_list($in) && $in !== []) coreui_team_bridge_fail('invalid_settings', 422);
   foreach (array_keys($in) as $key) {
-    if (!in_array($key, ['account_id', 'paused', 'limits'], true)) coreui_team_bridge_fail('invalid_settings', 422);
+    if (!in_array($key, ['account_id', 'paused', 'limits', 'external'], true)) coreui_team_bridge_fail('invalid_settings', 422);
   }
   $account = $in['account_id'] ?? null;
   if ($account !== null && (!is_int($account) || $account <= 0)) coreui_team_bridge_fail('invalid_settings', 422);
   $limits = $in['limits'] ?? [];
   if (!is_array($limits) || array_is_list($limits) && $limits !== []) coreui_team_bridge_fail('invalid_settings', 422);
+  if (array_key_exists('external', $in)) {
+    if (!is_bool($in['external'])) coreui_team_bridge_fail('invalid_settings', 422);
+    $external = $in['external'];
+  } else {
+    $stored = coreui_team_bridge_settings($pdo);
+    $external = $stored['external'] && $account !== null && $stored['accounts'] === [$account];
+  }
   coreui_team_bridge_settings_save($pdo, $actorUid, $level,
-    ['accounts' => $account === null ? [] : [$account], 'paused' => $in['paused'] ?? false, 'limits' => $limits]);
-  return coreui_team_bridge_admin_state($pdo, $level);
+    ['accounts' => $account === null ? [] : [$account], 'paused' => $in['paused'] ?? false, 'limits' => $limits, 'external' => $external], $server, $address);
+  return coreui_team_bridge_admin_state($pdo, $level, $server, $address);
 }
 
 /**
@@ -397,6 +532,7 @@ function coreui_team_bridge_forget_account_tx(PDO $pdo, int $uid): void {
   $settings = coreui_team_bridge_settings_decode($raw);
   if (!$settings['valid'] || !in_array($uid, $settings['accounts'], true)) return;
   $settings['accounts'] = array_values(array_filter($settings['accounts'], static fn(int $id): bool => $id !== $uid));
+  if ($settings['accounts'] === []) $settings['external'] = false; // released for nobody is no release
   unset($settings['valid']);
   $pdo->prepare('UPDATE stu_app_settings SET value = ? WHERE k = ?')
     ->execute([json_encode(['version' => 1] + $settings, JSON_THROW_ON_ERROR), COREUI_TEAM_BRIDGE_SETTING]);
@@ -789,7 +925,8 @@ function coreui_team_bridge_status(PDO $pdo, int $uid, int $actorId): array {
     }
     $settings = $actor['settings'];
     coreui_team_bridge_audit_read($pdo, $uid, $actor['id'], 'status', '', null);
-    return ['bridge' => ['open' => true, 'paused' => $settings['paused'], 'limits' => $settings['limits']],
+    return ['bridge' => ['open' => true, 'paused' => $settings['paused'], 'limits' => $settings['limits'],
+        'external' => $settings['external'], 'endpoint' => coreui_team_bridge_endpoint()],
       'me' => coreui_team_bridge_agent_out($actor), 'participants' => $participants];
   });
 }

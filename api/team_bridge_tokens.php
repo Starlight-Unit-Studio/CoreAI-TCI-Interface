@@ -13,6 +13,11 @@ declare(strict_types=1);
  *
  * A key is never written to the log, the error log or the copy of the account; the log keeps the key's
  * number and what happened.
+ *
+ * 0.9.56: a key can also last a few hours (ttl_hours, 1 to 24) and lasts at most seven days, because the
+ * security check lets the access from outside be released only while every valid key ends within seven
+ * days (a key that could never be used is no use); no key works while the Inhaber has not released that
+ * access (external_access_off).
  */
 
 require_once __DIR__ . '/team_bridge_store.php';
@@ -24,9 +29,11 @@ const COREUI_TEAM_BRIDGE_TOKEN_SCOPES = ['read', 'write', 'confirm'];
 const COREUI_TEAM_BRIDGE_TOKEN_AUDIENCES = ['rest'];
 // The transports whose participants may hold a key of an audience.
 const COREUI_TEAM_BRIDGE_TOKEN_TRANSPORTS = ['rest' => ['rest', 'test']];
-// Short-lived by default, as the work order asks; the owner may choose up to 90 days.
+// Short-lived, as the work order asks: seven days by default and at most (0.9.53 to 0.9.55: up to 90), or a
+// few hours. The security check of the access from outside asks the same of every valid key.
 const COREUI_TEAM_BRIDGE_TOKEN_TTL_DAYS = 7;
-const COREUI_TEAM_BRIDGE_TOKEN_TTL_BOUNDS = [1, 90];
+const COREUI_TEAM_BRIDGE_TOKEN_TTL_BOUNDS = [1, COREUI_TEAM_BRIDGE_EXTERNAL_KEY_DAYS];
+const COREUI_TEAM_BRIDGE_TOKEN_TTL_HOUR_BOUNDS = [1, 24];
 // Two keys at a time per participant: one in use and its replacement while a TCI switches over.
 const COREUI_TEAM_BRIDGE_TOKEN_MAX_ACTIVE = 2;
 // The time a key was last used is updated at most once a minute.
@@ -76,13 +83,23 @@ function coreui_team_bridge_token_scopes_read(mixed $stored): array {
   return implode(',', $list) === $stored ? $list : [];
 }
 
-/** How many days a new key lasts: the default, or a whole number of days within the bounds. */
-function coreui_team_bridge_token_ttl(mixed $in): int {
-  if ($in === null) return COREUI_TEAM_BRIDGE_TOKEN_TTL_DAYS;
+/**
+ * How many hours a new key lasts: the default of seven days, a whole number of days within the bounds
+ * (ttl_days) or a whole number of hours (ttl_hours); never both.
+ */
+function coreui_team_bridge_token_ttl(mixed $days, mixed $hours = null): int {
+  if ($days !== null && $hours !== null) coreui_team_bridge_fail('invalid_ttl', 422);
+  if ($hours !== null) {
+    [$min, $max] = COREUI_TEAM_BRIDGE_TOKEN_TTL_HOUR_BOUNDS;
+    if (!is_int($hours) || $hours < $min || $hours > $max) coreui_team_bridge_fail('invalid_ttl', 422);
+    return $hours;
+  }
+  if ($days === null) return COREUI_TEAM_BRIDGE_TOKEN_TTL_DAYS * 24;
   [$min, $max] = COREUI_TEAM_BRIDGE_TOKEN_TTL_BOUNDS;
-  if (!is_int($in) || $in < $min || $in > $max) coreui_team_bridge_fail('invalid_ttl', 422);
-  return $in;
+  if (!is_int($days) || $days < $min || $days > $max) coreui_team_bridge_fail('invalid_ttl', 422);
+  return $days * 24;
 }
+
 
 function coreui_team_bridge_token_audience(mixed $in): string {
   if ($in === null) return 'rest';
@@ -120,10 +137,10 @@ function coreui_team_bridge_token_target(PDO $pdo, int $uid, int $agentId, strin
 }
 
 /** Saves a new key and returns it with its number. The caller holds the transaction. */
-function coreui_team_bridge_token_insert(PDO $pdo, int $uid, int $agentId, string $audience, array $scopes, int $days): array {
+function coreui_team_bridge_token_insert(PDO $pdo, int $uid, int $agentId, string $audience, array $scopes, int $hours): array {
   $raw = coreui_team_bridge_token_new();
   $pdo->prepare('INSERT INTO stu_team_bridge_tokens (user_id, agent_id, token_sha256, hint, audience, scopes, created_at, expires_at) '
-      . 'VALUES (?, ?, ?, ?, ?, ?, NOW(3), NOW(3) + INTERVAL ' . $days . ' DAY)')
+      . 'VALUES (?, ?, ?, ?, ?, ?, NOW(3), NOW(3) + INTERVAL ' . (int)$hours . ' HOUR)')
     ->execute([$uid, $agentId, coreui_team_bridge_token_hash($raw), coreui_team_bridge_token_hint($raw), $audience, implode(',', $scopes)]);
   return [(int)$pdo->lastInsertId(), $raw];
 }
@@ -142,8 +159,8 @@ function coreui_team_bridge_token_one(PDO $pdo, int $uid, int $tokenId): array {
 
 /**
  * A new key for a TCI of the account (the owner only, not while the bridge is paused). $in: scopes (a
- * list of read, write, confirm), ttl_days (1 to 90, default 7), audience ('rest'). The key is in the
- * answer once ('token'); nobody can read it again later.
+ * list of read, write, confirm), ttl_days (1 to 7, default 7) or ttl_hours (1 to 24), audience
+ * ('rest'). The key is in the answer once ('token'); nobody can read it again later.
  */
 function coreui_team_bridge_token_issue(PDO $pdo, int $uid, int $actorId, mixed $agentId, array $in): array {
   return coreui_team_bridge_attempt($pdo, $uid, $actorId, 'token_issue', 'agent', is_int($agentId) && $agentId > 0 ? $agentId : null,
@@ -151,12 +168,12 @@ function coreui_team_bridge_token_issue(PDO $pdo, int $uid, int $actorId, mixed 
       coreui_team_bridge_actor($pdo, $uid, $actorId, 'manage');
       $target = coreui_team_bridge_id($agentId, 'not_found');
       $scopes = coreui_team_bridge_token_scopes($in['scopes'] ?? null);
-      $days = coreui_team_bridge_token_ttl($in['ttl_days'] ?? null);
+      $hours = coreui_team_bridge_token_ttl($in['ttl_days'] ?? null, $in['ttl_hours'] ?? null);
       $audience = coreui_team_bridge_token_audience($in['audience'] ?? null);
-      return coreui_team_bridge_tx($pdo, static function () use ($pdo, $uid, $actorId, $target, $scopes, $days, $audience): array {
+      return coreui_team_bridge_tx($pdo, static function () use ($pdo, $uid, $actorId, $target, $scopes, $hours, $audience): array {
         coreui_team_bridge_token_target($pdo, $uid, $target, $audience); // locks the participant: two issues take turns
         if (coreui_team_bridge_token_active_count($pdo, $uid, $target) >= COREUI_TEAM_BRIDGE_TOKEN_MAX_ACTIVE) coreui_team_bridge_fail('token_limit', 409);
-        [$id, $raw] = coreui_team_bridge_token_insert($pdo, $uid, $target, $audience, $scopes, $days);
+        [$id, $raw] = coreui_team_bridge_token_insert($pdo, $uid, $target, $audience, $scopes, $hours);
         coreui_team_bridge_audit($pdo, $uid, $actorId, 'token_issue', 'token', $id, 'ok');
         return ['token' => $raw, 'token_info' => coreui_team_bridge_token_one($pdo, $uid, $id)];
       });
@@ -198,15 +215,15 @@ function coreui_team_bridge_token_revoke(PDO $pdo, int $uid, int $actorId, mixed
 
 /**
  * Replaces an active key with a new one with the same scopes and access (the owner only, not while
- * paused): the old key stops working in the same moment. $in: ttl_days (default 7).
+ * paused): the old key stops working in the same moment. $in: ttl_days (default 7) or ttl_hours.
  */
 function coreui_team_bridge_token_rotate(PDO $pdo, int $uid, int $actorId, mixed $tokenId, array $in): array {
   return coreui_team_bridge_attempt($pdo, $uid, $actorId, 'token_rotate', 'token', is_int($tokenId) && $tokenId > 0 ? $tokenId : null,
     static function () use ($pdo, $uid, $actorId, $tokenId, $in): array {
       coreui_team_bridge_actor($pdo, $uid, $actorId, 'manage');
       $id = coreui_team_bridge_id($tokenId, 'not_found');
-      $days = coreui_team_bridge_token_ttl($in['ttl_days'] ?? null);
-      return coreui_team_bridge_tx($pdo, static function () use ($pdo, $uid, $actorId, $id, $days): array {
+      $hours = coreui_team_bridge_token_ttl($in['ttl_days'] ?? null, $in['ttl_hours'] ?? null);
+      return coreui_team_bridge_tx($pdo, static function () use ($pdo, $uid, $actorId, $id, $hours): array {
         $old = coreui_team_bridge_row($pdo, 'SELECT agent_id, audience FROM stu_team_bridge_tokens WHERE id = ? AND user_id = ?', [$id, $uid]);
         if ($old === null) coreui_team_bridge_fail('not_found', 404);
         $agentId = (int)$old['agent_id'];
@@ -217,7 +234,7 @@ function coreui_team_bridge_token_rotate(PDO $pdo, int $uid, int $actorId, mixed
         $scopes = coreui_team_bridge_token_scopes_read($old['scopes']);
         if ($scopes === []) coreui_team_bridge_fail('token_inactive', 409);
         if (coreui_team_bridge_token_active_count($pdo, $uid, $agentId, $id) >= COREUI_TEAM_BRIDGE_TOKEN_MAX_ACTIVE) coreui_team_bridge_fail('token_limit', 409);
-        [$newId, $raw] = coreui_team_bridge_token_insert($pdo, $uid, $agentId, (string)$old['audience'], $scopes, $days);
+        [$newId, $raw] = coreui_team_bridge_token_insert($pdo, $uid, $agentId, (string)$old['audience'], $scopes, $hours);
         $pdo->prepare("UPDATE stu_team_bridge_tokens SET revoked_at = NOW(3), revoked_reason = 'rotated', replaced_by = ? WHERE id = ? AND user_id = ?")
           ->execute([$newId, $id, $uid]);
         coreui_team_bridge_audit($pdo, $uid, $actorId, 'token_rotate', 'token', $newId, 'ok');
@@ -232,8 +249,10 @@ function coreui_team_bridge_token_rotate(PDO $pdo, int $uid, int $actorId, mixed
  * The caller behind a key, for the access $audience: ['via' => 'token', 'user_id', 'agent_id', 'token_id',
  * 'scopes', 'audience', 'expires_at']. Refused with 401: a string that is no key or no key of this
  * installation (invalid_token), a key of another access (invalid_token), an expired key (token_expired),
- * a revoked or replaced one (token_revoked). The refusals of a known key are logged for its account,
- * without the key. Whether the participant may act at all (bridge open, not paused, switched on) is the
+ * a revoked or replaced one (token_revoked). Refused with 403: a key of the opened account while the
+ * Inhaber has not released the access from outside (external_access_off), and a locked account
+ * (account_locked). The refusals of a known key are logged for its account, without
+ * the key. Whether the participant may act at all (bridge open, not paused, switched on) is the
  * service's question on every action, not this one's.
  */
 function coreui_team_bridge_token_caller(PDO $pdo, mixed $raw, string $audience): array {
@@ -254,6 +273,11 @@ function coreui_team_bridge_token_caller(PDO $pdo, mixed $raw, string $audience)
   if ((int)$row['live'] !== 1) $refuse('token_expired', 401);
   $scopes = coreui_team_bridge_token_scopes_read($row['scopes']);
   if ($scopes === []) $refuse('invalid_token', 401);
+  // No key works until the Inhaber has released the access from outside; the release is given only after
+  // the security check (api/team_bridge_store.php), which Admin Core shows again on every visit. A bridge
+  // that is not open for the key's account at all says so itself (bridge_closed, in the service).
+  $settings = coreui_team_bridge_settings($pdo);
+  if (in_array($uid, $settings['accounts'], true) && !$settings['external']) $refuse('external_access_off', 403);
   // A locked account (banned, or in lockdown mode) lets no TCI in, whatever its key says.
   if ((int)($row['banned'] ?? 0) === 1) $refuse('account_locked', 403);
   $locked = true; // a lockdown state that cannot be read counts as locked

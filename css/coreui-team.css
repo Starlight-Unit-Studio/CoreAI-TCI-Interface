@@ -137,6 +137,9 @@ button.team-row-main { cursor: pointer; }
 .team-form-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .team-secret { border-color: var(--line-amber); background: var(--panel-amb); }
 .team-secret-value { display: block; padding: 10px 12px; border-radius: 12px; background: var(--panel-solid); overflow-wrap: anywhere; user-select: all; font-size: .92rem; }
+/* 0.9.56: the access from outside and the address TCIs use. */
+.team-access-endpoint { overflow-wrap: anywhere; user-select: all; font-size: .9rem; }
+.team-access [data-state="warn"] { color: var(--amb); }
 
 .team-action {
   border-radius: 999px; border: 1px solid var(--line-strong); background: var(--cx); color: var(--ink-inverse);

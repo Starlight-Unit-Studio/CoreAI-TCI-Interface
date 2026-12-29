@@ -108,6 +108,9 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     "scripts/team-bridge-api-selftest.php",
     # 0.9.55: the bridge's acceptance list with two synthetic participants, over real HTTP in a test database.
     "scripts/team-bridge-acceptance-selftest.php",
+    # 0.9.56: the access from outside after the security check, and the external test client.
+    "scripts/team-bridge-external-selftest.php",
+    "scripts/team-bridge-test-client-selftest.py",
     # 0.9.10 (#452): cookies and browser storage against docs/DEVICE_STORAGE.md.
     "scripts/device-storage-selftest.cjs",
     # 0.9.10 (#452): website icons fetched by the server, never by the visitor's browser.
@@ -156,6 +159,8 @@ CI_PRIVACY_TESTS = ("php scripts/legal-notice-selftest.php", "python3 scripts/le
     "COREUI_SELFTEST_DB=0 php scripts/team-bridge-selftest.php",
     "COREUI_SELFTEST_DB=0 php scripts/team-bridge-api-selftest.php",
     "COREUI_SELFTEST_DB=0 php scripts/team-bridge-acceptance-selftest.php",
+    "COREUI_SELFTEST_DB=0 php scripts/team-bridge-external-selftest.php",
+    "python3 scripts/team-bridge-test-client-selftest.py",
     "node scripts/device-storage-selftest.cjs",
     "php scripts/site-icon-selftest.php",
     "COREUI_SELFTEST_DB=0 php scripts/account-file-erasure-selftest.php",
@@ -340,10 +345,16 @@ def verify_ci(root: Path) -> list[str]:
     if not re.search(r"(?m)^\s+set -euo pipefail\n\s+php scripts/team-bridge-api-selftest\.php \| tee team-bridge-api\.out\s*$", job) \
             or not re.search(r"(?m)^\s+grep -q 'http: real requests verified, throttled after 20 wrong keys\)\$' team-bridge-api\.out\s*$", job):
         failures.append("CI: the team bridge REST test does not run against the job's real MariaDB with real HTTP requests")
-    # 0.9.55: the bridge's acceptance flow on the job's real MariaDB (a test database), over real HTTP.
+    # 0.9.55: the bridge's acceptance flow on the job's real MariaDB (a test database), over real HTTP; 0.9.56: with
+    # the external test client against that web server, which the job's runner must really run.
     if not re.search(r"(?m)^\s+set -euo pipefail\n\s+php scripts/team-bridge-acceptance-selftest\.php \| tee team-bridge-acceptance\.out\s*$", job) \
-            or not re.search(r"(?m)^\s+grep -q 'steps verified over HTTP; pending: ' team-bridge-acceptance\.out\s*$", job):
-        failures.append("CI: the team bridge acceptance test does not run against the job's real MariaDB over real HTTP")
+            or not re.search(r"(?m)^\s+grep -q 'steps verified over HTTP; client: check and PING, PONG and ACK verified; pending: ' "
+                             r"team-bridge-acceptance\.out\s*$", job):
+        failures.append("CI: the team bridge acceptance test does not run against the job's real MariaDB over real HTTP with the test client")
+    # 0.9.56: the release of the access from outside on the job's real MariaDB (rolled back).
+    if not re.search(r"(?m)^\s+set -euo pipefail\n\s+php scripts/team-bridge-external-selftest\.php \| tee team-bridge-external\.out\s*$", job) \
+            or not re.search(r"(?m)^\s+grep -q 'OK \(database, rolled back\)\$' team-bridge-external\.out\s*$", job):
+        failures.append("CI: the team bridge access from outside test does not run against the job's real MariaDB")
     if not re.search(r"(?m)^\s+php scripts/run-state-history-selftest\.php \| tee run-state\.out\s*$", job) \
             or not re.search(r"(?m)^\s+grep -q 'OK \(database\)\$' run-state\.out\s*$", job) \
             or not re.search(r"(?m)^\s+set -euo pipefail\n\s+php scripts/run-state-history-selftest\.php", job):

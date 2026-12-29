@@ -41,8 +41,8 @@ const COREUI_TEAM_BRIDGE_API_ACTIONS = [
   'participant_add' => ['POST', null, [], ['alias', 'transport', 'is_test']],
   'participant_state' => ['POST', null, ['agent_id'], ['enabled']],
   'tokens' => ['GET', null, ['agent_id'], []],
-  'token_issue' => ['POST', null, ['agent_id'], ['scopes', 'ttl_days']],
-  'token_rotate' => ['POST', null, ['token_id'], ['ttl_days']],
+  'token_issue' => ['POST', null, ['agent_id'], ['scopes', 'ttl_days', 'ttl_hours']],
+  'token_rotate' => ['POST', null, ['token_id'], ['ttl_days', 'ttl_hours']],
   'token_revoke' => ['POST', null, ['token_id'], []],
 ];
 
@@ -150,11 +150,12 @@ function coreui_team_bridge_api(PDO $pdo, array $caller, string $method, array $
         break;
       case 'token_issue':
         $result = coreui_team_bridge_token_issue($pdo, $uid, $agentId, $q('agent_id'),
-          ['scopes' => $body['scopes'] ?? null, 'ttl_days' => $body['ttl_days'] ?? null]);
+          ['scopes' => $body['scopes'] ?? null, 'ttl_days' => $body['ttl_days'] ?? null, 'ttl_hours' => $body['ttl_hours'] ?? null]);
         $status = 201;
         break;
       case 'token_rotate':
-        $result = coreui_team_bridge_token_rotate($pdo, $uid, $agentId, $q('token_id'), ['ttl_days' => $body['ttl_days'] ?? null]);
+        $result = coreui_team_bridge_token_rotate($pdo, $uid, $agentId, $q('token_id'),
+          ['ttl_days' => $body['ttl_days'] ?? null, 'ttl_hours' => $body['ttl_hours'] ?? null]);
         $status = 201;
         break;
       case 'token_revoke':

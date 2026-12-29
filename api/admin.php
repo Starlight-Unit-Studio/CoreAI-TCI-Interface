@@ -277,7 +277,7 @@ if ($method === 'GET') {
     $csrf = stu_csrf_token();
     if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
     try {
-      stu_json(['ok' => true, 'team_bridge' => coreui_team_bridge_admin_state($pdo, $actorLevel), 'csrf_token' => $csrf]);
+      stu_json(['ok' => true, 'team_bridge' => coreui_team_bridge_admin_state($pdo, $actorLevel, $_SERVER), 'csrf_token' => $csrf]);
     } catch (Throwable $e) {
       if (function_exists('stu__log_error')) stu__log_error(['type' => 'team_bridge_admin_failed', 'action' => $action, 'message' => $e->getMessage()]);
       stu_json(['ok' => false, 'error' => 'team_bridge_unavailable', 'csrf_token' => $csrf], 500);
@@ -1056,12 +1056,15 @@ if ($action === 'browser_task_save' || $action === 'browser_task_reset') {
 
 // 0.9.54: the team bridge for the Inhaber: which account it is open for, the pause and the limits.
 // The service logs the change with counts only (stu_admin_audit 'team_bridge_settings').
+// 0.9.56: and the access from outside, released only after the security check; the request is passed
+// in so the check can say whether it came over HTTPS and to the installation's host.
 if ($action === 'team_bridge_save') {
   if ($actorLevel !== 0) stu_json(['ok' => false, 'error' => 'owner_only'], 403);
   $csrf = stu_csrf_token();
   if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
   try {
-    stu_json(['ok' => true, 'team_bridge' => coreui_team_bridge_admin_save($pdo, (int)$actorId, $actorLevel, $body['team_bridge'] ?? null), 'csrf_token' => $csrf]);
+    stu_json(['ok' => true, 'team_bridge' => coreui_team_bridge_admin_save($pdo, (int)$actorId, $actorLevel, $body['team_bridge'] ?? null, $_SERVER),
+      'csrf_token' => $csrf]);
   } catch (CoreuiTeamBridgeError $e) {
     stu_json(['ok' => false, 'error' => $e->reason, 'csrf_token' => $csrf], $e->status);
   } catch (Throwable $e) {
