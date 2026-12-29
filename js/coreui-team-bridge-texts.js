@@ -64,8 +64,8 @@
     request_expired: 'Die Anmeldung hat zu lange gedauert. Bitte in der Anwendung neu beginnen.',
     request_invalid: 'Diese Anmeldung gilt nicht mehr. Bitte in der Anwendung neu beginnen.',
     scope_not_allowed: 'Die Anwendung fragt nach Rechten, die dieser Verbindungscode nicht gibt.',
-    unknown_client: 'Diese Anwendung ist nicht zugelassen, oder ihr Beschreibungsdokument ließ sich nicht lesen. Der Inhaber trägt erlaubte Anwendungen in Admin Core unter Betrieb > Team-Brücke ein.',
-    unknown_callback: 'Die Rücksprungadresse dieser Anwendung ist nicht zugelassen. Der Inhaber prüft sie in Admin Core unter Betrieb > Team-Brücke.',
+    unknown_client: 'Diese Anwendung ist nicht zugelassen, oder ihr Beschreibungsdokument ließ sich nicht lesen. Der Inhaber trägt erlaubte Anwendungen in Admin Core unter Betrieb > Team-Brücke ein; unter Letzte Anmeldeversuche steht dort, was CoreAI gesehen hat.',
+    unknown_callback: 'Die Rücksprungadresse dieser Anwendung ist nicht zugelassen. Der Inhaber prüft sie in Admin Core unter Betrieb > Team-Brücke, unter Letzte Anmeldeversuche.',
     no_request: 'Diese Seite wurde ohne Anmeldung geöffnet.',
     foreign_origin: 'Diese Anfrage kam nicht von CoreAI selbst.',
     not_available: 'Diese Installation bietet die Anmeldung für MCP-Anwendungen nicht an.',
@@ -131,6 +131,29 @@
     document_refused: 'Das Dokument wurde abgelehnt.'
   };
 
+  /* 0.9.62: the last sign-in attempts (api/team_bridge_oauth_store.php): the step and its result. */
+  var ATTEMPT_STEPS = {authorize: 'Anfrage', connect: 'Anmeldeseite', token: 'Zugang'};
+
+  var ATTEMPT_RESULTS = {
+    started: 'Angenommen, weiter zur Anmeldeseite',
+    connected: 'Mit dem Verbindungscode verbunden',
+    declined: 'Auf der Anmeldeseite abgelehnt',
+    issued: 'Zugang ausgestellt',
+    client_not_listed: 'Die Anwendung steht nicht in der Liste',
+    document_refused: 'Das Beschreibungsdokument wurde abgelehnt',
+    no_common_callback: 'Keine Rücksprungadresse steht in der Liste und im Dokument',
+    callback_not_accepted: 'Diese Rücksprungadresse ist nicht zugelassen',
+    invalid_request: 'Die Anfrage ist unvollständig oder falsch',
+    invalid_target: 'Die Anwendung nennt eine andere MCP-Adresse',
+    invalid_scope: 'Die Anwendung fragt nach einer unbekannten Berechtigung',
+    unsupported_response_type: 'Diese Art der Anmeldung bietet CoreAI nicht an',
+    access_denied: 'Der Zugang von außen ist nicht freigegeben',
+    temporarily_unavailable: 'Die Team-Brücke ist angehalten',
+    invalid_client: 'Die Anwendung wurde nicht erkannt, oder ihr Nachweis stimmt nicht',
+    invalid_grant: 'Der Code oder der Erneuerungsschlüssel gilt nicht',
+    unsupported_grant_type: 'Diese Art der Anfrage bietet CoreAI nicht an'
+  };
+
   /* 0.9.56: the items of the security check before the access from outside is released
      (api/team_bridge_store.php): [text when it is met, text when it is not]. */
   var CHECKS = {
@@ -177,6 +200,9 @@
     connectionState: function (code) { return pick(CONNECTION_STATES, code); },
     authMethod: function (code) { return pick(AUTH_METHODS, code); },
     problem: function (code) { return pick(PROBLEMS, code); },
+    attemptStep: function (code) { return pick(ATTEMPT_STEPS, code); },
+    attemptResult: function (code) { return pick(ATTEMPT_RESULTS, code); },
+    isProblem: function (code) { return Object.prototype.hasOwnProperty.call(PROBLEMS, String(code || '')); },
     check: function (code, ok) {
       var key = String(code || '');
       return Object.prototype.hasOwnProperty.call(CHECKS, key) ? CHECKS[key][ok ? 0 : 1] : key;
@@ -185,6 +211,7 @@
     codes: Object.freeze({reasons: Object.keys(REASONS), actions: Object.keys(ACTIONS), results: Object.keys(RESULTS),
       receipts: Object.keys(RECEIPTS), transports: Object.keys(TRANSPORTS), scopes: Object.keys(SCOPES), tokenStates: Object.keys(TOKEN_STATES),
       checks: Object.keys(CHECKS), inviteStates: Object.keys(INVITE_STATES), connectionStates: Object.keys(CONNECTION_STATES),
-      authMethods: Object.keys(AUTH_METHODS), problems: Object.keys(PROBLEMS)})
+      authMethods: Object.keys(AUTH_METHODS), problems: Object.keys(PROBLEMS), attemptSteps: Object.keys(ATTEMPT_STEPS),
+      attemptResults: Object.keys(ATTEMPT_RESULTS)})
   });
 })(typeof window !== 'undefined' ? window : this);

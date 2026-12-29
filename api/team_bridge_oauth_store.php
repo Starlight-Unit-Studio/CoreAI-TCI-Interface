@@ -404,6 +404,125 @@ function coreui_team_bridge_oauth_client_check(PDO $pdo, int $level, mixed $clie
     'listed' => $listed !== null, 'accepted_redirect_uris' => $accepted];
 }
 
+// --- 0.9.62: the last sign-in attempts, for the owner ----------------------------------------------------------
+
+/*
+ * A hosted MCP client shows little when its sign-in fails, so the owner sees in Admin Core what CoreAI saw:
+ * the step (authorize, connect, token), the address of the application and the callback it asked for, and
+ * the result. Only while the bridge is open for an account, and only requests that name an application by a
+ * valid HTTPS address (scanners and the test client's probe name none). Never a state, a PKCE value, a code,
+ * a token, an assertion, a network address or a browser detail. The same attempt again only counts up; at
+ * most 20 are kept, none longer than 7 days, and at most 30 are noted per network in 15 minutes.
+ */
+const COREUI_TEAM_BRIDGE_OAUTH_ATTEMPTS_SETTING = 'team_bridge_oauth_attempts';
+const COREUI_TEAM_BRIDGE_OAUTH_ATTEMPTS_MAX = 20;
+const COREUI_TEAM_BRIDGE_OAUTH_ATTEMPTS_SECONDS = 604800;
+const COREUI_TEAM_BRIDGE_OAUTH_ATTEMPTS_PER_NETWORK = 30;
+const COREUI_TEAM_BRIDGE_OAUTH_ATTEMPT_STEPS = ['authorize', 'connect', 'token'];
+
+/** A text the list may keep: printable ASCII of at most $max characters, else null. */
+function coreui_team_bridge_oauth_attempt_text(mixed $value, int $max): ?string {
+  return is_string($value) && $value !== '' && strlen($value) <= $max && preg_match('/^[\x20-\x7E]+$/D', $value) === 1 ? $value : null;
+}
+
+/** The stored attempts, newest first, without those older than 7 days or not in the expected form. */
+function coreui_team_bridge_oauth_attempts_decode(mixed $raw, int $now): array {
+  $data = is_string($raw) ? json_decode($raw, true) : null;
+  if (!is_array($data) || ($data['version'] ?? null) !== 1 || !is_array($data['attempts'] ?? null)) return [];
+  $out = [];
+  foreach ($data['attempts'] as $a) {
+    if (!is_array($a) || !in_array($a['step'] ?? null, COREUI_TEAM_BRIDGE_OAUTH_ATTEMPT_STEPS, true)) continue;
+    $first = is_string($a['first'] ?? null) ? strtotime($a['first']) : false;
+    $last = is_string($a['last'] ?? null) ? strtotime($a['last']) : false;
+    $result = coreui_team_bridge_oauth_attempt_text($a['result'] ?? null, 40);
+    $client = coreui_team_bridge_oauth_client_url($a['client_id'] ?? null, true);
+    if ($first === false || $last === false || $last < $now - COREUI_TEAM_BRIDGE_OAUTH_ATTEMPTS_SECONDS || $result === null || $client === null
+        || preg_match('/^[a-z_]+$/D', $result) !== 1) {
+      continue;
+    }
+    $out[] = ['step' => $a['step'], 'client_id' => $client, 'redirect_uri' => coreui_team_bridge_oauth_client_url($a['redirect_uri'] ?? null, true),
+      'result' => $result, 'detail' => coreui_team_bridge_oauth_attempt_text($a['detail'] ?? null, 160),
+      'resource' => coreui_team_bridge_oauth_attempt_text($a['resource'] ?? null, 255),
+      'first' => gmdate('Y-m-d\TH:i:s\Z', $first), 'last' => gmdate('Y-m-d\TH:i:s\Z', $last), 'count' => max(1, min(1000000, (int)($a['count'] ?? 1)))];
+    if (count($out) >= COREUI_TEAM_BRIDGE_OAUTH_ATTEMPTS_MAX) break;
+  }
+  return $out;
+}
+
+/** The attempts as Admin Core shows them, each with whether its application is on the owner's list now. */
+function coreui_team_bridge_oauth_attempts(PDO $pdo, ?int $now = null): array {
+  try {
+    $st = $pdo->prepare('SELECT value FROM stu_app_settings WHERE k = ?');
+    $st->execute([COREUI_TEAM_BRIDGE_OAUTH_ATTEMPTS_SETTING]);
+    $attempts = coreui_team_bridge_oauth_attempts_decode($st->fetchColumn(), $now ?? time());
+  } catch (Throwable) {
+    return [];
+  }
+  $listed = array_column(coreui_team_bridge_oauth_clients($pdo), 'client_id');
+  foreach ($attempts as &$a) $a['listed'] = in_array($a['client_id'], $listed, true);
+  unset($a);
+  return $attempts;
+}
+
+/**
+ * Notes one attempt. $clientId and $redirect as the request named them (an attempt whose application is no
+ * valid address is not noted); $result a short code, $detail one of CoreAI's own hints, $resource the
+ * resource a client named when that was the problem. Never fails the sign-in: an error here is swallowed.
+ */
+function coreui_team_bridge_oauth_attempt_note(PDO $pdo, string $step, ?string $network, mixed $clientId, mixed $redirect, string $result,
+    ?string $detail = null, mixed $resource = null, ?int $now = null): void {
+  $now = $now ?? time();
+  $client = coreui_team_bridge_oauth_client_url($clientId, true);
+  if ($client === null || !in_array($step, COREUI_TEAM_BRIDGE_OAUTH_ATTEMPT_STEPS, true) || preg_match('/^[a-z_]{1,40}$/D', $result) !== 1) return;
+  try {
+    if (coreui_team_bridge_settings($pdo)['accounts'] === []) return;
+    $count = coreui_abuse_count($pdo, coreui_abuse_key($pdo, 'team_bridge_oauth_attempt', $network ?? '*'), COREUI_TEAM_BRIDGE_OAUTH_CODE_WINDOW, 1, $now);
+    if ($count['n'] > COREUI_TEAM_BRIDGE_OAUTH_ATTEMPTS_PER_NETWORK) return;
+    $entry = ['step' => $step, 'client_id' => $client, 'redirect_uri' => coreui_team_bridge_oauth_client_url($redirect, true), 'result' => $result,
+      'detail' => coreui_team_bridge_oauth_attempt_text($detail, 160), 'resource' => coreui_team_bridge_oauth_attempt_text($resource, 255)];
+    $at = gmdate('Y-m-d\TH:i:s\Z', $now);
+    $sqlite = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+    coreui_team_bridge_tx($pdo, static function () use ($pdo, $entry, $at, $now, $sqlite): void {
+      $st = $pdo->prepare('SELECT value FROM stu_app_settings WHERE k = ?' . ($sqlite ? '' : ' FOR UPDATE'));
+      $st->execute([COREUI_TEAM_BRIDGE_OAUTH_ATTEMPTS_SETTING]);
+      $list = coreui_team_bridge_oauth_attempts_decode($st->fetchColumn(), $now);
+      $same = null;
+      foreach ($list as $i => $a) {
+        if ($a['step'] === $entry['step'] && $a['client_id'] === $entry['client_id'] && $a['redirect_uri'] === $entry['redirect_uri']
+            && $a['result'] === $entry['result'] && $a['detail'] === $entry['detail'] && $a['resource'] === $entry['resource']) {
+          $same = $i;
+          break;
+        }
+      }
+      if ($same !== null) {
+        $entry += ['first' => $list[$same]['first'], 'count' => $list[$same]['count'] + 1];
+        array_splice($list, $same, 1);
+      } else {
+        $entry += ['first' => $at, 'count' => 1];
+      }
+      $entry['last'] = $at;
+      array_unshift($list, $entry);
+      $value = json_encode(['version' => 1, 'attempts' => array_slice($list, 0, COREUI_TEAM_BRIDGE_OAUTH_ATTEMPTS_MAX)], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+      $pdo->prepare($sqlite ? 'INSERT OR REPLACE INTO stu_app_settings (k, value) VALUES (?, ?)'
+          : 'INSERT INTO stu_app_settings (k, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)')
+        ->execute([COREUI_TEAM_BRIDGE_OAUTH_ATTEMPTS_SETTING, $value]);
+    });
+  } catch (Throwable) {
+    // The list only helps the owner: the sign-in goes on as if nothing was noted.
+  }
+}
+
+/** Empties the list (the Inhaber, level 0, only); the administration log keeps how many were removed. */
+function coreui_team_bridge_oauth_attempts_clear(PDO $pdo, int $actorUid, int $level): void {
+  if ($level !== 0 || $actorUid <= 0) coreui_team_bridge_fail('owner_only', 403);
+  $removed = count(coreui_team_bridge_oauth_attempts($pdo));
+  coreui_team_bridge_tx($pdo, static function () use ($pdo, $actorUid, $removed): void {
+    $pdo->prepare('DELETE FROM stu_app_settings WHERE k = ?')->execute([COREUI_TEAM_BRIDGE_OAUTH_ATTEMPTS_SETTING]);
+    $pdo->prepare("INSERT INTO stu_admin_audit (actor_user_id, action_name, target_type, target_id, detail_json) VALUES (?, 'team_bridge_oauth_attempts_clear', 'app_settings', 'team_bridge', ?)")
+      ->execute([$actorUid, json_encode(['attempts' => $removed], JSON_THROW_ON_ERROR)]);
+  });
+}
+
 // --- The key that seals codes, refresh tokens and connect requests -------------------------------------------
 
 /**
@@ -689,7 +808,7 @@ function coreui_team_bridge_oauth_grant_live(PDO $pdo, string $subject, bool $lo
 /**
  * For the Inhaber in Admin Core: whether this installation can offer the sign-in at all (an HTTPS address at
  * the root of its host), its addresses, the clients it lets in and their limits, and how many connections of
- * the opened account are active. Never a code, a token or the library's key.
+ * the opened account are active; 0.9.62: the last sign-in attempts. Never a code, a token or the library's key.
  */
 function coreui_team_bridge_oauth_admin_state(PDO $pdo, int $level, ?string $address = null): array {
   if ($level !== 0) coreui_team_bridge_fail('owner_only', 403);
@@ -708,5 +827,6 @@ function coreui_team_bridge_oauth_admin_state(PDO $pdo, int $level, ?string $add
   return ['available' => $urls !== null, 'urls' => $urls === null ? null : ['issuer' => $urls['issuer'], 'authorize' => $urls['authorize'],
       'token' => $urls['token'], 'resource' => $urls['resource'], 'as_metadata' => $urls['as_metadata'], 'resource_metadata' => $urls['resource_metadata']],
     'clients' => coreui_team_bridge_oauth_clients($pdo), 'max_clients' => COREUI_TEAM_BRIDGE_OAUTH_MAX_CLIENTS,
-    'max_redirects' => COREUI_TEAM_BRIDGE_OAUTH_MAX_REDIRECTS, 'cert_ca_max' => COREUI_TEAM_BRIDGE_CERT_CA_MAX, 'active_connections' => $active];
+    'max_redirects' => COREUI_TEAM_BRIDGE_OAUTH_MAX_REDIRECTS, 'cert_ca_max' => COREUI_TEAM_BRIDGE_CERT_CA_MAX, 'active_connections' => $active,
+    'attempts' => coreui_team_bridge_oauth_attempts($pdo), 'attempts_days' => intdiv(COREUI_TEAM_BRIDGE_OAUTH_ATTEMPTS_SECONDS, 86400)];
 }

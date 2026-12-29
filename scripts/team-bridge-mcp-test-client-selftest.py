@@ -13,7 +13,11 @@ the explicit ACK and the other side's ACK, a missing PONG, a redirect that is ne
 fallback, a client certificate presented over real TLS, texts of others with invisible characters made
 visible and never run, and the report without tokens or message text. Then the source: standard library
 only, no shell, no switch to turn off the certificate check, no token from the command line or the
-environment. The real sign-in against the installation is the operator's.
+environment. 0.9.62: probe without a token (the 401, both metadata documents, the sign-in start that sends
+the browser to the connect page, the connect page, the token address, Strict-Transport-Security over TLS),
+its report, and that it sends no token and keeps nothing; --connect-to reaches another address while the name
+and its certificate check stay the installation's. The real sign-in against the installation is the
+operator's.
 """
 from __future__ import annotations
 
@@ -172,6 +176,14 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args) -> None:  # quiet
         pass
 
+    def send_plain(self, status: int, text: str) -> None:
+        data = text.encode()
+        self.send_response(status)
+        self.send_header('Content-Type', 'text/plain')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def send(self, status: int, body: dict | None, extra: dict | None = None, kind: str = 'application/json') -> None:
         data = b'' if body is None else json.dumps(body).encode()
         if body is not None and kind == 'text/event-stream':
@@ -215,11 +227,26 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, w.meta())
             if parts.path == '/oauth/authorize' and method == 'GET':
                 q = {k: v[0] for k, v in parse_qs(parts.query).items()}
+                if not q:  # as CoreAI: a request without parameters goes to the connect page with its error
+                    target = 'https://elsewhere.test.invalid' if 'connect_elsewhere' in w.mode else w.origin
+                    return self.send(302, None, {'Location': target + '/connect.html#error=invalid_request'})
                 code = secrets.token_urlsafe(24)
                 w.codes[code] = {'challenge': q.get('code_challenge'), 'method': q.get('code_challenge_method'), 'redirect_uri': q.get('redirect_uri'),
                                  'client_id': q.get('client_id'), 'resource': q.get('resource'), 'scope': q.get('scope'), 'used': False}
                 back = {'code': code, 'state': q.get('state'), 'iss': w.origin}
                 return self.send(302, None, {'Location': q.get('redirect_uri', '') + '?' + urlencode(back)})
+            if parts.path == '/connect.html' and method == 'GET' and 'no_connect_page' not in w.mode:
+                page = b'<!doctype html><title>connect</title>'
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/html; charset=utf-8')
+                if 'hsts' in w.mode:
+                    self.send_header('Strict-Transport-Security', 'max-age=31536000')
+                self.send_header('Content-Length', str(len(page)))
+                self.end_headers()
+                self.wfile.write(page)
+                return None
+            if parts.path == '/oauth/token' and method == 'POST' and 'token_html' in w.mode:
+                return self.send(400, None, {'Content-Type': 'text/html'})
             if parts.path == '/oauth/token' and method == 'POST':
                 return self.token({k: v[0] for k, v in parse_qs(raw.decode()).items()})
             if parts.path == '/mcp':
@@ -267,7 +294,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(405, {'jsonrpc': '2.0', 'id': None, 'error': {'code': -32601, 'message': 'no'}}, {'Allow': 'POST'})
         origin = self.headers.get('Origin')
         if origin is not None and origin != w.origin and 'open_origin' not in w.mode:
-            return self.send(403, {'jsonrpc': '2.0', 'id': None, 'error': {'code': -32000, 'message': 'origin'}})
+            # 0.9.62: as the MCP library itself answers (text/plain), which the acceptance test met on the real /mcp.
+            return self.send_plain(403, 'Forbidden: Invalid Origin header.')
         auth = self.headers.get('Authorization') or ''
         meta = 'Bearer resource_metadata="%s/.well-known/oauth-protected-resource/mcp", scope="bridge:read bridge:write bridge:confirm offline_access"' % w.origin
         if not auth.startswith('Bearer '):
@@ -434,6 +462,40 @@ code, out, _ = connect('late.json', appears=late)
 check(code == 2 and 'exists already' in out and json.loads(late.read_text()) == {'made': 'by another program'},
       'a token file made by another program during the sign-in is never overwritten: ' + out)
 
+# --- 2b. 0.9.62: probe, without a token -----------------------------------------------------------------------
+
+world.mode = set()
+before = len(world.requests)
+codes_before, access_before = len(world.codes), len(world.access)
+code, out, err = run(base + ['probe'])
+check(code == 0 and 'Result: PASSED' in out, 'probe passes without a token file: ' + out + err)
+for line in ('no token: 401 naming the resource metadata', 'resource metadata (RFC 9728)', 'sign-in metadata (RFC 8414)', 'PKCE with S256 only',
+             'iss on the way back (RFC 9207)', 'client_id as the address of a description document', 'a public client (no secret) may sign in',
+             'the sign-in start sends the browser to the connect page', 'the connect page answers',
+             'the token address refuses a request without a client, in JSON'):
+    check('PASS ' + line in out, 'probe step: ' + line)
+check('WARN plain HTTP' in out and 'strict-transport-security' not in out and 'TLS version' not in out, 'plain HTTP is named; no TLS step without TLS')
+sent = world.requests[before:]
+check(all(r['auth'] == '' for r in sent), 'probe sends no token')
+check([r['path'] for r in sent] == ['/mcp', '/.well-known/oauth-protected-resource/mcp', '/.well-known/oauth-authorization-server', '/oauth/authorize',
+                                    '/connect.html', '/oauth/token'], 'probe asks exactly these addresses, in order: ' + str([r['path'] for r in sent]))
+check(sent[3]['query'] == '' and sent[5]['body'] == '', 'the sign-in start without parameters, the token request without a client')
+check((len(world.codes), len(world.access)) == (codes_before, access_before), 'probe signs nothing in')
+for flag, why in (('no_connect_page', 'FAIL the connect page answers'), ('connect_elsewhere', 'FAIL the sign-in start sends the browser to the connect page'),
+                  ('token_html', 'FAIL the token address refuses a request without a client'), ('wrong_issuer', 'FAIL sign-in metadata (RFC 8414)'),
+                  ('foreign_token', 'FAIL addresses of the sign-in'), ('redirect', 'follows none')):
+    world.mode = {flag}
+    code, out, err = run(base + ['probe'])
+    check(code == 1 and why in out, 'probe notices: ' + flag + ': ' + out + err)
+world.mode = set()
+probe_report = TMP / 'probe.json'
+code, out, err = run(base + ['probe', '--report', str(probe_report)])
+pdata = json.loads(probe_report.read_text()) if probe_report.exists() else {}
+check(code == 0 and mode_600(probe_report) and pdata.get('command') == 'probe' and pdata.get('result') == 'passed'
+      and pdata.get('facts', {}).get('addresses', {}).get('token') == ORIGIN + '/oauth/token', 'probe writes its report with mode 600: ' + out + err)
+code, out, err = run(base + ['probe', '--report', str(probe_report)])
+check(code == 2 and 'exists already' in err, 'a probe report is never overwritten')
+
 # --- 3. The token file and the protocol -----------------------------------------------------------------------
 
 tf = TMP / 'tokens.json'
@@ -545,7 +607,8 @@ if shutil.which('openssl'):
 
     openssl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'ca.key', '-out', 'ca.pem', '-days', '2', '-subj', '/CN=Test CA',
             '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign,cRLSign')
-    for name, ext in (('server', 'subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth'), ('client', 'subjectAltName=DNS:client.test.invalid\nextendedKeyUsage=clientAuth')):
+    for name, ext in (('server', 'subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth'), ('client', 'subjectAltName=DNS:client.test.invalid\nextendedKeyUsage=clientAuth'),
+                      ('named', 'subjectAltName=DNS:bridge.test.invalid\nextendedKeyUsage=serverAuth')):
         openssl('req', '-newkey', 'rsa:2048', '-nodes', '-keyout', name + '.key', '-out', name + '.csr', '-subj', '/CN=' + name + '.test.invalid')
         (TMP / (name + '.ext')).write_text(ext + '\n')
         openssl('x509', '-req', '-in', name + '.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-out', name + '.pem', '-days', '2',
@@ -572,13 +635,44 @@ if shutil.which('openssl'):
     code, out, err = run(tls + ['--ca-file', str(TMP / 'ca.pem'), '--client-cert', str(TMP / 'client.pem'), '--client-key', str(TMP / 'client.key'), 'check'])
     check(code == 0 and (world.peer_cert or {}).get('commonName') == 'client.test.invalid', 'the client certificate was presented over TLS: ' + out + err)
     check(world.requests[0]['auth'] == 'Bearer ' + token, 'and the token with it: the certificate comes in addition to OAuth')
+    # 0.9.62: probe over real TLS names Strict-Transport-Security: a warning without it, a pass with it.
+    probe_tls = ['--url', HTTPS, '--timeout', '10', '--ca-file', str(TMP / 'ca.pem'), '--client-cert', str(TMP / 'client.pem'), '--client-key', str(TMP / 'client.key')]
+    code, out, err = run(probe_tls + ['probe'])
+    check(code == 0 and 'WARN header strict-transport-security: missing' in out, 'probe over TLS without HSTS warns: ' + out + err)
+    check('PASS TLS version: TLSv1.' in out and 'WARN certificate valid' in out,
+          'TLS version and the certificate read at the handshake (the test certificate ends in 2 days): ' + out)
+    world.mode = {'hsts'}
+    code, out, err = run(probe_tls + ['probe'])
+    check(code == 0 and 'PASS header strict-transport-security: max-age=31536000' in out, 'probe over TLS with HSTS passes: ' + out + err)
+    world.mode = set()
     os.chmod(TMP / 'client.key', 0o644)
     code, out, err = run(tls + ['--ca-file', str(TMP / 'ca.pem'), '--client-cert', str(TMP / 'client.pem'), '--client-key', str(TMP / 'client.key'), 'check'])
     check(code == 2 and 'chmod 600' in err, 'a client key others can read is refused')
     code, out, err = run(tls + ['--client-cert', str(TMP / 'client.pem'), 'check'])
     check(code == 2 and 'go together' in err, 'certificate and key go together')
+    # 0.9.62: --connect-to opens the connection to another address; TLS checks the installation's name all the same.
+    code, out, err = run(['--url', 'https://bridge.test.invalid', '--connect-to', '127.0.0.1:%d' % tls_port, '--ca-file', str(TMP / 'ca.pem'), '--timeout', '10', 'probe'])
+    check(code == 1 and 'certificate could not be verified' in out, 'a certificate for another name is refused at the other address: ' + out + err)
     tls_server.shutdown()
-    tls_note = 'a client certificate presented over real TLS'
+    named_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    named_context.load_cert_chain(str(TMP / 'named.pem'), str(TMP / 'named.key'))
+    named_server, named_port = serve(named_context)
+    world = World('https://bridge.test.invalid')
+    via = ['--url', 'https://bridge.test.invalid', '--connect-to', '127.0.0.1:%d' % named_port, '--timeout', '10']
+    code, out, err = run(via + ['probe'])
+    check(code == 1 and 'certificate could not be verified' in out and not world.requests, 'without its authority the certificate is never trusted')
+    code, out, err = run(via + ['--ca-file', str(TMP / 'ca.pem'), 'probe'])
+    check(code == 0 and 'Result: PASSED' in out and 'PASS resource metadata (RFC 9728): 200 https://bridge.test.invalid/mcp' in out,
+          'probe at another address under the installation\'s name: ' + out + err)
+    check(len(world.requests) == 6, 'every request went to the other address')
+    for bad in ('bridge.test.invalid:443', '127.0.0.1', '127.0.0.1:0', '127.0.0.1:70000', '[::1', '999.1.1.1:443', '127.0.0.1:443/x'):
+        code, out, err = run(via[:2] + ['--connect-to', bad, 'probe'])
+        check(code == 2 and '--connect-to' in err, 'a wrong --connect-to is refused: ' + bad)
+    code, out, err = run(['--url', 'http://127.0.0.1:%d' % named_port, '--allow-http-local', '--connect-to', '127.0.0.1:1', 'probe'])
+    check(code == 2 and 'needs an HTTPS address' in err, '--connect-to only with HTTPS')
+    check(client.connect_address('[::1]:8443') == ('::1', 8443) and client.connect_address('localhost:443') == ('localhost', 443), 'IPv6 and localhost')
+    named_server.shutdown()
+    tls_note = 'a client certificate presented over real TLS, --connect-to with the name check kept'
 else:
     tls_note = 'TLS part skipped: openssl not found'
 
@@ -603,5 +697,5 @@ print('CoreAI team bridge MCP test client: HTTPS only (plain HTTP to this machin
       'without a secret, the sign-in with PKCE (S256), state and iss checked, metadata only on the installation\'s origin, tokens '
       'only in a private file and never printed, code and refresh token used once, initialize and the five tools with their hints, '
       'JSON or an event stream, PING twice as one message, PONG, explicit ACK and the other side\'s ACK, a missing PONG, no '
-      'redirect, %s, texts made visible and never run, report without tokens or text OK (%d checks; stand-in on this machine, the '
+      'redirect, probe without a token, %s, texts made visible and never run, report without tokens or text OK (%d checks; stand-in on this machine, the '
       'real sign-in is the operator\'s)' % (tls_note, CHECKS))

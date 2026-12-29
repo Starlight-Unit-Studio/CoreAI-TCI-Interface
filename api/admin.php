@@ -1077,14 +1077,16 @@ if ($action === 'team_bridge_save') {
 
 // 0.9.57: the clients the team bridge's OAuth sign-in lets in, edited by the Inhaber only (stu_admin_audit
 // 'team_bridge_oauth_clients', with their number only), and the check of one client's metadata document:
-// CoreAI fetches it (public HTTPS addresses only) and shows what it says beside the list.
-if ($action === 'team_bridge_oauth_save' || $action === 'team_bridge_oauth_check') {
+// CoreAI fetches it (public HTTPS addresses only) and shows what it says beside the list. 0.9.62: the
+// owner empties the list of the last sign-in attempts (stu_admin_audit 'team_bridge_oauth_attempts_clear').
+if ($action === 'team_bridge_oauth_save' || $action === 'team_bridge_oauth_check' || $action === 'team_bridge_oauth_attempts_clear') {
   if ($actorLevel !== 0) stu_json(['ok' => false, 'error' => 'owner_only'], 403);
   $csrf = stu_csrf_token();
   if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
   try {
-    if ($action === 'team_bridge_oauth_save') {
-      coreui_team_bridge_oauth_clients_save($pdo, (int)$actorId, $actorLevel, $body['clients'] ?? null);
+    if ($action === 'team_bridge_oauth_save' || $action === 'team_bridge_oauth_attempts_clear') {
+      if ($action === 'team_bridge_oauth_save') coreui_team_bridge_oauth_clients_save($pdo, (int)$actorId, $actorLevel, $body['clients'] ?? null);
+      else coreui_team_bridge_oauth_attempts_clear($pdo, (int)$actorId, $actorLevel);
       stu_json(['ok' => true, 'team_bridge_oauth' => coreui_team_bridge_oauth_admin_state($pdo, $actorLevel), 'csrf_token' => $csrf]);
     }
     stu_json(['ok' => true, 'check' => coreui_team_bridge_oauth_client_check($pdo, $actorLevel, $body['client_id'] ?? null), 'csrf_token' => $csrf]);

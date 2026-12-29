@@ -358,11 +358,12 @@ def verify_ci(root: Path) -> list[str]:
             or not re.search(r"(?m)^\s+grep -q 'http: real requests verified, throttled after 20 wrong keys\)\$' team-bridge-api\.out\s*$", job):
         failures.append("CI: the team bridge REST test does not run against the job's real MariaDB with real HTTP requests")
     # 0.9.55: the bridge's acceptance flow on the job's real MariaDB (a test database), over real HTTP; 0.9.56: with
-    # the external test client against that web server, which the job's runner must really run.
+    # the external test client against that web server, which the job's runner must really run; 0.9.62: and the MCP
+    # test client over HTTPS against the real /mcp, which the runner must really run too.
     if not re.search(r"(?m)^\s+set -euo pipefail\n\s+php scripts/team-bridge-acceptance-selftest\.php \| tee team-bridge-acceptance\.out\s*$", job) \
-            or not re.search(r"(?m)^\s+grep -q 'steps verified over HTTP; client: check and PING, PONG and ACK verified; pending: ' "
-                             r"team-bridge-acceptance\.out\s*$", job):
-        failures.append("CI: the team bridge acceptance test does not run against the job's real MariaDB over real HTTP with the test client")
+            or not re.search(r"(?m)^\s+grep -q 'steps verified over HTTP; client: check and PING, PONG and ACK verified; MCP client over HTTPS: probe, "
+                             r"check and PING, PONG and ACK verified; pending: ' team-bridge-acceptance\.out\s*$", job):
+        failures.append("CI: the team bridge acceptance test does not run against the job's real MariaDB over real HTTP with both test clients")
     # 0.9.56: the release of the access from outside on the job's real MariaDB (rolled back).
     if not re.search(r"(?m)^\s+set -euo pipefail\n\s+php scripts/team-bridge-external-selftest\.php \| tee team-bridge-external\.out\s*$", job) \
             or not re.search(r"(?m)^\s+grep -q 'OK \(database, rolled back\)\$' team-bridge-external\.out\s*$", job):
