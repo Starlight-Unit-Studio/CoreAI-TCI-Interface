@@ -200,7 +200,7 @@ function mcp_cert(string $tmp, string $cn, $signKey = null, $signCert = null, bo
   $csr = openssl_csr_new(['CN' => $cn], $key, ['config' => $cfg, 'digest_alg' => 'sha256']);
   $cert = openssl_csr_sign($csr, $signCert, $signKey ?? $key, $days, ['config' => $cfg, 'x509_extensions' => 'v3', 'digest_alg' => 'sha256'], random_int(1, PHP_INT_MAX));
   unlink($cfg);
-  openssl_x509_export($cert, $pem);
+  if ($cert === false || !openssl_x509_export($cert, $pem)) throw new RuntimeException('a test certificate could not be made');
   return [$key, $cert, $pem];
 }
 $name = 'client.mtls.test.invalid';
@@ -209,7 +209,9 @@ $name = 'client.mtls.test.invalid';
 [, , $leaf] = mcp_cert($tmp, 'test leaf', $midKey, $midCert, false, ['other.test.invalid', $name]);
 [, , $wrongName] = mcp_cert($tmp, 'test leaf', $midKey, $midCert, false, ['other.test.invalid']);
 [, , $serverOnly] = mcp_cert($tmp, 'test leaf', $midKey, $midCert, false, [$name], 'serverAuth');
-[, , $expired] = mcp_cert($tmp, 'test leaf', $midKey, $midCert, false, [$name], 'clientAuth', -1);
+// Newer PHP refuses a negative number of days: a certificate of zero days ends in the second it is made.
+[, , $expired] = mcp_cert($tmp, 'test leaf', $midKey, $midCert, false, [$name], 'clientAuth', 0);
+$expiredUntil = (int)openssl_x509_parse($expired)['validTo_time_t'];
 [$rogueKey, $rogueCert, $roguePem] = mcp_cert($tmp, 'Rogue Root CA');
 [, , $rogueLeaf] = mcp_cert($tmp, 'rogue leaf', $rogueKey, $rogueCert, false, [$name]);
 
@@ -237,6 +239,7 @@ mcp_test(coreui_team_bridge_cert_check($leaf, $rule) === null, 'a certificate of
 mcp_test(coreui_team_bridge_cert_check(null, $rule) === 'client_cert_missing', 'none presented');
 mcp_test(coreui_team_bridge_cert_check($wrongName, $rule) === 'client_cert_name', 'another name');
 mcp_test(coreui_team_bridge_cert_check($serverOnly, $rule) === 'client_cert_invalid', 'a certificate not made for client authentication');
+while (time() <= $expiredUntil) usleep(200000);
 mcp_test(coreui_team_bridge_cert_check($expired, $rule) === 'client_cert_invalid', 'an expired certificate');
 mcp_test(coreui_team_bridge_cert_check($rogueLeaf, $rule) === 'client_cert_invalid', 'a certificate of another CA');
 mcp_test(coreui_team_bridge_cert_check($leaf, coreui_team_bridge_cert_rule_normalise(['dns_name' => $name, 'ca' => $rootPem])) === 'client_cert_invalid',

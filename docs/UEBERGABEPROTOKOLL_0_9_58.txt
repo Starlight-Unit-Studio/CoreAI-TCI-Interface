@@ -19,6 +19,7 @@ Tests (run here):
 - scripts/team-bridge-mcp-test-client-selftest.py: pass (119 checks, real TLS with a test authority and a client certificate). scripts/third-party-selftest.py: pass (1508 checks, 30 packages, 1270 files). php -l on all vendored PHP files on PHP 8.3: pass, except symfony/polyfill-uuid/bootstrap85.php (PHP 8.5 only, loaded only there).
 - Browser tests (Playwright): team-bridge-ui, ui-language, ui-language-admin and the other UI tests: pass.
 - Deliberate faults: 27 in the MCP access (at first 24 caught, 2 not caught, 1 not applied; all 27 caught now), 24 in the MCP test client (at first 16 caught, all 24 now; one showed that connect went on after a failed metadata check, fixed).
+- The CI jobs on MariaDB found that their newer PHP refuses a test certificate with negative days; the expired certificate now has zero days and the test waits for its end.
 - The full local suite: 342 self-tests, 334 pass; the same 8 as in 0.9.57 need what this container does not have.
 - Gates: sync gate (plain and --ci), preflight-package, preflight-summary, preflight-update-guard, terminal-language, tci-language, terran-terminology, version-merge-check, branding-license, mara-handbook, cache-bust --verify, bash -n, php -l, node --check.
 - Not run here: the two preflights on a real server, a real MCP application at /mcp, nginx with a real TLS certificate and a client certificate behind a real reverse proxy.
