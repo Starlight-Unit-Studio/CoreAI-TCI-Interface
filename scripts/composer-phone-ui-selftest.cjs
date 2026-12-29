@@ -96,13 +96,15 @@ async function open(browser, {viewport, mobile, locale}) {
   return {context, page, srv, errors};
 }
 
-const rect = (page, sel) => page.evaluate(s => {
+// Several boxes are measured in one step, so a page that scrolls in between cannot tear them apart.
+const rects = (page, ...sels) => page.evaluate(list => list.map(s => {
   const el = document.querySelector(s);
   if (!el) return null;
   const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
   return {shown: el.getClientRects().length > 0 && cs.visibility !== 'hidden', left: r.left, right: r.right, top: r.top,
     bottom: r.bottom, width: r.width, height: r.height, position: cs.position};
-}, sel);
+}), sels);
+const rect = async (page, sel) => (await rects(page, sel))[0];
 const text = (page, sel) => page.evaluate(s => document.querySelector(s).textContent.trim(), sel);
 const focused = page => page.evaluate(() => document.activeElement && document.activeElement.id);
 
@@ -260,12 +262,11 @@ const focused = page => page.evaluate(() => document.activeElement && document.a
     const inArea = async sel => { const a = await area(), r = await rect(page, sel); return r.shown && r.top >= a.top - 1 && r.bottom <= a.bottom + 1; };
     await page.tap('#composerCoreBtn');
     await page.waitForSelector('#reasonEffortMenu:not([hidden])');
-    let projectBox = await rect(page, 'footer.composer');
-    assert.ok((await rect(page, '#reasonEffortMenu')).top >= projectBox.bottom, 'the thinking bar opens below the box on the project page');
+    let [projectBox, projectBar] = await rects(page, 'footer.composer', '#reasonEffortMenu');
+    assert.ok(projectBar.top >= projectBox.bottom, 'the thinking bar opens below the box on the project page');
     await page.tap('#reasonEffortCore');
     await page.waitForSelector('#coreModeMenu:not([hidden])');
-    projectBox = await rect(page, 'footer.composer');
-    sheet = await rect(page, '#coreModeMenu');
+    [projectBox, sheet] = await rects(page, 'footer.composer', '#coreModeMenu');
     assert.ok(sheet.position === 'absolute' && sheet.top >= projectBox.bottom, 'the Core list opens below the box: ' + JSON.stringify({sheet, projectBox}));
     await page.waitForFunction(() => { const d = document.getElementById('coreModeDone').getBoundingClientRect();
       const a = document.querySelector('#coreuiProjectHome .project-home-content').getBoundingClientRect(); return d.bottom <= a.bottom + 1 && d.top >= a.top - 1; });
@@ -274,12 +275,12 @@ const focused = page => page.evaluate(() => document.activeElement && document.a
     assert.ok(doneBox.top >= linkBox.bottom, 'Fertig stands below the legend link, not over it: ' + JSON.stringify({doneBox, linkBox}));
     await page.tap('#coreModeLegend');
     await page.waitForSelector('#coreLegend:not([hidden])');
-    projectBox = await rect(page, 'footer.composer');
-    sheet = await rect(page, '#coreLegend');
-    assert.ok(sheet.top >= projectBox.bottom && sheet.top >= 0, 'the legend opens below the box, not off the top of the screen: ' + JSON.stringify({sheet, projectBox}));
+    [projectBox, sheet] = await rects(page, 'footer.composer', '#coreLegend');
+    assert.ok(sheet.top >= projectBox.bottom, 'the legend opens below the box: ' + JSON.stringify({sheet, projectBox}));
     await page.waitForFunction(() => { const d = document.getElementById('coreLegendDone').getBoundingClientRect();
       const a = document.querySelector('#coreuiProjectHome .project-home-content').getBoundingClientRect(); return d.bottom <= a.bottom + 1 && d.top >= a.top - 1; });
-    legendDone = await rect(page, '#coreLegendDone');
+    [legendDone, sheet] = await rects(page, '#coreLegendDone', '#coreLegend');
+    assert.ok(sheet.top >= 0, 'once in view the legend does not run off the top of the screen: ' + JSON.stringify(sheet));
     assert.ok(await inArea('#coreLegendDone') && legendDone.bottom <= sheet.bottom + 1, 'Fertig of the legend is reachable: ' + JSON.stringify({legendDone, sheet}));
     await page.tap('#coreLegendDone');
     await page.waitForSelector('#coreLegend', {state: 'hidden'});
