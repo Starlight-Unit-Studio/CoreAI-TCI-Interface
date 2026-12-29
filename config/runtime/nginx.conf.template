@@ -52,6 +52,21 @@ http {
             add_header Permissions-Policy "camera=(), microphone=(self), geolocation=()" always;
         }
 
+        # CoreAI 0.9.58: the MCP access of the team bridge (api/team_bridge_mcp.php), only at this address.
+        # A client certificate that the outer TLS proxy forwards in X-CoreAI-Client-Cert reaches PHP as a
+        # request header; CoreAI believes it only from a trusted proxy (api/team_bridge_client_cert.php).
+        location = /mcp {
+            include fastcgi_params;
+            fastcgi_param SCRIPT_FILENAME $document_root/api/team_bridge_mcp.php;
+            fastcgi_param HTTP_PROXY "";
+            fastcgi_pass 127.0.0.1:@@PHP_PORT@@;
+            fastcgi_read_timeout 60s;
+            fastcgi_send_timeout 60s;
+            add_header X-Content-Type-Options "nosniff" always;
+            add_header X-Frame-Options "DENY" always;
+            add_header Referrer-Policy "no-referrer" always;
+        }
+
         location ~ /\. {
             return 404;
         }

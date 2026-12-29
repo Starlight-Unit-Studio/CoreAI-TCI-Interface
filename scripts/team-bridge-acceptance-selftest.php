@@ -40,16 +40,19 @@ foreach (['072_team_bridge.sql', '073_team_bridge_tokens.sql', '074_team_bridge_
       "{$file} only adds tables: " . substr($one, 0, 120));
   }
 }
-// 0.9.57: with the OAuth sign-in of MCP clients (its own three tables).
+// 0.9.57: with the OAuth sign-in of MCP clients (its own three tables). 0.9.58: with the MCP access and the
+// optional client certificate check (no table of their own).
 $bridgeFiles = ['api/team_bridge.php', 'api/team_bridge_api.php', 'api/team_bridge_store.php', 'api/team_bridge_tokens.php',
-  'api/team_bridge_oauth.php', 'api/team_bridge_oauth_server.php', 'api/team_bridge_oauth_store.php'];
+  'api/team_bridge_oauth.php', 'api/team_bridge_oauth_server.php', 'api/team_bridge_oauth_store.php',
+  'api/team_bridge_mcp.php', 'api/team_bridge_mcp_server.php', 'api/team_bridge_client_cert.php'];
 $allowedTables = ['stu_team_bridge_agents', 'stu_team_bridge_threads', 'stu_team_bridge_members', 'stu_team_bridge_messages',
   'stu_team_bridge_receipts', 'stu_team_bridge_audit', 'stu_team_bridge_tokens', 'stu_team_bridge_oauth_invites', 'stu_team_bridge_oauth_grants',
   'stu_team_bridge_oauth_tokens', 'stu_users', 'stu_app_settings', 'stu_admin_audit'];
 // security_store.php only for the account's Lockdown mode, which stops every key of the account. 0.9.57:
 // secret_box.php seals the sign-in's own key, site_icon_store.php checks that a client's host is public.
 $allowedRequires = ['helpers.php', 'abuse_guard.php', 'security_store.php', 'team_bridge_api.php', 'team_bridge_store.php', 'team_bridge_tokens.php',
-  'team_bridge_oauth_store.php', 'team_bridge_oauth_server.php', 'secret_box.php', 'site_icon_store.php'];
+  'team_bridge_oauth_store.php', 'team_bridge_oauth_server.php', 'secret_box.php', 'site_icon_store.php', 'team_bridge_mcp_server.php',
+  'team_bridge_client_cert.php'];
 foreach ($bridgeFiles as $file) {
   $code = (string)file_get_contents($root . '/' . $file);
   acc_test($code !== '', "{$file} exists");
@@ -59,9 +62,9 @@ foreach ($bridgeFiles as $file) {
   preg_match_all("~require_once __DIR__ \\. '/([a-z_]+\\.php)'~", $code, $req);
   $extra = array_values(array_diff($req[1], $allowedRequires));
   acc_test($extra === [], "{$file} loads no other part of CoreAI: " . implode(', ', $extra));
-  // Outside api/: only the vendored library, and only by the sign-in's server part.
+  // Outside api/: only the vendored library, and only by the sign-in's server part and the MCP access.
   preg_match_all('~require(?:_once)?\s+(?!__DIR__ \. \'/[a-z_]+\.php\')([^;]+);~', $code, $outside);
-  $want = $file === 'api/team_bridge_oauth_server.php' ? ["dirname(__DIR__) . '/third_party/autoload.php'"] : [];
+  $want = in_array($file, ['api/team_bridge_oauth_server.php', 'api/team_bridge_mcp_server.php'], true) ? ["dirname(__DIR__) . '/third_party/autoload.php'"] : [];
   acc_test($outside[1] === $want, "{$file} loads nothing else: " . implode(', ', $outside[1]));
   // 0.9.57: the one way out is the sign-in's reading of a client document the Inhaber let in (public HTTPS
   // addresses only, no redirect, no proxy); that function is checked on its own below.

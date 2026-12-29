@@ -363,6 +363,10 @@ const PARTS = {
   '. Aktive Verbindungen:': 'Zugelassene Anwendungen:',
   'Eine je Zeile, höchstens': ['Eine je Zeile, höchstens 4, jede genau so, wie die Anwendung sie angibt.'],
   ', jede genau so, wie die Anwendung sie angibt.': 'Eine je Zeile, höchstens',
+  // 0.9.58: the optional client certificate of an application, with the number of issuer certificates.
+  'Zwischen- und Wurzelzertifikat im PEM-Format, höchstens':
+    ['Zwischen- und Wurzelzertifikat im PEM-Format, höchstens 4. Gilt zusätzlich zur Anmeldung und nur, wenn der Webserver davor das Zertifikat weiterreicht.'],
+  '. Gilt zusätzlich zur Anmeldung und nur, wenn der Webserver davor das Zertifikat weiterreicht.': 'Zwischen- und Wurzelzertifikat im PEM-Format, höchstens',
   'Verbindung gilt': ['Verbindung gilt 3 Tage', 'Verbindungscode · Offen · Lesen, Schreiben · Verbindung gilt 7 Tage · Gültig bis ' + WHEN],
   'Tage': ['Verbindung gilt 3 Tage', '7 Tage']
 };
@@ -378,7 +382,9 @@ const SAME = new Set(['ADMIN', 'Browser', 'Python', 'Limits', 'Plan', 'PLAN', 'E
   // The names of the plans (api/plans.php).
   'Free', 'Go', 'Plus', 'Pro',
   // 0.9.12: the lore sources and chunks in js/admin.js (its check had read them as a comment before).
-  'CHUNKS', '// CHUNK']);
+  'CHUNKS', '// CHUNK',
+  // 0.9.58: the first line of a PEM certificate, the placeholder of the issuer field and what its check looks for.
+  '-----BEGIN CERTIFICATE-----']);
 const FILES = ['js/admin.js', 'js/coreui-admin-legal.js', 'js/coreui-uninstall-admin.js', 'js/coreui-image-ab.js', 'js/coreui-image-samples.js', 'js/coreui-voice-samples.js',
   'js/coreui-admin-websearch.js', 'js/coreui-admin-mail.js', 'js/coreui-admin-deep-research.js', 'js/coreui-admin-browser-tasks.js',
   // 0.9.54: the team bridge card, its shared texts and the team bridge page (team.html).

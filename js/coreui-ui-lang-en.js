@@ -4790,6 +4790,9 @@
     'Nicht im Dokument, gilt deshalb nicht': 'Not in the document, so it does not apply',
     'Noch nicht gespeichert. Erst nach dem Speichern gilt die Liste.': 'Not saved yet. The list applies only once it is saved.',
     'Gespeichert. Die Anmeldung nutzt die Liste ab sofort.': 'Saved. The sign-in uses the list from now on.',
+    'NAME IM CLIENTZERTIFIKAT': 'NAME IN THE CLIENT CERTIFICATE',
+    'Freiwillig. Der DNS-Name, den das Zertifikat der Anwendung tragen muss. Leer lassen: kein Zertifikat verlangt.': 'Optional. The DNS name the certificate of the application must carry. Leave it empty: no certificate is asked for.',
+    'AUSSTELLER DES CLIENTZERTIFIKATS': 'ISSUERS OF THE CLIENT CERTIFICATE',
     // @texts-end
   };
 
@@ -5961,6 +5964,8 @@
     [/^Aktive Verbindungen: (\d+)\.$/, function (m) { return 'Active connections: ' + enDigits(m[1]) + '.'; }],
     [/^Anmeldeart: ([\s\S]+)$/, function (m, t) { return 'Sign-in method: ' + t(m[1]); }],
     [/^Eine je Zeile, höchstens (\d+), jede genau so, wie die Anwendung sie angibt\.$/, 'One per line, at most $1, each exactly as the application gives it.'],
+    [/^Zwischen- und Wurzelzertifikat im PEM-Format, höchstens (\d+)\. Gilt zusätzlich zur Anmeldung und nur, wenn der Webserver davor das Zertifikat weiterreicht\.$/,
+      'Intermediate and root certificate in PEM format, at most $1. Applies in addition to the sign-in, and only when the web server in front passes the certificate on.'],
     // @patterns-end
     // Last: a count in brackets and parts joined by " · ", each part on its own.
     // 0.8.83: not across sentences or parts joined by " · " ("Projektdateien · 2 von 3 fertig").

@@ -27,6 +27,7 @@ require_once __DIR__ . '/team_bridge_store.php';
 require_once __DIR__ . '/team_bridge_tokens.php';
 require_once __DIR__ . '/secret_box.php';
 require_once __DIR__ . '/site_icon_store.php'; // the checked public address of a host, for the client document
+require_once __DIR__ . '/team_bridge_client_cert.php'; // 0.9.58: the optional client certificate of an application
 
 const COREUI_TEAM_BRIDGE_OAUTH_CLIENTS_SETTING = 'team_bridge_oauth_clients';
 const COREUI_TEAM_BRIDGE_OAUTH_SECRET_SETTING = 'team_bridge_oauth_secret';
@@ -192,12 +193,15 @@ function coreui_team_bridge_oauth_client_url(mixed $value, bool $needsPath): ?st
   return $value;
 }
 
-/** Checks the owner's list of clients; throws invalid_settings. */
+/**
+ * Checks the owner's list of clients; throws invalid_settings. 0.9.58: a client may carry "cert", the
+ * client certificate its MCP calls must present (api/team_bridge_client_cert.php); without it, none is asked for.
+ */
 function coreui_team_bridge_oauth_clients_normalise(mixed $in): array {
   if (!is_array($in) || !array_is_list($in) || count($in) > COREUI_TEAM_BRIDGE_OAUTH_MAX_CLIENTS) coreui_team_bridge_fail('invalid_settings', 422);
   $out = [];
   foreach ($in as $client) {
-    if (!is_array($client) || array_diff(array_keys($client), ['client_id', 'redirect_uris']) !== []) coreui_team_bridge_fail('invalid_settings', 422);
+    if (!is_array($client) || array_diff(array_keys($client), ['client_id', 'redirect_uris', 'cert']) !== []) coreui_team_bridge_fail('invalid_settings', 422);
     $id = coreui_team_bridge_oauth_client_url($client['client_id'] ?? null, true);
     $uris = $client['redirect_uris'] ?? null;
     if ($id === null || isset($out[$id]) || !is_array($uris) || !array_is_list($uris) || $uris === []
@@ -211,6 +215,7 @@ function coreui_team_bridge_oauth_clients_normalise(mixed $in): array {
       $list[] = $checked;
     }
     $out[$id] = ['client_id' => $id, 'redirect_uris' => $list];
+    if (array_key_exists('cert', $client) && $client['cert'] !== null) $out[$id]['cert'] = coreui_team_bridge_cert_rule_normalise($client['cert']);
   }
   return array_values($out);
 }
@@ -703,5 +708,5 @@ function coreui_team_bridge_oauth_admin_state(PDO $pdo, int $level, ?string $add
   return ['available' => $urls !== null, 'urls' => $urls === null ? null : ['issuer' => $urls['issuer'], 'authorize' => $urls['authorize'],
       'token' => $urls['token'], 'resource' => $urls['resource'], 'as_metadata' => $urls['as_metadata'], 'resource_metadata' => $urls['resource_metadata']],
     'clients' => coreui_team_bridge_oauth_clients($pdo), 'max_clients' => COREUI_TEAM_BRIDGE_OAUTH_MAX_CLIENTS,
-    'max_redirects' => COREUI_TEAM_BRIDGE_OAUTH_MAX_REDIRECTS, 'active_connections' => $active];
+    'max_redirects' => COREUI_TEAM_BRIDGE_OAUTH_MAX_REDIRECTS, 'cert_ca_max' => COREUI_TEAM_BRIDGE_CERT_CA_MAX, 'active_connections' => $active];
 }
