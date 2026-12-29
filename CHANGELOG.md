@@ -1,5 +1,24 @@
 # CoreAI: TCI Interface
 
+## 0.9.59 - The MCP self-test of the team bridge passes on a real installation
+
+- The update to 0.9.58 failed on the operator's server in its install phase at one preflight check: `Team bridge MCP self-test: FAIL: initialize over HTTP, with the installation's version: {"ok":false,"error":"not_available"}`. Every other check passed.
+- Cause, in the test, not in the MCP access: the HTTP part of `scripts/team-bridge-mcp-selftest.php` starts a test web server (`php -S`) and gave it the test installation's address through `COREUI_PUBLIC_URL`. On an installation `api/config.local.php` defines `STU_PUBLIC_BASE_URL` before that, and a constant defined first wins over the environment (`api/config.php`). So the test web server used the installation's own address. The installers write `http://127.0.0.1:...` there when no HTTPS address was given; without an HTTPS address the MCP entry answers 404 `not_available`, which is what the server reported. With an HTTPS address of the installation the 0.9.58 test fails a few checks later, at the 401 that names the sign-in address (tried here). Here and in CI there was no `api/config.local.php`, so every run passed.
+- **The fix:** the test writes a small prepend file into its own temporary folder (mode 0600) that defines the test address before `api/config.local.php` is read. The installation's own define is then refused, and only that one expected warning is not shown. The file also loads a prepend the run already uses. `COREUI_PUBLIC_URL` is no longer passed. The file is removed with the temporary folder.
+- **Maintenance mode:** the MCP entry answers every call with 503 while maintenance mode is on. The test leaves the owner's setting as it is. Then it checks only that 503 over HTTP and says so in its summary line; the other HTTP checks wait for a run without maintenance mode. The lines of both preflights name this case.
+- **CI:** a new step in the MariaDB jobs of `.github/workflows/preflight-sync-gate.yml` writes an `api/config.local.php` as the installers do (address `http://127.0.0.1:8080`) and runs the MCP test once more with the same expected summary; the file is removed afterwards, also when the step fails.
+- The MCP access, the OAuth sign-in and the bridge itself are unchanged; only the test, the two preflight lines, the CI workflow and the version changed.
+- Tests run here:
+  - First reproduced: a copy of main with an `api/config.local.php` as `scripts/install.sh` writes it (MariaDB 10.11, address `http://127.0.0.1:8088`). The 0.9.58 test failed with the same line as on the server.
+  - The fixed test on MariaDB 10.11: with that file 369 checks pass; with an HTTPS address of the installation in the file 369 pass; with a trusted proxy list that does not include 127.0.0.1, 253 pass (the 429 after wrong tokens is not checked then, as before); with maintenance mode on 228 pass and the summary says that only the 503 was checked (switched off again afterwards); without the file, with the settings from the environment as in CI, 369 pass; without a database the offline part passes.
+  - The new CI step, run here as written: with the 0.9.58 test it fails with the server's line, with the fixed test it passes, and the file is gone afterwards.
+  - Afterwards no row of the test was left: no row in the team bridge tables, no account.
+  - `php -l` on the test, `bash -n` on both preflights, the workflow file read as YAML; sync gate (plain and `--ci`), terminal-language, tci-language, terran-terminology, branding-license, version-merge-check, cache-bust `--verify`.
+  - The full local suite: 342 self-tests, 334 pass; the same 8 as in 0.9.58 need what this container does not have (Playwright for Python, the c2pa package, a writable installation identity folder, process groups, a running database or voice service).
+  - Not run here: the two preflights on the real server and the update itself.
+- Rollback: no migration. Back on 0.9.58 the test fails again on installations with `api/config.local.php`.
+- Next: 0.9.60 the chat layout (tabs at the bottom on the phone, everything in the sidebar on the PC, the same sidebar on the team bridge page), then 0.9.61 the acceptance test, the setup guide and the first real PING and PONG.
+
 ## 0.9.58 - Team bridge phase 1B: the MCP access with five tools, the optional client certificate and an MCP test client
 
 - Third part of phase 1B of the operator's work order, after the operator's decisions of 29.12.2026. An MCP application that signed in with OAuth 2.1 and PKCE (0.9.57) now uses the bridge as its participant at `/mcp`. **No real MCP application has used it yet; the first real PING and PONG with the first external TCI test partner follows with the acceptance test and the setup guide in 0.9.59.** No migration, no new table. No change to the installer or the updater, the inference queue, the global chat, personas, memory or Core routing. Nothing received is ever run.

@@ -537,12 +537,19 @@ $probe = stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
 mcp_test(is_resource($probe), 'a free port for the test web server');
 $port = (int)substr((string)strrchr((string)stream_socket_get_name($probe, false), ':'), 1);
 fclose($probe);
-$cmd = [PHP_BINARY, '-d', 'display_errors=stderr'];
+// 0.9.59: the test web server answers as the test installation. On a real installation api/config.local.php
+// names the installation's own address (often http://127.0.0.1 behind its proxy), and a constant defined
+// first wins over any environment, so a prepend file of the test defines the test address before it; the
+// installation's own define is then refused, and only that one expected warning is not shown.
+$childPrepend = $tmp . '/web-server-prepend.php';
 $prepend = (string)ini_get('auto_prepend_file');
-if ($prepend !== '') array_push($cmd, '-d', 'auto_prepend_file=' . $prepend);
-array_push($cmd, '-S', "127.0.0.1:{$port}", '-t', $root);
+$prependCode = "<?php\ndeclare(strict_types=1);\n"
+  . "set_error_handler(static fn(int \$no, string \$msg): bool => \$no === E_WARNING && str_starts_with(\$msg, 'Constant STU_PUBLIC_BASE_URL already defined'));\n"
+  . 'define(\'STU_PUBLIC_BASE_URL\', ' . var_export($addr, true) . ");\n"
+  . ($prepend !== '' ? 'require ' . var_export($prepend, true) . ";\n" : '');
+mcp_test(file_put_contents($childPrepend, $prependCode) === strlen($prependCode) && chmod($childPrepend, 0600), 'the prepend file of the test web server');
+$cmd = [PHP_BINARY, '-d', 'display_errors=stderr', '-d', 'auto_prepend_file=' . $childPrepend, '-S', "127.0.0.1:{$port}", '-t', $root];
 $env = getenv();
-$env['COREUI_PUBLIC_URL'] = $addr;
 $server = proc_open($cmd, [0 => ['file', '/dev/null', 'r'], 1 => ['file', $serverLog, 'w'], 2 => ['file', $serverLog, 'a']], $serverPipes, $root, $env);
 mcp_test(is_resource($server), 'the test web server starts');
 for ($i = 0, $up = false; $i < 100 && $up === false; $i++) {
@@ -575,68 +582,79 @@ $http = static function (string $method, ?array $message, array $headers = [], ?
 };
 $hb = static fn(string $token, array $more = []): array => ['Authorization' => "Bearer {$token}", 'Mcp-Protocol-Version' => '2025-06-18'] + $more;
 
-$r = $http('POST', $init, $hb($access));
-mcp_test($r['status'] === 200 && ($r['json']['result']['serverInfo']['version'] ?? '') === trim((string)file_get_contents($root . '/VERSION')),
-  'initialize over HTTP, with the installation\'s version: ' . $r['raw']);
-mcp_test(($r['headers']['cache-control'] ?? '') === 'no-store' && ($r['headers']['x-content-type-options'] ?? '') === 'nosniff'
-  && str_contains($r['headers']['content-security-policy'] ?? '', "frame-ancestors 'none'") && ($r['headers']['referrer-policy'] ?? '') === 'no-referrer'
-  && !isset($r['headers']['set-cookie']) && !isset($r['headers']['mcp-session-id']) && !isset($r['headers']['access-control-allow-origin']),
-  'the answer headers: never cached or framed, no cookie, no session, no CORS: ' . json_encode($r['headers']));
-$r = $http('POST', $call(30, 'bridge_send', ['thread_id' => $thread, 'body' => 'PONG over HTTP <b>&', 'request_id' => 'mcp-http-' . $tag]), $hb($access));
-$sentHttp = $r['json']['result']['structuredContent'] ?? [];
-mcp_test($r['status'] === 200 && ($sentHttp['ok'] ?? null) === true && ($sentHttp['message']['body'] ?? '') === 'PONG over HTTP <b>&'
-  && str_contains($r['json']['result']['content'][0]['text'], '\u003Cb\u003E'), 'a send over HTTP; markup in the text form comes as escapes: ' . $r['raw']);
-$r = $http('POST', $init);
-mcp_test($r['status'] === 401 && str_contains($r['headers']['www-authenticate'] ?? '', 'resource_metadata="' . $urls['resource_metadata'] . '"'), 'over HTTP without a token: the 401 that starts a sign-in');
-mcp_test($http('GET', null, $hb($access))['status'] === 405, 'GET over HTTP: 405');
-$big = '{"jsonrpc":"2.0","id":30,"method":"tools/list","params":{"pad":"' . str_repeat('x', COREUI_TEAM_BRIDGE_MCP_BODY_MAX) . '"}}';
-$r = $http('POST', null, $hb($access), $big);
-mcp_test($r['status'] === 413 && ($r['json']['error'] ?? '') === 'request_too_large', 'a request over ' . COREUI_TEAM_BRIDGE_MCP_BODY_MAX . ' bytes: 413, never read further: ' . $r['status']);
-$r = $http('POST', null, $hb($access), substr($big, 0, COREUI_TEAM_BRIDGE_MCP_BODY_MAX - 2 - 60) . '"}}');
-mcp_test($r['status'] === 200 && isset($r['json']['result']['tools']), 'one just under the limit is answered: ' . $r['status']);
-$r = $http('POST', $rpc(31, 'tools/list'), $hb($access, ['Origin' => 'https://other.test.invalid']));
-mcp_test($r['status'] === 403, 'another site over HTTP: 403');
-
-// Whether this machine counts as a trusted proxy here (STU_TRUSTED_PROXIES may say otherwise on an
-// installation): only then does the web server's X-Forwarded-For or client certificate header count.
-$networkOf = static fn(string $ip): ?string => coreui_client_network(coreui_client_address(['REMOTE_ADDR' => '127.0.0.1', 'HTTP_X_FORWARDED_FOR' => $ip],
-  coreui_trusted_proxies()));
-$guessIp = '203.0.113.' . random_int(1, 250);
-$plainIp = '192.0.2.' . random_int(1, 250);
-$otherIp = '198.51.100.' . random_int(1, 250);
-$abuseKeys[] = coreui_abuse_key($pdo, COREUI_TEAM_BRIDGE_MCP_AUTH_PURPOSE, (string)$networkOf('127.0.0.1')); // a direct client, if the list says so
-foreach ([$guessIp, $plainIp, $otherIp] as $ip) $abuseKeys[] = coreui_abuse_key($pdo, COREUI_TEAM_BRIDGE_MCP_AUTH_PURPOSE, $ip);
-foreach ($abuseKeys as $key) $pdo->prepare('DELETE FROM stu_abuse_counters WHERE k = ?')->execute([$key]); // left by a run that stopped early
-$proxyTrusted = $networkOf($guessIp) === $guessIp;
-
-$clients(['dns_name' => $name, 'ca' => $midPem . $rootPem]);
-$r = $http('POST', $call(32, 'bridge_status'), $hb($access));
-mcp_test($r['status'] === 403 && str_contains($r['headers']['www-authenticate'] ?? '', 'client_cert_missing'), 'the rule over HTTP: no certificate, no call: ' . $r['status'] . ' ' . $r['raw']);
-$r = $http('POST', $call(33, 'bridge_status'), $hb($access, ['X-CoreAI-Client-Cert' => rawurlencode($leaf)]));
-if ($proxyTrusted) {
-  mcp_test($r['status'] === 200 && ($r['json']['result']['structuredContent']['ok'] ?? null) === true, 'with the certificate the proxy forwards: ' . $r['raw']);
-  $r = $http('POST', $call(34, 'bridge_status'), $hb($access, ['X-CoreAI-Client-Cert' => rawurlencode($rogueLeaf)]));
-  mcp_test($r['status'] === 403 && str_contains($r['headers']['www-authenticate'] ?? '', 'client_cert_invalid'), 'a certificate of another CA over HTTP');
+// In maintenance mode the entry answers every call with 503 before anything else; the owner's choice is left
+// as it is, so over HTTP only that answer is checked, and the rest waits for a run without maintenance mode.
+$maintenance = !empty(stu_maintenance_status($pdo)['enabled']);
+if ($maintenance) {
+  $r = $http('POST', $init, $hb($access));
+  mcp_test($r['status'] === 503 && ($r['json']['error'] ?? '') === 'maintenance_mode' && ($r['headers']['retry-after'] ?? '') === '300',
+    'in maintenance mode the entry answers 503 at once: ' . $r['status'] . ' ' . $r['raw']);
+  $httpNote = 'over HTTP only the 503 of maintenance mode, which is switched on here (the other HTTP checks wait for a run without it)';
 } else {
-  mcp_test($r['status'] === 403 && str_contains($r['headers']['www-authenticate'] ?? '', 'client_cert_missing'), 'the header of a machine that is no trusted proxy counts for nothing');
-}
-$clients();
+  $r = $http('POST', $init, $hb($access));
+  mcp_test($r['status'] === 200 && ($r['json']['result']['serverInfo']['version'] ?? '') === trim((string)file_get_contents($root . '/VERSION')),
+    'initialize over HTTP, with the installation\'s version: ' . $r['raw']);
+  mcp_test(($r['headers']['cache-control'] ?? '') === 'no-store' && ($r['headers']['x-content-type-options'] ?? '') === 'nosniff'
+    && str_contains($r['headers']['content-security-policy'] ?? '', "frame-ancestors 'none'") && ($r['headers']['referrer-policy'] ?? '') === 'no-referrer'
+    && !isset($r['headers']['set-cookie']) && !isset($r['headers']['mcp-session-id']) && !isset($r['headers']['access-control-allow-origin']),
+    'the answer headers: never cached or framed, no cookie, no session, no CORS: ' . json_encode($r['headers']));
+  $r = $http('POST', $call(30, 'bridge_send', ['thread_id' => $thread, 'body' => 'PONG over HTTP <b>&', 'request_id' => 'mcp-http-' . $tag]), $hb($access));
+  $sentHttp = $r['json']['result']['structuredContent'] ?? [];
+  mcp_test($r['status'] === 200 && ($sentHttp['ok'] ?? null) === true && ($sentHttp['message']['body'] ?? '') === 'PONG over HTTP <b>&'
+    && str_contains($r['json']['result']['content'][0]['text'], '\u003Cb\u003E'), 'a send over HTTP; markup in the text form comes as escapes: ' . $r['raw']);
+  $r = $http('POST', $init);
+  mcp_test($r['status'] === 401 && str_contains($r['headers']['www-authenticate'] ?? '', 'resource_metadata="' . $urls['resource_metadata'] . '"'), 'over HTTP without a token: the 401 that starts a sign-in');
+  mcp_test($http('GET', null, $hb($access))['status'] === 405, 'GET over HTTP: 405');
+  $big = '{"jsonrpc":"2.0","id":30,"method":"tools/list","params":{"pad":"' . str_repeat('x', COREUI_TEAM_BRIDGE_MCP_BODY_MAX) . '"}}';
+  $r = $http('POST', null, $hb($access), $big);
+  mcp_test($r['status'] === 413 && ($r['json']['error'] ?? '') === 'request_too_large', 'a request over ' . COREUI_TEAM_BRIDGE_MCP_BODY_MAX . ' bytes: 413, never read further: ' . $r['status']);
+  $r = $http('POST', null, $hb($access), substr($big, 0, COREUI_TEAM_BRIDGE_MCP_BODY_MAX - 2 - 60) . '"}}');
+  mcp_test($r['status'] === 200 && isset($r['json']['result']['tools']), 'one just under the limit is answered: ' . $r['status']);
+  $r = $http('POST', $rpc(31, 'tools/list'), $hb($access, ['Origin' => 'https://other.test.invalid']));
+  mcp_test($r['status'] === 403, 'another site over HTTP: 403');
 
-// Wrong tokens count per network (an IPv4 address is its own); requests without a token do not.
-if ($proxyTrusted) {
-  for ($i = 0; $i < COREUI_TEAM_BRIDGE_HTTP_AUTH_FAILS + 2; $i++) $http('POST', $init, ['X-Forwarded-For' => $plainIp]);
-  mcp_test($http('POST', $init, ['X-Forwarded-For' => $plainIp])['status'] === 401, 'no token, however often: still 401, never locked out');
-  for ($i = 0; $i < COREUI_TEAM_BRIDGE_HTTP_AUTH_FAILS; $i++) {
-    $r = $http('POST', $init, ['Authorization' => 'Bearer ctb_' . str_repeat('Q', 43), 'X-Forwarded-For' => $guessIp]);
-    mcp_test($r['status'] === 401, 'a wrong token: 401');
+  // Whether this machine counts as a trusted proxy here (STU_TRUSTED_PROXIES may say otherwise on an
+  // installation): only then does the web server's X-Forwarded-For or client certificate header count.
+  $networkOf = static fn(string $ip): ?string => coreui_client_network(coreui_client_address(['REMOTE_ADDR' => '127.0.0.1', 'HTTP_X_FORWARDED_FOR' => $ip],
+    coreui_trusted_proxies()));
+  $guessIp = '203.0.113.' . random_int(1, 250);
+  $plainIp = '192.0.2.' . random_int(1, 250);
+  $otherIp = '198.51.100.' . random_int(1, 250);
+  $abuseKeys[] = coreui_abuse_key($pdo, COREUI_TEAM_BRIDGE_MCP_AUTH_PURPOSE, (string)$networkOf('127.0.0.1')); // a direct client, if the list says so
+  foreach ([$guessIp, $plainIp, $otherIp] as $ip) $abuseKeys[] = coreui_abuse_key($pdo, COREUI_TEAM_BRIDGE_MCP_AUTH_PURPOSE, $ip);
+  foreach ($abuseKeys as $key) $pdo->prepare('DELETE FROM stu_abuse_counters WHERE k = ?')->execute([$key]); // left by a run that stopped early
+  $proxyTrusted = $networkOf($guessIp) === $guessIp;
+
+  $clients(['dns_name' => $name, 'ca' => $midPem . $rootPem]);
+  $r = $http('POST', $call(32, 'bridge_status'), $hb($access));
+  mcp_test($r['status'] === 403 && str_contains($r['headers']['www-authenticate'] ?? '', 'client_cert_missing'), 'the rule over HTTP: no certificate, no call: ' . $r['status'] . ' ' . $r['raw']);
+  $r = $http('POST', $call(33, 'bridge_status'), $hb($access, ['X-CoreAI-Client-Cert' => rawurlencode($leaf)]));
+  if ($proxyTrusted) {
+    mcp_test($r['status'] === 200 && ($r['json']['result']['structuredContent']['ok'] ?? null) === true, 'with the certificate the proxy forwards: ' . $r['raw']);
+    $r = $http('POST', $call(34, 'bridge_status'), $hb($access, ['X-CoreAI-Client-Cert' => rawurlencode($rogueLeaf)]));
+    mcp_test($r['status'] === 403 && str_contains($r['headers']['www-authenticate'] ?? '', 'client_cert_invalid'), 'a certificate of another CA over HTTP');
+  } else {
+    mcp_test($r['status'] === 403 && str_contains($r['headers']['www-authenticate'] ?? '', 'client_cert_missing'), 'the header of a machine that is no trusted proxy counts for nothing');
   }
-  $r = $http('POST', $init, $hb($access, ['X-Forwarded-For' => $guessIp]));
-  mcp_test($r['status'] === 429 && ($r['headers']['retry-after'] ?? '') === (string)COREUI_TEAM_BRIDGE_HTTP_AUTH_WINDOW && ($r['json']['error'] ?? '') === 'too_many_attempts',
-    'after 20 wrong tokens the network waits, even with a good one: ' . $r['raw']);
-  mcp_test($http('POST', $init, $hb($access, ['X-Forwarded-For' => $otherIp]))['status'] === 200, 'another network is not held up');
-  $throttle = 'the 429 after ' . COREUI_TEAM_BRIDGE_HTTP_AUTH_FAILS . ' wrong tokens and the forwarded client certificate';
-} else {
-  $throttle = 'the forwarded certificate header ignored (127.0.0.1 is not a trusted proxy here, so the 429 after wrong tokens is not checked)';
+  $clients();
+
+  // Wrong tokens count per network (an IPv4 address is its own); requests without a token do not.
+  if ($proxyTrusted) {
+    for ($i = 0; $i < COREUI_TEAM_BRIDGE_HTTP_AUTH_FAILS + 2; $i++) $http('POST', $init, ['X-Forwarded-For' => $plainIp]);
+    mcp_test($http('POST', $init, ['X-Forwarded-For' => $plainIp])['status'] === 401, 'no token, however often: still 401, never locked out');
+    for ($i = 0; $i < COREUI_TEAM_BRIDGE_HTTP_AUTH_FAILS; $i++) {
+      $r = $http('POST', $init, ['Authorization' => 'Bearer ctb_' . str_repeat('Q', 43), 'X-Forwarded-For' => $guessIp]);
+      mcp_test($r['status'] === 401, 'a wrong token: 401');
+    }
+    $r = $http('POST', $init, $hb($access, ['X-Forwarded-For' => $guessIp]));
+    mcp_test($r['status'] === 429 && ($r['headers']['retry-after'] ?? '') === (string)COREUI_TEAM_BRIDGE_HTTP_AUTH_WINDOW && ($r['json']['error'] ?? '') === 'too_many_attempts',
+      'after 20 wrong tokens the network waits, even with a good one: ' . $r['raw']);
+    mcp_test($http('POST', $init, $hb($access, ['X-Forwarded-For' => $otherIp]))['status'] === 200, 'another network is not held up');
+    $throttle = 'the 429 after ' . COREUI_TEAM_BRIDGE_HTTP_AUTH_FAILS . ' wrong tokens and the forwarded client certificate';
+  } else {
+    $throttle = 'the forwarded certificate header ignored (127.0.0.1 is not a trusted proxy here, so the 429 after wrong tokens is not checked)';
+  }
+  $httpNote = "the same over HTTP through the real entry with its headers, {$throttle}";
 }
 $log = (string)@file_get_contents($serverLog);
 mcp_test(!str_contains($log, $access) && !str_contains($log, 'PONG') && !str_contains($log, 'BEGIN CERTIFICATE'), 'the server log holds no token, message or certificate');
@@ -645,5 +663,4 @@ mcp_test($count('SELECT COUNT(*) FROM stu_users WHERE id IN (' . implode(',', ar
 
 echo "CoreAI team bridge MCP: offline checks, then on the database the real OAuth sign-in and the five tools with the real token check: PING, read, "
   . "confirm, PONG, the same send again, a conflict, the limits, keys of the two accesses kept apart, fewer scopes, one connection per application, "
-  . "the client certificate, the owner's switches, the log without message text, and the same over HTTP through the real entry with its headers, "
-  . "{$throttle} OK ({$checks} checks, database)\n";
+  . "the client certificate, the owner's switches, the log without message text, and {$httpNote} OK ({$checks} checks, database)\n";

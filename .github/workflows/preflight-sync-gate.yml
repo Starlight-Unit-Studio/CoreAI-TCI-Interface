@@ -99,6 +99,25 @@ jobs:
           set -euo pipefail
           php scripts/team-bridge-mcp-selftest.php | tee team-bridge-mcp.out
           grep -q 'the 429 after 20 wrong tokens and the forwarded client certificate OK ([0-9]* checks, database)$' team-bridge-mcp.out
+      - name: The same MCP test with an api/config.local.php as the installers write it (0.9.59)
+        run: |
+          set -euo pipefail
+          # A real installation names its own address there (behind its proxy often http://127.0.0.1), which wins
+          # over every environment; the test web server must still answer as the test installation.
+          trap 'rm -f api/config.local.php' EXIT
+          umask 077
+          cat > api/config.local.php <<PHP
+          <?php
+          declare(strict_types=1);
+          define('STU_DB_HOST', '${COREUI_DB_HOST}');
+          define('STU_DB_PORT', ${COREUI_DB_PORT});
+          define('STU_DB_NAME', '${COREUI_DB_NAME}');
+          define('STU_DB_USER', '${COREUI_DB_USER}');
+          define('STU_DB_PASS', '${COREUI_DB_PASS}');
+          define('STU_PUBLIC_BASE_URL', 'http://127.0.0.1:8080');
+          PHP
+          php scripts/team-bridge-mcp-selftest.php | tee team-bridge-mcp-config.out
+          grep -q 'the 429 after 20 wrong tokens and the forwarded client certificate OK ([0-9]* checks, database)$' team-bridge-mcp-config.out
       - name: Run state after a reload on real rows (rolled back)
         run: |
           set -euo pipefail
