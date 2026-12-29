@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.55: the team bridge's acceptance list with two synthetic participants (scripts/team-bridge-acceptance-selftest.php) and the phase 1A report: sign-in, PING and PONG with a state per recipient, refusals, keys, limits, restart, kill switch, copy and deletion over real HTTP in a test database; real MCP, OAuth and external TCI connections remain pending.
+# CoreAI: TCI Interface 0.9.56: team bridge phase 1B: keys of the opened account work only after the owner releases the access from outside, which needs a passed security check (the installation's HTTPS address, a ready account, keys of at most seven days); keys of 1 to 24 hours or 1 to 7 days; an external test client (tools/team-bridge-test-client.py) for PING, PONG and explicit ACK; the external test from another machine, real MCP with OAuth 2.1 and PKCE and real external TCI connections remain pending.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -621,6 +621,9 @@ UI_FILES=(
   api/team_bridge_tokens.php
   scripts/team-bridge-api-selftest.php
   scripts/team-bridge-acceptance-selftest.php
+  scripts/team-bridge-external-selftest.php
+  tools/team-bridge-test-client.py
+  scripts/team-bridge-test-client-selftest.py
   css/coreui-team.css
   js/coreui-team-bridge.js
   js/coreui-team-bridge-texts.js
@@ -1029,6 +1032,15 @@ if python3 "$PROJECT_ROOT/tests/update-auto-selftest.py" >/dev/null 2>&1; then
   ok 'Auto-update: opt-in, one-hour pause, advance notice, once per commit and preflight failure detection verified.'
 else
   fail 'Auto-update / preflight retry self-test failed.'
+fi
+
+# 0.9.56: the external test client of the team bridge, against a stand-in on this machine (the real run against
+# the installation, from another machine, is the operator's).
+team_bridge_client_test=''
+if team_bridge_client_test="$(python3 "$PROJECT_ROOT/scripts/team-bridge-test-client-selftest.py" 2>&1)"; then
+  ok 'Team bridge test client: HTTPS only, no redirect, private key file, PING, PONG and explicit ACK, texts never run, report without key verified (stand-in).'
+else
+  fail "Team bridge test client self-test: ${team_bridge_client_test:-Unknown error}"
 fi
 
 if task_jobs_worker_test="$(python3 "$PROJECT_ROOT/scripts/task-jobs-worker-selftest.py" 2>&1)"; then
@@ -2190,9 +2202,19 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
   # receipts, refusals, keys, limits, restart, kill switch, copy and deletion). Real connections stay pending.
   team_bridge_acceptance_test=''
   if team_bridge_acceptance_test="$(compose exec -T php php scripts/team-bridge-acceptance-selftest.php 2>&1)"; then
-    ok 'Team bridge acceptance (phase 1A): additive migrations and a bridge that stays inside its own tables verified; the full HTTP flow runs only in a test database, and real MCP, OAuth and external TCI connections remain pending.'
+    ok 'Team bridge acceptance (phase 1A): additive migrations and a bridge that stays inside its own tables verified; the full HTTP flow and the local test client run only in a test database, and the external test from another machine, real MCP, OAuth and external TCI connections remain pending.'
   else
     fail "Team bridge acceptance self-test: ${team_bridge_acceptance_test:-Unknown error}"
+  fi
+
+  # 0.9.56: the access from outside: released by the owner only after the security check (the installation's
+  # HTTPS address, a ready account, keys of at most seven days), ended by another account or by closing; keys
+  # refused until then (on the database, rolled back).
+  team_bridge_external_test=''
+  if team_bridge_external_test="$(compose exec -T php php scripts/team-bridge-external-selftest.php 2>&1)"; then
+    ok 'Team bridge access from outside: release only after the security check, ended by another account or closing, keys refused until released, keys of hours or days verified (with rollback).'
+  else
+    fail "Team bridge access from outside self-test: ${team_bridge_external_test:-Unknown error}"
   fi
 
   # 0.9.8 (#453): leftovers of deleted accounts: found from the data map, counted without account numbers,

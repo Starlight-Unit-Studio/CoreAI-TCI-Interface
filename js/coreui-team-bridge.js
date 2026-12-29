@@ -43,6 +43,7 @@
     addPersonSave: $('teamAddPersonSave'), addPersonCancel: $('teamAddPersonCancel'), addPersonHint: $('teamAddPersonHint'),
     secret: $('teamSecret'), secretValue: $('teamSecretValue'), secretCopy: $('teamSecretCopy'), secretClose: $('teamSecretClose'),
     secretHint: $('teamSecretHint'),
+    access: $('teamAccess'), accessState: $('teamAccessState'), accessAddress: $('teamAccessAddress'), accessMissing: $('teamAccessMissing'), accessEndpoint: $('teamAccessEndpoint'),
     areas: $('teamAreas'), tileThreads: $('teamTileThreads'), tilePeople: $('teamTilePeople'), tileAdmin: $('teamTileAdmin'),
     tabChat: $('teamTabChat'), tabAreas: $('teamTabAreas')
   };
@@ -530,7 +531,28 @@
 
   // --- Participants and keys ---------------------------------------------------------------------
 
+  /* 0.9.56: whether TCIs outside CoreAI get in at all, and the address they use (the installation's own
+     HTTPS address, from the server; never typed in here). Shown to the account itself only. */
+  function renderAccess() {
+    var b = s.bridge;
+    var show = !!(b && s.me && s.me.role === 'owner' && (s.state === 'open' || s.state === 'paused'));
+    el.access.hidden = !show;
+    if (!show) return;
+    if (b.external) {
+      el.accessState.textContent = 'Zugang von außen: freigegeben. TCIs kommen mit ihrem Schlüssel über die Adresse unten herein.';
+      el.accessState.setAttribute('data-state', 'ready');
+    } else {
+      el.accessState.textContent = 'Zugang von außen: nicht freigegeben. Schlüssel funktionieren erst, wenn der Inhaber ihn in Admin Core nach der Sicherheitsprüfung freigibt.';
+      el.accessState.setAttribute('data-state', 'warn');
+    }
+    el.accessAddress.hidden = !b.endpoint;
+    el.accessEndpoint.textContent = b.endpoint ? String(b.endpoint) : '';
+    el.accessMissing.hidden = !!b.endpoint;
+    el.accessMissing.textContent = b.endpoint ? '' : T.check('https_address', false);
+  }
+
   function renderPeople() {
+    renderAccess();
     el.peopleList.textContent = '';
     s.participants.forEach(function (p) {
       var li = node('li', 'team-row team-person' + (p.enabled ? '' : ' off'));
@@ -619,11 +641,12 @@
       scopes.appendChild(label);
     });
     form.appendChild(scopes);
+    // 0.9.56: short-lived; a key lasts at most seven days (the security check of the access from outside asks the same).
     var ttl = document.createElement('select');
-    [[1, '1 Tag'], [7, '7 Tage'], [30, '30 Tage'], [90, '90 Tage']].forEach(function (o) {
+    [['h2', '2 Stunden'], ['h8', '8 Stunden'], ['d1', '1 Tag'], ['d7', '7 Tage']].forEach(function (o) {
       var option = node('option', '', 'Gültig ' + o[1]);
-      option.value = String(o[0]);
-      if (o[0] === 7) option.selected = true;
+      option.value = o[0];
+      if (o[0] === 'h8') option.selected = true;
       ttl.appendChild(option);
     });
     form.appendChild(ttl);
@@ -631,7 +654,9 @@
       var chosen = Array.prototype.filter.call(scopes.querySelectorAll('[data-scope]'), function (b) { return b.checked; })
         .map(function (b) { return b.getAttribute('data-scope'); });
       if (!chosen.length) { s.keys[p.agent_id].hint = T.reason('invalid_scopes'); renderPeople(); return; }
-      api('token_issue', {agent_id: p.agent_id}, {scopes: chosen, ttl_days: Number(ttl.value)}).then(function (d) {
+      var body = {scopes: chosen};
+      body[ttl.value.charAt(0) === 'h' ? 'ttl_hours' : 'ttl_days'] = Number(ttl.value.slice(1));
+      api('token_issue', {agent_id: p.agent_id}, body).then(function (d) {
         showSecret(d.token);
         return loadKeys(p);
       }).catch(function (error) { s.keys[p.agent_id].hint = reason(error); renderPeople(); });

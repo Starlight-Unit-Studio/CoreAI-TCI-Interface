@@ -291,6 +291,7 @@ CoreAI erhält einen eigenen, mobil vollständig bedienbaren Navigations- und Ar
 - CPU-only-Server bleiben unterstützter Ausgangspunkt. Keine zwingende GPU, kein zwingender lokaler Desktop und keine automatische Bereitstellung eines kostenpflichtigen Cloud-Computers.
 - Bestehenden Globalchat, bestehende Chats/Projekte, Maras Persona, Modelfile, Core-Auswahl und Betreiberkonfiguration nicht ungefragt verändern.
 - Kein festes Releasedatum und keine Versionszusage vor Architekturabgleich, Aufwandsschätzung und separater Abnahme.
+- Die Team-Brücke (ab 0.9.52; Phase 1B ab 0.9.56 mit dem Zugang von außen und einem externen Testclient) ist ein getrennter Nachrichtenkanal zu externen TCIs und ersetzt diesen Bereich nicht. Empfangene Nachrichten werden dort nie ausgeführt. Ein MCP-Zugang mit OAuth 2.1 und PKCE für den ersten externen TCI-Testpartner ist in `docs/TEAM_BRIDGE_PHASE_1B.md` geplant, nicht gebaut, und braucht eine gesonderte Freigabe.
 
 ### Abnahme in Etappen
 

@@ -54,8 +54,12 @@ api_test(coreui_team_bridge_token_scopes_read('read,confirm') === ['read', 'conf
 foreach (['confirm,read', 'read,read', 'manage', '', 'read, write', null] as $bad) {
   api_test(coreui_team_bridge_token_scopes_read($bad) === [], 'stored scopes out of order or unknown give nothing: ' . json_encode($bad));
 }
-api_test(coreui_team_bridge_token_ttl(null) === 7 && coreui_team_bridge_token_ttl(1) === 1 && coreui_team_bridge_token_ttl(90) === 90, 'lifetimes');
-foreach ([0, 91, -1, '7', 7.0, true] as $bad) api_refused(static fn() => coreui_team_bridge_token_ttl($bad), 'invalid_ttl', 422, 'lifetime ' . json_encode($bad));
+// 0.9.56: a lifetime in hours; seven days by default and at most, or 1 to 24 hours.
+api_test(coreui_team_bridge_token_ttl(null) === 7 * 24 && coreui_team_bridge_token_ttl(1) === 24 && coreui_team_bridge_token_ttl(7) === 7 * 24, 'lifetimes in days');
+api_test(coreui_team_bridge_token_ttl(null, 1) === 1 && coreui_team_bridge_token_ttl(null, 24) === 24, 'lifetimes in hours');
+foreach ([0, 8, 30, 90, 91, -1, '7', 7.0, true] as $bad) api_refused(static fn() => coreui_team_bridge_token_ttl($bad), 'invalid_ttl', 422, 'lifetime ' . json_encode($bad));
+foreach ([0, 25, -1, '2', 2.0, true] as $bad) api_refused(static fn() => coreui_team_bridge_token_ttl(null, $bad), 'invalid_ttl', 422, 'lifetime in hours ' . json_encode($bad));
+api_refused(static fn() => coreui_team_bridge_token_ttl(1, 1), 'invalid_ttl', 422, 'days and hours together');
 api_test(coreui_team_bridge_token_audience(null) === 'rest', 'a key is for the REST access');
 foreach (['mcp', 'session', '', 1] as $bad) api_refused(static fn() => coreui_team_bridge_token_audience($bad), 'invalid_audience', 422, 'access ' . json_encode($bad));
 $out = coreui_team_bridge_token_out(['id' => 3, 'agent_id' => 4, 'hint' => 'ctb_abcd', 'audience' => 'rest', 'scopes' => 'read', 'created_at' => '2026-01-01 00:00:00.000',
@@ -216,7 +220,10 @@ $no = static function (array $result, string $reason, int $status, string $why):
   api_test($result['status'] === $status && $result['body'] === ['ok' => false, 'error' => $reason], "{$why}: " . substr((string)json_encode($result), 0, 400));
 };
 $caller = static fn(string $raw, string $audience = 'rest'): array => coreui_team_bridge_token_caller($pdo, $raw, $audience);
-$settings = static fn(int $boss, array $in) => coreui_team_bridge_settings_save($pdo, $boss, 0, $in);
+// 0.9.56: keys work only while the access from outside is released, which needs an HTTPS address; the
+// test gives its own, so the server's configured address never changes the result.
+$testAddress = 'https://bridge.test.invalid';
+$settings = static fn(int $boss, array $in) => coreui_team_bridge_settings_save($pdo, $boss, 0, $in + ['external' => true], [], $testAddress);
 $tag = bin2hex(random_bytes(5));
 $pdo->beginTransaction();
 try {
@@ -253,15 +260,17 @@ try {
   api_test($count('SELECT TIMESTAMPDIFF(HOUR, created_at, expires_at) FROM stu_team_bridge_tokens WHERE id = ?', [$alphaTokenId]) === 7 * 24, 'seven days by default');
   api_test($count('SELECT COUNT(*) FROM stu_team_bridge_tokens WHERE id = ? AND token_sha256 = ? AND last_used_at IS NULL', [$alphaTokenId, hash('sha256', $alphaKey)]) === 1,
     'the checksum is stored, the key is not used yet');
-  $betaIssued = $okay($call($me, 'POST', 'token_issue', ['agent_id' => (string)$beta], ['scopes' => ['confirm', 'read'], 'ttl_days' => 30]), 201, 'a key for Beta');
+  $betaIssued = $okay($call($me, 'POST', 'token_issue', ['agent_id' => (string)$beta], ['scopes' => ['confirm', 'read'], 'ttl_days' => 5]), 201, 'a key for Beta');
   $betaKey = $betaIssued['token'];
   api_test($betaIssued['token_info']['scopes'] === ['read', 'confirm'] && $betaKey !== $alphaKey, 'Beta has its own key');
-  api_test($count('SELECT TIMESTAMPDIFF(DAY, created_at, expires_at) FROM stu_team_bridge_tokens WHERE id = ?', [$betaIssued['token_info']['token_id']]) === 30, 'thirty days');
+  api_test($count('SELECT TIMESTAMPDIFF(DAY, created_at, expires_at) FROM stu_team_bridge_tokens WHERE id = ?', [$betaIssued['token_info']['token_id']]) === 5, 'five days');
   $no($call($me, 'POST', 'token_issue', ['agent_id' => (string)$meId], ['scopes' => ['read']]), 'invalid_participant', 422, 'the account itself has no key');
   $no($call($me, 'POST', 'token_issue', ['agent_id' => (string)$inner], ['scopes' => ['read']]), 'invalid_participant', 422, 'an internal participant has no REST key');
   $no($call($me, 'POST', 'token_issue', ['agent_id' => (string)$alpha], ['scopes' => ['manage']]), 'invalid_scopes', 422, 'no manage scope');
   $no($call($me, 'POST', 'token_issue', ['agent_id' => (string)$alpha], []), 'invalid_scopes', 422, 'scopes are required');
-  $no($call($me, 'POST', 'token_issue', ['agent_id' => (string)$alpha], ['scopes' => ['read'], 'ttl_days' => 365]), 'invalid_ttl', 422, 'at most 90 days');
+  $no($call($me, 'POST', 'token_issue', ['agent_id' => (string)$alpha], ['scopes' => ['read'], 'ttl_days' => 365]), 'invalid_ttl', 422, 'not a year');
+  $no($call($me, 'POST', 'token_issue', ['agent_id' => (string)$alpha], ['scopes' => ['read'], 'ttl_days' => 8]), 'invalid_ttl', 422, 'at most 7 days');
+  $no($call($me, 'POST', 'token_issue', ['agent_id' => (string)$alpha], ['scopes' => ['read'], 'ttl_days' => 1, 'ttl_hours' => 2]), 'invalid_ttl', 422, 'days or hours');
   $no($call($me, 'POST', 'token_issue', ['agent_id' => (string)$alpha], ['scopes' => ['read'], 'audience' => 'mcp']), 'unknown_field', 422, 'no other access');
   $no($call($me, 'POST', 'token_issue', ['agent_id' => 'x1'], ['scopes' => ['read']]), 'not_found', 422, 'not a number');
   $no($call($me, 'POST', 'token_issue', ['agent_id' => '999999999999'], ['scopes' => ['read']]), 'not_found', 404, 'no such participant');
@@ -403,10 +412,12 @@ try {
   $no($call($me, 'POST', 'token_rotate', ['token_id' => (string)$betaTokenId]), 'token_inactive', 409, 'a revoked key is not replaced');
 
   // Replacing a key: the new one works at once, the old one no more, with the same scopes.
-  $rotated = $okay($call($me, 'POST', 'token_rotate', ['token_id' => (string)$alphaTokenId], ['ttl_days' => 14]), 201, 'Alpha\'s key replaced');
+  $rotated = $okay($call($me, 'POST', 'token_rotate', ['token_id' => (string)$alphaTokenId], ['ttl_hours' => 6]), 201, 'Alpha\'s key replaced');
   $newKey = $rotated['token'];
   api_test($newKey !== $alphaKey && $rotated['replaced']['state'] === 'rotated' && $rotated['replaced']['replaced_by'] === $rotated['token_info']['token_id']
     && $rotated['token_info']['scopes'] === ['read', 'write', 'confirm'] && $rotated['token_info']['agent_id'] === $alpha, 'a new key with the same rights');
+  api_test($count('SELECT TIMESTAMPDIFF(MINUTE, created_at, expires_at) FROM stu_team_bridge_tokens WHERE id = ?', [$rotated['token_info']['token_id']]) === 360,
+    'the new key lasts six hours');
   api_refused(static fn() => $caller($alphaKey), 'token_revoked', 401, 'the old key stops at once');
   $alphaCaller = $caller($newKey);
   $okay($call($alphaCaller, 'GET', 'status'), 200, 'the new key works');

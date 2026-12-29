@@ -2531,6 +2531,13 @@ html[data-coreui-theme="dark"] .settings-body .notify-planned { color: var(--amb
 .settings-body .mail-status { margin: 0 0 14px; color: var(--txt); font-size: 15px; line-height: 1.5; }
 .settings-body .mail-status[data-state="ready"]::before { content: "● "; color: var(--green); }
 .settings-body .mail-status[data-state="warn"] { color: var(--red); }
+/* 0.9.56: the security check of the team bridge's access from outside (Admin Core). */
+.settings-body .team-bridge-checks { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 4px; }
+.settings-body .team-bridge-checks li { font-size: .86rem; color: var(--muted, inherit); }
+.settings-body .team-bridge-checks li strong { font-weight: 600; }
+.settings-body .team-bridge-checks li[data-required="yes"][data-ok="yes"] strong { color: var(--green); }
+.settings-body .team-bridge-checks li[data-required="yes"][data-ok="no"] strong { color: var(--red); }
+.settings-body .team-bridge-endpoint { overflow-wrap: anywhere; user-select: all; }
 .settings-body .mail-form input:disabled,
 .settings-body .mail-form select:disabled { opacity: 0.6; cursor: not-allowed; }
 .settings-body .mail-form .form-hint[data-state="ok"] { color: var(--green); }

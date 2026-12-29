@@ -8,7 +8,9 @@
 // per message counted in bytes, a 429, a new conversation, participants switched off only after asking, keys
 // shown once and cleared, the paused, closed and unreachable states, English, a phone without sideways
 // scrolling. And the card: for the Inhaber only, the exact save body, the stop asks first, the log without text,
-// English.
+// English. 0.9.56: keys of hours or at most seven days, whether the access from outside is released and the
+// address TCIs use (from the server, never typed in), and on the card the release after the security check,
+// ended by choosing another account, impossible while the check fails.
 const {chromium} = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -23,7 +25,7 @@ const KEY_RE = /^ctb_[A-Za-z0-9_-]{20,}$/;
 
 function bridge(start) {
   const o = Object.assign({open: true, paused: false, limits: {body_bytes: 8192, read_max: 50, sends_per_minute: 10}, fail: null,
-    level: 0, threads: true}, start || {});
+    level: 0, threads: true, external: false, endpoint: 'https://bridge.test.invalid/api/team_bridge.php'}, start || {});
   const t0 = '2026-12-28 10:00:00';
   const agents = [
     {agent_id: 1, alias: 'Inhaber', kind: 'person', transport: 'session', is_test: false, enabled: true, role: 'owner', last_activity_at: t0},
@@ -74,7 +76,7 @@ function bridge(start) {
     const thread = threads.find(t => t.thread_id === Number(q.thread_id));
     switch (action) {
       case 'status':
-        return {json: {ok: true, bridge: {open: true, paused: o.paused, limits: o.limits}, me: agentOut(agents[0]),
+        return {json: {ok: true, bridge: {open: true, paused: o.paused, limits: o.limits, external: o.external, endpoint: o.endpoint}, me: agentOut(agents[0]),
           participants: agents.map(a => Object.assign(agentOut(a), {last_activity_at: a.last_activity_at}))}};
       case 'threads':
         return {json: {ok: true, threads: threads.map(threadOut)}};
@@ -167,9 +169,16 @@ function bridge(start) {
 // --- The stand-in for the team_bridge_* actions of api/admin.php ---------------------------------------------
 
 function admin(start) {
-  const box = Object.assign({accounts: [1], paused: false, limits: {body_bytes: 8192, read_max: 50, sends_per_minute: 10}, valid: true, fail: 0}, start || {});
+  const ready = [
+    {id: 'https_address', required: true, ok: true}, {id: 'account_ready', required: true, ok: true},
+    {id: 'short_keys', required: true, ok: true, active: 1, long: 0, max_days: 7}, {id: 'limits', required: false, ok: true, looser: []},
+    {id: 'request_https', required: false, ok: true}, {id: 'request_host', required: false, ok: false}, {id: 'second_factor', required: false, ok: false},
+  ];
+  const box = Object.assign({accounts: [1], paused: false, limits: {body_bytes: 8192, read_max: 50, sends_per_minute: 10}, valid: true, fail: 0,
+    external: false, check: {ready: true, items: ready, endpoint: 'https://bridge.test.invalid/api/team_bridge.php'}}, start || {});
   const state = () => ({
-    setting: {valid: box.valid, accounts: box.accounts, paused: box.paused, limits: box.limits},
+    setting: {valid: box.valid, accounts: box.accounts, paused: box.paused, limits: box.limits, external: box.external},
+    external_check: box.check,
     defaults: {body_bytes: 8192, read_max: 50, sends_per_minute: 10},
     bounds: {body_bytes: [512, 32768], read_max: [1, 200], sends_per_minute: [1, 120]},
     accounts: [{user_id: 1, username: 'inhaber'}, {user_id: 5, username: '<b>konto-fünf</b>'}],
@@ -192,7 +201,12 @@ function admin(start) {
     if (action !== 'team_bridge_save') return {status: 404, json: {ok: false, error: 'unknown_action'}};
     const tb = body.team_bridge || {};
     const keys = Object.keys(tb).sort().join(',');
-    if (keys !== 'account_id,limits,paused') return {status: 422, json: {ok: false, error: 'invalid_settings', csrf_token: 'tok-tb'}};
+    if (keys !== 'account_id,limits,paused' && keys !== 'account_id,external,limits,paused') return {status: 422, json: {ok: false, error: 'invalid_settings', csrf_token: 'tok-tb'}};
+    // As api/team_bridge_store.php: without the field the release stays for the same account; never without the check.
+    const same = tb.account_id !== null && box.accounts.length === 1 && box.accounts[0] === tb.account_id;
+    const external = tb.account_id !== null && ('external' in tb ? tb.external === true : box.external && same);
+    if (external && !box.check.ready) return {status: 422, json: {ok: false, error: 'security_check_failed', csrf_token: 'tok-tb'}};
+    box.external = external;
     box.accounts = tb.account_id === null ? [] : [tb.account_id];
     box.paused = tb.paused;
     box.limits = tb.limits;
@@ -449,6 +463,13 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
     assert.doesNotMatch(await text(page, '#teamPeopleList'), /online|verbunden(?<!nie verbunden)/i, 'online is never claimed');
     assert.match(await text(page, '#teamPeople'), /eine Online-Anzeige gibt es nicht\./, 'and the page says so');
     assert.equal(await page.$$eval('#teamPeopleList > li:first-child button', l => l.length), 0, 'the account itself has no buttons here');
+    // 0.9.56: whether TCIs get in from outside, and the address they use (from the server).
+    assert.equal(await page.isVisible('#teamAccess'), true);
+    assert.equal(await text(page, '#teamAccessState'),
+      'Zugang von außen: nicht freigegeben. Schlüssel funktionieren erst, wenn der Inhaber ihn in Admin Core nach der Sicherheitsprüfung freigibt.');
+    assert.equal(await text(page, '#teamAccessAddress'), 'Adresse für die TCI und den Testclient: https://bridge.test.invalid/api/team_bridge.php');
+    assert.equal(await page.getAttribute('#teamAccessEndpoint', 'data-no-translate'), '');
+    assert.equal(await page.isHidden('#teamAccessMissing'), true);
 
     // Switching off asks first and names the participant.
     asked = [];
@@ -472,13 +493,14 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
     assert.equal(await text(page, '#teamPeopleList > li:nth-child(2) .team-key'),
       'ctb_…a1b2Gültig · Lesen, Schreiben, Bestätigen · Gültig bis 04.01.2027, 10:00 Uhr · Noch nie benutztERSETZENWIDERRUFEN');
     assert.deepEqual(await page.$$eval('#teamPeopleList > li:nth-child(2) .team-issue select option', l => l.map(x => [x.value, x.textContent, x.selected])),
-      [['1', 'Gültig 1 Tag', false], ['7', 'Gültig 7 Tage', true], ['30', 'Gültig 30 Tage', false], ['90', 'Gültig 90 Tage', false]]);
+      [['h2', 'Gültig 2 Stunden', false], ['h8', 'Gültig 8 Stunden', true], ['d1', 'Gültig 1 Tag', false], ['d7', 'Gültig 7 Tage', false]],
+      'short-lived: eight hours unless chosen otherwise, seven days at most');
     await page.uncheck('#teamPeopleList > li:nth-child(2) [data-scope="confirm"]');
-    await page.selectOption('#teamPeopleList > li:nth-child(2) .team-issue select', '30');
+    await page.selectOption('#teamPeopleList > li:nth-child(2) .team-issue select', 'd7');
     await page.click('#teamPeopleList > li:nth-child(2) button:has-text("NEUER SCHLÜSSEL")');
     await page.waitForSelector('#teamSecret:not([hidden])');
     const issued = of(srv, 'token_issue')[0];
-    assert.deepEqual([issued.query.agent_id, issued.body, issued.csrf], ['2', {scopes: ['read', 'write'], ttl_days: 30}, 'tok-team']);
+    assert.deepEqual([issued.query.agent_id, issued.body, issued.csrf], ['2', {scopes: ['read', 'write'], ttl_days: 7}, 'tok-team']);
     const secret = srv.b.o.issued[0];
     assert.match(secret, KEY_RE);
     assert.equal(await text(page, '#teamSecretValue'), secret);
@@ -496,6 +518,7 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
     assert.equal(await waitText(page, '#teamPeopleList > li:nth-child(2) .team-keys .team-hint', /zwei/),
       'Dieser Teilnehmer hat schon zwei gültige Schlüssel. Bitte zuerst einen widerrufen.');
     assert.equal(await page.isHidden('#teamSecret'), true);
+    assert.deepEqual(of(srv, 'token_issue')[1].body, {scopes: ['read', 'write', 'confirm'], ttl_hours: 8}, 'hours are sent as hours');
     // Revoking asks first.
     asked = [];
     page.once('dialog', d => { asked.push(d.message()); d.accept(); });
@@ -645,7 +668,10 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
     assert.equal(await text(page, '#teamPeopleList > li:nth-child(2) .team-key'),
       'ctb_…a1b2Valid · Read, Write, Confirm · Valid until 04/01/2027, 10:00 · Never usedREPLACEREVOKE');
     assert.deepEqual(await page.$$eval('#teamPeopleList .team-issue select option', l => l.map(x => x.textContent)),
-      ['Valid for 1 day', 'Valid for 7 days', 'Valid for 30 days', 'Valid for 90 days']);
+      ['Valid for 2 hours', 'Valid for 8 hours', 'Valid for 1 day', 'Valid for 7 days']);
+    assert.equal(await text(page, '#teamAccessState'),
+      'Access from outside: not released. Keys work only once the owner releases it in Admin Core after the security check.');
+    assert.equal(await text(page, '#teamAccessAddress'), 'Address for the TCI and the test client: https://bridge.test.invalid/api/team_bridge.php');
     await page.click('#teamAddPersonButton');
     english = await ownWords(page);
     assert.doesNotMatch(english, GERMAN, 'no German left with the participants: ' + english);
@@ -719,27 +745,55 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
       ['28.12.2026, 10:01 Uhr', 'Inhaber', 'Nachricht gesendet', 'Ausgeführt', '']]);
     assert.equal(await text(page, '#teamBridgeCounts'), 'Letzte 24 Stunden: 1 ausgeführt, 1 wiederholt, 2 abgelehnt.');
     assert.doesNotMatch(await text(page, '#teamBridgeCard'), /Test Abstimmung|Erste Nachricht|ctb_/, 'no subject, no text, no key');
+    // 0.9.56: the security check and the release of the access from outside.
+    assert.equal(await page.isChecked('#teamBridgeExternal'), false);
+    assert.equal(await page.isDisabled('#teamBridgeExternal'), false);
+    assert.equal(await text(page, '#teamBridgeCheckStatus'), 'Zugang von außen: nicht freigegeben. Die Sicherheitsprüfung ist bestanden; du kannst ihn freigeben.');
+    assert.deepEqual(await page.$$eval('#teamBridgeChecks li', l => l.map(li => [li.getAttribute('data-required'), li.getAttribute('data-ok'), li.textContent])), [
+      ['yes', 'yes', 'Erfüllt Die Installation hat eine HTTPS-Adresse.'],
+      ['yes', 'yes', 'Erfüllt Das geöffnete Konto ist bereit.'],
+      ['yes', 'yes', 'Erfüllt Jeder gültige Schlüssel endet innerhalb von 7 Tagen.'],
+      ['no', 'yes', 'Hinweis erfüllt Die Grenzen sind nicht lockerer als die Standardwerte.'],
+      ['no', 'yes', 'Hinweis erfüllt Diese Seite kam über HTTPS.'],
+      ['no', 'no', 'Hinweis Diese Seite kam über eine andere Adresse als die der Installation.'],
+      ['no', 'no', 'Hinweis Das geöffnete Konto hat keinen zweiten Faktor. Empfohlen: Passkey oder Bestätigungscode in den Sicherheitseinstellungen.']]);
+    assert.equal(await text(page, '#teamBridgeEndpoint'), 'https://bridge.test.invalid/api/team_bridge.php');
+    await page.click('label[for="teamBridgeExternal"] strong');
+    assert.equal(await page.isChecked('#teamBridgeExternal'), true);
+    await page.click('#teamBridgeSave');
+    await waitText(page, '#teamBridgeCheckStatus', /: freigegeben/);
+    let save = srv.adminCalls.filter(c => c.method === 'POST').pop();
+    assert.deepEqual(save.body, {team_bridge: {account_id: 1, paused: false, external: true, limits: {body_bytes: 8192, read_max: 50, sends_per_minute: 10}}});
+    assert.equal(await text(page, '#teamBridgeCheckStatus'), 'Zugang von außen: freigegeben. TCIs kommen mit ihrem Schlüssel herein.');
+    assert.equal(await page.getAttribute('#teamBridgeCheckStatus', 'data-state'), 'ready');
     // A limit out of bounds never leaves the page.
     await page.fill('#teamBridgeForm [data-limit="read_max"]', '201');
     await page.click('#teamBridgeSave');
     assert.equal(await text(page, '#teamBridgeHint'), 'Bitte die Werte prüfen.');
-    assert.equal(srv.adminCalls.filter(c => c.method === 'POST').length, 0);
+    assert.equal(srv.adminCalls.filter(c => c.method === 'POST').length, 1, 'only the release was sent');
     assert.equal(await page.getAttribute('#teamBridgeForm [data-limit="read_max"]', 'aria-invalid'), 'true');
-    // Saving: exactly the three fields, with the card's own token.
+    // Saving: exactly the four fields, with the card's own token. Another account ends the release.
     await page.fill('#teamBridgeForm [data-limit="read_max"]', '20');
     await page.selectOption('#teamBridgeAccount', '5');
+    assert.equal(await page.isChecked('#teamBridgeExternal'), false, 'another account needs its own release');
+    assert.equal(await text(page, '#teamBridgeHint'), 'Ein anderes Konto braucht eine eigene Freigabe des Zugangs von außen.');
     await page.click('#teamBridgeSave');
     assert.equal(await waitText(page, '#teamBridgeHint', /Gespeichert/), 'Gespeichert. Die Team-Brücke nutzt die Werte ab sofort.');
-    let save = srv.adminCalls.filter(c => c.method === 'POST').pop();
+    save = srv.adminCalls.filter(c => c.method === 'POST').pop();
     assert.deepEqual([save.action, save.csrf, save.body], ['team_bridge_save', 'tok-tb',
-      {team_bridge: {account_id: 5, paused: false, limits: {body_bytes: 8192, read_max: 20, sends_per_minute: 10}}}]);
+      {team_bridge: {account_id: 5, paused: false, external: false, limits: {body_bytes: 8192, read_max: 20, sends_per_minute: 10}}}]);
     assert.equal(await text(page, '#teamBridgeStatus'), 'Geöffnet für Konto 5.');
+    assert.equal(await text(page, '#teamBridgeCheckStatus'), 'Zugang von außen: nicht freigegeben. Die Sicherheitsprüfung ist bestanden; du kannst ihn freigeben.');
+    // Released again for this account: pausing at once keeps it (the stop sends no release field).
+    await page.click('label[for="teamBridgeExternal"] strong');
+    await page.click('#teamBridgeSave');
+    await waitText(page, '#teamBridgeCheckStatus', /: freigegeben/);
     // Pausing at once asks first.
     asked = [];
     page.once('dialog', d => { asked.push(d.message()); d.dismiss(); });
     await page.click('#teamBridgeStop');
     await page.waitForTimeout(100);
-    assert.equal(srv.adminCalls.filter(c => c.method === 'POST').length, 1, 'no means no');
+    assert.equal(srv.adminCalls.filter(c => c.method === 'POST').length, 3, 'no means no');
     page.once('dialog', d => { asked.push(d.message()); d.accept(); });
     await page.click('#teamBridgeStop');
     assert.equal(await waitText(page, '#teamBridgeHint', /Angehalten/), 'Angehalten. Niemand sendet mehr.');
@@ -749,12 +803,14 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
     assert.equal(await text(page, '#teamBridgeStatus'), 'Angehalten für Konto 5. Niemand sendet; das Konto liest weiter.');
     assert.equal(await page.isChecked('#teamBridgePaused'), true);
     assert.equal(await page.isDisabled('#teamBridgeStop'), true, 'already paused');
+    assert.equal(await page.isChecked('#teamBridgeExternal'), true, 'pausing keeps the release');
     // Closing for every account.
     await page.selectOption('#teamBridgeAccount', '');
     await page.click('#teamBridgeSave');
     await waitText(page, '#teamBridgeStatus', /Geschlossen/);
     assert.equal(await text(page, '#teamBridgeStatus'), 'Geschlossen: für kein Konto geöffnet.');
     assert.equal(srv.adminCalls.filter(c => c.method === 'POST').pop().body.team_bridge.account_id, null);
+    assert.equal(await page.isChecked('#teamBridgeExternal'), false, 'closing ends the release');
     assert.equal(await page.isVisible('#teamBridgeParticipantsEmpty'), true);
     assert.equal(await page.isVisible('#teamBridgeLogEmpty'), true);
     assert.equal(await page.getAttribute('a[href="../team.html"]', 'href'), '../team.html');
@@ -766,6 +822,20 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
     ({page, srv, errors, context} = await open(browser, 'admin/index.html#admin-betrieb', 0, {}, {accounts: [], valid: false}));
     assert.equal(await waitText(page, '#teamBridgeStatus', /Geschlossen/), 'Geschlossen: für kein Konto geöffnet. Noch nie eingestellt.');
     assert.equal(await page.isDisabled('#teamBridgeStop'), true);
+    await context.close();
+
+    // A failed check: the release cannot be switched on, and the card says what is missing.
+    ({page, srv, errors, context} = await open(browser, 'admin/index.html#admin-betrieb', 0, {}, {check: {ready: false, endpoint: null, items: [
+      {id: 'https_address', required: true, ok: false}, {id: 'account_ready', required: true, ok: true},
+      {id: 'short_keys', required: true, ok: false, active: 2, long: 1, max_days: 7}]}}));
+    assert.equal(await waitText(page, '#teamBridgeCheckStatus', /bestanden/), 'Zugang von außen: nicht freigegeben. Die Sicherheitsprüfung ist nicht bestanden.');
+    assert.equal(await page.isDisabled('#teamBridgeExternal'), true);
+    assert.deepEqual(await page.$$eval('#teamBridgeChecks li', l => l.map(li => li.textContent)), [
+      'Fehlt Die Installation hat keine nutzbare HTTPS-Adresse. Sie steht in api/config.local.php (STU_PUBLIC_BASE_URL).',
+      'Erfüllt Das geöffnete Konto ist bereit.',
+      'Fehlt Mindestens ein gültiger Schlüssel gilt länger als 7 Tage. Bitte ihn auf der Seite Team-Brücke widerrufen.']);
+    assert.equal(await page.isHidden('#teamBridgeEndpointRow'), true, 'no address without HTTPS');
+    assert.deepEqual(errors, []);
     await context.close();
 
     // A load error is named on the card.
@@ -780,6 +850,8 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
     assert.equal(await waitText(page, '#teamBridgeStatus', /account/), 'Open for account 1.');
     assert.equal(await text(page, '#adminTeamBridgeTitle'), 'Team bridge');
     assert.equal(await text(page, '#teamBridgeCounts'), 'Last 24 hours: 1 done, 1 repeated, 2 refused.');
+    assert.equal(await text(page, '#teamBridgeCheckStatus'), 'Access from outside: not released. The security check has passed; you can release it.');
+    assert.equal(await text(page, '#teamBridgeChecks li:first-child'), 'Met The installation has an HTTPS address.');
     assert.deepEqual(await page.$$eval('#teamBridgeLog tr', l => l.map(r => Array.from(r.cells, c => c.textContent))), [
       ['28/12/2026, 10:04', 'Test Beta', 'Message sent', 'Refused', 'Too many messages in one minute. Please wait a moment.'],
       ['28/12/2026, 10:03', 'Test Alpha', 'Read state reported', 'Repeated', ''],
@@ -821,10 +893,11 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
     assert.deepEqual(errors, []);
     await context.close();
 
-    console.log('CoreAI team bridge UI 0.9.54: conversation with receipts per recipient, messages as text, read on opening, confirm, '
+    console.log('CoreAI team bridge UI 0.9.56: conversation with receipts per recipient, messages as text, read on opening, confirm, '
       + 'send with CSRF and request key, lost answer sent again as one message, byte limit, 429, new and closed conversation, '
-      + 'switch-off asks first, key shown once and cleared, paused, closed and unreachable, English, phone; Admin Core card for the '
-      + 'Inhaber only, exact save, stop asks first, log without text, English OK');
+      + 'switch-off asks first, keys of hours or days shown once and cleared, access from outside and its address, paused, closed and '
+      + 'unreachable, English, phone; Admin Core card for the Inhaber only, release after the check, ended by another account, exact '
+      + 'save, stop asks first, log without text, English OK');
   } finally {
     await browser.close();
   }

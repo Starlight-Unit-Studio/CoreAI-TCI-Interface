@@ -2,7 +2,9 @@
    The Inhaber opens the bridge for one account (or for none), pauses it and sets its limits
    (api/admin.php team_bridge_settings and team_bridge_save; api/team_bridge_store.php checks
    everything again). The card shows the opened account's participants and its newest log rows:
-   time, participant, action, result and reason, never a message, a subject or a key. Everything
+   time, participant, action, result and reason, never a message, a subject or a key. 0.9.56: the
+   release of the access from outside, with the security check the server runs before it releases
+   (api/team_bridge_store.php coreui_team_bridge_external_check). Everything
    the server sends is written as text, never as HTML. Admins never see the card; the server
    answers them owner_only anyway. */
 (function () {
@@ -19,6 +21,11 @@
   var status = document.getElementById('teamBridgeStatus');
   var account = document.getElementById('teamBridgeAccount');
   var paused = document.getElementById('teamBridgePaused');
+  var external = document.getElementById('teamBridgeExternal');
+  var checkStatus = document.getElementById('teamBridgeCheckStatus');
+  var checks = document.getElementById('teamBridgeChecks');
+  var endpointRow = document.getElementById('teamBridgeEndpointRow');
+  var endpoint = document.getElementById('teamBridgeEndpoint');
   var save = document.getElementById('teamBridgeSave');
   var stop = document.getElementById('teamBridgeStop');
   var hintEl = document.getElementById('teamBridgeHint');
@@ -105,6 +112,33 @@
     });
   }
 
+  /* The security check: required items first as the server sends them; a hint is shown, never required. */
+  function renderCheck(check, released) {
+    checks.textContent = '';
+    var items = check && check.items ? check.items : [];
+    items.forEach(function (item) {
+      var li = document.createElement('li');
+      li.setAttribute('data-ok', item.ok ? 'yes' : 'no');
+      li.setAttribute('data-required', item.required ? 'yes' : 'no');
+      var label = document.createElement('strong');
+      label.textContent = item.required ? (item.ok ? 'Erfüllt' : 'Fehlt') : (item.ok ? 'Hinweis erfüllt' : 'Hinweis');
+      li.appendChild(label);
+      li.appendChild(document.createTextNode(' '));
+      var text = document.createElement('span');
+      text.textContent = T.check(item.id, !!item.ok);
+      li.appendChild(text);
+      checks.appendChild(li);
+    });
+    var ready = !!(check && check.ready);
+    if (released) checkStatus.textContent = 'Zugang von außen: freigegeben. TCIs kommen mit ihrem Schlüssel herein.';
+    else if (ready) checkStatus.textContent = 'Zugang von außen: nicht freigegeben. Die Sicherheitsprüfung ist bestanden; du kannst ihn freigeben.';
+    else checkStatus.textContent = 'Zugang von außen: nicht freigegeben. Die Sicherheitsprüfung ist nicht bestanden.';
+    checkStatus.setAttribute('data-state', released ? 'ready' : 'warn');
+    endpointRow.hidden = !(check && check.endpoint);
+    endpoint.textContent = check && check.endpoint ? String(check.endpoint) : '';
+    external.disabled = !released && !ready;
+  }
+
   function render(data) {
     if (!data || !data.team_bridge || !data.team_bridge.setting) return false;
     state = data.team_bridge;
@@ -121,6 +155,8 @@
     });
     account.value = opened === null ? '' : String(opened);
     paused.checked = !!setting.paused;
+    external.checked = !!setting.external;
+    renderCheck(state.external_check, !!setting.external);
     limits.forEach(function (input) {
       var key = input.getAttribute('data-limit');
       var bounds = state.bounds && state.bounds[key];
@@ -144,7 +180,7 @@
 
   /* What the form holds. A number outside its bounds is marked here already; the server checks again. */
   function collect() {
-    var out = {account_id: account.value ? Number(account.value) : null, paused: !!paused.checked, limits: {}};
+    var out = {account_id: account.value ? Number(account.value) : null, paused: !!paused.checked, external: !!external.checked, limits: {}};
     var bad = null;
     limits.forEach(function (input) {
       var key = input.getAttribute('data-limit');
@@ -192,6 +228,15 @@
       status.setAttribute('data-state', 'warn');
     }).then(function () { loading = false; });
   }
+
+  /* Another account (or none) needs a release of its own: the switch goes off; the server ends it too. */
+  account.addEventListener('change', function () {
+    var opened = state && state.setting.accounts && state.setting.accounts.length ? String(state.setting.accounts[0]) : '';
+    if (account.value !== opened && external.checked) {
+      external.checked = false;
+      hint('Ein anderes Konto braucht eine eigene Freigabe des Zugangs von außen.', 'warn');
+    }
+  });
 
   form.addEventListener('submit', function (event) {
     event.preventDefault();

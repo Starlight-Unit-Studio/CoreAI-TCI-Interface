@@ -170,7 +170,7 @@ $guard = "    if (\$actorLevel !== 0) stu_json(['ok' => false, 'error' => 'owner
 bridge_test($getAt !== false && $csrfAt !== false && $getAt < $csrfAt && str_starts_with(substr($admin, $getAt), "if (\$action === 'team_bridge_settings') {\n" . $guard),
   'Admin Core reads the bridge for the Inhaber only');
 bridge_test($saveAt !== false && $saveAt > $csrfAt && str_contains(substr($admin, $saveAt, 200), "\n  if (\$actorLevel !== 0) stu_json(['ok' => false, 'error' => 'owner_only'], 403);")
-  && str_contains($admin, "coreui_team_bridge_admin_save(\$pdo, (int)\$actorId, \$actorLevel, \$body['team_bridge'] ?? null)"),
+  && str_contains($admin, "coreui_team_bridge_admin_save(\$pdo, (int)\$actorId, \$actorLevel, \$body['team_bridge'] ?? null, \$_SERVER)"),
   'Admin Core saves the bridge for the Inhaber only, after the CSRF check');
 $viewAt = strpos($code, 'function coreui_team_bridge_admin_state(');
 $viewCode = $viewAt === false ? '' : substr($code, $viewAt, (int)strpos($code, "\n}\n", $viewAt) - $viewAt);

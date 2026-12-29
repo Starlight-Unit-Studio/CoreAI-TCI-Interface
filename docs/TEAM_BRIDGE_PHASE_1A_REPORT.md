@@ -88,6 +88,8 @@ Deliberate faults, each in a copy of the code: 21 of 23 caught by the page test 
 
 Both preflights run every bridge test. On a production server the acceptance test runs its offline part and the migration check only; its HTTP flow runs only in a database whose name ends in `_test` or `_selftest`, as in CI. **Both preflights on the real server are pending** for 0.9.52 to 0.9.55 and are the operator's step after the update.
 
+Update with 0.9.56: the operator reported on 28.12.2026 that both preflights ran on the server after the update to 0.9.55 and named no failure. A fresh install is still pending. Phase 1B continues in `docs/TEAM_BRIDGE_PHASE_1B.md`.
+
 ## 5. Deviations from the work order
 
 - Switching a participant off and revoking a key are done by the account on its page, not in Admin Core. The owner has the pause, the limits and the log there.
