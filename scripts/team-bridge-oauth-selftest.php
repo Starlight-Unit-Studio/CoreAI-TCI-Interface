@@ -18,7 +18,6 @@ declare(strict_types=1);
 // log without secrets, and the deletion with the account. No real client, no outside network, no Core.
 if (PHP_SAPI !== 'cli') exit(1);
 $root = dirname(__DIR__);
-if (!defined('STU_DB_PASS')) define('STU_DB_PASS', 'team-bridge-oauth-selftest-only');
 require_once $root . '/api/team_bridge_oauth_server.php';
 
 use Lcobucci\JWT\Configuration;
