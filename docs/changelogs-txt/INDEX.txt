@@ -561,3 +561,4 @@ Jede Version liegt als eigenstaendige UTF-8-TXT-Datei vor.
 * CHANGELOG_0_9_56.txt
 * CHANGELOG_0_9_57.txt
 * CHANGELOG_0_9_58.txt
+* CHANGELOG_0_9_59.txt

@@ -1,3 +1,30 @@
+COREAI: TCI INTERFACE // FIX: THE MCP SELF-TEST ON A REAL INSTALLATION // 29.12.2026
+Source version: 0.9.59; base main 0.9.58 / PR #533. The update to 0.9.58 failed on the operator's server in its install phase at one preflight check: "Team bridge MCP self-test: FAIL: initialize over HTTP, with the installation's version: {"ok":false,"error":"not_available"}". Every other check passed.
+
+Cause:
+- The HTTP part of scripts/team-bridge-mcp-selftest.php starts a test web server (php -S) and gave it the test installation's address through COREUI_PUBLIC_URL. On an installation api/config.local.php defines STU_PUBLIC_BASE_URL before that, and a constant defined first wins over the environment. The installers write http://127.0.0.1:... there when no HTTPS address was given, and without an HTTPS address the MCP entry answers 404 not_available. Here and in CI there was no api/config.local.php, so every run passed. The MCP access itself was not at fault.
+
+What changed:
+- scripts/team-bridge-mcp-selftest.php: a prepend file of the test (in its own temporary folder, mode 0600) defines the test address before api/config.local.php is read; the installation's own define is then refused and only that one expected warning is not shown. With maintenance mode on, only the 503 is checked over HTTP and the summary says so.
+- scripts/preflight.sh, scripts/preflight-native.sh: the line of the MCP test names the maintenance case; a comment on the fix; line 2 with 0.9.59.
+- .github/workflows/preflight-sync-gate.yml: the MariaDB jobs run the MCP test once more with an api/config.local.php as the installers write it (removed afterwards).
+- Version 0.9.59 in VERSION, the HTML pages, js/console-gate.js, scripts/branding-license-selftest.py, README.md and line 2 of both preflights; cache-bust run.
+
+Tests (run here):
+- Reproduced first with an installer-style api/config.local.php on MariaDB 10.11: the 0.9.58 test failed with the server's line.
+- The fixed test on MariaDB 10.11: 369 checks with the http address in the file, 369 with an HTTPS address, 253 with a proxy list without 127.0.0.1, 228 with maintenance mode on (only the 503 over HTTP), 369 without the file; offline part without a database: pass. No row of the test left.
+- The new CI step run here: fails with the 0.9.58 test, passes with the fixed one, removes its file.
+- Gates: sync gate (plain and --ci), terminal-language, tci-language, terran-terminology, branding-license, version-merge-check, cache-bust --verify; php -l, bash -n.
+- The full local suite: 342 self-tests, 334 pass; the same 8 as in 0.9.58 need what this container does not have (Playwright for Python, the c2pa package, a writable installation identity folder, process groups, a running database or voice service).
+- Not run here: the two preflights on the real server and the update itself.
+
+For the operator:
+- After the merge: start the update again (Settings > System > CoreAI Update). The MCP self-test should now pass; its line in the preflight says "the real HTTP entry verified".
+- If maintenance mode is on during the update, the line still passes and the test says in its own output that over HTTP only the 503 was checked.
+
+Rollback: no migration. Back on 0.9.58 the test fails again on installations with api/config.local.php.
+Next: 0.9.60 the chat layout (tabs at the bottom on the phone, everything in the sidebar on the PC, the same sidebar on the team bridge page; a draft exists locally), then 0.9.61 the acceptance test, the setup guide and the first real PING and PONG.
+
 COREAI: TCI INTERFACE // TEAM BRIDGE PHASE 1B: MCP ACCESS, OPTIONAL CLIENT CERTIFICATE, MCP TEST CLIENT // 29.12.2026
 Source version: 0.9.58; base main 0.9.57 / PR #532. Third part of phase 1B of the operator's work order, after the operator's decisions of 29.12.2026: an MCP application that signed in with OAuth 2.1 and PKCE uses the bridge at /mcp through five tools, built on the official MCP SDK for PHP (mcp/sdk 0.10.0) kept unchanged in third_party/. An optional client certificate per allowed application comes in addition to OAuth (decision 3). An MCP test client checks the access from another machine. No migration. No installer or updater change, no change to the inference queue, the global chat, personas, memory or Core routing. Nothing received is run. No real MCP application has used the access yet.
 

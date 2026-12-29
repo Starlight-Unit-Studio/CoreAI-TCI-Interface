@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.58: team bridge MCP access at /mcp with the official MCP SDK for PHP (mcp/sdk 0.10.0 in third_party/): five tools mapped to the bridge service (status, threads, read, send with request_id, confirm), the OAuth access token checked by the bridge with its scope, no sessions, foreign origins refused, an optional client certificate per allowed application checked against the CA certificates the owner entered (from a trusted proxy only), and an MCP test client with PKCE; a sign-in by a real MCP client and real external TCI connections remain pending.
+# CoreAI: TCI Interface 0.9.59: the MCP self-test of the team bridge passes on a real installation: its test web server answers as the test installation also where api/config.local.php names the installation's own address, and in maintenance mode only the 503 answer is checked over HTTP.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -1819,10 +1819,11 @@ if command -v php >/dev/null 2>&1; then
   # 0.9.58: the MCP access of the team bridge: the five tools through the official MCP SDK with the real token
   # check, scopes, one connection per application, the optional client certificate, the owner's switches and the
   # same over HTTP through the real entry (on the database, the test's own rows removed afterwards; synthetic
-  # participants and a synthetic client, never a real one).
+  # participants and a synthetic client, never a real one). 0.9.59: the test web server answers as the test
+  # installation also where api/config.local.php names the installation's own address.
   team_bridge_mcp_test=''
   if team_bridge_mcp_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/team-bridge-mcp-selftest.php" 2>&1)"; then
-    ok 'Team bridge MCP access: the five tools with the real token check, scopes, one connection per application, the optional client certificate, the owner switches, logs without message text and the real HTTP entry verified (test rows removed; a real MCP client remains pending).'
+    ok 'Team bridge MCP access: the five tools with the real token check, scopes, one connection per application, the optional client certificate, the owner switches, logs without message text and the real HTTP entry verified (while maintenance mode is on only its 503 answer; test rows removed; a real MCP client remains pending).'
   else
     fail "Team bridge MCP self-test: ${team_bridge_mcp_test:-Unknown error}"
   fi
