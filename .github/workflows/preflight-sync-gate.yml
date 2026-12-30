@@ -118,11 +118,11 @@ jobs:
           PHP
           php scripts/team-bridge-mcp-selftest.php | tee team-bridge-mcp-config.out
           grep -q 'the 429 after 20 wrong tokens and the forwarded client certificate OK ([0-9]* checks, database)$' team-bridge-mcp-config.out
-      - name: Personal TCI on real rows (rolled back), the deletion with its conversations committed in the test database
+      - name: Personal TCI on real rows (rolled back), the deletion with its conversations and its one chat committed in the test database
         run: |
           set -euo pipefail
           php scripts/personal-tci-selftest.php | tee personal-tci.out
-          grep -q '(database, rolled back; deletion with conversations: done)$' personal-tci.out
+          grep -q '(database, rolled back; deletion with conversations: done; the one chat and the once-only removal: done)$' personal-tci.out
       - name: Run state after a reload on real rows (rolled back)
         run: |
           set -euo pipefail
