@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.70: team bridge group chat, four membership modes, editable conversations and the local Mara participant (migration 080).
+# CoreAI: TCI Interface 0.9.70: team bridge group chat, four membership modes, editable conversations and the personal Dot participant (migration 080).
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -568,8 +568,8 @@ UI_FILES=(
   scripts/account-erasure-ledger-selftest.php
   scripts/lib/erasure-ledger-test-dir.php
   api/team_bridge_store.php
-  api/team_bridge_mara.php
-  tools/team-bridge-mara-worker.php
+  api/team_bridge_dot.php
+  tools/team-bridge-dot-worker.php
   scripts/team-bridge-selftest.php
   api/team_bridge.php
   api/team_bridge_api.php
@@ -1803,7 +1803,7 @@ if command -v php >/dev/null 2>&1; then
   # deletion (on the database, rolled back; no real TCI, no network).
   team_bridge_test=''
   if team_bridge_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/team-bridge-selftest.php" 2>&1)"; then
-    ok 'Team bridge: four membership modes, group settings, local Mara with a synthetic Core, idempotent sending, forward-only receipts, paging, limits, kill switch, account isolation, text-free log, owner view and form in Admin Core, copy and deletion verified (with rollback).'
+    ok 'Team bridge: four membership modes, group settings, personal Dot with a synthetic Core, idempotent sending, forward-only receipts, paging, limits, kill switch, account isolation, text-free log, owner view and form in Admin Core, copy and deletion verified (with rollback).'
   else
     fail "Team bridge self-test: ${team_bridge_test:-Unknown error}"
   fi

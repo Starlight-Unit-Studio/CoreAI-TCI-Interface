@@ -87,7 +87,7 @@
     receipt: 'Lesestatus gemeldet',
     thread_open: 'Unterhaltung eröffnet',
     thread_update: 'Unterhaltung geändert',
-    mara_reply: 'Mara-Antwort',
+    dot_reply: 'TCI-Antwort',
     thread_close: 'Unterhaltung geschlossen',
     participant_add: 'Teilnehmer angelegt',
     participant_on: 'Teilnehmer eingeschaltet',
@@ -110,7 +110,7 @@
 
   var RECEIPTS = {sent: 'Ausstehend', delivered: 'Zugestellt', read: 'Gelesen', acknowledged: 'Bestätigt'};
 
-  var TRANSPORTS = {session: 'Angemeldetes Konto', rest: 'REST-Schlüssel', mcp: 'MCP-Anmeldung', internal: 'Intern', mara: 'CoreAI', test: 'Testverbindung'};
+  var TRANSPORTS = {session: 'Angemeldetes Konto', rest: 'REST-Schlüssel', mcp: 'MCP-Anmeldung', internal: 'Intern', dot: 'Persönliche TCI', test: 'Testverbindung'};
 
   var SCOPES = {read: 'Lesen', write: 'Schreiben', confirm: 'Bestätigen'};
 

@@ -5166,9 +5166,9 @@ def _stop(*_):
     _RUNNING = False
 
 
-def team_bridge_mara_loop():
+def team_bridge_dot_loop():
     """Independent local text participant; the PHP service claims durable receipts and serializes model calls."""
-    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "team-bridge-mara-worker.php")
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "team-bridge-dot-worker.php")
     while _RUNNING:
         try:
             subprocess.run(["php", script], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -5252,7 +5252,7 @@ def main():
         log(f"Write requests of an earlier run: {type(exc).__name__}")
 
     if not args.once:
-        threading.Thread(target=team_bridge_mara_loop, daemon=True, name="team-bridge-mara").start()
+        threading.Thread(target=team_bridge_dot_loop, daemon=True, name="team-bridge-dot").start()
 
     try:
         while _RUNNING:

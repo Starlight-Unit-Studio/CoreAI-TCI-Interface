@@ -92,7 +92,7 @@ function bridge(start) {
     switch (action) {
       case 'status':
         return {json: {ok: true, bridge: {open: true, paused: o.paused, limits: o.limits, external: o.external, endpoint: o.endpoint}, me: agentOut(agents[0]),
-          participants: agents.map(a => Object.assign(agentOut(a), {last_activity_at: a.last_activity_at}))}};
+          personal_tci: {name: "Test Dot", active: true, available: true, agent_id: agents.find(a=>a.transport==="dot")?.agent_id ?? null}, participants: agents.map(a => Object.assign(agentOut(a), {last_activity_at: a.last_activity_at}))}};
       case 'threads':
         return {json: {ok: true, threads: threads.map(threadOut)}};
       case 'messages': {
@@ -134,10 +134,10 @@ function bridge(start) {
       case 'thread_open':
       case 'thread_update': {
         const members = [...body.members];
-        if (body.mara_permission) {
-          let mara = agents.find(a=>a.transport==='mara');
-          if (!mara) { mara={agent_id:nextId++,alias:'Mara',kind:'tci',transport:'mara',is_test:false,enabled:true,role:'member',last_activity_at:null}; agents.push(mara); }
-          members.push({agent_id:mara.agent_id,permission:body.mara_permission});
+        if (body.dot_permission) {
+          let dot = agents.find(a=>a.transport==='dot');
+          if (!dot) { dot={agent_id:nextId++,alias:'Test Dot',kind:'tci',transport:'dot',is_test:false,enabled:true,role:'member',last_activity_at:null}; agents.push(dot); }
+          members.push({agent_id:dot.agent_id,permission:body.dot_permission});
         }
         if (action==='thread_update') {
           if (!thread) return refuse('not_found',404);
@@ -898,13 +898,14 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     assert.equal(await waitText(page, '#teamChatEmptyText', /Eröffne eine/), 'Noch keine Unterhaltung. Eröffne eine, um mit deinen Teilnehmern zu schreiben.');
     assert.equal(await page.isVisible('#teamEmptyPeople'), true);
-    assert.equal(await page.isVisible('#teamEmptyNewThread'), true, 'Mara is available without an external participant');
+    assert.equal(await page.isVisible('#teamEmptyNewThread'), true, 'The personal Dot is available without an external participant');
     await page.click('#teamEmptyNewThread');
-    await page.fill('#teamNewSubject','Group with Mara');
-    await page.selectOption('#teamNewMembers select[data-mara]','write');
+    await page.fill('#teamNewSubject','Group with Test Dot');
+    assert.match(await text(page,'#teamNewMembers'),/Test Dot/);
+    await page.selectOption('#teamNewMembers select[data-dot]','write');
     await page.click('#teamNewThreadSave');
-    await waitText(page,'#teamTitle',/Group with Mara/);
-    assert.equal(of(srv,'thread_open')[0].body.mara_permission,'write');
+    await waitText(page,'#teamTitle',/Group with Test Dot/);
+    assert.equal(of(srv,'thread_open')[0].body.dot_permission,'write');
     await page.click('#teamChip');
     assert.equal(await text(page,'#teamThreadFormTitle'),'Unterhaltungseinstellungen');
     await page.fill('#teamNewSubject','Renamed group');

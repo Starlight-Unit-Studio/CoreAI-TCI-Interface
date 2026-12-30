@@ -55,7 +55,7 @@
   };
 
   var s = {
-    csrf: '', bridge: null, me: null, participants: [], threads: [], thread: null, messages: [], cursor: null,
+    csrf: '', bridge: null, me: null, participants: [], personalTci: null, threads: [], thread: null, messages: [], cursor: null,
     view: 'chat', editingThread: null, pending: null, reading: false, keys: {}, conns: {}, pollTimer: 0, statusTimer: 0, loadingThread: 0, state: 'loading'
   };
 
@@ -325,6 +325,7 @@
       s.bridge = d.bridge;
       s.me = d.me;
       s.participants = d.participants || [];
+      s.personalTci = d.personal_tci || null;
       setState(d.bridge && d.bridge.paused ? 'paused' : 'open');
       if (s.view === 'people') renderPeople();
       return true;
@@ -519,22 +520,27 @@
   function renderNewMembers(thread) {
     el.newMembers.textContent = '';
     var tcis = s.participants.filter(function (p) { return p.kind !== 'person'; });
-    // The local participant is provisioned only on explicit inclusion, not on viewing the form.
-    if (!tcis.some(function (p) { return p.transport === 'mara'; })) {
-      var oldMara = thread && (thread.members || []).filter(function (p) { return p.transport === 'mara'; })[0];
-      tcis.unshift(oldMara || {agent_id: 'mara', alias: 'Mara', transport: 'mara', enabled: true});
+    // Choose only the current personal TCI, not a global identity. Keep stale members removable.
+    var current = s.personalTci;
+    tcis = tcis.filter(function (p) {
+      return p.transport !== 'dot' || (current && current.agent_id === p.agent_id)
+        || (thread && (thread.members || []).some(function (m) { return m.agent_id === p.agent_id; }));
+    });
+    if (current && current.agent_id === null) {
+      tcis.unshift({agent_id: 'dot', alias: current.name, transport: 'dot', enabled: current.available});
     }
+    if (!current) el.newMembers.appendChild(node('p', 'team-note', 'Öffne zuerst deine persönliche TCI, um sie hier hinzuzufügen.'));
     tcis.forEach(function (p) {
       var existing = thread && (thread.members || []).filter(function (m) { return m.agent_id === p.agent_id; })[0];
       var row = node('label', 'team-pick');
       var name = node('span', '');
       name.appendChild(node('strong', '', p.alias, true));
-      if (p.transport === 'mara') name.appendChild(node('small', '', 'CoreAI'));
+      if (p.transport === 'dot') name.appendChild(node('small', '', 'Persönliche TCI'));
       if (p.is_test) name.appendChild(node('small', '', 'Test'));
       if (!p.enabled) name.appendChild(node('small', '', 'Abgeschaltet'));
       row.appendChild(name);
       var select = document.createElement('select');
-      select.setAttribute(p.agent_id === 'mara' ? 'data-mara' : 'data-agent', String(p.agent_id));
+      select.setAttribute(p.agent_id === 'dot' ? 'data-dot' : 'data-agent', String(p.agent_id));
       [['', 'Nicht dabei'], ['read', 'Nur lesen'], ['send', 'Nur schreiben'], ['write', 'Lesen und schreiben']].forEach(function (o) {
         var option = node('option', '', o[1]);
         option.value = o[0];
@@ -614,7 +620,7 @@
       if (p.kind !== 'person') {
         var actions = node('div', 'team-row-actions');
         if (p.enabled) actions.appendChild(button('ABSCHALTEN', 'team-action quiet small', function () { setEnabled(p, false); }));
-        else if (s.state === 'open') actions.appendChild(button('EINSCHALTEN', 'team-action quiet small', function () { setEnabled(p, true); }));
+        else if (s.state === 'open' && (p.transport !== 'dot' || (s.personalTci && s.personalTci.agent_id === p.agent_id && s.personalTci.active))) actions.appendChild(button('EINSCHALTEN', 'team-action quiet small', function () { setEnabled(p, true); }));
         if (p.transport === 'rest' || p.transport === 'test') {
           actions.appendChild(button(s.keys[p.agent_id] ? 'SCHLÜSSEL AUSBLENDEN' : 'SCHLÜSSEL', 'team-action quiet small', function () { toggleKeys(p); }));
         }
@@ -901,10 +907,10 @@
     var members = Array.prototype.map.call(el.newMembers.querySelectorAll('select[data-agent]'), function (sel) {
       return sel.value ? {agent_id: Number(sel.getAttribute('data-agent')), permission: sel.value} : null;
     }).filter(Boolean);
-    var mara = el.newMembers.querySelector('select[data-mara]');
+    var dot = el.newMembers.querySelector('select[data-dot]');
     var body = {subject: el.newSubject.value, members: members};
-    if (mara && mara.value) body.mara_permission = mara.value;
-    if (!members.length && !body.mara_permission && s.editingThread === null) { hint(el.newThreadHint, T.reason('invalid_members'), 'error'); return; }
+    if (dot && dot.value) body.dot_permission = dot.value;
+    if (!members.length && !body.dot_permission && s.editingThread === null) { hint(el.newThreadHint, T.reason('invalid_members'), 'error'); return; }
     el.newThreadSave.disabled = true;
     var editing = s.editingThread;
     hint(el.newThreadHint, editing !== null ? 'Wird gespeichert …' : 'Wird eröffnet …');

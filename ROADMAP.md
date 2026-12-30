@@ -307,4 +307,4 @@ CoreAI erhält einen eigenen, mobil vollständig bedienbaren Navigations- und Ar
 
 Seit 0.9.64 beschreiben README und Capabilities nur den gelieferten ersten Teil als aktuellen Stand; alle weiteren Teile stehen dort ausdrücklich als noch nicht verfügbar.
 
-**Team bridge group chat (0.9.70):** The operator requested four membership modes, conversation settings opened from the chat title, and optional automatic local Mara participation. This group-chat source change occupies 0.9.70; the previously planned personal-TCI background-task milestone remains planned for a subsequent source version, not implemented here.
+**Team bridge group chat (0.9.70):** The operator requested four membership modes, conversation settings opened from the chat title, and optional automatic participation of the account’s own personal TCI (Dot). This group-chat source change occupies 0.9.70; the previously planned personal-TCI background-task milestone remains planned for a subsequent source version, not implemented here.

@@ -292,7 +292,7 @@ jobs:
             api/account_orphans.php scripts/account-orphans-selftest.php \
             api/account_erasure_ledger.php scripts/account-erasure-ledger-selftest.php scripts/lib/erasure-ledger-test-dir.php \
             api/site_icon.php api/site_icon_store.php scripts/site-icon-selftest.php \
-            api/team_bridge_store.php api/team_bridge_mara.php tools/team-bridge-mara-worker.php scripts/team-bridge-selftest.php api/audit_retention.php scripts/audit-retention-selftest.php \
+            api/team_bridge_store.php api/team_bridge_dot.php tools/team-bridge-dot-worker.php scripts/team-bridge-selftest.php api/audit_retention.php scripts/audit-retention-selftest.php \
             api/team_bridge.php api/team_bridge_api.php api/team_bridge_tokens.php scripts/team-bridge-api-selftest.php \
             scripts/team-bridge-acceptance-selftest.php scripts/team-bridge-external-selftest.php \
             api/team_bridge_oauth.php api/team_bridge_oauth_server.php api/team_bridge_oauth_store.php scripts/team-bridge-oauth-selftest.php \

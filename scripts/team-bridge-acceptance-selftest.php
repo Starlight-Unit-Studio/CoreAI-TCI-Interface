@@ -62,10 +62,10 @@ foreach ($bridgeFiles as $file) {
   $code = (string)file_get_contents($root . '/' . $file);
   acc_test($code !== '', "{$file} exists");
   preg_match_all('~\bstu_(?!_)[a-z_]+\b(?!\s*\()~', $code, $m); // stu__ starts a function name, never a table
-  $other = array_values(array_diff(array_unique($m[0]), $allowedTables));
+  $other = array_values(array_diff(array_unique($m[0]), $file === 'api/team_bridge_store.php' ? array_merge($allowedTables,['stu_personal_tcis']) : $allowedTables));
   acc_test($other === [], "{$file} reaches only the bridge's own tables, the account and the settings: " . implode(', ', $other));
   preg_match_all("~require_once __DIR__ \\. '/([a-z_]+\\.php)'~", $code, $req);
-  $extra = array_values(array_diff($req[1], $allowedRequires));
+  $extra = array_values(array_diff($req[1], $file === 'api/team_bridge_store.php' ? array_merge($allowedRequires,['personal_tci_store.php']) : $allowedRequires));
   acc_test($extra === [], "{$file} loads no other part of CoreAI: " . implode(', ', $extra));
   // Outside api/: only the vendored library, and only by the sign-in's server part and the MCP access.
   preg_match_all('~require(?:_once)?\s+(?!__DIR__ \. \'/[a-z_]+\.php\')([^;]+);~', $code, $outside);

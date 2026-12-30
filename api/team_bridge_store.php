@@ -21,6 +21,7 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . '/security_store.php'; // lockdown mode and sign-in methods of the opened account
+require_once __DIR__ . '/personal_tci_store.php'; // identity and active state of the account's own Dot
 require_once __DIR__ . '/abuse_guard.php'; // the proxies CoreAI trusts, for the HTTPS hint of the check
 
 /** A refused action: a short code for the caller and the HTTP status a transport answers with. */
@@ -36,7 +37,6 @@ const COREUI_TEAM_BRIDGE_TCI_TRANSPORTS = ['mcp', 'rest', 'internal', 'test'];
 const COREUI_TEAM_BRIDGE_RECEIPT_STEPS = ['delivered', 'read', 'acknowledged'];
 const COREUI_TEAM_BRIDGE_MAX_MEMBERS = 20;
 const COREUI_TEAM_BRIDGE_PERMISSIONS = ['read', 'send', 'write'];
-const COREUI_TEAM_BRIDGE_BUILTIN_ALIAS = 'Mara';
 
 function coreui_team_bridge_can_read(?string $permission): bool { return in_array($permission, ['read', 'write'], true); }
 function coreui_team_bridge_can_send(?string $permission): bool { return in_array($permission, ['send', 'write'], true); }
@@ -380,10 +380,10 @@ function coreui_team_bridge_actor(PDO $pdo, int $uid, int $agentId, string $mode
   $settings = coreui_team_bridge_settings($pdo);
   if ($uid <= 0 || !in_array($uid, $settings['accounts'], true)) coreui_team_bridge_fail('bridge_closed', 403);
   $agent = $agentId > 0 ? coreui_team_bridge_row($pdo,
-    'SELECT id, user_id, alias, kind, transport, role, is_test, enabled FROM stu_team_bridge_agents WHERE id = ? AND user_id = ?',
+    'SELECT id, user_id, alias, kind, transport, role, is_test, enabled, personal_tci_id, dot_name FROM stu_team_bridge_agents WHERE id = ? AND user_id = ?',
     [$agentId, $uid]) : null;
   if ($agent === null) coreui_team_bridge_fail('unknown_participant', 401);
-  if ((int)$agent['enabled'] !== 1) coreui_team_bridge_fail('participant_disabled', 403);
+  if ((int)$agent['enabled'] !== 1 || ($agent['transport'] === 'dot' && !coreui_team_bridge_dot_active($pdo, $uid, $agent))) coreui_team_bridge_fail('participant_disabled', 403);
   if ($settings['paused'] && ($agent['kind'] !== 'person' || !in_array($mode, ['read', 'stop', 'owner_read'], true))) coreui_team_bridge_fail('bridge_paused', 503);
   if (in_array($mode, ['manage', 'stop', 'owner_read'], true) && $agent['role'] !== 'owner') coreui_team_bridge_fail('manage_not_allowed', 403);
   $agent['id'] = (int)$agent['id'];
@@ -391,7 +391,23 @@ function coreui_team_bridge_actor(PDO $pdo, int $uid, int $agentId, string $mode
   return $agent;
 }
 
-function coreui_team_bridge_agent_out(array $row): array {
+/** Only a currently active personal TCI of the same account and immutable ID may act. */
+function coreui_team_bridge_dot_active(PDO $pdo, int $uid, array $row): bool {
+  $dot = coreui_tci_for_user($pdo, $uid);
+  return $dot !== null && $dot['id'] === ($row['personal_tci_id'] ?? null) && coreui_tci_turn_refusal($pdo, $dot) === '';
+}
+
+function coreui_team_bridge_dot_alias(array $row, ?array $dot): string {
+  if (($row['transport'] ?? null) !== 'dot') return (string)$row['alias'];
+  return (string)($dot !== null && $dot['id'] === $row['personal_tci_id'] ? $dot['name'] : $row['dot_name']);
+}
+
+function coreui_team_bridge_agent_out(PDO $pdo, array $row): array {
+  if ($row['transport'] === 'dot') {
+    $dot = coreui_tci_for_user($pdo, (int)$row['user_id']);
+    $row['alias'] = coreui_team_bridge_dot_alias($row, $dot);
+    $row['enabled'] = (int)$row['enabled'] === 1 && $dot !== null && $dot['id'] === $row['personal_tci_id'] && coreui_tci_turn_refusal($pdo, $dot) === '' ? 1 : 0;
+  }
   return ['agent_id' => (int)$row['id'], 'alias' => (string)$row['alias'], 'kind' => (string)$row['kind'],
     'transport' => (string)$row['transport'], 'role' => (string)$row['role'], 'is_test' => (int)$row['is_test'] === 1,
     'enabled' => (int)$row['enabled'] === 1];
@@ -464,11 +480,11 @@ function coreui_team_bridge_admin_state(PDO $pdo, int $level, ?array $server = n
   $counts = ['ok' => 0, 'replayed' => 0, 'refused' => 0];
   if ($opened !== null) {
     foreach (coreui_team_bridge_rows($pdo,
-        'SELECT id, user_id, alias, kind, transport, role, is_test, enabled FROM stu_team_bridge_agents WHERE user_id = ? ORDER BY id', [$opened]) as $row) {
-      $participants[] = coreui_team_bridge_agent_out($row);
+        'SELECT id, user_id, alias, kind, transport, role, is_test, enabled, personal_tci_id, dot_name FROM stu_team_bridge_agents WHERE user_id = ? ORDER BY id', [$opened]) as $row) {
+      $participants[] = coreui_team_bridge_agent_out($pdo, $row);
     }
     foreach (coreui_team_bridge_rows($pdo,
-        'SELECT l.id, l.agent_id, a.alias, l.action, l.resource, l.resource_id, l.result, l.reason, l.occurred_at FROM stu_team_bridge_audit l '
+        'SELECT l.id, l.agent_id, COALESCE(a.dot_name,a.alias) AS alias, l.action, l.resource, l.resource_id, l.result, l.reason, l.occurred_at FROM stu_team_bridge_audit l '
           . 'LEFT JOIN stu_team_bridge_agents a ON a.id = l.agent_id AND a.user_id = l.user_id '
           . 'WHERE l.user_id = ? ORDER BY l.id DESC LIMIT ' . COREUI_TEAM_BRIDGE_ADMIN_LOG_ROWS, [$opened]) as $row) {
       $log[] = ['log_id' => (int)$row['id'], 'agent_id' => $row['agent_id'] === null ? null : (int)$row['agent_id'],
@@ -554,9 +570,9 @@ function coreui_team_bridge_person_agent(PDO $pdo, int $uid, ?string $alias = nu
     $settings = coreui_team_bridge_settings($pdo);
     if ($uid <= 0 || !in_array($uid, $settings['accounts'], true)) coreui_team_bridge_fail('bridge_closed', 403);
     $find = static fn(): ?array => coreui_team_bridge_row($pdo,
-      "SELECT id, user_id, alias, kind, transport, role, is_test, enabled FROM stu_team_bridge_agents WHERE user_id = ? AND kind = 'person'", [$uid]);
+      "SELECT id, user_id, alias, kind, transport, role, is_test, enabled, personal_tci_id, dot_name FROM stu_team_bridge_agents WHERE user_id = ? AND kind = 'person'", [$uid]);
     $existing = $find();
-    if ($existing !== null) return coreui_team_bridge_agent_out($existing);
+    if ($existing !== null) return coreui_team_bridge_agent_out($pdo, $existing);
     if ($settings['paused']) coreui_team_bridge_fail('bridge_paused', 503);
     $choice = coreui_team_bridge_alias($alias ?? COREUI_TEAM_BRIDGE_PERSON_ALIAS);
     try {
@@ -565,12 +581,12 @@ function coreui_team_bridge_person_agent(PDO $pdo, int $uid, ?string $alias = nu
           ->execute([$uid, $choice]);
         $agentId = (int)$pdo->lastInsertId();
         coreui_team_bridge_audit($pdo, $uid, $agentId, 'participant_add', 'agent', $agentId, 'ok');
-        return coreui_team_bridge_agent_out($find());
+        return coreui_team_bridge_agent_out($pdo, $find());
       });
     } catch (PDOException $e) {
       if (($e->errorInfo[1] ?? null) !== 1062) throw $e;
       $raced = $find(); // made at the same moment by another request
-      if ($raced !== null) return coreui_team_bridge_agent_out($raced);
+      if ($raced !== null) return coreui_team_bridge_agent_out($pdo, $raced);
       coreui_team_bridge_fail('alias_taken', 409);
     }
   });
@@ -593,8 +609,8 @@ function coreui_team_bridge_agent_add(PDO $pdo, int $uid, int $actorId, array $i
           ->execute([$uid, $alias, $transport, $isTest ? 1 : 0]);
         $agentId = (int)$pdo->lastInsertId();
         coreui_team_bridge_audit($pdo, $uid, $actorId, 'participant_add', 'agent', $agentId, 'ok');
-        return coreui_team_bridge_agent_out(coreui_team_bridge_row($pdo,
-          'SELECT id, user_id, alias, kind, transport, role, is_test, enabled FROM stu_team_bridge_agents WHERE id = ?', [$agentId]));
+        return coreui_team_bridge_agent_out($pdo, coreui_team_bridge_row($pdo,
+          'SELECT id, user_id, alias, kind, transport, role, is_test, enabled, personal_tci_id, dot_name FROM stu_team_bridge_agents WHERE id = ?', [$agentId]));
       });
     } catch (PDOException $e) {
       if (($e->errorInfo[1] ?? null) === 1062) coreui_team_bridge_fail('alias_taken', 409);
@@ -611,33 +627,36 @@ function coreui_team_bridge_agent_set_enabled(PDO $pdo, int $uid, int $actorId, 
       $target = coreui_team_bridge_id($targetId, 'not_found');
       return coreui_team_bridge_tx($pdo, static function () use ($pdo, $uid, $actorId, $target, $enabled): array {
         $row = coreui_team_bridge_row($pdo,
-          'SELECT id, user_id, alias, kind, transport, role, is_test, enabled FROM stu_team_bridge_agents WHERE id = ? AND user_id = ? FOR UPDATE', [$target, $uid]);
+          'SELECT id, user_id, alias, kind, transport, role, is_test, enabled, personal_tci_id, dot_name FROM stu_team_bridge_agents WHERE id = ? AND user_id = ? FOR UPDATE', [$target, $uid]);
         if ($row === null) coreui_team_bridge_fail('not_found', 404);
         if ($row['kind'] === 'person') coreui_team_bridge_fail('own_participant', 403);
+        if ($enabled && $row['transport'] === 'dot' && !coreui_team_bridge_dot_active($pdo,$uid,$row)) coreui_team_bridge_fail('participant_disabled',403);
         if ((int)$row['enabled'] !== ($enabled ? 1 : 0)) {
           $pdo->prepare('UPDATE stu_team_bridge_agents SET enabled = ?, disabled_at = ' . ($enabled ? 'NULL' : 'NOW(3)') . ' WHERE id = ? AND user_id = ?')
             ->execute([$enabled ? 1 : 0, $target, $uid]);
           $row['enabled'] = $enabled ? 1 : 0;
         }
         coreui_team_bridge_audit($pdo, $uid, $actorId, $enabled ? 'participant_on' : 'participant_off', 'agent', $target, 'ok');
-        return coreui_team_bridge_agent_out($row);
+        return coreui_team_bridge_agent_out($pdo, $row);
       });
     });
 }
 
 // --- Threads ----------------------------------------------------------------------------------------------
 
-/** Resolve the reserved built-in participant under the account, never through an external token. */
+/** Resolve only this account's current Dot, on explicit inclusion by its owner. */
 function coreui_team_bridge_builtin(PDO $pdo, int $uid, int $owner): int {
-  $existing = coreui_team_bridge_row($pdo, "SELECT id, enabled FROM stu_team_bridge_agents WHERE user_id = ? AND transport = 'mara' FOR UPDATE", [$uid]);
+  $dot = coreui_tci_for_user($pdo, $uid);
+  if ($dot === null || coreui_tci_turn_refusal($pdo, $dot) !== '') coreui_team_bridge_fail('participant_disabled', 403);
+  $existing = coreui_team_bridge_row($pdo, "SELECT id, enabled FROM stu_team_bridge_agents WHERE user_id = ? AND transport = 'dot' AND personal_tci_id = ? FOR UPDATE", [$uid,$dot['id']]);
   if ($existing !== null) {
     if (!(int)$existing['enabled']) coreui_team_bridge_fail('participant_disabled', 403);
     return (int)$existing['id'];
   }
-  // An existing external participant with the same alias must never become the built-in identity.
+  // Internal alias is distinct from the user-selected display name, even if another participant uses it.
   try {
-    $pdo->prepare("INSERT INTO stu_team_bridge_agents (user_id, alias, kind, transport, role) VALUES (?, ?, 'tci', 'mara', 'member')")
-      ->execute([$uid, COREUI_TEAM_BRIDGE_BUILTIN_ALIAS]);
+    $pdo->prepare("INSERT INTO stu_team_bridge_agents (user_id, alias, kind, transport, role, personal_tci_id, dot_name) VALUES (?, ?, 'tci', 'dot', 'member', ?, ?)")
+      ->execute([$uid, 'dot-' . $dot['id'], $dot['id'], $dot['name']]);
   } catch (PDOException $e) {
     if (($e->errorInfo[1] ?? null) === 1062) coreui_team_bridge_fail('alias_taken', 409);
     throw $e;
@@ -664,8 +683,8 @@ function coreui_team_bridge_wanted(PDO $pdo, int $uid, int $owner, mixed $member
   }
   if (count($wanted) > COREUI_TEAM_BRIDGE_MAX_MEMBERS) coreui_team_bridge_fail('invalid_members', 422);
   foreach ($wanted as $id => $permission) {
-    $row = coreui_team_bridge_row($pdo, 'SELECT enabled FROM stu_team_bridge_agents WHERE id = ? AND user_id = ? LOCK IN SHARE MODE', [$id, $uid]);
-    if ($row === null || (!(int)$row['enabled'] && ($before[$id] ?? null) !== $permission)) coreui_team_bridge_fail('invalid_members', 422);
+    $row = coreui_team_bridge_row($pdo, 'SELECT enabled, transport, personal_tci_id FROM stu_team_bridge_agents WHERE id = ? AND user_id = ? LOCK IN SHARE MODE', [$id, $uid]);
+    if ($row === null || ((!(int)$row['enabled'] || ($row['transport'] === 'dot' && !coreui_team_bridge_dot_active($pdo,$uid,$row))) && ($before[$id] ?? null) !== $permission)) coreui_team_bridge_fail('invalid_members', 422);
   }
   return $wanted;
 }
@@ -732,14 +751,14 @@ function coreui_team_bridge_thread_out(PDO $pdo, int $uid, array $actor, int $th
   $thread = coreui_team_bridge_row($pdo,
     'SELECT id, subject, state, created_at, updated_at, closed_at FROM stu_team_bridge_threads WHERE id = ? AND user_id = ?', [$threadId, $uid]);
   $members = coreui_team_bridge_rows($pdo,
-    'SELECT a.id, a.user_id, a.alias, a.kind, a.transport, a.role, a.is_test, a.enabled, m.permission FROM stu_team_bridge_members m '
+    'SELECT a.id, a.user_id, a.alias, a.kind, a.transport, a.role, a.is_test, a.enabled, a.personal_tci_id, a.dot_name, m.permission FROM stu_team_bridge_members m '
       . 'JOIN stu_team_bridge_agents a ON a.id = m.agent_id AND a.user_id = m.user_id WHERE m.thread_id = ? AND m.user_id = ? ORDER BY a.id',
     [$threadId, $uid]);
   $mine = null;
   $out = [];
   foreach ($members as $member) {
     if ((int)$member['id'] === $actor['id']) $mine = $member['permission'];
-    $out[] = coreui_team_bridge_agent_out($member) + ['permission' => (string)$member['permission']];
+    $out[] = coreui_team_bridge_agent_out($pdo, $member) + ['permission' => (string)$member['permission']];
   }
   $open = coreui_team_bridge_row($pdo,
     'SELECT COUNT(*) AS n FROM stu_team_bridge_receipts r JOIN stu_team_bridge_messages m ON m.id = r.message_id AND m.user_id = r.user_id '
@@ -797,8 +816,13 @@ function coreui_team_bridge_send(PDO $pdo, int $uid, int $actorId, mixed $thread
             // One send of a participant at a time: its row stays locked until this one is saved, so two sends
             // at the same moment cannot both slip under the limit, and a participant switched off a moment
             // ago sends nothing more.
-            $me = coreui_team_bridge_row($pdo, 'SELECT enabled FROM stu_team_bridge_agents WHERE id = ? AND user_id = ? FOR UPDATE', [$actor['id'], $uid]);
+            $me = coreui_team_bridge_row($pdo, 'SELECT enabled, transport, personal_tci_id FROM stu_team_bridge_agents WHERE id = ? AND user_id = ? FOR UPDATE', [$actor['id'], $uid]);
             if ($me === null || (int)$me['enabled'] !== 1) coreui_team_bridge_fail('participant_disabled', 403);
+            if ($me['transport'] === 'dot') {
+              // Lock the identity during publication: deletion/pause cannot race the final send.
+              $live = coreui_team_bridge_row($pdo, "SELECT id FROM stu_personal_tcis WHERE user_id=? AND id=? AND status='active' LOCK IN SHARE MODE", [$uid,$me['personal_tci_id']]);
+              if ($live === null || !coreui_tci_settings($pdo)['enabled']) coreui_team_bridge_fail('participant_disabled',403);
+            }
             // The limit comes first, before the thread and the request key: a repeated send is no way around it.
             if (coreui_team_bridge_recent_sends($pdo, $uid, $actor['id']) >= $limit) coreui_team_bridge_fail('rate_limited', 429);
             // The thread's row is the order of its messages: sends into one thread take turns, so a reader that
@@ -815,7 +839,7 @@ function coreui_team_bridge_send(PDO $pdo, int $uid, int $actorId, mixed $thread
               coreui_team_bridge_audit($pdo, $uid, $actor['id'], 'message_send', 'message', (int)$before['id'], 'replayed');
               return ['message' => coreui_team_bridge_message_one($pdo, $uid, $actor, (int)$before['id']), 'replayed' => true];
             }
-            if (!coreui_team_bridge_can_send($row['permission']) || ($actor['transport'] === 'mara' && $row['permission'] !== 'write')) coreui_team_bridge_fail('write_not_allowed', 403);
+            if (!coreui_team_bridge_can_send($row['permission']) || ($actor['transport'] === 'dot' && $row['permission'] !== 'write')) coreui_team_bridge_fail('write_not_allowed', 403);
              if ($reply !== null && !coreui_team_bridge_can_read($row['permission'])) coreui_team_bridge_fail('read_not_allowed', 403);
             if ($row['state'] !== 'open') coreui_team_bridge_fail('thread_closed', 409);
             if ($reply !== null && coreui_team_bridge_row($pdo,
@@ -840,7 +864,7 @@ function coreui_team_bridge_send(PDO $pdo, int $uid, int $actorId, mixed $thread
     });
 }
 
-const COREUI_TEAM_BRIDGE_MESSAGE_COLUMNS = 'm.id, m.thread_id, m.sender_id, a.alias, a.kind, m.body, m.request_id, m.reply_to_id, m.created_at';
+const COREUI_TEAM_BRIDGE_MESSAGE_COLUMNS = 'm.id, m.thread_id, m.sender_id, a.alias, a.kind, a.transport, a.personal_tci_id, a.dot_name, m.body, m.request_id, m.reply_to_id, m.created_at';
 
 /**
  * Messages as the participant sees them. Its own receipt when it is a recipient; the receipts of every
@@ -852,23 +876,24 @@ function coreui_team_bridge_messages_out(PDO $pdo, int $uid, array $actor, array
   $ids = array_map(static fn(array $row): int => (int)$row['id'], $rows);
   $receipts = [];
   foreach (coreui_team_bridge_rows($pdo,
-      'SELECT r.message_id, r.recipient_id, a.alias, r.delivered_at, r.read_at, r.acknowledged_at FROM stu_team_bridge_receipts r '
+      'SELECT r.message_id, r.recipient_id, a.alias, a.transport, a.personal_tci_id, a.dot_name, r.delivered_at, r.read_at, r.acknowledged_at FROM stu_team_bridge_receipts r '
         . 'JOIN stu_team_bridge_agents a ON a.id = r.recipient_id AND a.user_id = r.user_id '
         . 'WHERE r.user_id = ? AND r.message_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY r.message_id, r.recipient_id',
       array_merge([$uid], $ids)) as $receipt) {
     $receipts[(int)$receipt['message_id']][] = $receipt;
   }
   $out = [];
+  $dot = coreui_tci_for_user($pdo,$uid);
   foreach ($rows as $row) {
     $id = (int)$row['id'];
     $mine = (int)$row['sender_id'] === $actor['id'];
     $message = ['message_id' => $id, 'thread_id' => (int)$row['thread_id'],
-      'sender' => ['agent_id' => (int)$row['sender_id'], 'alias' => (string)$row['alias'], 'kind' => (string)$row['kind']],
+      'sender' => ['agent_id' => (int)$row['sender_id'], 'alias' => coreui_team_bridge_dot_alias($row,$dot), 'kind' => (string)$row['kind']],
       'body' => (string)$row['body'], 'trust' => 'participant_text', 'reply_to_id' => $row['reply_to_id'] === null ? null : (int)$row['reply_to_id'],
       'created_at' => (string)$row['created_at']];
     if ($mine) $message['request_id'] = (string)$row['request_id'];
     foreach ($receipts[$id] ?? [] as $receipt) {
-      $entry = ['agent_id' => (int)$receipt['recipient_id'], 'alias' => (string)$receipt['alias'], 'state' => coreui_team_bridge_receipt_state($receipt),
+      $entry = ['agent_id' => (int)$receipt['recipient_id'], 'alias' => coreui_team_bridge_dot_alias($receipt,$dot), 'state' => coreui_team_bridge_receipt_state($receipt),
         'delivered_at' => $receipt['delivered_at'], 'read_at' => $receipt['read_at'], 'acknowledged_at' => $receipt['acknowledged_at']];
       if ((int)$receipt['recipient_id'] === $actor['id']) $message['my_receipt'] = $entry;
       if ($mine || $actor['role'] === 'owner') $message['receipts'][] = $entry;
@@ -970,8 +995,8 @@ function coreui_team_bridge_status(PDO $pdo, int $uid, int $actorId): array {
   return coreui_team_bridge_attempt($pdo, $uid, $actorId, 'status', '', null, static function () use ($pdo, $uid, $actorId): array {
     $actor = coreui_team_bridge_actor($pdo, $uid, $actorId, 'read');
     $agents = $actor['role'] === 'owner'
-      ? coreui_team_bridge_rows($pdo, 'SELECT id, user_id, alias, kind, transport, role, is_test, enabled FROM stu_team_bridge_agents WHERE user_id = ? ORDER BY id', [$uid])
-      : coreui_team_bridge_rows($pdo, 'SELECT DISTINCT a.id, a.user_id, a.alias, a.kind, a.transport, a.role, a.is_test, a.enabled FROM stu_team_bridge_agents a '
+      ? coreui_team_bridge_rows($pdo, 'SELECT id, user_id, alias, kind, transport, role, is_test, enabled, personal_tci_id, dot_name FROM stu_team_bridge_agents WHERE user_id = ? ORDER BY id', [$uid])
+      : coreui_team_bridge_rows($pdo, 'SELECT DISTINCT a.id, a.user_id, a.alias, a.kind, a.transport, a.role, a.is_test, a.enabled, a.personal_tci_id, a.dot_name FROM stu_team_bridge_agents a '
           . 'JOIN stu_team_bridge_members other ON other.agent_id = a.id AND other.user_id = a.user_id '
           . 'JOIN stu_team_bridge_members me ON me.thread_id = other.thread_id AND me.user_id = other.user_id '
           . 'WHERE a.user_id = ? AND me.agent_id = ? ORDER BY a.id', [$uid, $actor['id']]);
@@ -980,12 +1005,22 @@ function coreui_team_bridge_status(PDO $pdo, int $uid, int $actorId): array {
     foreach ($agents as $agent) {
       $last->execute([(int)$agent['id'], $uid]);
       $at = $last->fetchColumn();
-      $participants[] = coreui_team_bridge_agent_out($agent) + ['last_activity_at' => $at === false ? null : $at];
+      $participants[] = coreui_team_bridge_agent_out($pdo, $agent) + ['last_activity_at' => $at === false ? null : $at];
     }
     $settings = $actor['settings'];
     coreui_team_bridge_audit_read($pdo, $uid, $actor['id'], 'status', '', null);
+    $personal = null;
+    if ($actor['role'] === 'owner') {
+      $dot = coreui_tci_for_user($pdo,$uid);
+      if ($dot !== null) {
+        $binding = coreui_team_bridge_row($pdo, "SELECT id, enabled FROM stu_team_bridge_agents WHERE user_id=? AND transport='dot' AND personal_tci_id=?", [$uid,$dot['id']]);
+        $active = coreui_tci_turn_refusal($pdo,$dot)==='';
+        $personal = ['name'=>$dot['name'], 'active'=>$active, 'available'=>$active && ($binding===null || (int)$binding['enabled']===1),
+          'agent_id'=>$binding===null ? null : (int)$binding['id']];
+      }
+    }
     return ['bridge' => ['open' => true, 'paused' => $settings['paused'], 'limits' => $settings['limits'],
         'external' => $settings['external'], 'endpoint' => coreui_team_bridge_endpoint()],
-      'me' => coreui_team_bridge_agent_out($actor), 'participants' => $participants];
+      'me' => coreui_team_bridge_agent_out($pdo, $actor), 'participants' => $participants] + ($actor['role'] === 'owner' ? ['personal_tci'=>$personal] : []);
   });
 }
