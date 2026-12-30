@@ -38,7 +38,8 @@ const COREUI_TEAM_BRIDGE_API_ACTIONS = [
   'messages' => ['GET', 'read', ['thread_id', 'cursor', 'limit'], []],
   'send' => ['POST', 'write', ['thread_id'], ['body', 'request_id', 'reply_to_id']],
   'receipt' => ['POST', 'confirm', ['message_id'], ['status']],
-  'thread_open' => ['POST', null, [], ['subject', 'members']],
+  'thread_open' => ['POST', null, [], ['subject', 'members', 'mara_permission']],
+  'thread_update' => ['POST', null, ['thread_id'], ['subject', 'members', 'mara_permission']],
   'thread_close' => ['POST', null, ['thread_id'], []],
   'participant_add' => ['POST', null, [], ['alias', 'transport', 'is_test']],
   'participant_state' => ['POST', null, ['agent_id'], ['enabled']],
@@ -133,8 +134,11 @@ function coreui_team_bridge_api(PDO $pdo, array $caller, string $method, array $
         $result = coreui_team_bridge_receipt($pdo, $uid, $agentId, $q('message_id'), $body['status'] ?? null);
         break;
       case 'thread_open':
-        $result = ['thread' => coreui_team_bridge_thread_open($pdo, $uid, $agentId, $body['subject'] ?? null, $body['members'] ?? null)];
+        $result = ['thread' => coreui_team_bridge_thread_open($pdo, $uid, $agentId, $body['subject'] ?? null, $body['members'] ?? null, $body['mara_permission'] ?? null)];
         $status = 201;
+        break;
+      case 'thread_update':
+        $result = ['thread' => coreui_team_bridge_thread_update($pdo, $uid, $agentId, $q('thread_id'), $body['subject'] ?? null, $body['members'] ?? null, $body['mara_permission'] ?? null)];
         break;
       case 'thread_close':
         $result = ['thread' => coreui_team_bridge_thread_close($pdo, $uid, $agentId, $q('thread_id'))];

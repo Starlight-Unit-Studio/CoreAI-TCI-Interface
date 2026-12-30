@@ -86,7 +86,7 @@ function bridge(start) {
   const handle = (action, method, q, body) => {
     if (o.fail && (o.fail.action === action || o.fail.action === '*')) return refuse(o.fail.error, o.fail.status);
     if (!o.open) return refuse('bridge_closed', 403);
-    const write = ['send', 'receipt', 'thread_open', 'thread_close', 'participant_add', 'token_issue', 'token_rotate'];
+    const write = ['send', 'receipt', 'thread_open', 'thread_update', 'thread_close', 'participant_add', 'token_issue', 'token_rotate'];
     if (o.paused && write.includes(action)) return refuse('bridge_paused', 503);
     const thread = threads.find(t => t.thread_id === Number(q.thread_id));
     switch (action) {
@@ -131,9 +131,22 @@ function bridge(start) {
         m.receipts[1] = next;
         return {json: Object.assign({ok: true, message_id: m.message_id}, stamp(next), {replayed: next === now})};
       }
-      case 'thread_open': {
+      case 'thread_open':
+      case 'thread_update': {
+        const members = [...body.members];
+        if (body.mara_permission) {
+          let mara = agents.find(a=>a.transport==='mara');
+          if (!mara) { mara={agent_id:nextId++,alias:'Mara',kind:'tci',transport:'mara',is_test:false,enabled:true,role:'member',last_activity_at:null}; agents.push(mara); }
+          members.push({agent_id:mara.agent_id,permission:body.mara_permission});
+        }
+        if (action==='thread_update') {
+          if (!thread) return refuse('not_found',404);
+          if (thread.state!=='open') return refuse('thread_closed',409);
+          thread.subject=body.subject; thread.members=[{agent_id:1,permission:'write'},...members];
+          return {json:{ok:true,thread:threadOut(thread)}};
+        }
         const t = {thread_id: nextId++, subject: body.subject, state: 'open', created_at: '2026-12-28 10:10:00', updated_at: '2026-12-28 10:10:00', closed_at: null,
-          members: [{agent_id: 1, permission: 'write'}].concat(body.members)};
+          members: [{agent_id: 1, permission: 'write'}].concat(members)};
         threads.unshift(t);
         return {status: 201, json: {ok: true, thread: threadOut(t)}};
       }
@@ -566,8 +579,10 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
     assert.equal(await waitText(page, '#teamThreadList li', /^(?![\s\S]*unbestätigt)/), 'Test Abstimmung3 Teilnehmer · OffenZuletzt: 28.12.2026, 10:05 Uhr');
     await page.click('#teamNewThreadButton');
     await page.waitForSelector('#teamNewThread:not([hidden])');
-    assert.deepEqual(await page.$$eval('#teamNewMembers select', l => l.map(x => [x.getAttribute('data-agent'), x.disabled])),
+    assert.deepEqual(await page.$$eval('#teamNewMembers select[data-agent]', l => l.map(x => [x.getAttribute('data-agent'), x.disabled])),
       [['2', false], ['3', false], ['4', true]], 'a switched-off participant cannot be chosen');
+    assert.deepEqual(await page.$$eval('#teamNewMembers select[data-agent="2"] option', l => l.map(x => [x.value, x.textContent])),
+      [['', 'Nicht dabei'], ['read', 'Nur lesen'], ['send', 'Nur schreiben'], ['write', 'Lesen und schreiben']], 'the write membership also allows reading');
     before = srv.b.calls.length;
     await page.fill('#teamNewSubject', 'Zweite Runde');
     await page.click('#teamNewThreadSave');
@@ -881,11 +896,24 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
     await waitText(page, '#teamSubtitle', /Noch keine Unterhaltung/);
     srv.b.agents.splice(1);
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-    assert.equal(await waitText(page, '#teamChatEmptyText', /zuerst/), 'Noch keine Unterhaltung. Lege zuerst einen Teilnehmer an und eröffne dann eine Unterhaltung.');
+    assert.equal(await waitText(page, '#teamChatEmptyText', /Eröffne eine/), 'Noch keine Unterhaltung. Eröffne eine, um mit deinen Teilnehmern zu schreiben.');
     assert.equal(await page.isVisible('#teamEmptyPeople'), true);
-    assert.equal(await page.isHidden('#teamEmptyNewThread'), true, 'no conversation without a participant');
-    await page.click('#teamEmptyPeople');
-    await page.waitForSelector('#teamAddPerson:not([hidden])');
+    assert.equal(await page.isVisible('#teamEmptyNewThread'), true, 'Mara is available without an external participant');
+    await page.click('#teamEmptyNewThread');
+    await page.fill('#teamNewSubject','Group with Mara');
+    await page.selectOption('#teamNewMembers select[data-mara]','write');
+    await page.click('#teamNewThreadSave');
+    await waitText(page,'#teamTitle',/Group with Mara/);
+    assert.equal(of(srv,'thread_open')[0].body.mara_permission,'write');
+    await page.click('#teamChip');
+    assert.equal(await text(page,'#teamThreadFormTitle'),'Unterhaltungseinstellungen');
+    await page.fill('#teamNewSubject','Renamed group');
+    await page.selectOption('#teamNewMembers select[data-agent]','read');
+    await page.click('#teamNewThreadSave');
+    await waitText(page,'#teamTitle',/Renamed group/);
+    assert.equal(of(srv,'thread_update')[0].body.members[0].permission,'read');
+    await page.click('#teamPeopleButton');
+
     assert.deepEqual(errors, []);
     await context.close();
 
@@ -910,6 +938,8 @@ const GERMAN = /[äöüÄÖÜß]|\b(Teilnehmer|Unterhaltung|Unterhaltungen|Schl�
     assert.equal(await text(page, '#teamThreadList li'), 'Test Abstimmung3 participants · Open · 1 unconfirmedLast active: 28/12/2026, 10:05');
     await page.click('#teamNewThreadButton');
     await page.waitForSelector('#teamNewThread:not([hidden])');
+    assert.deepEqual(await page.$$eval('#teamNewMembers select[data-agent="2"] option', l => l.map(x => [x.value, x.textContent])),
+      [['', 'Not included'], ['read', 'Read only'], ['send', 'Write only'], ['write', 'Read and write']]);
     english = await ownWords(page);
     assert.doesNotMatch(english, GERMAN, 'no German left in the conversations: ' + english);
     await page.click('#teamPeopleButton');

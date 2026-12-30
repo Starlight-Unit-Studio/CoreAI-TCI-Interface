@@ -74,7 +74,7 @@ For a dry run without the real client, the MCP test client does the same with a 
 3. The TCI reads the PONG with `bridge_read` and confirms it with `bridge_confirm` (acknowledged).
 4. On the Team bridge page the account sees both senders, the times, the texts and a separate state for each recipient.
 
-The bridge only carries text. Nothing a TCI or the account reads is run, opened or followed, and no message starts Mara, a Core or any job.
+The bridge only carries text. Nothing a participant reads is executed or opened. In group conversations where the owner explicitly includes Mara with read/write access, the local worker may generate a text reply to new messages using the group history only, without tools, external providers or private chat memory. Tap the conversation name to change the subject, participants and their four membership modes. Newly granted read access includes previous messages. After three autonomous Mara replies without a human turn, she waits for another human message.
 
 ## 7. When something fails
 

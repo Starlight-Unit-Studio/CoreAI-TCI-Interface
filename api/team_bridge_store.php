@@ -35,6 +35,11 @@ const COREUI_TEAM_BRIDGE_LIMIT_BOUNDS = ['body_bytes' => [512, 32768], 'read_max
 const COREUI_TEAM_BRIDGE_TCI_TRANSPORTS = ['mcp', 'rest', 'internal', 'test'];
 const COREUI_TEAM_BRIDGE_RECEIPT_STEPS = ['delivered', 'read', 'acknowledged'];
 const COREUI_TEAM_BRIDGE_MAX_MEMBERS = 20;
+const COREUI_TEAM_BRIDGE_PERMISSIONS = ['read', 'send', 'write'];
+const COREUI_TEAM_BRIDGE_BUILTIN_ALIAS = 'Mara';
+
+function coreui_team_bridge_can_read(?string $permission): bool { return in_array($permission, ['read', 'write'], true); }
+function coreui_team_bridge_can_send(?string $permission): bool { return in_array($permission, ['send', 'write'], true); }
 // The work order opens the bridge for one explicitly chosen account at first. The tables keep every
 // account apart all the same; allowing more is a later decision of the owner, not a setting.
 const COREUI_TEAM_BRIDGE_MAX_ACCOUNTS = 1;
@@ -622,35 +627,86 @@ function coreui_team_bridge_agent_set_enabled(PDO $pdo, int $uid, int $actorId, 
 
 // --- Threads ----------------------------------------------------------------------------------------------
 
-/**
- * Opens a thread (the owner only) with its members: [['agent_id' => n, 'permission' => 'read'|'write'], ...].
- * The owner's own participant is always a member with "write". Every member must be an active participant
- * of the same account.
- */
-function coreui_team_bridge_thread_open(PDO $pdo, int $uid, int $actorId, mixed $subject, mixed $members): array {
-  return coreui_team_bridge_attempt($pdo, $uid, $actorId, 'thread_open', 'thread', null, static function () use ($pdo, $uid, $actorId, $subject, $members): array {
+/** Resolve the reserved built-in participant under the account, never through an external token. */
+function coreui_team_bridge_builtin(PDO $pdo, int $uid, int $owner): int {
+  $existing = coreui_team_bridge_row($pdo, "SELECT id, enabled FROM stu_team_bridge_agents WHERE user_id = ? AND transport = 'mara' FOR UPDATE", [$uid]);
+  if ($existing !== null) {
+    if (!(int)$existing['enabled']) coreui_team_bridge_fail('participant_disabled', 403);
+    return (int)$existing['id'];
+  }
+  // An existing external participant with the same alias must never become the built-in identity.
+  try {
+    $pdo->prepare("INSERT INTO stu_team_bridge_agents (user_id, alias, kind, transport, role) VALUES (?, ?, 'tci', 'mara', 'member')")
+      ->execute([$uid, COREUI_TEAM_BRIDGE_BUILTIN_ALIAS]);
+  } catch (PDOException $e) {
+    if (($e->errorInfo[1] ?? null) === 1062) coreui_team_bridge_fail('alias_taken', 409);
+    throw $e;
+  }
+  $id = (int)$pdo->lastInsertId();
+  coreui_team_bridge_audit($pdo, $uid, $owner, 'participant_add', 'agent', $id, 'ok');
+  return $id;
+}
+
+/** The owner always has read/write. Missing members are excluded; send means write without read. */
+function coreui_team_bridge_wanted(PDO $pdo, int $uid, int $owner, mixed $members, mixed $builtin = null, array $before = []): array {
+  if (!is_array($members) || !array_is_list($members) || count($members) >= COREUI_TEAM_BRIDGE_MAX_MEMBERS) coreui_team_bridge_fail('invalid_members', 422);
+  $wanted = [$owner => 'write'];
+  if ($builtin !== null) {
+    if (!in_array($builtin, COREUI_TEAM_BRIDGE_PERMISSIONS, true)) coreui_team_bridge_fail('invalid_members', 422);
+    $wanted[coreui_team_bridge_builtin($pdo, $uid, $owner)] = $builtin;
+  }
+  foreach ($members as $member) {
+    if (!is_array($member)) coreui_team_bridge_fail('invalid_members', 422);
+    $id = coreui_team_bridge_id($member['agent_id'] ?? null, 'invalid_members');
+    $permission = $member['permission'] ?? null;
+    if (!in_array($permission, COREUI_TEAM_BRIDGE_PERMISSIONS, true) || isset($wanted[$id])) coreui_team_bridge_fail('invalid_members', 422);
+    $wanted[$id] = $permission;
+  }
+  if (count($wanted) > COREUI_TEAM_BRIDGE_MAX_MEMBERS) coreui_team_bridge_fail('invalid_members', 422);
+  foreach ($wanted as $id => $permission) {
+    $row = coreui_team_bridge_row($pdo, 'SELECT enabled FROM stu_team_bridge_agents WHERE id = ? AND user_id = ? LOCK IN SHARE MODE', [$id, $uid]);
+    if ($row === null || (!(int)$row['enabled'] && ($before[$id] ?? null) !== $permission)) coreui_team_bridge_fail('invalid_members', 422);
+  }
+  return $wanted;
+}
+
+/** Open a thread with its initial members. */
+function coreui_team_bridge_thread_open(PDO $pdo, int $uid, int $actorId, mixed $subject, mixed $members, mixed $builtin = null): array {
+  return coreui_team_bridge_attempt($pdo, $uid, $actorId, 'thread_open', 'thread', null, static function () use ($pdo, $uid, $actorId, $subject, $members, $builtin): array {
     $actor = coreui_team_bridge_actor($pdo, $uid, $actorId, 'manage');
     $subject = coreui_team_bridge_subject($subject);
-    if (!is_array($members) || !array_is_list($members) || count($members) >= COREUI_TEAM_BRIDGE_MAX_MEMBERS) coreui_team_bridge_fail('invalid_members', 422);
-    $wanted = [$actor['id'] => 'write'];
-    foreach ($members as $member) {
-      if (!is_array($member)) coreui_team_bridge_fail('invalid_members', 422);
-      $agentId = coreui_team_bridge_id($member['agent_id'] ?? null, 'invalid_members');
-      $permission = $member['permission'] ?? null;
-      if (!in_array($permission, ['read', 'write'], true) || isset($wanted[$agentId])) coreui_team_bridge_fail('invalid_members', 422);
-      $wanted[$agentId] = $permission;
-    }
-    return coreui_team_bridge_tx($pdo, static function () use ($pdo, $uid, $actor, $subject, $wanted): array {
-      foreach (array_keys($wanted) as $agentId) {
-        $row = coreui_team_bridge_row($pdo, 'SELECT enabled FROM stu_team_bridge_agents WHERE id = ? AND user_id = ? LOCK IN SHARE MODE', [$agentId, $uid]);
-        if ($row === null || (int)$row['enabled'] !== 1) coreui_team_bridge_fail('invalid_members', 422);
-      }
+    return coreui_team_bridge_tx($pdo, static function () use ($pdo, $uid, $actor, $subject, $members, $builtin): array {
+      $wanted = coreui_team_bridge_wanted($pdo, $uid, $actor['id'], $members, $builtin);
       $pdo->prepare('INSERT INTO stu_team_bridge_threads (user_id, subject, created_by_agent) VALUES (?, ?, ?)')->execute([$uid, $subject, $actor['id']]);
       $threadId = (int)$pdo->lastInsertId();
       $add = $pdo->prepare('INSERT INTO stu_team_bridge_members (thread_id, agent_id, user_id, permission) VALUES (?, ?, ?, ?)');
       foreach ($wanted as $agentId => $permission) $add->execute([$threadId, $agentId, $uid, $permission]);
       coreui_team_bridge_audit($pdo, $uid, $actor['id'], 'thread_open', 'thread', $threadId, 'ok');
       return coreui_team_bridge_thread_out($pdo, $uid, $actor, $threadId);
+    });
+  });
+}
+
+/** Only the owner may rename an open thread and change its complete membership in one transaction. */
+function coreui_team_bridge_thread_update(PDO $pdo, int $uid, int $actorId, mixed $threadId, mixed $subject, mixed $members, mixed $builtin = null): array {
+  return coreui_team_bridge_attempt($pdo, $uid, $actorId, 'thread_update', 'thread', null, static function () use ($pdo, $uid, $actorId, $threadId, $subject, $members, $builtin): array {
+    $actor = coreui_team_bridge_actor($pdo, $uid, $actorId, 'manage');
+    $id = coreui_team_bridge_id($threadId, 'not_found');
+    $subject = coreui_team_bridge_subject($subject);
+    return coreui_team_bridge_tx($pdo, static function () use ($pdo, $uid, $actor, $id, $subject, $members, $builtin): array {
+      $thread = coreui_team_bridge_visible_thread($pdo, $actor, $id, true);
+      if ($thread['state'] !== 'open') coreui_team_bridge_fail('thread_closed', 409);
+      $before = array_column(coreui_team_bridge_rows($pdo, 'SELECT agent_id, permission FROM stu_team_bridge_members WHERE thread_id = ? AND user_id = ?', [$id, $uid]), 'permission', 'agent_id');
+      $wanted = coreui_team_bridge_wanted($pdo, $uid, $actor['id'], $members, $builtin, $before);
+      $drop = $pdo->prepare('DELETE FROM stu_team_bridge_members WHERE thread_id = ? AND user_id = ? AND agent_id = ?');
+      $set = $pdo->prepare('INSERT INTO stu_team_bridge_members (thread_id, agent_id, user_id, permission) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE permission = VALUES(permission), joined_at = NOW(3)');
+      foreach (array_diff_key($before, $wanted) as $agent => $permission) $drop->execute([$id, $uid, $agent]);
+      foreach ($wanted as $agent => $permission) {
+        if (($before[$agent] ?? null) !== $permission) $set->execute([$id, $agent, $uid, $permission]);
+      }
+      $pdo->prepare('UPDATE stu_team_bridge_threads SET subject = ?, updated_at = NOW(3) WHERE id = ? AND user_id = ?')->execute([$subject, $id, $uid]);
+      coreui_team_bridge_audit($pdo, $uid, $actor['id'], 'thread_update', 'thread', $id, 'ok');
+      return coreui_team_bridge_thread_out($pdo, $uid, $actor, $id);
     });
   });
 }
@@ -690,7 +746,7 @@ function coreui_team_bridge_thread_out(PDO $pdo, int $uid, array $actor, int $th
       . 'WHERE m.thread_id = ? AND r.recipient_id = ? AND r.user_id = ? AND r.acknowledged_at IS NULL', [$threadId, $actor['id'], $uid]);
   return ['thread_id' => (int)$thread['id'], 'subject' => (string)$thread['subject'], 'state' => (string)$thread['state'],
     'created_at' => (string)$thread['created_at'], 'updated_at' => (string)$thread['updated_at'], 'closed_at' => $thread['closed_at'],
-    'permission' => $mine, 'members' => $out, 'unacknowledged' => (int)($open['n'] ?? 0)];
+    'permission' => $mine, 'members' => $out, 'unacknowledged' => coreui_team_bridge_can_read($mine) ? (int)($open['n'] ?? 0) : 0];
 }
 
 /** The threads the participant may see: its own, or every thread of the account for the owner. */
@@ -759,7 +815,8 @@ function coreui_team_bridge_send(PDO $pdo, int $uid, int $actorId, mixed $thread
               coreui_team_bridge_audit($pdo, $uid, $actor['id'], 'message_send', 'message', (int)$before['id'], 'replayed');
               return ['message' => coreui_team_bridge_message_one($pdo, $uid, $actor, (int)$before['id']), 'replayed' => true];
             }
-            if ($row['permission'] !== 'write') coreui_team_bridge_fail('write_not_allowed', 403);
+            if (!coreui_team_bridge_can_send($row['permission']) || ($actor['transport'] === 'mara' && $row['permission'] !== 'write')) coreui_team_bridge_fail('write_not_allowed', 403);
+             if ($reply !== null && !coreui_team_bridge_can_read($row['permission'])) coreui_team_bridge_fail('read_not_allowed', 403);
             if ($row['state'] !== 'open') coreui_team_bridge_fail('thread_closed', 409);
             if ($reply !== null && coreui_team_bridge_row($pdo,
                 'SELECT id FROM stu_team_bridge_messages WHERE id = ? AND thread_id = ? AND user_id = ?', [$reply, $thread, $uid]) === null) {
@@ -769,7 +826,7 @@ function coreui_team_bridge_send(PDO $pdo, int $uid, int $actorId, mixed $thread
               ->execute([$uid, $thread, $actor['id'], $text, $hash, $key, $reply]);
             $messageId = (int)$pdo->lastInsertId();
             $pdo->prepare('INSERT INTO stu_team_bridge_receipts (message_id, recipient_id, user_id) '
-                . 'SELECT ?, agent_id, user_id FROM stu_team_bridge_members WHERE thread_id = ? AND user_id = ? AND agent_id <> ?')
+                . 'SELECT ?, agent_id, user_id FROM stu_team_bridge_members WHERE thread_id = ? AND user_id = ? AND agent_id <> ? AND permission IN (\'read\', \'write\')')
               ->execute([$messageId, $thread, $uid, $actor['id']]);
             $pdo->prepare('UPDATE stu_team_bridge_threads SET updated_at = NOW(3) WHERE id = ? AND user_id = ?')->execute([$thread, $uid]);
             coreui_team_bridge_audit($pdo, $uid, $actor['id'], 'message_send', 'message', $messageId, 'ok');
@@ -845,7 +902,8 @@ function coreui_team_bridge_messages(PDO $pdo, int $uid, int $actorId, mixed $th
         $count = coreui_team_bridge_id($limit, 'invalid_limit');
         if ($count > $max) coreui_team_bridge_fail('limit_too_high', 422);
       }
-      coreui_team_bridge_visible_thread($pdo, $actor, $thread);
+      $visible = coreui_team_bridge_visible_thread($pdo, $actor, $thread);
+      if ($actor['role'] !== 'owner' && !coreui_team_bridge_can_read($visible['permission'])) coreui_team_bridge_fail('read_not_allowed', 403);
       $rows = coreui_team_bridge_rows($pdo, 'SELECT ' . COREUI_TEAM_BRIDGE_MESSAGE_COLUMNS . ' FROM stu_team_bridge_messages m '
           . 'JOIN stu_team_bridge_agents a ON a.id = m.sender_id AND a.user_id = m.user_id '
           . 'WHERE m.thread_id = ? AND m.user_id = ? AND m.id > ? ORDER BY m.id LIMIT ' . ($count + 1),
@@ -876,6 +934,7 @@ function coreui_team_bridge_receipt(PDO $pdo, int $uid, int $actorId, mixed $mes
           [(int)$message['thread_id'], $actor['id'], $uid]);
         // Only a member confirms; the owner who is no member sees the message but has no receipt of its own.
         if ($member === null) coreui_team_bridge_fail($actor['role'] === 'owner' ? 'not_a_recipient' : 'not_found', $actor['role'] === 'owner' ? 403 : 404);
+        if (!coreui_team_bridge_can_read($member['permission'])) coreui_team_bridge_fail('read_not_allowed', 403);
         if ((int)$message['sender_id'] === $actor['id']) coreui_team_bridge_fail('own_message', 403);
         $find = static fn(): ?array => coreui_team_bridge_row($pdo,
           'SELECT delivered_at, read_at, acknowledged_at FROM stu_team_bridge_receipts WHERE message_id = ? AND recipient_id = ? AND user_id = ? FOR UPDATE',
