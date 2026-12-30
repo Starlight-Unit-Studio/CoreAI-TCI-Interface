@@ -327,8 +327,9 @@
   // ── 0.9.64: the personal TCI ─────────────────────────────
   // The state comes from api/personal_tci.php; js/coreui-personal-tci.js draws its page, menu and dialogs
   // and reports every change back through CoreAIChatApp.tciChanged. The server decides who may talk to it.
-  function loadTci() {
-    return fetch(API_BASE + '/personal_tci.php?action=get', { credentials: 'include', cache: 'no-store' })
+  // 0.9.65: only the TCI's own page asks for the ready TCI (ensure=1); a look from Mara's page makes none.
+  function loadTci(ensure) {
+    return fetch(API_BASE + '/personal_tci.php?action=get' + (ensure ? '&ensure=1' : ''), { credentials: 'include', cache: 'no-store' })
       .then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (d) {
           if (!r.ok || !d || !d.ok) throw new Error((d && d.error) || ('HTTP ' + r.status));
@@ -877,6 +878,8 @@
 
   // ── Session-Liste rendern ────────────────────────────────
   function renderSessionList() {
+    // 0.9.65: the list changed; the TCI's overview (js/coreui-personal-tci.js) lists the same conversations.
+    try { window.dispatchEvent(new CustomEvent('coreai:sessions-rendered')); } catch (e) {}
     sessionListEl.innerHTML = '';
     if (pinnedSessionListEl) pinnedSessionListEl.replaceChildren();
     var standalone = state.sessions.filter(function(s) { return !s.project_id || !!s.archived; });
@@ -6505,6 +6508,13 @@
     tciMode: TCI_MODE,
     csrf: function () { return state.csrfToken; },
     tciState: function () { return state.tciState; },
+    // 0.9.65: the TCI's conversations for its overview, newest first.
+    tciSessions: function () {
+      return state.sessions.filter(function (s) { return !s.archived; }).map(function (s) {
+        return {id: String(s.id), title: String(s.title || ''), updated_at: String(s.updated_at || s.created_at || ''),
+          busy: !!state.pendingBySession[s.id], active: isActiveSession(s.id)};
+      });
+    },
     newChat: function () { showDraftChat(); closeDrawer(); if (inputEl && tciUsable()) inputEl.focus(); },
     tciChanged: function (d) {
       var before = state.tci ? String(state.tci.id) : '';
@@ -6569,7 +6579,7 @@
       .then(function () {
         if (TCI_MODE) {
           tciHomeRedirect();
-          return loadTci().then(applyTciState, function () { applyTciState(null); });
+          return loadTci(true).then(applyTciState, function () { applyTciState(null); });
         }
         return tciHomeRedirect().then(function (moved) { redirected = moved; });
       })

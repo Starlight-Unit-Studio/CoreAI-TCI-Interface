@@ -1,3 +1,34 @@
+COREAI: TCI INTERFACE // PERSONAL TCI: A READY TCI NAMED TCI, ITS OWN FIXED PET WITH ITS NAME, ITS OVERVIEW // 30.12.2026
+Source version: 0.9.65; base main 0.9.64 / PR #539 (merged). Follows the operator's wish after 0.9.64 with two reference screenshots: a ready TCI named TCI that the person edits afterwards; its own pet fixed at the top of its chat with its name below it; a tap on the name or the pet opens its overview. Mara, her pet, her Modelfile, her Cores and memories, the Globalchat and the team bridge stay as they are; one Core works at a time, the TCI included.
+
+What changed:
+- database/migrations/076_personal_tci_pet.sql (new, additive): column stu_personal_tcis.pet VARCHAR(40) NULL (empty: the preselected pet nova). Runs through scripts/migrate.sh; no installer or updater change.
+- api/personal_tci_store.php: coreui_tci_ensure (the ready TCI once: TCI, else Meine TCI, else Persönliche TCI when a character has the name; never for a guest, nobody signed in or while the area is off; a duplicate from a second tab is ignored), coreui_tci_pet_ready (pet column apart from the 075 check, so a server without 076 keeps working), the pet in the input (a short id only), coreui_tci_pet_check (never Mara's pet, an own pet only while it exists, refusals pet_not_allowed and pet_not_found), coreui_tci_pet_view (nothing, Mara's or a gone pet: nova; none: no pet), the pet in the public state (pet, pet_choice); a save without a pet keeps it.
+- api/personal_tci.php: GET ?action=get&ensure=1 makes the ready TCI; every answer to a change carries a TCI again (after the deletion the new one). Requires api/pets_store.php.
+- api/account_export_store.php: the pet in the copy of the account when the column is there.
+- js/console-app.js: only the TCI's page asks with ensure=1 (the home screen look from Mara's chat does not); the TCI's conversations go to the overview (coreai:tci-sessions).
+- app.html, js/coreui-personal-tci.js, css/coreui-personal-tci.css: the fixed pet in the middle above the chat with the name pill (Mara's movable pet hidden on this page only), the overview (X, menu, figure with pencil, name and role, Unterhaltungen with last activity, Neue Unterhaltung, full screen on the phone), the pet choice in the edit dialog (no Mara, names never as HTML), the new start text, the new deletion text; the old start box is gone.
+- admin/index.html: the note of Admin Core > Betrieb > Persönliche TCI.
+- js/coreui-ui-lang-en.js: English for every new text; the removed texts' entries are gone.
+- js/console-app.js also signals every new chat list (coreai:sessions-rendered) for the overview.
+- Tests: scripts/personal-tci-selftest.php and scripts/personal-tci-ui-selftest.cjs extended and rewritten (see below); scripts/ui-language-chat-selftest.cjs and scripts/ui-language-selftest.cjs for the new built texts and the word Pet; migration 076 in the migration lists of both preflights and of the CI job; the success lines of both preflights for the two TCI tests.
+- Docs: README and docs/CAPABILITIES.md describe the ready TCI, its pet and its overview as current state; ROADMAP status with the later stages one version on (activities 0.9.66 to the call 0.9.70). Version 0.9.65 in VERSION, the HTML pages, js/console-gate.js, scripts/branding-license-selftest.py, README.md and line 2 of both preflights; cache-bust run.
+
+Tests (run here):
+- personal-tci-selftest.php passes offline and on a MariaDB 10.11 test database (all 76 migrations, 076 applied twice without error), with the committed deletion in the test database. 11 deliberate faults against it, all caught; the files restored. One first slipped through because the test reused a freed connection whose cached schema answer belonged to another; the test now keeps every connection alive.
+- personal-tci-ui-selftest.cjs passes (223 checks, in a browser; screenshots of the ready TCI, the overview on the PC and the phone in light and dark looked at).
+- The real endpoint on the test database with a synthetic account: no TCI without ensure=1, the ready TCI once, Mara's pet refused, the pet kept by a save without one, pause, a wrong name refused, a new TCI named TCI after the deletion, none for a guest.
+- The full suite without a database on a copy of the checkout (346 tests): 332 pass; the other 14 fail the same way as on 0.9.64 here. The first run found a real fault, fixed: the new chat list signal named a variable the time and chat list tests do not have; it is now general (coreai:sessions-rendered) and every test that reads console-app.js ran again (112 of 114 pass, the 2 others are voice tests from the 14).
+- Every PHP self-test with the database: 160 of 172 pass, the task journal crash test and the website acceptance in both modes among them; the other 12 fail the same way as on 0.9.64 here. The data map test first failed on this version and on 0.9.64 alike because of rows of earlier aborted test runs in the test database; after removing them with CoreAI's own clean-up it passes on both.
+- Gates: tci-language, terran-terminology, terminal-language, the language tests, the sync gate plain and with --ci, preflight-package, branding-license, version-merge-check from 0.9.64, cache-bust --verify, php -l on the 4 changed PHP files, bash -n on both preflights.
+
+For the operator:
+- After the merge and the update: open the middle tab (phone) or Persönliche TCI (PC). A TCI named TCI is there with the pet Nova at the top. Tap the name: the overview opens. With the pencil give it a name, a picture and a pet, save, and check that the pet at the top changes and that Mara's pet is not in the list. Write to it, open the overview again and check the conversation with its last activity. In the menu (⋮) delete it with its name: a new TCI named TCI is there. Mara's chat and Mara's pet stay as they were.
+- Not run here: the two preflights on the real server, the update itself, a real Core answer in a TCI conversation and a real phone.
+
+Rollback: back on 0.9.64 the TCI that was made stays as an ordinary TCI named TCI with the earlier page. Migration 076 only adds and stays.
+Next: 0.9.66 activities: each task the TCI is given gets an activity with its title, its last message and a status from the real run, shown in the overview.
+
 COREAI: TCI INTERFACE // PERSONAL TCI, FIRST STAGE: OWN TCI IN THE MIDDLE TAB, OWN CHAT AND MEMORIES; TEAM BRIDGE IN THE AREAS // 29.12.2026
 Source version: 0.9.64; base main 0.9.63 / PR #538 (merged). First of the six versions of the plan the operator approved on 29.12.2026 (roadmap area "Persönliche TCI-Agenten"): every signed-in person can make a TCI of their own in the middle tab. Mara, her Modelfile, her Cores and memories, the Globalchat and the team bridge stay as they are; one Core works at a time, the TCI included.
 

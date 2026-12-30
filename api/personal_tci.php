@@ -4,13 +4,15 @@ declare(strict_types=1);
 /**
  * CoreAI 0.9.64: the personal TCI's own page (app.html?area=tci) talks to this endpoint.
  * GET  ?action=get                 the area's state and the person's TCI (or null)
- * POST {"action":"save", ...}      create it or change name, role, instructions, memory choice
+ * GET  ?action=get&ensure=1        0.9.65, from the TCI's page: a ready TCI named TCI when there is none yet
+ * POST {"action":"save", ...}      change name, role, instructions, memory choice and (0.9.65) its pet
  * POST {"action":"pause"|"resume"} new requests refused while paused
  * POST {"action":"home_screen","on":bool}
  * POST {"action":"delete","confirm_name":"..."}   the TCI with its conversations, memories and picture
  * POST multipart action=picture, file, crop        its picture (square, like the account's own)
  * POST {"action":"picture_delete"}
  * Every POST needs the CSRF header. Guests get no TCI; the owner can switch the area off (Admin Core).
+ * Every POST comes from the TCI's page, so its answer has the ready TCI too (after a deletion a new, empty one).
  */
 
 require_once __DIR__ . '/helpers.php';
@@ -19,6 +21,7 @@ require_once __DIR__ . '/profile_store.php';
 require_once __DIR__ . '/console_session_store.php';
 require_once __DIR__ . '/console_project_store.php';
 require_once __DIR__ . '/console_agent_runs.php';
+require_once __DIR__ . '/pets_store.php';
 require_once __DIR__ . '/personal_tci_store.php';
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
@@ -26,11 +29,11 @@ $pdo = stu_pdo();
 $uid = (int)stu_require_user_id();
 stu_enforce_maintenance($pdo, $uid);
 
-function coreui_tci_state(PDO $pdo, int $uid): array {
+function coreui_tci_state(PDO $pdo, int $uid, bool $ensure): array {
   $ready = coreui_tci_schema_ready($pdo);
   $guest = coreui_tci_is_guest($pdo, $uid);
   $enabled = $ready && coreui_tci_settings($pdo)['enabled'];
-  $tci = $ready && !$guest ? coreui_tci_for_user($pdo, $uid) : null;
+  $tci = $ready && !$guest ? ($ensure && $enabled ? coreui_tci_ensure($pdo, $uid) : coreui_tci_for_user($pdo, $uid)) : null;
   $reason = !$ready ? 'migration_required' : ($guest ? 'guest_not_allowed' : (!$enabled ? 'personal_tci_disabled' : ''));
   return [
     'ok' => true,
@@ -46,7 +49,7 @@ try {
   if ($method === 'GET') {
     $action = strtolower(trim((string)($_GET['action'] ?? 'get')));
     if ($action !== 'get') stu_json(['ok' => false, 'error' => 'unknown_action'], 404);
-    stu_json(coreui_tci_state($pdo, $uid));
+    stu_json(coreui_tci_state($pdo, $uid, (string)($_GET['ensure'] ?? '') === '1'));
   }
   if ($method !== 'POST') stu_json(['ok' => false, 'error' => 'method_not_allowed'], 405);
   stu_require_csrf();
@@ -58,33 +61,33 @@ try {
     if (empty($_FILES['file'])) stu_json(['ok' => false, 'error' => 'no_file_uploaded'], 400);
     if ((int)($_FILES['file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) stu_json(['ok' => false, 'error' => 'upload_failed'], 400);
     coreui_profile_store_avatar($pdo, $uid, 'tci', $_FILES['file'], $_POST['crop'] ?? null);
-    stu_json(coreui_tci_state($pdo, $uid));
+    stu_json(coreui_tci_state($pdo, $uid, true));
   }
 
   $body = stu_read_json_body();
   $action = strtolower(trim((string)($body['action'] ?? '')));
   if ($action === 'save') {
     coreui_tci_save($pdo, $uid, $body);
-    stu_json(coreui_tci_state($pdo, $uid));
+    stu_json(coreui_tci_state($pdo, $uid, true));
   }
   if ($action === 'pause' || $action === 'resume') {
     coreui_tci_set_status($pdo, $uid, $action === 'pause' ? 'paused' : 'active');
-    stu_json(coreui_tci_state($pdo, $uid));
+    stu_json(coreui_tci_state($pdo, $uid, true));
   }
   if ($action === 'home_screen') {
     $on = $body['on'] ?? null;
     if (!is_bool($on)) coreui_tci_fail('invalid_input', 422);
     coreui_tci_set_home($pdo, $uid, $on);
-    stu_json(coreui_tci_state($pdo, $uid));
+    stu_json(coreui_tci_state($pdo, $uid, true));
   }
   if ($action === 'picture_delete') {
     coreui_tci_require($pdo, $uid);
     coreui_profile_delete_avatar($pdo, $uid, 'tci');
-    stu_json(coreui_tci_state($pdo, $uid));
+    stu_json(coreui_tci_state($pdo, $uid, true));
   }
   if ($action === 'delete') {
     $result = coreui_tci_delete($pdo, $uid, (string)($body['confirm_name'] ?? ''));
-    stu_json(coreui_tci_state($pdo, $uid) + ['deleted' => $result]);
+    stu_json(coreui_tci_state($pdo, $uid, true) + ['deleted' => $result]);
   }
   stu_json(['ok' => false, 'error' => 'unknown_action'], 404);
 } catch (CoreuiTciError $e) {
