@@ -834,6 +834,7 @@ try {
   // vorhandenen Antworttext fort und startet nicht mehr die ganze Anfrage neu.
   $hasMarker = $projectDecision !== null || (ember_extract_web_marker($reply) !== null)
             || (ember_extract_browse_marker($reply) !== null)
+            || (function_exists('coreui_tci_deep_goal') && coreui_tci_deep_goal($reply) !== null)
             || (function_exists('ember_py_extract_marker') && ember_py_extract_marker($reply) !== null)
             || coreui_documents_extract($reply) !== null
             || coreui_extract_archive_marker($reply) !== null
@@ -866,6 +867,7 @@ try {
     $acc['context_tokens'] = (int)($continued['context_tokens'] ?? 0);
     $hasMarker = (ember_extract_web_marker($reply) !== null)
               || (ember_extract_browse_marker($reply) !== null)
+              || (function_exists('coreui_tci_deep_goal') && coreui_tci_deep_goal($reply) !== null)
               || (function_exists('ember_py_extract_marker') && ember_py_extract_marker($reply) !== null)
             || coreui_documents_extract($reply) !== null
             || coreui_extract_archive_marker($reply) !== null
@@ -1038,10 +1040,15 @@ try {
     if (ember_agent_cancel_requested(true)) throw new RuntimeException('agent_cancelled');
     // Reuse an already confirmed browser decision from the first model
     // response. The queue still validates the saved user turn and permissions.
-    $streamBrowseGoal = $projectDecision === null && $streamComplete && !$isVisionTurn
+    // 0.9.69: a thorough research the person's TCI starts itself ([DEEP: ...]) answers with the plan.
+    $tciDeepGoal = $projectDecision === null && $streamComplete && !$isVisionTurn && function_exists('coreui_tci_deep_goal')
+      ? coreui_tci_deep_goal($reply) : null;
+    $streamBrowseGoal = $tciDeepGoal === null && $projectDecision === null && $streamComplete && !$isVisionTurn
       && coreui_agent_browse_available($composerIntentStream, ember_browse_enabled())
       ? ember_extract_browse_marker($reply) : null;
-    if ($streamBrowseGoal !== null) {
+    if ($tciDeepGoal !== null) {
+      $fallback = coreui_tci_deep_reply($pdo, (int)$uid, $sessionId, $tciDeepGoal);
+    } elseif ($streamBrowseGoal !== null) {
       $GLOBALS['STU_EMBER_BROWSE_REQUEST'] = $streamBrowseGoal;
       $fallback = null;
     } else {
@@ -1195,6 +1202,9 @@ try {
       || coreui_console_artifact_resumed((int)$uid, $sessionId, $afterId))) {
     $reply = 'Die erzeugten Dateien stehen unten zum Herunterladen bereit.';
   }
+  // 0.9.69: a reply in which the person's TCI says something is still missing ([OFFEN: ...]) is recorded as a partial
+  // result of this request and loses its marker (api/personal_tci_rights.php); every other reply stays as it is.
+  if ($reply !== '' && function_exists('coreui_tci_settle_reply')) $reply = coreui_tci_settle_reply($pdo, $reply);
   $replyFinal = $reply;
   $thinkingPublic = ($thinkingEnabled && $replyFinal !== '')
     ? ember_public_thinking_status('complete')

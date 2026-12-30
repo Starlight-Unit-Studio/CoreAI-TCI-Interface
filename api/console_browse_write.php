@@ -6,8 +6,8 @@ declare(strict_types=1);
 //        or stop writing for the job (also ends the site permission).
 //   POST {session_id, job_id, decision: "stop"} without write_id: end writing at any time.
 //   GET  ?session_id=&job_id=  the job's write log for its person (no values).
-// Only the account whose chat the job belongs to, only while Playwright is allowed for it.
-// Nothing of a request is ever logged.
+// Only the account whose chat the job belongs to; allowing and confirming only while Playwright is allowed for it
+// (0.9.69: and in a TCI's chat while its rights allow acting in the browser). Nothing of a request is ever logged.
 
 define('STU_CHAT_LIB', 1);
 require __DIR__ . '/chat.php';
@@ -46,11 +46,17 @@ try {
     stu_json(['ok'=>true, 'entries'=>coreui_browse_write_entries($pdo, $uid, $jobId)]);
   }
 
-  if (!coreui_browse_handoff_permitted($pdo, $uid)) stu_json(['ok'=>false, 'error'=>'browse_not_allowed'], 403);
-  $job = coreui_browse_write_job($pdo, $uid, $jobId, $sessionId);
-  if ($job === null) stu_json(['ok'=>false, 'error'=>'browse_job_not_found'], 404);
   $decision = (string)($body['decision'] ?? '');
   $writeId = (int)($body['write_id'] ?? 0);
+  // 0.9.69: refusing and stopping always go through; allowing and confirming need the browser for the account and,
+  // in the chat of the person's TCI (bound by the session above), its rights (api/personal_tci_rights.php).
+  $grants = $decision === 'allow' || $decision === 'confirm';
+  if ($grants && !coreui_browse_handoff_permitted($pdo, $uid)) stu_json(['ok'=>false, 'error'=>'browse_not_allowed'], 403);
+  if ($grants && (!coreui_tci_tool_allowed('browse', $pdo) || !coreui_tci_tool_allowed('browse_write', $pdo))) {
+    stu_json(['ok'=>false, 'error'=>'tci_right_denied'], 403);
+  }
+  $job = coreui_browse_write_job($pdo, $uid, $jobId, $sessionId);
+  if ($job === null) stu_json(['ok'=>false, 'error'=>'browse_job_not_found'], 404);
   if ($decision === 'stop' && $writeId <= 0) {
     stu_json(['ok'=>true] + coreui_browse_write_stop($pdo, $job, $uid));
   }

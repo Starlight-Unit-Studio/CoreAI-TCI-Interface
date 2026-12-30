@@ -27,7 +27,9 @@ function ember_http_get_json(string $url, int $timeout = 6): ?array {
 }
 foreach (['ember_web_url','ember_web_limit','ember_web_timeout','ember_web_max_chars',
   'ember_web_snippet_chars','ember_web_query_variants','ember_web_url_key',
-  'ember_web_clean_rows','ember_web_search','ember_web_results_block'] as $fn) {
+  'ember_web_clean_rows','ember_web_search','ember_web_results_block',
+  // 0.9.69: the hint for the personal TCI's weather search without a place ('' in Mara's chats, as here).
+  'ember_weather_miss_hint'] as $fn) {
   if (preg_match('~^function ' . $fn . '\\(.*?^}~ms', $chat, $m) !== 1) {
     fwrite(STDERR, "missing {$fn}\n"); exit(1);
   }

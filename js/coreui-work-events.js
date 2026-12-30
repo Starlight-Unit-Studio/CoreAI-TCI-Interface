@@ -423,6 +423,8 @@
         return 'Meine Antwortübertragung war unvollständig. Ich prüfe den Werkzeug- oder Ersatzweg, ohne den Abbruch zu verschweigen.';
       case 'Antwort gespeichert':
         return 'Die Antwort ist im privaten Verlauf gesichert. Die einzelnen Schritte bleiben im Verlauf verfügbar.';
+      case 'Teilergebnis: es fehlt noch etwas':
+        return 'Ich habe nicht alles herausgefunden. Im Chat steht, was noch fehlt.';
       case 'Abschluss nach sechs Aenderungen derselben Datei angefordert':
         return 'Ich habe dieselbe Datei jetzt sechsmal geändert. Ich prüfe, ob der Auftrag erfüllt ist, statt sie weiter umzubauen.';
       case 'Lauf nach zehn Aenderungen derselben Datei pausiert':
@@ -818,7 +820,9 @@
     'Antwort ohne Auftragsziele':'Antwort ohne Ziele',
     'Zielvorlage aus bestaetigten Schritten':'Ich bereite die Ziele vor',
     // #374 (0.9.46)
-    'Projektauftrag ohne bestaetigten Abschluss unterbrochen':'Projektauftrag ohne bestätigten Abschluss unterbrochen'
+    'Projektauftrag ohne bestaetigten Abschluss unterbrochen':'Projektauftrag ohne bestätigten Abschluss unterbrochen',
+    // 0.9.69: the personal TCI answered and said what is still missing (api/personal_tci_rights.php).
+    'Teilergebnis: es fehlt noch etwas':'Teilergebnis: Es fehlt noch etwas'
   };
   // 0.9.51: the work store keeps titles in plain ASCII (api/console_work_store.php refuses any other letter), so a
   // stored title spells "gueltigen" or "aendern". The view shows these words with their umlauts; only whole words of

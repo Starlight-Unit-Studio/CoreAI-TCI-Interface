@@ -29,6 +29,11 @@
 // exist; a tap shows the history (Escape and "Alle Aktivitäten" go back), "Im Chat ansehen" shows the request in the
 // chat; an open activity is read again after five seconds; a missing migration, a failed reading and a gone
 // activity say so; switched off, nothing is read; English; the phone.
+// 0.9.69: a third area Freigaben between them (its rights per tool with their levels, the active website permissions
+// with Zurücknehmen, the history of the person's decisions; a change is sent with the token and says what it stopped);
+// the decisions in an activity (a research plan to start or cancel, a website to allow, a submit to confirm, with
+// Erlauben armed after a moment and Schreiben beenden always possible); a request done only in part has its own
+// status; in the TCI's chat the + menu only attaches and the input starts with one line and grows up to ten.
 const {chromium} = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -64,7 +69,7 @@ const PETS = {
 };
 // Synthetic presets: the page shows what the server sends.
 const PRESETS = [
-  {id: 'herzlich', label: 'Herzlich und locker', text: 'Herzlich, locker und ehrlich. (Testvorlage)', text_en: 'Warm, relaxed and honest. (test preset)'},
+  {id: 'herzlich', label: 'Herzlich und hilfsbereit', text: 'Herzlich und hilfsbereit. (Testvorlage)', text_en: 'Warm and helpful. (test preset)'},
   {id: 'direkt', label: 'Direkt und knapp', text: 'Direkt und knapp. (Testvorlage)', text_en: 'Direct and brief. (test preset)'},
   {id: 'frech', label: 'Frech und verspielt', text: 'Frech und verspielt. (Testvorlage)', text_en: 'Cheeky and playful. (test preset)'},
   {id: 'ruhig', label: 'Ruhig und sachlich', text: 'Ruhig und sachlich. (Testvorlage)', text_en: 'Calm and matter-of-fact. (test preset)'},
@@ -103,10 +108,41 @@ function sampleActivities() {
   ];
 }
 
+// 0.9.69: its rights, a website permission and decisions, as api/personal_tci.php sends them (synthetic hosts only).
+const LEVELS = {web: ['allow', 'deny'], browse: ['allow', 'deny'], browse_write: ['ask', 'deny'], research: ['auto', 'ask', 'deny'],
+  image: ['allow', 'deny'], python: ['allow', 'deny']};
+function sampleApprovals() {
+  return {ok: true, available: true, reason: '', rights: Object.keys(LEVELS).map(tool => ({tool, level: LEVELS[tool][0], levels: LEVELS[tool],
+    default: LEVELS[tool][0], server: tool !== 'image'})),
+    grants: [{job_id: 77, session_id: 'cs_tcitest1', origin: 'https://shop.example', host: 'shop.example', seconds_left: 1500,
+      granted_at: ago(5 * MIN), activity: 101}],
+    history: [{source: 'browser', event: 'site_granted', subject: '', host: 'shop.example', detail: '', time: ago(5 * MIN)},
+      {source: 'research', event: 'started', subject: '', host: '', detail: 'Testfrage', time: ago(30 * MIN)}]};
+}
+function decisionActivities() {
+  return [
+    {id: 201, title: 'Recherchiere das Testthema', state: 'attention', wait: 'research_plan', created_at: ago(6 * MIN), updated_at: ago(2 * MIN),
+      last: {title: 'Rechercheplan erstellt', state: 'info', time: ago(2 * MIN)}, history: [],
+      decision: {type: 'research', id: 31, status: 'planned', title: 'Testthema', steps: ['Quellen sammeln', 'Bericht schreiben'], may_start: true}},
+    {id: 202, title: 'Trag mich im Testformular ein', state: 'attention', wait: 'write_site', created_at: ago(4 * MIN), updated_at: ago(1 * MIN),
+      last: {title: 'Browserauftrag eingereiht', state: 'running', time: ago(1 * MIN)}, history: [],
+      decision: {type: 'browser', session_id: 'cs_tcitest1', job_id: 88, may_allow: true,
+        wait: {seq: 3, kind: 'write_site', write_id: 12, origin: 'https://form.example', host: 'form.example', action: '', label: 'Anmeldung zum Testkurs',
+          page: '', fields: [], seconds_left: 600}}},
+    {id: 203, title: 'Sende das Testformular ab', state: 'attention', wait: 'write_commit', created_at: ago(3 * MIN), updated_at: ago(1 * MIN),
+      last: {title: 'Browserauftrag eingereiht', state: 'running', time: ago(1 * MIN)}, history: [],
+      decision: {type: 'browser', session_id: 'cs_tcitest1', job_id: 89, may_allow: false,
+        wait: {seq: 5, kind: 'write_commit', write_id: 14, origin: 'https://form.example', host: 'form.example', action: 'submit', label: 'Formular absenden',
+          page: '', fields: [{label: 'Name', length: 11, preview: 'Test Person'}], seconds_left: 600}}},
+  ];
+}
+
 function server(opts) {
   const o = Object.assign({reason: '', guest: false, tci: null, level: 0, memories: null, ensure: true, pending: '',
-    activities: [], activitiesTotal: 0, activitiesFail: false, activitiesMigration: false, gone: [], sessions: [], messages: []}, opts || {});
+    activities: [], activitiesTotal: 0, activitiesFail: false, activitiesMigration: false, gone: [], sessions: [], messages: [],
+    approvals: null}, opts || {});
   const st = {tci: o.tci, calls: [], posts: [], sessions: o.sessions.slice(), activities: o.activities, activitiesFail: o.activitiesFail, gone: o.gone,
+    approvals: o.approvals || sampleApprovals(),
     memories: o.memories || [
     {id: 41, fact: 'Mag kurze Antworten <b>ohne</b> Umschweife', updated_at: '2026-12-28T09:00:00Z'},
     {id: 42, fact: 'Arbeitet an einem Testprojekt', updated_at: '2026-12-27T09:00:00Z'},
@@ -150,6 +186,22 @@ function server(opts) {
         // An activity that went between the list and its reading (its request was deleted) is not found.
         const a = st.gone.includes(Number(url.searchParams.get('id'))) ? null : st.activities.find(x => String(x.id) === url.searchParams.get('id'));
         return a ? {ok: true, tci_id: st.tci.id, activity: a} : fail('activity_not_found', 404);
+      }
+      // 0.9.69: its rights, its website permissions and the history of the person's decisions.
+      if (method === 'GET' && url.searchParams.get('action') === 'approvals') {
+        if (!st.tci) return fail('tci_not_found', 404);
+        return Object.assign({tci_id: st.tci.id}, st.approvals);
+      }
+      const sent = method === 'POST' ? st.posts[st.posts.length - 1].body : null;
+      if (sent && sent.action === 'set_right') {
+        const r = st.approvals.rights.find(x => x.tool === sent.tool);
+        if (!r || !r.levels.includes(sent.level)) return fail('invalid_input', 422);
+        const before = r.level, changed = before !== sent.level;
+        r.level = sent.level;
+        if (changed) st.approvals.history.unshift({source: 'right', event: sent.level, subject: sent.tool, host: '', detail: before, time: new Date().toISOString()});
+        const effects = sent.tool === 'browse_write' && sent.level === 'deny' ? {writing_stopped: true, tasks_stopped: false} : {};
+        if (effects.writing_stopped) st.approvals.grants = [];
+        return Object.assign({tci_id: st.tci.id}, st.approvals, {changed, effects});
       }
       if (method === 'GET') { if (url.searchParams.get('ensure') === '1') ensure(); return state(); }
       const answer = out => { if (!out.status) ensure(); return out.status ? out : Object.assign(state(), out.deleted ? {deleted: out.deleted} : {}); };
@@ -232,6 +284,20 @@ function server(opts) {
       return {ok: true};
     }
     if (file === '/api/skill_packages.php') return {ok: true, options: [], chosen: []};
+    // 0.9.69: a decision from an activity goes to the endpoint of its task, as in the chat.
+    if (file === '/api/deep_research.php' && method === 'POST') {
+      const a = st.activities.find(x => x.decision && x.decision.type === 'research' && x.decision.id === body.id);
+      if (!a) return fail('not_found', 404);
+      Object.assign(a, {state: body.action === 'start' ? 'running' : 'cancelled', wait: null, decision: null});
+      return {ok: true};
+    }
+    if (file === '/api/console_browse_write.php' && method === 'POST') {
+      if (body.decision === 'stop') { st.approvals.grants = st.approvals.grants.filter(g => g.job_id !== body.job_id); return {ok: true}; }
+      const a = st.activities.find(x => x.decision && x.decision.type === 'browser' && x.decision.job_id === body.job_id);
+      if (!a || body.seq !== a.decision.wait.seq || body.write_id !== a.decision.wait.write_id) return fail('browse_write_not_waiting', 409);
+      Object.assign(a, {state: 'running', wait: null, decision: null});
+      return {ok: true};
+    }
     if (file === '/api/console_messages.php') {
       const mine = st.sessions.some(x => x.id === url.searchParams.get('session_id')) ? o.messages : [];
       return {ok: true, session_id: url.searchParams.get('session_id'), messages: mine, last_id: mine.length ? mine[mine.length - 1].id : 0,
@@ -435,7 +501,8 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
     eq(await tab.evaluate(() => ['tciOverviewList', 'tciOverviewNew', 'tciOverviewEmpty', 'tciPanelChats', 'tciTabChats']
       .filter(id => document.getElementById(id))), [], 'profile: no list of conversations and no new conversation');
     eq(await tab.$$eval('#tciOverview [role="tab"]', l => l.map(n => [n.id, n.textContent.trim(), n.getAttribute('aria-selected')])),
-      [['tciTabActivities', 'Aktivitäten', 'true'], ['tciTabIdentity', 'Identität', 'false']], 'profile: the bar with two areas, Aktivitäten first');
+      [['tciTabActivities', 'Aktivitäten', 'true'], ['tciTabApprovals', 'Freigaben', 'false'], ['tciTabIdentity', 'Identität', 'false']],
+      'profile: the bar with three areas, Aktivitäten first, then Freigaben (0.9.69) and Identität');
     ok(await shown(tab, '#tciPanelActivities') && !(await shown(tab, '#tciPanelIdentity')), 'profile: Aktivitäten is shown');
     await tab.waitForFunction(() => /^Noch keine/.test(document.getElementById('tciActivitiesNote').textContent));
     eq(await text(tab, '#tciActivitiesNote'), 'Noch keine Aktivitäten. Wenn du mir etwas aufträgst, erscheint es hier.', 'activities: none yet');
@@ -445,9 +512,13 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
     if (shots) await tab.screenshot({path: path.join(shots, 'personal-tci-overview.png')});
     await tab.focus('#tciTabActivities');
     await tab.keyboard.press('ArrowRight');
+    eq(await tab.evaluate(() => [document.activeElement.id, document.getElementById('tciTabApprovals').getAttribute('aria-selected'),
+      document.getElementById('tciPanelApprovals').hidden, document.getElementById('tciPanelActivities').hidden]),
+      ['tciTabApprovals', 'true', false, true], 'profile: the arrow keys switch to Freigaben');
+    await tab.keyboard.press('ArrowRight');
     eq(await tab.evaluate(() => [document.activeElement.id, document.getElementById('tciTabIdentity').getAttribute('aria-selected'),
-      document.getElementById('tciPanelIdentity').hidden, document.getElementById('tciPanelActivities').hidden]),
-      ['tciTabIdentity', 'true', false, true], 'profile: the arrow keys switch to Identität');
+      document.getElementById('tciPanelIdentity').hidden, document.getElementById('tciPanelApprovals').hidden]),
+      ['tciTabIdentity', 'true', false, true], 'profile: and on to Identität');
     await tab.keyboard.press('Home');
     eq(await tab.evaluate(() => document.activeElement.id), 'tciTabActivities', 'profile: Home goes to Aktivitäten');
     await tab.click('#tciTabIdentity');
@@ -538,7 +609,7 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
     eq([await text(tab, '#tciCardPersonality .tci-id-card-title'), await text(tab, '#tciCardPersonality .tci-id-card-sub'),
       await text(tab, '#tciCardMemories .tci-id-card-title'), await text(tab, '#tciCardMemories .tci-id-card-sub')],
       ['Persönlichkeit', 'Wie ich mit dir spreche', 'Gedächtnis', 'Was ich mir über dich merke'], 'identity: the cards in its own voice');
-    eq(await text(tab, '#tciCardPersonalityMeta'), 'Herzlich und locker', 'identity: the preselected personality');
+    eq(await text(tab, '#tciCardPersonalityMeta'), 'Herzlich und hilfsbereit', 'identity: the preselected personality');
     await tab.waitForFunction(() => document.getElementById('tciCardMemoriesMeta').textContent === '2 Erinnerungen');
     ok(srv.st.calls.includes('GET /api/memories.php?area=tci&limit=250'), 'identity: its own memories counted');
     eq(await text(tab, '#tciIdentityNote'), 'Ich darf auch lesen, was Mara über dich weiß. Das änderst du über den Stift.', 'identity: says what it may read');
@@ -550,7 +621,7 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       const n = document.elementFromPoint(b.left + b.width / 2, b.top + 20); return !!(n && n.closest('#tciPersonalityDialog')); }), 'personality: above the overview');
     eq(await text(tab, '#tciPersonalityLead'), 'Beschreibe in eigenen Worten, wie Nova <b>Test</b> mit dir spricht. Eine Vorlage füllt das Feld, danach kannst du es anpassen.', 'personality: the lead names it');
     eq(await tab.$$eval('#tciPersonalityPresets button', l => l.map(n => [n.textContent, n.getAttribute('aria-pressed')])),
-      [['Herzlich und locker', 'true'], ['Direkt und knapp', 'false'], ['Frech und verspielt', 'false'], ['Ruhig und sachlich', 'false']], 'personality: four presets, the preselected one marked');
+      [['Herzlich und hilfsbereit', 'true'], ['Direkt und knapp', 'false'], ['Frech und verspielt', 'false'], ['Ruhig und sachlich', 'false']], 'personality: four presets, the preselected one marked');
     eq(await tab.inputValue('#tciPersonalityText'), PRESETS[0].text, 'personality: the preselected text');
     eq(await text(tab, '#tciPersonalityCount'), PRESETS[0].text.length + ' / 2000', 'personality: the count');
     eq(await tab.getAttribute('#tciPersonalityText', 'maxlength'), '2000', 'personality: at most 2000 characters');
@@ -574,7 +645,7 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
     await tab.click('#tciPersonalitySave');
     await tab.waitForSelector('#tciPersonalityDialog[hidden]', {state: 'attached'});
     eq(srv.st.tci.personality, '', 'personality: the preselected one again is kept as nothing');
-    eq(await text(tab, '#tciCardPersonalityMeta'), 'Herzlich und locker', 'identity: the card names it again');
+    eq(await text(tab, '#tciCardPersonalityMeta'), 'Herzlich und hilfsbereit', 'identity: the card names it again');
     // Gedächtnis opens its memories.
     await tab.click('#tciCardMemories');
     await tab.waitForFunction(() => document.querySelectorAll('#tciMemoriesList li').length === 2);
@@ -913,6 +984,130 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       await o.ctx.close();
     }
 
+    // 7d. 0.9.69: Freigaben (its rights, the website permissions, the history of the person's decisions), the decisions in
+    // an activity, a request it only partly finished, and its chat: the + menu only attaches, the input grows with the text.
+    {
+      const tci = {id: 'tci_0123456789abcdef01234567', name: 'Nova', role: '', instructions: '', status: 'active', paused: false,
+        home_screen: false, read_account_memories: false, avatar_url: null, pet: PETS.nova, pet_choice: 'nova', personality: ''};
+      const chat = {id: 'cs_tcitest1', title: 'Nova', project_id: null, pinned: false, archived: false,
+        created_at: '2026-12-29 10:00:00', updated_at: '2026-12-29 10:00:00', message_count: 0};
+      const acts = decisionActivities().concat([{id: 204, title: 'Wie wird das Wetter an zwei Testorten?', state: 'partial', wait: null,
+        created_at: ago(9 * MIN), updated_at: ago(8 * MIN), last: {title: 'Teilergebnis: Es fehlt noch etwas', state: 'info', time: ago(8 * MIN)},
+        history: [step('commentary', 'info', 'Ich hole jetzt noch die Stunden für den zweiten Ort.', 9 * MIN),
+          step('run', 'info', 'Teilergebnis: Es fehlt noch etwas', 8 * MIN)]}]);
+      const o = await open(browser, 'app.html?area=tci', {server: {tci, sessions: [chat], activities: acts}});
+      const {tab, srv} = o;
+
+      // The chat: the + menu offers attachments only; the input is one line and grows up to ten.
+      await tab.waitForSelector('#btnAttach');
+      await tab.click('#btnAttach');
+      await tab.waitForSelector('#composerMenu');
+      eq([await tab.getAttribute('#composerMenu', 'aria-label'), await tab.$$eval('#composerMenu [role="menuitem"], #composerMenu [role="menuitemcheckbox"]',
+        l => l.length > 0), await tab.$$eval('#composerMenu', l => /Werkzeuge|Websuche|Deep Research|Browser/.test(l[0].textContent))],
+        ['Anhängen', true, false], 'chat: the + menu only attaches, no tool to choose');
+      await tab.keyboard.press('Escape');
+      const height = () => tab.evaluate(() => document.getElementById('inputMessage').getBoundingClientRect().height);
+      const line = await tab.evaluate(() => parseFloat(getComputedStyle(document.getElementById('inputMessage')).lineHeight) || 20);
+      const one = await height();
+      await tab.fill('#inputMessage', 'Zeile\n'.repeat(4) + 'Zeile');
+      const five = await height();
+      await tab.fill('#inputMessage', 'Zeile\n'.repeat(30) + 'Zeile');
+      const many = await height();
+      ok(one < line * 2.2, 'chat: the input starts with one line (' + one + ' px)');
+      ok(five > one + line * 2, 'chat: it grows with the text (' + five + ' px)');
+      ok(many < line * 11.5 && many >= five, 'chat: at most about ten lines, then it scrolls (' + many + ' px)');
+      await tab.fill('#inputMessage', '');
+
+      // Freigaben: what it may do, the website permissions, the history.
+      await tab.click('#tciPetBtn');
+      await tab.click('#tciTabApprovals');
+      await tab.waitForFunction(() => document.querySelectorAll('#tciRightsList .tci-right').length === 6);
+      ok(srv.st.calls.includes('GET /api/personal_tci.php?action=approvals'), 'approvals: read from the server');
+      ok(await shown(tab, '#tciPanelApprovals') && !(await shown(tab, '#tciPanelActivities')), 'approvals: its area is shown');
+      const rights = () => tab.$$eval('#tciRightsList .tci-right', l => l.map(n => [n.getAttribute('data-tool'), n.querySelector('.tci-right-name').textContent,
+        n.querySelector('select').value, n.querySelector('select').disabled, [...n.querySelectorAll('option')].map(x => x.textContent)]));
+      const r = await rights();
+      eq(r.map(x => x.slice(0, 4)), [['web', 'Websuche', 'allow', false], ['browse', 'Webseiten ansehen', 'allow', false],
+        ['browse_write', 'Auf Webseiten handeln', 'ask', false], ['research', 'Gründliche Recherche', 'auto', false],
+        ['image', 'Bilder erstellen', 'allow', true], ['python', 'Code ausführen', 'allow', false]],
+        'approvals: each right with its level; one is switched off on this server');
+      eq([r[2][4], r[3][4]], [['Nur mit deiner Freigabe', 'Nicht erlaubt'], ['Startet von selbst', 'Wartet auf deinen Start', 'Nicht erlaubt']],
+        'approvals: the levels in words');
+      eq(await text(tab, '#tciRightsList [data-tool="image"] .tci-right-sub'), 'Auf diesem Server abgeschaltet.', 'approvals: why it cannot be changed');
+      eq(await tab.$$eval('#tciGrantsList .tci-grant', l => l.map(n => n.querySelector('strong').textContent + ' ' + n.querySelector('small').textContent)),
+        ['shop.example noch 25 Min.'], 'approvals: an active website permission with its time left');
+      eq(await tab.$$eval('#tciApprovalsHistory li span', l => l.map(n => n.textContent)), ['Website erlaubt: shop.example', 'Recherche gestartet: Testfrage'],
+        'approvals: the history of decisions');
+      if (shots) await tab.screenshot({path: path.join(shots, 'personal-tci-approvals.png')});
+      await tab.selectOption('#tciRight_research', 'ask');
+      await tab.waitForFunction(() => document.getElementById('tciToast').textContent === 'Gespeichert. Das gilt ab sofort.');
+      eq(srv.st.posts.filter(p => p.file === '/api/personal_tci.php' && p.body && p.body.action === 'set_right').map(p => [p.body.tool, p.body.level, p.csrf]),
+        [['research', 'ask', 'tok-tci']], 'approvals: one change, sent with the token');
+      await tab.waitForFunction(() => /^Gründliche Recherche/.test(document.querySelector('#tciApprovalsHistory li span').textContent));
+      eq(await text(tab, '#tciApprovalsHistory li span'), 'Gründliche Recherche: Wartet auf deinen Start (vorher Startet von selbst)',
+        'approvals: the change is first in the history');
+      eq(await text(tab, '#tciGrantsList .tci-grant button'), 'Zurücknehmen', 'approvals: a permission is taken back with its own button');
+      await tab.click('#tciGrantsList .tci-grant button');
+      await tab.waitForFunction(() => document.getElementById('tciToast').textContent === 'Widerrufen. Auf shop.example ändere ich nichts mehr.');
+      eq(srv.st.posts.filter(p => p.file === '/api/console_browse_write.php').map(p => p.body),
+        [{session_id: 'cs_tcitest1', job_id: 77, decision: 'stop'}], 'approvals: a revoked permission ends the writing of that task');
+      await tab.waitForFunction(() => document.querySelector('#tciGrantsList .tci-approvals-empty'));
+      eq(await text(tab, '#tciGrantsList'), 'Gerade darf ich auf keiner Website handeln.', 'approvals: no website permission left');
+      await tab.selectOption('#tciRight_browse_write', 'deny');
+      await tab.waitForFunction(() => /In laufenden/.test(document.getElementById('tciToast').textContent));
+      eq(await text(tab, '#tciToast'), 'Gespeichert. Das gilt ab sofort. In laufenden Aufträgen ändere ich nichts mehr.', 'approvals: what the change stopped');
+
+      // The decisions in an activity: a research plan, a website and a submit.
+      await tab.click('#tciTabActivities');
+      await tab.waitForSelector('#tciActivitiesList [data-activity-id="204"]');
+      eq(await text(tab, '#tciActivitiesList [data-activity-id="204"] .tci-activity-chip span'), 'Teilweise erledigt', 'partial: its own status');
+      await tab.click('#tciActivitiesList [data-activity-id="204"]');
+      await tab.waitForFunction(() => document.querySelectorAll('#tciActivityHistory li[data-state]').length === 2);
+      eq([await text(tab, '#tciActivityDetailNote'), await tab.$$eval('#tciActivityHistory li span', l => l.map(n => n.textContent)),
+        await tab.locator('#tciActivityDecision').isHidden()],
+        ['Ich habe nicht alles herausgefunden. Im Chat steht, was noch fehlt.', ['Ich hole jetzt noch die Stunden für den zweiten Ort.',
+          'Teilergebnis: Es fehlt noch etwas'], true], 'partial: what is missing is in the chat, its own words in the history, nothing to decide');
+      await tab.click('#tciActivityBack');
+      await tab.click('#tciActivitiesList [data-activity-id="201"]');
+      await tab.waitForFunction(() => !document.getElementById('tciActivityDecision').hidden);
+      const decision = () => tab.$$eval('#tciActivityDecision button', l => l.map(n => [n.textContent, n.disabled]));
+      eq([await text(tab, '#tciActivityDecision .tci-decision-title'), await tab.$$eval('#tciActivityDecision .tci-decision-steps li', l => l.map(n => n.textContent)),
+        await decision()], ['Rechercheplan: Testthema', ['Quellen sammeln', 'Bericht schreiben'], [['Starten', false], ['Abbrechen', false]]],
+        'decision: the research plan with Starten and Abbrechen');
+      await tab.click('#tciActivityDecision button.is-primary');
+      await tab.waitForFunction(() => document.getElementById('tciToast').textContent === 'Ich fange mit der Recherche an.');
+      eq(srv.st.posts.filter(p => p.file === '/api/deep_research.php').map(p => [p.body.action, p.body.id, p.csrf]), [['start', 31, 'tok-tci']],
+        'decision: the start goes to the research endpoint with the token');
+      await tab.waitForFunction(() => document.getElementById('tciActivityDecision').hidden
+        && document.getElementById('tciActivityDetailState').getAttribute('data-state') === 'running');
+      ok(true, 'decision: read again, the research runs and nothing waits any more');
+      await tab.click('#tciActivityBack');
+      await tab.click('#tciActivitiesList [data-activity-id="202"]');
+      await tab.waitForFunction(() => !document.getElementById('tciActivityDecision').hidden);
+      eq([await text(tab, '#tciActivityDecision .tci-decision-title'), await text(tab, '#tciActivityDecision .tci-decision-hint'), await decision()],
+        ['Darf ich auf form.example etwas ändern?', 'Anmeldung zum Testkurs', [['Erlauben', true], ['Ablehnen', false]]],
+        'decision: which website, what for; Erlauben waits a moment so a double tap cannot allow it');
+      await tab.waitForFunction(() => !document.querySelector('#tciActivityDecision button.is-primary').disabled, null, {timeout: 4000});
+      await tab.click('#tciActivityDecision button.is-primary');
+      await tab.waitForFunction(() => document.getElementById('tciToast').textContent === 'Erlaubt. Ich bereite die Änderungen vor.');
+      eq(srv.st.posts.filter(p => p.file === '/api/console_browse_write.php' && p.body.job_id === 88).map(p => p.body),
+        [{session_id: 'cs_tcitest1', job_id: 88, decision: 'allow', seq: 3, write_id: 12}], 'decision: the permission for exactly this question');
+      await tab.click('#tciActivityBack');
+      await tab.click('#tciActivitiesList [data-activity-id="203"]');
+      await tab.waitForFunction(() => !document.getElementById('tciActivityDecision').hidden);
+      eq([await text(tab, '#tciActivityDecision .tci-decision-title'), await tab.$$eval('#tciActivityDecision .tci-decision-fields li', l => l.map(n => n.textContent)),
+        await tab.$$eval('#tciActivityDecision .tci-decision-hint', l => l.map(n => n.textContent)), await decision()],
+        ['Absenden auf form.example?', ['NameTest Person'], ['Formular absenden', 'Auf Webseiten handeln darf ich gerade nicht. Du kannst es unter Freigaben ändern.'],
+          [['Bestätigen', true], ['Nicht ausführen', false], ['Schreiben beenden', false]]],
+        'decision: a submit with its fields; without the right it cannot be confirmed, stopping always works');
+      await tab.click('#tciActivityDecision button:has-text("Schreiben beenden")');
+      await tab.waitForFunction(() => document.getElementById('tciToast').textContent === 'Schreiben beendet. In diesem Auftrag ändere ich nichts mehr.');
+      eq(srv.st.posts.filter(p => p.file === '/api/console_browse_write.php' && p.body.job_id === 89).map(p => p.body),
+        [{session_id: 'cs_tcitest1', job_id: 89, decision: 'stop'}], 'decision: stopping needs no question number');
+      ok(!o.errors.length, 'approvals and decisions: no page error ' + o.errors.join(' '));
+      await o.ctx.close();
+    }
+
     // 8. The home screen: opening CoreAI (a new tab, a typed address, after signing in) opens the TCI's page;
     //    moving inside CoreAI, the way back to Mara (#mara), a reload and a link to a chat keep Mara's chat.
     //    Nothing is stored on the device for it.
@@ -1026,9 +1221,9 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
         ok(sheet && sheet.x <= 0.5 && sheet.y <= 0.5 && sheet.width >= 389 && sheet.height >= 843, 'phone tci: the overview fills the screen ' + scheme);
         ok(await sideways(o.tab) <= 0, 'phone tci: the overview without sideways scrolling ' + scheme);
         if (shots) await o.tab.screenshot({path: path.join(shots, 'personal-tci-overview-phone-' + scheme + '.png')});
-        // 0.9.68: the bar with its two areas fits; the activities first, then Identität.
+        // 0.9.68: the bar fits; the activities first. 0.9.69: three areas, Freigaben between them and Identität.
         const bar = await o.tab.$$eval('#tciOverview [role="tab"]', l => l.map(n => { const r = n.getBoundingClientRect(); return [r.left, r.right, r.height]; }));
-        ok(bar.length === 2 && bar.every(b => b[0] >= 0 && b[1] <= 390 && b[2] >= 44), 'phone tci: the bar with two areas fits ' + scheme + ' ' + JSON.stringify(bar));
+        ok(bar.length === 3 && bar.every(b => b[0] >= 0 && b[1] <= 390 && b[2] >= 44), 'phone tci: the bar with three areas fits ' + scheme + ' ' + JSON.stringify(bar));
         await o.tab.waitForSelector('#tciActivitiesList .tci-activity');
         const rows = await o.tab.$$eval('#tciActivitiesList .tci-activity', l => l.map(n => { const r = n.getBoundingClientRect();
           const t = n.querySelector('.tci-activity-title').getBoundingClientRect(), c = n.querySelector('.tci-activity-chip').getBoundingClientRect();
@@ -1042,6 +1237,13 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
         ok(await sideways(o.tab) <= 0 && await shown(o.tab, '#tciActivityOpen'), 'phone tci: an activity without sideways scrolling ' + scheme);
         if (shots) await o.tab.screenshot({path: path.join(shots, 'personal-tci-activity-phone-' + scheme + '.png')});
         await o.tab.click('#tciActivityBack');
+        // 0.9.69: Freigaben on the phone: each choice fits and is big enough to tap.
+        await o.tab.click('#tciTabApprovals');
+        await o.tab.waitForFunction(() => document.querySelectorAll('#tciRightsList .tci-right').length === 6);
+        const choices = await o.tab.$$eval('#tciRightsList select, #tciGrantsList button', l => l.map(n => { const r = n.getBoundingClientRect(); return [r.left, r.right, r.height]; }));
+        ok(choices.length === 7 && choices.every(c => c[0] >= 0 && c[1] <= 390 && c[2] >= 36), 'phone tci: Freigaben fit, big enough to tap ' + scheme + ' ' + JSON.stringify(choices.slice(0, 2)));
+        ok(await sideways(o.tab) <= 0, 'phone tci: Freigaben without sideways scrolling ' + scheme);
+        if (shots) await o.tab.screenshot({path: path.join(shots, 'personal-tci-approvals-phone-' + scheme + '.png')});
         await o.tab.click('#tciTabIdentity');
         eq((await o.tab.$$eval('#tciPanelIdentity .tci-id-card', l => l.map(n => n.getBoundingClientRect().height))).every(h => h >= 44), true, 'phone tci: the cards big enough to tap ' + scheme);
         await o.tab.waitForFunction(() => document.getElementById('tciCardMemoriesMeta').textContent === '2 Erinnerungen');
@@ -1092,7 +1294,7 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       ok(true, 'en: the pet says what a tap does');
       await o.tab.click('#tciPetBtn');
       eq(await o.tab.getAttribute('#tciOverviewClose', 'aria-label'), 'Close the overview', 'en: close');
-      eq(await o.tab.$$eval('#tciOverview [role="tab"]', l => l.map(n => n.textContent.trim())), ['Activities', 'Identity'], 'en: the two areas');
+      eq(await o.tab.$$eval('#tciOverview [role="tab"]', l => l.map(n => n.textContent.trim())), ['Activities', 'Approvals', 'Identity'], 'en: the three areas');
       eq(await o.tab.getAttribute('#tciOverview [role="tablist"]', 'aria-label'), 'Areas of the personal TCI', 'en: the bar');
       eq(await text(o.tab, '#tciOverviewState'), 'Ready', 'en: ready');
       await o.tab.waitForFunction(() => /^No activities/.test(document.getElementById('tciActivitiesNote').textContent));
@@ -1117,7 +1319,7 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       eq([await text(o.tab, '#tciCardPersonality .tci-id-card-title'), await text(o.tab, '#tciCardPersonality .tci-id-card-sub'),
         await text(o.tab, '#tciCardMemories .tci-id-card-title'), await text(o.tab, '#tciCardMemories .tci-id-card-sub')],
         ['Personality', 'How I talk with you', 'Memory', 'What I remember about you'], 'en: the cards');
-      eq(await text(o.tab, '#tciCardPersonalityMeta'), 'Warm and relaxed', 'en: the preselected personality');
+      eq(await text(o.tab, '#tciCardPersonalityMeta'), 'Warm and helpful', 'en: the preselected personality');
       await o.tab.waitForFunction(() => document.getElementById('tciCardMemoriesMeta').textContent === '2 memories');
       ok(true, 'en: its memories counted');
       eq(await text(o.tab, '#tciIdentityNote'), 'I only know what you tell me yourself. I do not read what Mara knows about you.', 'en: what it reads');
@@ -1125,7 +1327,7 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       await o.tab.click('#tciCardPersonality');
       eq(await text(o.tab, '#tciPersonalityTitle'), 'Personality', 'en: the dialog');
       eq(await text(o.tab, '#tciPersonalityLead'), 'Describe in your own words how Nova talks with you. A preset fills the field; you can change it afterwards.', 'en: the lead');
-      eq(await o.tab.$$eval('#tciPersonalityPresets button', l => l.map(n => n.textContent)), ['Warm and relaxed', 'Direct and brief', 'Cheeky and playful', 'Calm and matter-of-fact'], 'en: the presets');
+      eq(await o.tab.$$eval('#tciPersonalityPresets button', l => l.map(n => n.textContent)), ['Warm and helpful', 'Direct and brief', 'Cheeky and playful', 'Calm and matter-of-fact'], 'en: the presets');
       eq(await o.tab.inputValue('#tciPersonalityText'), PRESETS[0].text_en, 'en: the preselected text in English');
       eq(await o.tab.$$eval('#tciPersonalityPresets button[aria-pressed="true"]', l => l.length), 1, 'en: the preselected one marked');
       eq(await text(o.tab, '#tciPersonalityDialog label[for="tciPersonalityText"] > span'), 'How your TCI talks with you', 'en: the field');
@@ -1135,6 +1337,23 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       eq(await text(o.tab, '#tciToast'), 'Personality saved.', 'en: saved');
       eq(posts(o.srv, 'personality').slice(-1)[0].body, {action: 'personality', text: PRESETS[0].text_en}, 'en: the English preset is sent');
       eq(o.srv.st.tci.personality, '', 'en: and kept as the preselected one');
+      // 0.9.69: Freigaben in English; a website and the person's words stay as given.
+      await o.tab.click('#tciTabApprovals');
+      await o.tab.waitForFunction(() => document.querySelectorAll('#tciRightsList .tci-right').length === 6
+        && document.querySelector('#tciRightsList .tci-right-name').textContent === 'Web search');
+      eq(await o.tab.$$eval('#tciRightsList .tci-right-name', l => l.map(n => n.textContent)),
+        ['Web search', 'View web pages', 'Act on web pages', 'Thorough research', 'Create images', 'Run code'], 'en: the rights');
+      eq(await o.tab.$$eval('#tciRight_research option', l => l.map(n => n.textContent)), ['Starts on its own', 'Waits for you to start it', 'Not allowed'], 'en: the levels');
+      eq(await text(o.tab, '#tciRightsList [data-tool="image"] .tci-right-sub'), 'Switched off on this server.', 'en: switched off');
+      eq(await text(o.tab, '#tciGrantsList .tci-grant small'), '25 min left', 'en: the time left');
+      eq(await text(o.tab, '#tciGrantsList .tci-grant button'), 'Take back', 'en: the button that takes a permission back');
+      eq(await o.tab.$$eval('#tciApprovalsHistory li span', l => l.map(n => n.textContent)), ['Website allowed: shop.example', 'Research started: Testfrage'],
+        'en: the history, the website and the person’s words as given');
+      await o.tab.selectOption('#tciRight_browse_write', 'deny');
+      await o.tab.waitForFunction(() => /^Saved\./.test(document.getElementById('tciToast').textContent));
+      eq(await text(o.tab, '#tciToast'), 'Saved. This applies right away. I no longer change anything in running tasks.', 'en: saved with what it stopped');
+      await o.tab.waitForFunction(() => /^Act on web pages/.test(document.querySelector('#tciApprovalsHistory li span').textContent));
+      eq(await text(o.tab, '#tciApprovalsHistory li span'), 'Act on web pages: Not allowed (before: Only with your approval)', 'en: a change in the history');
       await o.tab.click('#tciMenuBtn');
       eq(await o.tab.$$eval('#tciMenu [data-tci-action]', l => l.map(n => n.textContent.trim().replace(/✓$/, ''))),
         ['Edit name, picture and pet', 'Set as home screen', 'Personality', 'Memories', 'Pause', 'Delete'], 'en: the menu');

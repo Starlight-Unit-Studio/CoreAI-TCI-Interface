@@ -429,7 +429,7 @@ function ember_strip_stray_tool_markers(string $out): string {
   $out = (string)preg_replace('~\[\s*(?:PROZESS_(?:AUSGABE|BEENDEN))\s*(?::[^\]\r\n]*)?\][ \t]*~u', '', $out);
   $out = (string)preg_replace('~\[\s*SERVER_ABRUF\s*:[^\]\r\n]*\][ \t]*~u', '', $out);
   return (string)preg_replace_callback(
-    '~(```[\s\S]*?```|`[^`\r\n]*`)|\[[ \t]*(?:WEB|BROWSE)[ \t]*:\s*[^\]\r\n]*\]|\[ARCHIV:\s*.*?\]|\[SKILL:\s*.*?\]|\[\s*BILD(?:\s+GRO(?:SS|ß))?(?:\s+ICH)?\s*:[^\[\]]*\]|\[/?PY\]|\[AUFTRAGSZIELE\][\s\S]*?(?:\[/AUFTRAGSZIELE\]|\z)~iu',
+    '~(```[\s\S]*?```|`[^`\r\n]*`)|\[[ \t]*(?:WEB|BROWSE|DEEP|ERLEDIGEN)[ \t]*:\s*[^\]\r\n]*\]|\[ARCHIV:\s*.*?\]|\[SKILL:\s*.*?\]|\[\s*BILD(?:\s+GRO(?:SS|ß))?(?:\s+ICH)?\s*:[^\[\]]*\]|\[/?PY\]|\[AUFTRAGSZIELE\][\s\S]*?(?:\[/AUFTRAGSZIELE\]|\z)~iu',
     static fn(array $m): string => ($m[1] ?? '') !== '' ? $m[1] : '',
     $out);
 }
@@ -2174,6 +2174,10 @@ function ember_weather_get_json(string $url): ?array {
  */
 function ember_weather_route_tool(array $tool, array $allowed): array {
   if (!(bool)ember_cfg('STU_EMBER_WEATHER_NRW_BROWSE', true)) return $tool;
+  // 0.9.69 (operator's work order, 30.12.2026: no keyword router for the personal TCI): its weather step stays the web
+  // step, whose live data has the hours of every place; the WDR place search is in that result, and the TCI opens it
+  // with [BROWSE: ...] itself when it needs it. Mara's chats keep the route of 0.6.22.
+  if (function_exists('coreui_tci_speaks') && coreui_tci_speaks()) return $tool;
   try {
     return coreui_weather_route($tool, $allowed, 'ember_weather_get_json');
   } catch (Throwable $e) {
@@ -2624,7 +2628,8 @@ function ember_web_enabled(): bool {
   $configured = (bool)ember_cfg('STU_EMBER_WEB_ENABLED', true);
   $allowed = function_exists('coreui_runtime_tool_enabled')
     ? coreui_runtime_tool_enabled('web', $configured) : $configured;
-  return $allowed && coreui_personalization_tool_allowed('web');
+  // 0.9.69: in the chat of the person's TCI also what its rights allow (api/personal_tci_rights.php).
+  return $allowed && coreui_personalization_tool_allowed('web') && coreui_tci_tool_allowed('web');
 }
 function ember_web_url(): string {
   $u = (string)ember_cfg('STU_EMBER_WEB_URL', 'http://127.0.0.1:18889/search');
@@ -2816,6 +2821,17 @@ function ember_attachment_prompt_note($imageUrl): string {
   return "\n[Bild wurde mitgesendet - beschreibe und kommentiere es als " . ember_turn_speaker() . ".]";
 }
 
+/**
+ * 0.9.69: the personal TCI learns that its weather search found no place (so no live data came), and how to name the
+ * places so that it gets them; '' for any other search and in Mara's chats.
+ */
+function ember_weather_miss_hint(string $query): string {
+  if (!function_exists('coreui_tci_speaks') || !coreui_tci_speaks() || !coreui_weather_is_query($query)) return '';
+  return 'Hinweis: Live-Wetterdaten gab es fuer diese Suche nicht, weil die Ortssuche keinen Ort darin erkannt hat. '
+    . 'Nenne die Orte einzeln mit Komma getrennt (zum Beispiel [WEB: Wetter Ort A, Ort B naechste Stunden]), '
+    . "dann bekommst du fuer jeden Ort Live-Daten mit Stundenwerten.\n";
+}
+
 // Untrusted-Data-Block aus den Web-Treffern bauen (hart getruncated).
 function ember_web_results_block(string $query, ?callable $onResults = null, ?array &$webSession = null): string {
   if (!ember_web_enabled()) return '';
@@ -2830,6 +2846,7 @@ function ember_web_results_block(string $query, ?callable $onResults = null, ?ar
     if ($onResults !== null) $onResults($weather);
     return coreui_weather_block($weather);
   }
+  $weatherMiss = ember_weather_miss_hint($query);
   $rows = $webSession !== null
     ? coreui_web_research_next($query, $webSession, ember_web_limit(), ember_web_timeout())
     : ember_web_search($query, ember_web_limit(), ember_web_timeout());
@@ -2849,7 +2866,7 @@ function ember_web_results_block(string $query, ?callable $onResults = null, ?ar
     if ($r['url'] !== '') $head .= ' [' . $r['url'] . ']';
     $lines[] = $head . ($snip !== '' ? "\n   " . $snip : '');
   }
-  $block = implode("\n", $lines);
+  $block = $weatherMiss . implode("\n", $lines);
   $maxChars = ember_web_max_chars();
   if (function_exists('mb_strlen') && mb_strlen($block, 'UTF-8') > $maxChars) {
     $block = mb_substr($block, 0, $maxChars, 'UTF-8') . "\xE2\x80\xA6";
@@ -2869,7 +2886,7 @@ function ember_browse_enabled(): bool {
   $configured = (bool)ember_cfg('STU_EMBER_BROWSE_ENABLED', true);
   $allowed = function_exists('coreui_runtime_tool_enabled')
     ? coreui_runtime_tool_enabled('browse', $configured) : $configured;
-  return $allowed && coreui_personalization_tool_allowed('browse');
+  return $allowed && coreui_personalization_tool_allowed('browse') && coreui_tci_tool_allowed('browse');
 }
 
 function ember_browse_capability_hint(): string {
@@ -2911,7 +2928,13 @@ function ember_console_prompt_profile(string $channel, ?int $contextTokens): arr
 
 function ember_extract_browse_marker(string $s): ?string {
   $s = ember_without_inline_code((string)preg_replace('~```[\s\S]*?```~u', '', $s));
-  if (!preg_match('~\[[ \t]*BROWSE[ \t]*:\s*([^\]\r\n]+)\]~iu', $s, $m)) return null;
+  if (!preg_match('~\[[ \t]*BROWSE[ \t]*:\s*([^\]\r\n]+)\]~iu', $s, $m)) {
+    // 0.9.69: the browser task the person's TCI starts itself ([ERLEDIGEN: ...]) takes the browser route too; only this
+    // goal may ask to change things (ember_browse_enqueue). Null in Mara's chats.
+    $task = function_exists('coreui_tci_task_goal') ? coreui_tci_task_goal($s) : null;
+    if ($task !== null) $GLOBALS['COREUI_TCI_TASK_GOAL'] = $task;
+    return $task;
+  }
   $q = trim($m[1]);
   if (function_exists('mb_substr')) $q = mb_substr($q, 0, 200, 'UTF-8');
   $q = trim($q);
@@ -3008,7 +3031,12 @@ function ember_browse_enqueue(
   // 0.8.96: only the person's own [[browser-aufgabe]] message makes a job that may ask to change
   // things (write_scope 'write'); every other job reads only. The worker asks the person for each
   // website and each submit; nothing the Core writes can set this.
-  $writeScope = (($triggerIntent['tool'] ?? '') === 'browse' && !empty($triggerIntent['write'])
+  // 0.9.69: in the chat of the person's TCI also the browser task the TCI starts itself ([ERLEDIGEN: ...]); the TCI's
+  // right browse_write is part of ember_browse_task_allowed(), and the worker still asks the person for each website
+  // and each submit.
+  $tciTask = function_exists('coreui_tci_task_goal_is') && coreui_tci_task_goal_is($goal);
+  unset($GLOBALS['COREUI_TCI_TASK_GOAL']);
+  $writeScope = (((($triggerIntent['tool'] ?? '') === 'browse' && !empty($triggerIntent['write'])) || $tciTask)
     && ember_browse_task_allowed((int)$recipientUid)) ? 'write' : null;
   $maxSteps = $writeScope === 'write' ? 24 : 12;
   ember_browse_ensure_schema($pdo);
@@ -3102,9 +3130,10 @@ function ember_browse_consume_request(
 // -------------------------------
 function ember_py_enabled(): bool {
   $configured = (bool)ember_cfg('STU_EMBER_PY_ENABLED', true);
-  return function_exists('coreui_runtime_tool_enabled')
+  $allowed = function_exists('coreui_runtime_tool_enabled')
     ? coreui_runtime_tool_enabled('python', $configured)
     : $configured;
+  return $allowed && coreui_tci_tool_allowed('python');
 }
 
 function ember_py_wait_seconds(): int {
@@ -6196,7 +6225,7 @@ function ember_agent_run_tool(PDO $pdo, array $tool, string $channel, int $uid, 
     }, $webSession);
     if ($block !== '') return $block;
     $reason = coreui_web_research_reason($webSession ?? [], false);
-    return ['text'=>coreui_web_research_miss_text($webSession ?? []), 'state'=>'error',
+    return ['text'=>ember_weather_miss_hint((string)$tool['input']) . coreui_web_research_miss_text($webSession ?? []), 'state'=>'error',
       'reason'=>$reason !== '' ? $reason : 'research_no_search_results'];
   }
   if ($tool['tool'] === 'archive') return coreui_compact_archive_block($uid, $sessionId, (string)$tool['input']);
@@ -6252,7 +6281,8 @@ function ember_image_allowed(int $uid): bool {
       $known[$uid] = false;
     }
   }
-  return $known[$uid];
+  // 0.9.69: the TCI's rights outside the cache, so a right taken back holds at its next step.
+  return $known[$uid] && coreui_tci_tool_allowed('image');
 }
 
 /** The image hint for Mara's prompt, or ''. */
@@ -6276,7 +6306,7 @@ function ember_browse_task_allowed(int $uid): bool {
       $known[$uid] = false;
     }
   }
-  return $known[$uid];
+  return $known[$uid] && coreui_tci_tool_allowed('browse_write');
 }
 
 /** 0.6.43: whether this account may use the tool chosen in the + menu. */
@@ -6590,6 +6620,9 @@ function ember_generate_reply(
     // The synchronous entry can reach this branch before the usual runtime setup.
     coreui_ai_runtime_apply($pdo, $consoleUid);
     $guestDeep = function_exists('coreui_ai_account_is_guest') && coreui_ai_account_is_guest($pdo, $consoleUid);
+    // 0.9.69: in the chat of the person's TCI only when its rights allow research and the web search; it says so itself.
+    $tciRefusal = coreui_tci_research_refusal($pdo);
+    if ($tciRefusal !== '') return $tciRefusal;
     return coreui_dr_reply($pdo, $consoleUid, (string)$consoleSessionId, $userMsg, $composerIntent, $guestDeep, ember_web_enabled());
   }
   $attachBlock = ember_attachment_block($pdo, $userMsg, (int)($senderChar['user_id'] ?? 0));
@@ -7586,6 +7619,10 @@ AKTUELLER ABSENDER (WICHTIG): {$senderChar['name']} [{$senderChar['id']}]
   // === Phase 2: Asynchroner Browse-Trigger ([BROWSE:]) - VOR der synchronen Websuche ===
   // Hat Ember [BROWSE:] gesetzt, gibt es keine sofortige Antwort: der Worker meldet sich
   // asynchron mit dem Ergebnis. Der Aufrufer reiht den Job via ember_browse_consume_request() ein.
+  // 0.9.69: a thorough research the person's TCI starts itself ([DEEP: ...]) answers with the plan, like the + menu did.
+  $tciDeepGoal = !$fileTask && $channel === 'console' && $imageUrl === null && is_string($out) && $consoleUid > 0
+    && function_exists('coreui_tci_deep_goal') ? coreui_tci_deep_goal($out) : null;
+  if ($tciDeepGoal !== null) return coreui_tci_deep_reply($pdo, $consoleUid, (string)$consoleSessionId, $tciDeepGoal);
   if (!$fileTask && is_string($out) && $imageUrl === null) {
     $out = coreui_agent_guard_browser_reply($out,
       $channel === 'console' && coreui_agent_browse_available($composerIntent, ember_browse_enabled()), ember_web_enabled());
@@ -11358,6 +11395,8 @@ if ($action === 'send') {
         // #374 (0.9.23): the answer and its run binding with its receipt are saved in one transaction.
         $backgroundInterrupted=($GLOBALS['COREUI_AGENT_TASK_OUTCOME']??'')==='interrupted';
         $backgroundReason=(string)($GLOBALS['COREUI_AGENT_TASK_REASON']??'');
+        // 0.9.69: a partial result of the person's TCI is recorded as one and loses its marker.
+        if ($channel === 'console' && function_exists('coreui_tci_settle_reply')) $reply = coreui_tci_settle_reply($pdo, (string)$reply);
         $backgroundSavedId=ember_insert(
           $pdo,
           $reply,

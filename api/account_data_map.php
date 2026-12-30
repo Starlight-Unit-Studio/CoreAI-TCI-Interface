@@ -33,6 +33,10 @@ const COREUI_ACCOUNT_DATA_MAP = [
   // 0.9.64: the personal TCI. Its conversations are chats (stu_console_sessions.personal_tci_id), its picture
   // profile media (slot tci), its memories ember_memories (scope character, its id, this account).
   'stu_personal_tcis' => ['link' => ['user_id'], 'export' => 'personal_tci', 'delete' => 'cascade'],
+  // 0.9.69: what the TCI may do, and the history of the person's decisions for it (migration 079). What the person decided
+  // on a website stays in the browser's own log (stu_ember_browse_write_log).
+  'stu_personal_tci_rights' => ['link' => ['user_id'], 'export' => 'personal_tci_rights', 'delete' => 'cascade'],
+  'stu_personal_tci_approvals' => ['link' => ['user_id'], 'export' => 'personal_tci_approvals', 'delete' => 'cascade'],
   'stu_user_ai_settings' => ['link' => ['user_id'], 'export' => 'ai_settings', 'delete' => 'cascade'],
   'stu_user_core_contexts' => ['link' => ['user_id'], 'export' => 'core_context_preferences', 'delete' => 'cascade'],
   'stu_user_personalization' => ['link' => ['user_id'], 'export' => 'personalization', 'delete' => 'cascade'],

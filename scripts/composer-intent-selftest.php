@@ -300,7 +300,10 @@ intent_test(str_contains($chat, "'image' => ember_image_allowed(\$uid),") && str
   'the same switches as the work loop (0.8.96: the browser task also needs a non-guest account and migration 066)');
 intent_test(str_contains($chat, "\$known[\$uid] = !coreui_ai_account_is_guest(\$pdo, \$uid) && coreui_browse_write_ready(\$pdo);")
   && str_contains($chat, "if (\$uid <= 0 || !ember_browse_enabled()) return false;"), 'browser task: browser on, no guest, migration 066');
-intent_test(str_contains($chat, "\$writeScope = ((\$triggerIntent['tool'] ?? '') === 'browse' && !empty(\$triggerIntent['write'])\n    && ember_browse_task_allowed((int)\$recipientUid)) ? 'write' : null;")
+// 0.9.69: or the browser task the person's own TCI starts itself ([ERLEDIGEN: ...]), only from its bound goal; the
+// browser right of the TCI is part of ember_browse_task_allowed().
+intent_test(str_contains($chat, "\$tciTask = function_exists('coreui_tci_task_goal_is') && coreui_tci_task_goal_is(\$goal);")
+  && str_contains($chat, "\$writeScope = ((((\$triggerIntent['tool'] ?? '') === 'browse' && !empty(\$triggerIntent['write'])) || \$tciTask)\n    && ember_browse_task_allowed((int)\$recipientUid)) ? 'write' : null;")
   && str_contains($chat, "\$triggerIntent = is_string(\$triggerMessage) ? coreui_composer_intent_peek(\$triggerMessage) : null;")
   && str_contains($chat, '. ($writeScope !== null ? ", write_scope" : "") . ($speakerSystem !== \'\' ? ", speaker_system" : "") . ")')
   && str_contains($chat, "\$writeScope !== null ? [\$writeScope] : [], \$speakerSystem !== '' ? [\$speakerSystem] : []));"),

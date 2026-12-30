@@ -30,7 +30,8 @@ const COREUI_TCI_ACTIVITY_CONTEXT_STEPS = [
   'Werkzeugmarker ohne Werkzeug in diesem Zug entfernt',
 ];
 /** The states in the order of the status sort: what needs the person first, what is done last. */
-const COREUI_TCI_ACTIVITY_STATES = ['attention', 'running', 'waiting', 'paused', 'failed', 'cancelled', 'done'];
+// 0.9.69: 'partial' is a finished request whose answer says what is still missing (api/personal_tci_rights.php).
+const COREUI_TCI_ACTIVITY_STATES = ['attention', 'running', 'waiting', 'paused', 'partial', 'failed', 'cancelled', 'done'];
 const COREUI_TCI_ACTIVITY_OPEN = ['attention', 'running', 'waiting'];
 const COREUI_TCI_ACTIVITY_LIMIT = 50;
 const COREUI_TCI_ACTIVITY_TITLE_MAX = 90;
@@ -98,7 +99,7 @@ function coreui_tci_activity_state(array $run, ?array $browse = null, ?array $re
   $status = (string)($run['status'] ?? '');
   if ($status === 'queued') return ['waiting', null];
   if ($status === 'running') return ['running', null];
-  if ($status === 'completed') return ['done', null];
+  if ($status === 'completed') return [empty($run['partial']) ? 'done' : 'partial', null];
   if ($status === 'failed') return ['failed', null];
   if ($status === 'cancelled') return ['cancelled', null];
   if ($status === 'interrupted') return ['paused', null];
@@ -120,6 +121,32 @@ function coreui_tci_activity_state(array $run, ?array $browse = null, ?array $re
   return ['waiting', null];
 }
 
+/**
+ * 0.9.69: a recorded step as the TCI's activity shows it (pure). The work loop names its steps for Mara's chats
+ * ("Mara meldet ihren naechsten Schritt"); those stored titles stay, but the TCI's history never names Mara: a progress
+ * note shows the TCI's own words, a step named after Mara its neutral name, and the partial result its own line.
+ * '' leaves a step out (a progress note without words).
+ */
+function coreui_tci_activity_step_title(string $kind, string $title, string $detailsJson = ''): string {
+  if ($kind === 'commentary') {
+    $details = $detailsJson !== '' ? json_decode($detailsJson, true) : null;
+    $note = is_array($details) && is_string($details['public_note'] ?? null) ? trim($details['public_note']) : '';
+    return $note;
+  }
+  if ($kind === 'run' && $title === COREUI_TCI_PARTIAL_TITLE) return 'Teilergebnis: Es fehlt noch etwas';
+  if (str_starts_with($title, 'Mara ')) return COREUI_TCI_ACTIVITY_MARA_STEPS[$title] ?? 'Arbeitsschritt';
+  return $title;
+}
+
+/** The steps of the work loop named after Mara (stored for her chats), in the TCI's history without her name. */
+const COREUI_TCI_ACTIVITY_MARA_STEPS = [
+  'Mara hat ein natives Werkzeug angefordert' => 'Natives Werkzeug angefordert',
+  'Mara hat die Umsetzung des gespeicherten Plans gewaehlt' => 'Umsetzung des gespeicherten Plans gewaehlt',
+  'Mara hat selbst den Projekt-Writer aufgerufen' => 'Projekt-Writer aufgerufen',
+  'Mara reagiert auf die Bewertung' => 'Reaktion auf die Bewertung',
+  'Mara hat auf die Bewertung geantwortet' => 'Auf die Bewertung geantwortet',
+];
+
 /** The requests of the chat on which the TCI worked, each with its runs (newest first). Turn id => runs. */
 function coreui_tci_activity_runs(PDO $pdo, int $uid, string $sessionId, int $turnId = 0): array {
   $context = implode(',', array_fill(0, count(COREUI_TCI_ACTIVITY_CONTEXT_STEPS), '?'));
@@ -129,14 +156,17 @@ function coreui_tci_activity_runs(PDO $pdo, int $uid, string $sessionId, int $tu
     . ' OR EXISTS (SELECT 1 FROM stu_console_task_actions a WHERE a.run_id=r.run_id AND a.user_id=r.user_id AND a.session_id=r.session_id)'
     . ' OR EXISTS (SELECT 1 FROM stu_console_work_events w WHERE w.user_id=r.user_id AND w.session_id=r.session_id'
     . ' AND w.turn_id=r.turn_id AND BINARY w.run_key=BINARY r.run_key AND w.kind IN (\'tool\',\'artifact\')'
-    . ' AND w.title NOT IN (' . $context . ') AND w.title NOT LIKE \'Skill geladen%\')) AS worked'
+    . ' AND w.title NOT IN (' . $context . ') AND w.title NOT LIKE \'Skill geladen%\')) AS worked,'
+    // 0.9.69: the answer of this run said what is still missing (coreui_tci_settle_reply()).
+    . 'EXISTS (SELECT 1 FROM stu_console_work_events p WHERE p.user_id=r.user_id AND p.session_id=r.session_id'
+    . ' AND p.turn_id=r.turn_id AND BINARY p.run_key=BINARY r.run_key AND p.kind=\'run\' AND p.title=?) AS partial'
     . ' FROM stu_console_agent_runs r JOIN stu_chat_messages m ON m.id=r.turn_id AND m.user_id=r.user_id'
     . " AND m.session_id=r.session_id AND m.channel='console' AND m.deleted_at IS NULL"
     // A run without an error code (the person's own cancel) must stay: NULL never equals the changed question's code.
     . " WHERE r.user_id=? AND r.session_id=? AND NOT (r.status='cancelled' AND COALESCE(r.error_code,'')='turn_deleted')"
     . ($turnId > 0 ? ' AND r.turn_id=?' : '')
     . ' ORDER BY r.turn_id DESC, r.created_at DESC, r.updated_at DESC LIMIT 1000';
-  $params = array_merge(COREUI_TCI_ACTIVITY_CONTEXT_STEPS, [$uid, $sessionId]);
+  $params = array_merge(COREUI_TCI_ACTIVITY_CONTEXT_STEPS, [COREUI_TCI_PARTIAL_TITLE, $uid, $sessionId]);
   if ($turnId > 0) $params[] = $turnId;
   $st = $pdo->prepare($sql);
   $st->execute($params);
@@ -225,12 +255,18 @@ function coreui_tci_activity_last_steps(PDO $pdo, int $uid, string $sessionId, a
       $params[] = (string)$run['run_key'];
     }
   }
-  $st = $pdo->prepare('SELECT w.turn_id,w.title,w.state,UNIX_TIMESTAMP(w.created_at) AS unix_time FROM stu_console_work_events w'
+  $st = $pdo->prepare('SELECT w.turn_id,w.kind,w.title,w.state,w.details_json,UNIX_TIMESTAMP(w.created_at) AS unix_time'
+    . ' FROM stu_console_work_events w'
     . ' JOIN (SELECT turn_id,MAX(id) AS id FROM stu_console_work_events w WHERE w.user_id=? AND w.session_id=? AND ('
     . implode(' OR ', $pairs) . ') GROUP BY turn_id) x ON x.id=w.id');
   $st->execute($params);
   $out = [];
-  foreach ($st->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) $out[(int)$row['turn_id']] = $row;
+  foreach ($st->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
+    // 0.9.69: the newest step as the history names it (never after Mara).
+    $row['title'] = coreui_tci_activity_step_title((string)$row['kind'], (string)$row['title'], (string)($row['details_json'] ?? ''));
+    unset($row['details_json'], $row['kind']);
+    $out[(int)$row['turn_id']] = $row;
+  }
   return $out;
 }
 
@@ -322,13 +358,15 @@ function coreui_tci_activity(PDO $pdo, int $uid, string $sessionId, int $turnId)
 
   $keys = array_values(array_unique(array_map(static fn(array $r): string => (string)$r['run_key'], $runs)));
   $in = implode(',', array_fill(0, count($keys), '?'));
-  $st = $pdo->prepare('SELECT id,kind,state,title,UNIX_TIMESTAMP(created_at) AS unix_time FROM stu_console_work_events'
+  $st = $pdo->prepare('SELECT id,kind,state,title,details_json,UNIX_TIMESTAMP(created_at) AS unix_time FROM stu_console_work_events'
     . ' WHERE user_id=? AND session_id=? AND turn_id=? AND run_key IN (' . $in . ') ORDER BY id DESC LIMIT 150');
   $st->execute(array_merge([$uid, $sessionId, $turnId], $keys));
   $steps = [];
   foreach (array_reverse($st->fetchAll(PDO::FETCH_ASSOC) ?: []) as $row) {
+    $title = coreui_tci_activity_step_title((string)$row['kind'], (string)$row['title'], (string)($row['details_json'] ?? ''));
+    if ($title === '') continue;
     $steps[] = ['id' => (int)$row['id'], 'kind' => (string)$row['kind'], 'state' => (string)$row['state'],
-      'title' => (string)$row['title'], 'unix' => (int)$row['unix_time']];
+      'title' => $title, 'unix' => (int)$row['unix_time']];
   }
   $jobs = [];
   foreach ($runs as $run) if ((int)($run['browse_job_id'] ?? 0) > 0) $jobs[] = (int)$run['browse_job_id'];
@@ -365,5 +403,9 @@ function coreui_tci_activity(PDO $pdo, int $uid, string $sessionId, int $turnId)
     <=> [$b['unix'], $b['id'] < 0 ? 1 : 0, abs($b['id'])]);
   $activity['history'] = array_map(static fn(array $s): array => ['kind' => $s['kind'], 'state' => $s['state'],
     'title' => $s['title'], 'time' => coreui_tci_activity_time($s['unix'])], array_slice($steps, -150));
+  // 0.9.69: what waits for the person's decision, so the page offers it right here (api/personal_tci_rights.php).
+  $activity['decision'] = function_exists('coreui_tci_activity_decision')
+    ? coreui_tci_activity_decision($pdo, $uid, $sessionId, (string)$activity['state'], $activity['wait'] ?? null,
+      $tasks[(string)$runs[0]['run_id']] ?? []) : null;
   return $activity;
 }

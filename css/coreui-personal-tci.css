@@ -226,6 +226,8 @@ html.coreui-tci-overview-open { overflow: hidden; }
 .tci-activity-chip[data-state="running"] i { box-shadow: var(--glow-cx); animation: tci-state-pulse 1.4s ease-in-out infinite; }
 .tci-activity-chip[data-state="waiting"] { color: var(--cx); }
 .tci-activity-chip[data-state="paused"] { color: var(--amb); }
+/* 0.9.69: finished, but the answer says what is still missing. */
+.tci-activity-chip[data-state="partial"] { color: var(--amb); background: rgba(255, 184, 77, 0.08); }
 .tci-activity-chip[data-state="failed"] { color: var(--red); }
 .tci-activity-chip[data-state="cancelled"] { color: var(--muted); }
 .tci-activity-chip[data-state="done"] { color: #23a05e; }
@@ -421,4 +423,80 @@ html[data-coreui-theme="dark"] .tci-overview { background: rgba(6, 10, 20, 0.7);
 }
 .coreui-tci-mode [data-activity="listen"] .work-status-icon {
   --tci-work-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'><path d='M5 10v4M9 7v10M13 4v16M17 8v8M21 11v2'/></svg>");
+}
+
+/* --- 0.9.69: in the TCI's chat the input box is one line and grows with the text, up to ten lines (js/console-app.js
+   reads both heights from here). On the phone the text stands in one row with plus, microphone and send, which
+   stay at the bottom while the text grows; the Core choice is not part of this chat. --- */
+.coreui-tci-mode .composer-input { min-height: 32px; max-height: calc(1.3em * 10 + 3px); }
+@media (max-width: 899px) {
+  .coreui-tci-mode .composer-inner,
+  .coreui-tci-mode .composer-inner.has-mic {
+    grid-template-columns: 44px minmax(0, 1fr) auto auto;
+    grid-template-rows: auto;
+    grid-template-areas: "plus field mic send";
+    align-items: end;
+  }
+  .coreui-tci-mode .composer-inner > .composer-field { align-self: center; padding: 4px 4px 4px 2px; }
+  .coreui-tci-mode .composer-inner > .composer-plus-btn,
+  .coreui-tci-mode .composer-inner > .composer-mic-btn,
+  .coreui-tci-mode .composer-inner > .composer-send { align-self: end; height: 40px; }
+}
+
+/* --- 0.9.69: Freigaben on the profile page (what the TCI may do, the websites allowed right now, the history) and
+   the decision that waits for the person in an activity. --- */
+.tci-overview-approvals { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.tci-overview-approvals[hidden] { display: none; }
+.tci-approvals-lead { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.tci-rights, .tci-grants { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.tci-right, .tci-grant {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding: 10px 14px;
+  box-sizing: border-box; border: 1px solid var(--line-strong); border-radius: 12px;
+}
+.tci-right-label, .tci-grant-text { display: grid; gap: 2px; min-width: 0; }
+.tci-right-name, .tci-grant-text strong { color: var(--txt); font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+.tci-right-sub, .tci-grant-text small { color: var(--muted); font-size: 13px; line-height: 1.4; }
+.tci-right-level {
+  flex: 0 0 auto; max-width: 48%; min-height: 36px; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: 10px;
+  background: var(--panel-solid, #ffffff); color: var(--txt); font: inherit; font-size: 14px;
+}
+.tci-right-level:focus-visible { border-color: var(--cx); box-shadow: var(--glow-cx); outline: none; }
+.tci-right-level:disabled { opacity: 0.6; cursor: not-allowed; }
+.tci-approvals-empty { color: var(--muted); font-size: 14px; }
+.tci-approvals-history { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.tci-approvals-history li {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; padding: 6px 0;
+  border-bottom: 1px solid var(--line); color: var(--txt); font-size: 14px; line-height: 1.4;
+}
+.tci-approvals-history li.tci-approvals-empty { display: block; border-bottom: 0; color: var(--muted); }
+.tci-approvals-history time { color: var(--muted); font-size: 12px; line-height: 1.7; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tci-approvals-history span { overflow-wrap: anywhere; }
+.tci-activity-decision {
+  display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--cx); background: rgba(91, 146, 255, 0.06);
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+}
+.tci-activity-decision[hidden] { display: none; }
+.tci-decision-title { margin: 0; color: var(--txt); font-weight: 700; overflow-wrap: anywhere; }
+.tci-decision-hint { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.tci-decision-steps { margin: 0; padding-left: 20px; color: var(--txt); font-size: 14px; line-height: 1.5; }
+.tci-decision-fields { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.tci-decision-fields li { display: grid; gap: 2px; padding: 6px 8px; border: 1px solid var(--line); font-size: 14px; }
+.tci-decision-fields strong { font-size: 13px; }
+.tci-decision-fields span { color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.tci-decision-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.tci-decision-btn {
+  min-height: 40px; padding: 6px 14px; cursor: pointer; border: 1px solid var(--line-strong); border-radius: 10px;
+  background: transparent; color: var(--txt); font: inherit; font-weight: 600;
+}
+.tci-decision-btn.is-primary { border-color: var(--cx); background: var(--cx); color: #ffffff; }
+.tci-decision-btn:hover:not(:disabled), .tci-decision-btn:focus-visible { box-shadow: var(--glow-cx); outline: none; }
+.tci-decision-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+@media (max-width: 760px) {
+  .tci-right { flex-wrap: wrap; }
+  .tci-right-level { max-width: none; width: 100%; }
+  .tci-decision-actions .tci-decision-btn { flex: 1 1 auto; }
+}
+@media (max-width: 420px) {
+  .tci-overview-tab { gap: 5px; padding: 8px 4px; }
+  .tci-overview-tab svg { width: 18px; height: 18px; }
 }

@@ -232,6 +232,12 @@ const PARTS = {
   'Nicht belegbare Recherche aus': ['Nicht belegbare Recherche aus 45 Sek. · 0 Quellenangaben · 1 Suche'],
   'Suche': 'Nicht belegbare Recherche aus',
   'Aktivität ·': ['Aktivität · 4 Min.', 'Aktivität · 1 Std. 5 Min.'],
+  // 0.9.69: the decisions in an activity and the website permissions of the Freigaben area.
+  'Darf ich auf': ['Darf ich auf shop.example etwas ändern?', 'Darf ich auf dieser Seite etwas ändern?'],
+  'etwas ändern?': 'Darf ich auf',
+  'Widerrufen. Auf': ['Widerrufen. Auf shop.example ändere ich nichts mehr.', 'Widerrufen. Auf dieser Website ändere ich nichts mehr.'],
+  'dieser Website': 'Widerrufen. Auf',
+  'ändere ich nichts mehr.': 'Widerrufen. Auf',
   // The search words are Mara's own and stay as she wrote them.
   'Suche:': ['Suche: ollama web search api'],
   'mehr': ['3 mehr'],

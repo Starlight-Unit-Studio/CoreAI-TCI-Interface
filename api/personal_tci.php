@@ -9,11 +9,17 @@ declare(strict_types=1);
  *                                  the once-only removal of its conversations from before 0.9.67
  * GET  ?action=activities          0.9.68: its activities, read from the real runs of its one chat
  *                                  (api/personal_tci_activities.php): items and total
- * GET  ?action=activity&id=<turn>  0.9.68: one activity with its history
+ * GET  ?action=activity&id=<turn>  0.9.68: one activity with its history; 0.9.69: with the decision that waits for
+ *                                  the person, if any ("decision": research plan, browser question or chat)
+ * GET  ?action=approvals           0.9.69: its rights (with what the owner and the server allow), the website
+ *                                  permissions that are open now and the history of the person's decisions
+ *                                  (api/personal_tci_rights.php)
  * POST {"action":"save", ...}      change name, role, instructions, memory choice and (0.9.65) its pet
  * POST {"action":"pause"|"resume"} new requests refused while paused
  * POST {"action":"home_screen","on":bool}
  * POST {"action":"personality","text":"..."}   0.9.66: how it talks with the person ('' keeps the preselected one)
+ * POST {"action":"set_right","tool":"...","level":"..."}   0.9.69: one right; a right taken back stops what it covers
+ *                                  at once; the answer is the approvals state with "changed" and "effects"
  * POST {"action":"delete","confirm_name":"..."}   the TCI with its conversations, memories and picture
  * POST multipart action=picture, file, crop        its picture (square, like the account's own)
  * POST {"action":"picture_delete"}
@@ -31,6 +37,9 @@ require_once __DIR__ . '/console_work_store.php';
 require_once __DIR__ . '/pets_store.php';
 require_once __DIR__ . '/personal_tci_store.php';
 require_once __DIR__ . '/personal_tci_activities.php';
+// 0.9.69: the decisions in an activity (a research plan, a browser question) and the website permissions.
+require_once __DIR__ . '/deep_research_store.php';
+require_once __DIR__ . '/browse_write.php';
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $pdo = stu_pdo();
@@ -71,6 +80,29 @@ function coreui_tci_activities_state(PDO $pdo, int $uid): array {
     'items' => $list['items'], 'total' => $list['total']];
 }
 
+/**
+ * 0.9.69: what the owner and the server allow per right, as Mara's chat gets it (the TCI's own rights left out), so the
+ * page can say where a right does nothing on this server. Loads the chat library for its switches.
+ */
+function coreui_tci_server_tools(PDO $pdo, int $uid): array {
+  if (!defined('STU_CHAT_LIB')) define('STU_CHAT_LIB', 1);
+  require_once __DIR__ . '/chat.php';
+  if (function_exists('coreui_ai_runtime_apply')) coreui_ai_runtime_apply($pdo, $uid);
+  if (function_exists('coreui_personalization_load')) {
+    $GLOBALS['COREUI_PERSONALIZATION_CONTEXT'] = coreui_personalization_load($pdo, $uid);
+  }
+  coreui_tci_bind(null);
+  $web = ember_web_enabled();
+  return ['web' => $web, 'browse' => ember_browse_enabled(), 'browse_write' => ember_browse_task_allowed($uid),
+    'research' => $web && coreui_dr_ready($pdo), 'image' => ember_image_allowed($uid), 'python' => ember_py_enabled()];
+}
+
+/** 0.9.69: the "Freigaben" area of the profile page, also while the owner has switched the area off, so the person can still see and take back rights. */
+function coreui_tci_approvals_answer(PDO $pdo, int $uid): array {
+  $tci = coreui_tci_require($pdo, $uid, true);
+  return coreui_tci_approvals_state($pdo, $uid, $tci, coreui_tci_server_tools($pdo, $uid));
+}
+
 try {
   if ($method === 'GET') {
     $action = strtolower(trim((string)($_GET['action'] ?? 'get')));
@@ -84,6 +116,7 @@ try {
       if ($activity === null) coreui_tci_fail('activity_not_found', 404);
       stu_json(['ok' => true, 'tci_id' => $tci['id'], 'activity' => $activity]);
     }
+    if ($action === 'approvals') stu_json(coreui_tci_approvals_answer($pdo, $uid));
     if ($action !== 'get') stu_json(['ok' => false, 'error' => 'unknown_action'], 404);
     stu_json(coreui_tci_state($pdo, $uid, (string)($_GET['ensure'] ?? '') === '1'));
   }
@@ -119,6 +152,10 @@ try {
   if ($action === 'personality') {
     coreui_tci_set_personality($pdo, $uid, $body['text'] ?? null);
     stu_json(coreui_tci_state($pdo, $uid, true));
+  }
+  if ($action === 'set_right') {
+    $result = coreui_tci_right_set($pdo, $uid, $body['tool'] ?? null, $body['level'] ?? null);
+    stu_json(coreui_tci_approvals_answer($pdo, $uid) + $result);
   }
   if ($action === 'picture_delete') {
     coreui_tci_require($pdo, $uid);

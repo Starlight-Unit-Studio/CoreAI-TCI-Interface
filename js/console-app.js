@@ -97,7 +97,7 @@
     if (!text) return '';
     if (/<\/think>/i.test(text)) text = text.replace(/^.*?<\/think>/is, '').trim();
     text = text.replace(/<think>[\s\S]*$/i, '').trim();
-    text = text.replace(/\[(?:WEB|BROWSE|ARCHIV|SKILL):[^\]]*\]/gi, '').replace(/\[\/?PY\]/gi, '').trim();
+    text = text.replace(/\[(?:WEB|BROWSE|ARCHIV|SKILL|DEEP|ERLEDIGEN|OFFEN):[^\]]*\]/gi, '').replace(/\[\/?PY\]/gi, '').trim();
     // Historical model replies sometimes contain enormous percent-encoded
     // data: HTML instead of a server-registered download. Keep the original
     // stored message intact but do not render the payload as a wall of text.
@@ -3426,10 +3426,17 @@
       {type:'text/markdown;charset=utf-8'});
   }
 
+  // 0.9.69: the smallest and largest height come from the style sheet (one line; about six lines, in the chat of the
+  // person's TCI ten, css/coreui-personal-tci.css), so the box only grows when the text needs the room.
+  function composerHeightLimit(name, fallback) {
+    var value = parseFloat(window.getComputedStyle ? window.getComputedStyle(inputEl)[name] : '');
+    return isFinite(value) && value > 0 ? value : fallback;
+  }
   function resizeMessageComposer() {
     if (!inputEl) return;
     inputEl.style.height = 'auto';
-    inputEl.style.height = Math.max(32, Math.min(128, inputEl.scrollHeight)) + 'px';
+    inputEl.style.height = Math.max(composerHeightLimit('minHeight', 32),
+      Math.min(composerHeightLimit('maxHeight', 128), inputEl.scrollHeight)) + 'px';
   }
 
   // 0.5.83: every programmatic change goes through here. Setting .value fires

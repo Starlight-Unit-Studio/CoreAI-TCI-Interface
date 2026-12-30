@@ -144,6 +144,8 @@ REQUIRED_TESTS = CONTEXT_CONSUMER_TESTS + (
     # 0.9.64: the personal TCI (store, endpoint, its own chat and memories, deletion) and its page in a browser.
     "scripts/personal-tci-selftest.php",
     "scripts/personal-tci-ui-selftest.cjs",
+    # 0.9.69: the personal TCI follows a request until every part has a verified result (fake tools, no Core).
+    "scripts/tci-orchestration-selftest.php",
     # 0.9.21: the update guard (a running update stops a preflight, changes during a run are named).
     "scripts/preflight-update-guard-selftest.py",
     # 0.9.25 (#374): the classes of a Core call without answer text, local and external.
@@ -176,6 +178,7 @@ CI_PRIVACY_TESTS = ("php scripts/legal-notice-selftest.php", "python3 scripts/le
     "python3 scripts/team-bridge-test-client-selftest.py",
     "COREUI_SELFTEST_DB=0 php scripts/team-bridge-oauth-selftest.php",
     "COREUI_SELFTEST_DB=0 php scripts/personal-tci-selftest.php",
+    "php scripts/tci-orchestration-selftest.php",
     "python3 scripts/third-party-selftest.py",
     "COREUI_SELFTEST_DB=0 php scripts/team-bridge-mcp-selftest.php",
     "python3 scripts/team-bridge-mcp-test-client-selftest.py",

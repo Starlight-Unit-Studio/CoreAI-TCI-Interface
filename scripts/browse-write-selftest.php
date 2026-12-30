@@ -72,6 +72,10 @@ if (($argv[1] ?? '') === '--child') {
     return ['id' => $sessionId];
   }
   function coreui_ai_runtime_apply(PDO $pdo, int $uid): void { $GLOBALS['BW_APPLIED'] = $uid; }
+  // 0.9.69: the rights of the person's TCI in its chat (api/personal_tci_rights.php); a case names the tools they deny.
+  function coreui_tci_tool_allowed(string $tool, ?PDO $pdo = null): bool {
+    return !in_array($tool, $GLOBALS['BW_CASE']['tci_denied'] ?? [], true);
+  }
   function ember_browse_enabled(): bool {
     return in_array((int)($GLOBALS['BW_APPLIED'] ?? 0), $GLOBALS['BW_CASE']['allowed'], true);
   }
@@ -260,6 +264,10 @@ foreach ([
   'PUT' => [50, 3, 1, 'allow', ['method' => 'PUT'], 405, 'method_not_allowed'],
   'not signed in' => [50, 3, 1, 'allow', ['uid' => 0], 401, 'auth_required'],
   'Playwright off' => [50, 3, 1, 'allow', ['allowed' => [6]], 403, 'browse_not_allowed'],
+  'Playwright off, confirming' => [50, 3, 1, 'confirm', ['allowed' => [6]], 403, 'browse_not_allowed'],
+  'a TCI that may not act in the browser' => [50, 3, 1, 'allow', ['tci_denied' => ['browse_write']], 403, 'tci_right_denied'],
+  'a TCI that may not use the browser' => [50, 3, 1, 'allow', ['tci_denied' => ['browse']], 403, 'tci_right_denied'],
+  'a TCI that may not act in the browser, confirming' => [50, 3, 1, 'confirm', ['tci_denied' => ['browse_write']], 403, 'tci_right_denied'],
   'another person\'s job' => [52, 2, 3, 'allow', [], 404, 'browse_job_not_found'],
   'a job that ended' => [55, 2, 1, 'allow', [], 404, 'browse_job_not_found'],
   'a job the person did not ask to change things' => [51, 2, 2, 'allow', [], 403, 'browse_write_not_allowed'],
@@ -334,10 +342,12 @@ $pdo->exec("UPDATE stu_ember_browse_writes SET expires_at=datetime('now', '+600 
 $pdo->exec("UPDATE stu_ember_browse_writes SET status='revoked' WHERE id=1");
 [$status, $error] = $decide(50, 5, 7, 'confirm');
 bw_test($status === 409 && $error === 'browse_write_site_gone', 'no confirmation once Mara left the site');
-// "do not submit" still works without the site permission
-[$status, $error, $data] = $decide(50, 5, 7, 'deny');
+// "do not submit" still works without the site permission (0.9.69: and while the browser or the TCI's rights no longer
+// allow acting: refusing always goes through)
+[$status, $error, $data] = $decide(50, 5, 7, 'deny', ['allowed' => [6], 'tci_denied' => ['browse', 'browse_write']]);
 bw_test($status === 200 && $data['status'] === 'denied' && $one('SELECT status, reason FROM stu_ember_browse_writes WHERE id=7') === ['status' => 'denied', 'reason' => 'person']
-  && $one('SELECT kind, payload FROM stu_ember_browse_inputs') === ['kind' => 'write_deny', 'payload' => '{"id":7}'], 'the person declines an action');
+  && $one('SELECT kind, payload FROM stu_ember_browse_inputs') === ['kind' => 'write_deny', 'payload' => '{"id":7}'],
+  'the person declines an action, also with the browser no longer allowed: ' . $status . ' ' . $error);
 
 // --- stop writing from the card: every permission and open request ends
 $pdo->exec('DELETE FROM stu_ember_browse_inputs');
@@ -357,10 +367,11 @@ bw_test($one('SELECT kind, payload FROM stu_ember_browse_inputs') === ['kind' =>
 $pdo->exec('DELETE FROM stu_ember_browse_inputs');
 $write->execute([11, 50, 5, 'site', 'https://shop.example', null, $run, 7, '', 'Shop', 'https://shop.example/', null, '', 'granted', $at(900)]);
 $pdo->exec("UPDATE stu_ember_browse_jobs SET wait_kind=NULL, wait_info=NULL, wait_until=NULL WHERE id=50");
-[$status, $error, $data] = $call('POST', ['session_id' => 'chat-0001', 'job_id' => 50, 'decision' => 'stop']);
+[$status, $error, $data] = $call('POST', ['session_id' => 'chat-0001', 'job_id' => 50, 'decision' => 'stop'],
+  ['allowed' => [6], 'tci_denied' => ['browse', 'browse_write']]);
 bw_test($status === 200 && $data === ['ok' => true, 'status' => 'stopped', 'ended' => 1]
   && $one('SELECT status FROM stu_ember_browse_writes WHERE id=11')['status'] === 'revoked' && $rows('SELECT id FROM stu_ember_browse_inputs') === [],
-  'stop while Mara is not waiting: the permission ends, nobody to wake');
+  'stop while Mara is not waiting (and while the browser is no longer allowed): the permission ends, nobody to wake');
 $write->execute([12, 50, 5, 'site', 'https://shop.example', null, $run, 8, '', 'Shop', 'https://shop.example/', null, '', 'asked', $at(300)]);
 $pdo->prepare("UPDATE stu_ember_browse_jobs SET wait_kind='write_site', wait_info=?, wait_until=?, wait_seq=8 WHERE id=50")
   ->execute([json_encode(['id' => 12, 'origin' => 'https://shop.example']), $at(300)]);

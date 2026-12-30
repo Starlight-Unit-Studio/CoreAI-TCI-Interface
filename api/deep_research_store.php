@@ -149,15 +149,21 @@ function coreui_dr_steps(array $row): array {
   return is_array($steps) ? array_values(array_map('strval', $steps)) : [];
 }
 
+/**
+ * A new plan. $autostart: the countdown in seconds (at least 5); 0.9.69: 0 or less starts no countdown, the plan
+ * waits for the person's Starten (the research rights of their TCI, api/personal_tci_rights.php).
+ */
 function coreui_dr_create(PDO $pdo, int $uid, string $sessionId, string $query, array $plan,
                           ?string $model = null, ?int $numCtx = null, int $autostart = COREUI_DR_AUTOSTART_SECONDS, ?array $context = null): int {
   return coreui_task_jobs_atomic($pdo,static function()use($pdo,$uid,$sessionId,$query,$plan,$model,$numCtx,$autostart,$context):int {
   $st = $pdo->prepare(
     "INSERT INTO stu_deep_research_runs (user_id, session_id, status, query, title, plan_json, model, num_ctx, autostart_at, context_json)
-     VALUES (?, ?, 'planned', ?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? SECOND), ?)"
+     VALUES (?, ?, 'planned', ?, ?, ?, ?, ?, " . ($autostart > 0 ? 'DATE_ADD(NOW(), INTERVAL ? SECOND)' : 'NULL') . ", ?)"
   );
-  $st->execute([$uid, $sessionId, $query, (string)$plan['title'],
-    json_encode(array_values($plan['steps']), JSON_UNESCAPED_UNICODE), $model, $numCtx, max(5, $autostart), $context !== null ? json_encode($context, JSON_UNESCAPED_SLASHES) : null]);
+  $values = [$uid, $sessionId, $query, (string)$plan['title'], json_encode(array_values($plan['steps']), JSON_UNESCAPED_UNICODE), $model, $numCtx];
+  if ($autostart > 0) $values[] = max(5, $autostart);
+  $values[] = $context !== null ? json_encode($context, JSON_UNESCAPED_SLASHES) : null;
+  $st->execute($values);
   $id=(int)$pdo->lastInsertId();
   coreui_task_jobs_created($pdo,$uid,$sessionId,'research',$id);
   return $id;
@@ -203,7 +209,8 @@ function coreui_dr_public(PDO $pdo, array $row, bool $details = false): array {
     'states' => $states,
     'phase' => (string)($progress['phase'] ?? ''),
     'percent' => max(0, min(100, (int)($progress['percent'] ?? ($status === 'done' ? 100 : 0)))),
-    'autostart_in' => $status === 'planned' ? max(0, (int)($row['autostart_in'] ?? 0)) : null,
+    // 0.9.69: null also for a plan without a countdown (it waits for Starten).
+    'autostart_in' => $status === 'planned' && ($row['autostart_at'] ?? null) !== null ? max(0, (int)($row['autostart_in'] ?? 0)) : null,
     'searches' => (int)$row['searches'],
     'citations' => (int)$row['citations'],
     'elapsed' => $row['started_at'] !== null ? max(0, (int)($row['elapsed'] ?? 0)) : 0,
@@ -355,7 +362,10 @@ function coreui_dr_reply(PDO $pdo, int $uid, string $sessionId, string $userMsg,
     $model = coreui_provider_job_choice($model);
     if ($model !== null && coreui_provider_is_choice($model)) $numCtx = null;
   }
-  $id = coreui_dr_create($pdo, $uid, $sessionId, $previous !== null ? (string)$previous['query'] : $query, $plan, $model, $numCtx, COREUI_DR_AUTOSTART_SECONDS, $context);
+  // 0.9.69: in the chat of the person's TCI the plan waits for Starten when its rights say so.
+  $autostart = function_exists('coreui_tci_research_autostart') ? coreui_tci_research_autostart(COREUI_DR_AUTOSTART_SECONDS, $pdo)
+    : COREUI_DR_AUTOSTART_SECONDS;
+  $id = coreui_dr_create($pdo, $uid, $sessionId, $previous !== null ? (string)$previous['query'] : $query, $plan, $model, $numCtx, $autostart, $context);
   if ($previous !== null) coreui_dr_replace($pdo, $uid, $editId);
-  return coreui_dr_reply_text($id, (string)$plan['title']);
+  return coreui_dr_reply_text($id, (string)$plan['title']) . ($autostart > 0 ? '' : ' Ich fange an, sobald du ihn startest.');
 }

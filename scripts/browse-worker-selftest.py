@@ -262,6 +262,18 @@ check(real_message in chat_prompt and "interner Arbeitsauftrag" in chat_prompt
       "after Playwright respond to the person's actual message, not a technical report")
 check("ORIGINALNACHRICHT NICHT VERFUEGBAR" in w.report_prompt("x", "y", [], "Mara", True),
       "older private jobs without a retrievable turn still receive an honest report")
+# 0.9.69: an answer that opened with the person's message word for word and handed the work back.
+check("Wiederhole oder zitiere die Nachricht der Person nicht" in chat_prompt
+      and "statt die Person zum Selbstnachschauen zu schicken" in chat_prompt.replace("\n", " ")
+      and "Wiederhole oder zitiere" not in w.report_prompt("x", "y", [], "Mara", False),
+      "a private report neither repeats the person's message nor hands the work back")
+nudge = "du hast doch alles was man braucht um das abzuchecken 😉"
+check(w.strip_echo(nudge + "\n\nKlar, ich habe nachgesehen: morgen 5 bis 9 Grad.", nudge) == "Klar, ich habe nachgesehen: morgen 5 bis 9 Grad."
+      and w.strip_echo("\u201e" + nudge + "\u201c Stimmt, hier die Werte: 7 Grad und Regen.", nudge) == "Stimmt, hier die Werte: 7 Grad und Regen."
+      and w.strip_echo("Klar, hier die Werte: 7 Grad und Regen.", nudge) == "Klar, hier die Werte: 7 Grad und Regen."
+      and w.strip_echo(nudge, nudge) == nudge and w.strip_echo(nudge + " ok", nudge) == nudge + " ok"
+      and w.strip_echo("Hallo du! Wie geht es dir heute?", "Hallo") == "Hallo du! Wie geht es dir heute?",
+      "an echoed opening goes, a short message or an answer that would be empty stays")
 
 
 # The original request is read by ID, account AND session, never from a different
