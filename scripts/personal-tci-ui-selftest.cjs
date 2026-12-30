@@ -23,6 +23,12 @@
 // chat has no tool bar, no Core choice, no Neuer Chat and no pin, archive or delete; while it works a small icon of
 // what it does stands in the live row instead of the work path; a failed answer names the TCI; the note when it
 // still works in an earlier conversation; the owner's Core for every TCI in Admin Core (installed Cores only).
+// 0.9.68: the profile page has a bar with two areas again, Aktivitäten (first) and Identität (arrow keys switch). The
+// activities come from the server (synthetic here): the person's words as their title (text, never HTML), status,
+// latest message in the chat's step names, the time; sorted by the last update or by status; the count when more
+// exist; a tap shows the history (Escape and "Alle Aktivitäten" go back), "Im Chat ansehen" shows the request in the
+// chat; an open activity is read again after five seconds; a missing migration, a failed reading and a gone
+// activity say so; switched off, nothing is read; English; the phone.
 const {chromium} = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -70,9 +76,38 @@ function readyTci() {
     home_screen: false, read_account_memories: false, avatar_url: null, pet: PETS.nova, pet_choice: 'nova', personality: ''};
 }
 
+// 0.9.68: synthetic activities as api/personal_tci.php sends them, with times counted back from now.
+const MIN = 60 * 1000;
+const ago = ms => new Date(Date.now() - ms).toISOString();
+function step(kind, state, title, ms) { return {kind, state, title, time: ago(ms)}; }
+function sampleActivities() {
+  return [
+    {id: 101, title: 'Suche Zugverbindungen nach Testhausen', state: 'attention', wait: 'login', created_at: ago(10 * MIN), updated_at: ago(3 * MIN),
+      last: {title: 'Browserauftrag eingereiht', state: 'running', time: ago(3 * MIN)},
+      history: [step('run', 'running', 'Auftrag gestartet', 10 * MIN), step('tool', 'running', 'Browserauftrag eingereiht', 9 * MIN),
+        step('commentary', 'info', 'Website wird geöffnet', 8 * MIN), step('commentary', 'info', 'Browser meldet ein Hindernis', 3 * MIN)]},
+    {id: 102, title: 'Erstelle eine Liste <b>fett</b>', state: 'done', wait: null, created_at: ago(4 * MIN), updated_at: ago(1 * MIN),
+      last: {title: 'Antwort gespeichert', state: 'success', time: ago(1 * MIN)},
+      history: [step('run', 'running', 'Auftrag gestartet', 4 * MIN), step('artifact', 'success', 'Datei aus Arbeitsordner uebernommen', 2 * MIN),
+        step('run', 'success', 'Antwort gespeichert', 1 * MIN)]},
+    {id: 103, title: '', state: 'failed', wait: null, created_at: ago(2 * 24 * 60 * MIN), updated_at: ago(2 * 24 * 60 * MIN),
+      last: {title: 'Python-Zeitlimit erreicht', state: 'error', time: ago(2 * 24 * 60 * MIN)}, history: []},
+    {id: 104, title: 'Bild von einem Leuchtturm', state: 'running', wait: null, created_at: ago(6 * MIN), updated_at: ago(5 * MIN),
+      last: {title: 'Bild wird vorbereitet', state: 'running', time: ago(5 * MIN)}, history: [step('tool', 'running', 'Bild wird vorbereitet', 5 * MIN)]},
+    {id: 105, title: 'Baue die Testseite weiter', state: 'paused', wait: null, created_at: ago(40 * MIN), updated_at: ago(20 * MIN),
+      last: {title: 'Bestaetigter Projektstand wird fortgesetzt', state: 'running', time: ago(20 * MIN)}, history: []},
+    {id: 106, title: 'Fasse den Testbericht zusammen', state: 'waiting', wait: null, created_at: ago(7 * MIN), updated_at: ago(7 * MIN),
+      last: {title: 'Auftrag gestartet', state: 'running', time: ago(7 * MIN)}, history: []},
+    {id: 107, title: 'Übersetze den Testtext', state: 'cancelled', wait: null, created_at: ago(26 * 60 * MIN), updated_at: ago(25 * 60 * MIN),
+      last: {title: 'Auftrag auf Wunsch abgebrochen', state: 'info', time: ago(25 * 60 * MIN)}, history: []},
+  ];
+}
+
 function server(opts) {
-  const o = Object.assign({reason: '', guest: false, tci: null, level: 0, memories: null, ensure: true, pending: ''}, opts || {});
-  const st = {tci: o.tci, calls: [], posts: [], sessions: [], memories: o.memories || [
+  const o = Object.assign({reason: '', guest: false, tci: null, level: 0, memories: null, ensure: true, pending: '',
+    activities: [], activitiesTotal: 0, activitiesFail: false, activitiesMigration: false, gone: [], sessions: [], messages: []}, opts || {});
+  const st = {tci: o.tci, calls: [], posts: [], sessions: o.sessions.slice(), activities: o.activities, activitiesFail: o.activitiesFail, gone: o.gone,
+    memories: o.memories || [
     {id: 41, fact: 'Mag kurze Antworten <b>ohne</b> Umschweife', updated_at: '2026-12-28T09:00:00Z'},
     {id: 42, fact: 'Arbeitet an einem Testprojekt', updated_at: '2026-12-27T09:00:00Z'},
   ], admin: {schema_ready: true, enabled: true, saved: false, tci_count: 3, core: '', standard_core: 'ember-coreui:latest',
@@ -102,6 +137,20 @@ function server(opts) {
     if (file === '/api/personal_tci.php') {
       // Like the server: only its page asks for the ready TCI (ensure=1), and every answer to a POST has one.
       const ensure = () => { if (!st.tci && !o.reason && o.ensure) st.tci = readyTci(); };
+      // 0.9.68: its activities, and one with its history; the list never carries the history.
+      if (method === 'GET' && url.searchParams.get('action') === 'activities') {
+        if (o.reason) return fail(o.reason, 403);
+        if (!st.tci) return fail('tci_not_found', 404);
+        if (st.activitiesFail) return fail('personal_tci_failed', 500);
+        return {ok: true, available: !o.activitiesMigration, reason: o.activitiesMigration ? 'migration_required' : '', tci_id: st.tci.id,
+          items: st.activities.map(a => { const c = Object.assign({}, a); delete c.history; return c; }),
+          total: o.activitiesTotal || st.activities.length};
+      }
+      if (method === 'GET' && url.searchParams.get('action') === 'activity') {
+        // An activity that went between the list and its reading (its request was deleted) is not found.
+        const a = st.gone.includes(Number(url.searchParams.get('id'))) ? null : st.activities.find(x => String(x.id) === url.searchParams.get('id'));
+        return a ? {ok: true, tci_id: st.tci.id, activity: a} : fail('activity_not_found', 404);
+      }
       if (method === 'GET') { if (url.searchParams.get('ensure') === '1') ensure(); return state(); }
       const answer = out => { if (!out.status) ensure(); return out.status ? out : Object.assign(state(), out.deleted ? {deleted: out.deleted} : {}); };
       return answer(post());
@@ -183,7 +232,11 @@ function server(opts) {
       return {ok: true};
     }
     if (file === '/api/skill_packages.php') return {ok: true, options: [], chosen: []};
-    if (file === '/api/console_messages.php') return {ok: true, session_id: url.searchParams.get('session_id'), messages: [], last_id: 0, oldest_id: 0, has_more_before: false};
+    if (file === '/api/console_messages.php') {
+      const mine = st.sessions.some(x => x.id === url.searchParams.get('session_id')) ? o.messages : [];
+      return {ok: true, session_id: url.searchParams.get('session_id'), messages: mine, last_id: mine.length ? mine[mine.length - 1].id : 0,
+        oldest_id: mine.length ? mine[0].id : 0, has_more_before: false};
+    }
     if (file === '/api/chat.php' && method === 'POST') return {ok: false, error: 'tci_paused', session_id: body && body.session_id};
     if (file === '/api/memories.php') {
       if (method === 'GET' && st.memHold) return fail('unavailable', 503);
@@ -376,14 +429,29 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
     eq(await text(tab, '#tciOverviewName'), 'TCI', 'overview: the name');
     eq(await text(tab, '#tciOverviewRole'), 'Persönliche TCI', 'overview: what it is without a role');
     eq(await tab.getAttribute('#tciOverviewFigure .coreai-pet', 'data-pet'), 'nova', 'overview: the pet, bigger');
-    // 0.9.66: the profile page with its real state. 0.9.67: one chat without end: no tab bar, no list of conversations,
-    // no new conversation; its identity at once.
+    // 0.9.66: the profile page with its real state. 0.9.67: one chat without end: no list of conversations, no new
+    // conversation. 0.9.68: a bar with two areas, Aktivitäten first (here none yet), then Identität.
     eq([await text(tab, '#tciOverviewState'), await tab.getAttribute('#tciOverviewState', 'data-state')], ['Bereit', 'ready'], 'profile: ready');
-    eq(await tab.$$eval('#tciOverview [role="tab"], #tciOverview [role="tablist"], #tciOverview [role="tabpanel"]', l => l.length), 0, 'profile: no tab bar');
-    eq(await tab.evaluate(() => ['tciOverviewList', 'tciOverviewNew', 'tciOverviewEmpty', 'tciPanelChats', 'tciTabChats', 'tciTabIdentity']
+    eq(await tab.evaluate(() => ['tciOverviewList', 'tciOverviewNew', 'tciOverviewEmpty', 'tciPanelChats', 'tciTabChats']
       .filter(id => document.getElementById(id))), [], 'profile: no list of conversations and no new conversation');
-    ok(await shown(tab, '#tciPanelIdentity'), 'profile: its identity at once');
+    eq(await tab.$$eval('#tciOverview [role="tab"]', l => l.map(n => [n.id, n.textContent.trim(), n.getAttribute('aria-selected')])),
+      [['tciTabActivities', 'Aktivitäten', 'true'], ['tciTabIdentity', 'Identität', 'false']], 'profile: the bar with two areas, Aktivitäten first');
+    ok(await shown(tab, '#tciPanelActivities') && !(await shown(tab, '#tciPanelIdentity')), 'profile: Aktivitäten is shown');
+    await tab.waitForFunction(() => /^Noch keine/.test(document.getElementById('tciActivitiesNote').textContent));
+    eq(await text(tab, '#tciActivitiesNote'), 'Noch keine Aktivitäten. Wenn du mir etwas aufträgst, erscheint es hier.', 'activities: none yet');
+    ok(srv.st.calls.includes('GET /api/personal_tci.php?action=activities'), 'activities: read from the server');
+    eq(await tab.$$eval('#tciActivitiesSort option', l => l.map(n => [n.value, n.textContent])), [['updated', 'Zuletzt aktualisiert'], ['status', 'Status']],
+      'activities: sorted by the last update or by status');
     if (shots) await tab.screenshot({path: path.join(shots, 'personal-tci-overview.png')});
+    await tab.focus('#tciTabActivities');
+    await tab.keyboard.press('ArrowRight');
+    eq(await tab.evaluate(() => [document.activeElement.id, document.getElementById('tciTabIdentity').getAttribute('aria-selected'),
+      document.getElementById('tciPanelIdentity').hidden, document.getElementById('tciPanelActivities').hidden]),
+      ['tciTabIdentity', 'true', false, true], 'profile: the arrow keys switch to Identität');
+    await tab.keyboard.press('Home');
+    eq(await tab.evaluate(() => document.activeElement.id), 'tciTabActivities', 'profile: Home goes to Aktivitäten');
+    await tab.click('#tciTabIdentity');
+    ok(await shown(tab, '#tciPanelIdentity'), 'profile: Identität by a tap');
     await tab.keyboard.press('Escape');
     ok(!(await shown(tab, '#tciOverview')), 'overview: Escape closes it');
     eq(await tab.evaluate(() => document.activeElement && document.activeElement.id), 'tciPetBtn', 'overview: the focus goes back');
@@ -678,6 +746,8 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
     // The memory card of the new TCI never shows the old one's count, not even when its own count fails.
     const memCalls = srv.st.calls.filter(c => c === 'GET /api/memories.php?area=tci&limit=250').length;
     await tab.click('#tciPetBtn');
+    // 0.9.68: after the reload above the profile page opens with Aktivitäten again; Identität counts the memories.
+    await tab.click('#tciTabIdentity');
     for (let i = 0; i < 50 && srv.st.calls.filter(c => c === 'GET /api/memories.php?area=tci&limit=250').length <= memCalls; i++) await tab.waitForTimeout(40);
     await tab.waitForTimeout(150);
     ok(srv.st.calls.filter(c => c === 'GET /api/memories.php?area=tci&limit=250').length > memCalls, 'delete: the new TCI\'s memories counted again');
@@ -690,6 +760,158 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
     await tab.click('#tciOverviewClose');
     ok(!errors.length, 'tci: no page error ' + errors.join(' '));
     await ctx.close();
+
+    // 7b. 0.9.68: its activities on the profile page, from the server's real states (synthetic here).
+    {
+      const tci = {id: 'tci_0123456789abcdef01234567', name: 'Nova', role: '', instructions: '', status: 'active', paused: false,
+        home_screen: false, read_account_memories: false, avatar_url: null, pet: PETS.nova, pet_choice: 'nova', personality: ''};
+      const chat = {id: 'cs_tcitest1', title: 'Nova', project_id: null, pinned: false, archived: false,
+        created_at: '2026-12-29 10:00:00', updated_at: '2026-12-29 10:00:00', message_count: 2};
+      const messages = [
+        {id: 101, message: 'Suche Zugverbindungen nach Testhausen', character_name: 'Test Person', is_ember: false, created_at: ago(10 * MIN)},
+        {id: 108, message: 'Ich schaue nach.', character_name: 'ember', is_ember: true, created_at: ago(9 * MIN)},
+      ];
+      const o = await open(browser, 'app.html?area=tci', {server: {tci, sessions: [chat], messages, activities: sampleActivities(), activitiesTotal: 64, gone: [104]}});
+      const {tab, srv} = o;
+      await tab.waitForSelector('[data-message-id="101"]', {state: 'attached'});
+      ok(true, 'activities: its one chat is open');
+      await tab.click('#tciPetBtn');
+      await tab.waitForSelector('#tciActivitiesList .tci-activity');
+      const rows = () => tab.$$eval('#tciActivitiesList .tci-activity', l => l.map(n => [n.getAttribute('data-activity-id'),
+        n.querySelector('.tci-activity-title').textContent, n.querySelector('.tci-activity-chip').getAttribute('data-state'),
+        n.querySelector('.tci-activity-chip span').textContent, (n.querySelector('.tci-activity-last') || {}).textContent || '',
+        n.querySelector('.tci-activity-time').textContent]));
+      const list = await rows();
+      const row = id => list.find(r => r[0] === id);
+      eq(list.map(r => r[0]), ['102', '101', '104', '106', '105', '107', '103'], 'activities: the last updated first');
+      eq(list.map(r => [r[0], r[2], r[3]]), [['102', 'done', 'Erledigt'], ['101', 'attention', 'Aufmerksamkeit erforderlich'], ['104', 'running', 'Läuft'],
+        ['106', 'waiting', 'Wartet'], ['105', 'paused', 'Pausiert'], ['107', 'cancelled', 'Abgebrochen'], ['103', 'failed', 'Fehlgeschlagen']],
+        'activities: each status with its word');
+      eq(row('102')[1], 'Erstelle eine Liste <b>fett</b>', 'activities: the person\u2019s words as their title');
+      eq(await tab.$$eval('#tciActivitiesList b', l => l.length), 0, 'activities: text, never HTML');
+      eq(await tab.getAttribute('#tciActivitiesList [data-activity-id="102"] .tci-activity-title', 'data-no-translate'), '', 'activities: the person\u2019s words are never translated');
+      eq(row('103')[1], 'Auftrag ohne Text', 'activities: a request without text');
+      eq(row('101')[4], 'Ich brauche deine Anmeldung auf der Website.', 'activities: what it needs the person for');
+      eq(row('105')[4], 'Bestätigter Projektstand wird fortgesetzt', 'activities: the latest message in the chat\u2019s step names');
+      eq(row('103')[4], 'Python-Zeitlimit erreicht', 'activities: a failure says what failed');
+      ok(/^\d\d:\d\d$|^\d\d\.\d\d\.\d{4}$/.test(row('102')[5]) && /^\d\d\.\d\d\.\d{4}$/.test(row('103')[5]), 'activities: the time today, the date before');
+      eq(await text(tab, '#tciActivitiesNote'), 'Hier stehen die 7 zuletzt aktualisierten von 64 Aktivitäten.', 'activities: how many there are');
+      await tab.selectOption('#tciActivitiesSort', 'status');
+      eq((await rows()).map(r => r[0]), ['101', '104', '106', '105', '103', '107', '102'], 'activities: by status, what needs the person first');
+      await tab.selectOption('#tciActivitiesSort', 'updated');
+      eq((await rows()).map(r => r[0]), ['102', '101', '104', '106', '105', '107', '103'], 'activities: back to the last update');
+      if (shots) await tab.screenshot({path: path.join(shots, 'personal-tci-activities.png')});
+
+      // One activity: its history, read again while it is open.
+      await tab.click('#tciActivitiesList [data-activity-id="101"]');
+      await tab.waitForFunction(() => document.querySelectorAll('#tciActivityHistory li[data-state]').length === 4);
+      ok(!(await shown(tab, '#tciActivitiesListView')) && await shown(tab, '#tciActivityDetail'), 'activity: its view instead of the list');
+      eq(await tab.evaluate(() => document.activeElement && document.activeElement.id), 'tciActivityBack', 'activity: the focus on the way back');
+      eq([await text(tab, '#tciActivityDetailTitle'), await tab.getAttribute('#tciActivityDetailState', 'data-state'), await text(tab, '#tciActivityDetailStateText'),
+        await text(tab, '#tciActivityDetailNote'), await text(tab, '#tciActivityDetailLast')],
+        ['Suche Zugverbindungen nach Testhausen', 'attention', 'Aufmerksamkeit erforderlich', 'Ich brauche deine Anmeldung auf der Website.', 'Browserauftrag eingereiht'],
+        'activity: title, status, what it needs, latest message');
+      ok(/^\d\d\.\d\d\.\d{4}, \d\d:\d\d$/.test(await text(tab, '#tciActivityDetailCreated')) && /^\d\d\.\d\d\.\d{4}, \d\d:\d\d$/.test(await text(tab, '#tciActivityDetailUpdated')),
+        'activity: begun and updated with date and time');
+      const history = () => tab.$$eval('#tciActivityHistory li[data-state]', l => l.map(n => [n.getAttribute('data-state'), n.querySelector('span').textContent, n.querySelector('time').textContent]));
+      let steps = await history();
+      eq(steps.map(h => [h[0], h[1]]), [['running', 'Auftrag gestartet'], ['running', 'Browserauftrag eingereiht'], ['info', 'Website wird geöffnet'],
+        ['info', 'Browser meldet ein Hindernis']], 'activity: its history, the oldest first');
+      ok(steps.every(h => /^\d\d:\d\d$|^\d\d\.\d\d\.\d{4}, \d\d:\d\d$/.test(h[2])), 'activity: each step with its time');
+      ok(await shown(tab, '#tciActivityOpen'), 'activity: Im Chat ansehen');
+      if (shots) await tab.screenshot({path: path.join(shots, 'personal-tci-activity.png')});
+      const reads = () => srv.st.calls.filter(c => c === 'GET /api/personal_tci.php?action=activity&id=101').length;
+      eq(reads(), 1, 'activity: read once when opened');
+      Object.assign(srv.st.activities[0], {state: 'done', wait: null, updated_at: ago(0), last: {title: 'Antwort gespeichert', state: 'success', time: ago(0)}});
+      srv.st.activities[0].history.push(step('run', 'success', 'Antwort gespeichert', 0));
+      await tab.waitForFunction(() => document.getElementById('tciActivityDetailState').getAttribute('data-state') === 'done', null, {timeout: 8000});
+      ok(reads() === 2, 'activity: read again after five seconds while it needs the person');
+      eq([await text(tab, '#tciActivityDetailStateText'), await tab.locator('#tciActivityDetailNote').isHidden(), await text(tab, '#tciActivityDetailLast'),
+        (await history()).length], ['Erledigt', true, 'Antwort gespeichert', 5], 'activity: the new state from the server');
+      await tab.keyboard.press('Escape');
+      ok(await shown(tab, '#tciActivitiesListView') && await shown(tab, '#tciOverview'), 'activity: Escape goes back to the list only');
+      eq(await tab.evaluate(() => document.activeElement && document.activeElement.getAttribute('data-activity-id')), '101', 'activity: the focus on its row');
+      await tab.waitForFunction(() => document.querySelector('#tciActivitiesList [data-activity-id="101"] .tci-activity-chip').getAttribute('data-state') === 'done');
+      ok(true, 'activity: the list shows its new state');
+
+      // An activity that is gone in the meantime, and the way back.
+      await tab.click('#tciActivitiesList [data-activity-id="104"]');
+      await tab.waitForFunction(() => document.getElementById('tciActivityDetailNote').textContent === 'Diese Aktivität gibt es nicht mehr.');
+      ok(!(await shown(tab, '#tciActivityOpen')) && (await tab.$$eval('#tciActivityHistory li', l => l.length)) === 0, 'gone: says so, nothing to show in the chat');
+      await tab.click('#tciActivityBack');
+      ok(await shown(tab, '#tciActivitiesListView'), 'gone: Alle Aktivitäten goes back');
+      eq(await tab.evaluate(() => document.activeElement && document.activeElement.getAttribute('data-activity-id')), '104', 'gone: the focus on its row');
+
+      // Im Chat ansehen: the overview closes and the chat shows the request.
+      await tab.click('#tciActivitiesList [data-activity-id="101"]');
+      await tab.waitForFunction(() => document.querySelectorAll('#tciActivityHistory li[data-state]').length === 5);
+      ok(await shown(tab, '#tciActivityOpen'), 'chat: Im Chat ansehen is there again');
+      await tab.click('#tciActivityOpen');
+      await tab.waitForFunction(() => { const n = document.querySelector('[data-message-id="101"]'); return n && n.classList.contains('chat-search-hit'); });
+      ok(!(await shown(tab, '#tciOverview')), 'chat: the overview is closed');
+      ok(await tab.evaluate(() => { const r = document.querySelector('[data-message-id="101"]').getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; }),
+        'chat: the request is in view');
+      ok(await tab.locator('#tciToast').isHidden() || await text(tab, '#tciToast') !== 'Diese Nachricht ist im Chat gerade nicht zu finden.', 'chat: no note when it is found');
+      await tab.click('#tciPetBtn');
+      await tab.waitForSelector('#tciActivitiesList [data-activity-id="106"]');
+      await tab.click('#tciActivitiesList [data-activity-id="106"]');
+      await tab.waitForFunction(() => document.getElementById('tciActivityDetailTitle').textContent === 'Fasse den Testbericht zusammen');
+      await tab.click('#tciActivityOpen');
+      await tab.waitForFunction(() => document.getElementById('tciToast').textContent === 'Diese Nachricht ist im Chat gerade nicht zu finden.');
+      ok(!(await shown(tab, '#tciOverview')), 'chat: a request that is not in the chat says so');
+
+      // Nothing is read while the overview is closed.
+      const before = srv.st.calls.filter(c => /action=activit/.test(c)).length;
+      await tab.waitForTimeout(5600);
+      eq(srv.st.calls.filter(c => /action=activit/.test(c)).length, before, 'activities: nothing read while the overview is closed');
+      ok(!o.errors.length, 'activities: no page error ' + o.errors.join(' '));
+      await o.ctx.close();
+    }
+
+    // 7c. A missing migration, a failed reading (tried again when the area opens again), English.
+    {
+      const tci = {id: 'tci_0123456789abcdef01234567', name: 'Nova', role: '', instructions: '', status: 'active', paused: false,
+        home_screen: false, read_account_memories: false, avatar_url: null, pet: PETS.nova, pet_choice: 'nova', personality: ''};
+      let o = await open(browser, 'app.html?area=tci', {server: {tci, activitiesMigration: true}});
+      await o.tab.click('#tciPetBtn');
+      await o.tab.waitForFunction(() => /Datenbank-Update/.test(document.getElementById('tciActivitiesNote').textContent));
+      eq([await text(o.tab, '#tciActivitiesNote'), await o.tab.$$eval('#tciActivitiesList li', l => l.length)],
+        ['Für die Aktivitäten fehlt ein Datenbank-Update. Bitte den Inhaber, das Update auszuführen.', 0], 'migration: says why, no list');
+      ok(!o.errors.length, 'migration: no page error ' + o.errors.join(' '));
+      await o.ctx.close();
+      o = await open(browser, 'app.html?area=tci', {server: {tci, activities: sampleActivities(), activitiesFail: true}});
+      await o.tab.click('#tciPetBtn');
+      await o.tab.waitForFunction(() => /nicht geladen/.test(document.getElementById('tciActivitiesNote').textContent));
+      eq(await text(o.tab, '#tciActivitiesNote'), 'Die Aktivitäten konnten nicht geladen werden. Versuche es gleich noch einmal.', 'failed: says so');
+      o.srv.st.activitiesFail = false;
+      await o.tab.click('#tciTabIdentity');
+      await o.tab.click('#tciTabActivities');
+      await o.tab.waitForFunction(() => document.querySelectorAll('#tciActivitiesList .tci-activity').length === 7);
+      ok(await o.tab.locator('#tciActivitiesNote').isHidden(), 'failed: read again when the area opens again');
+      ok(!o.errors.length, 'failed: no page error ' + o.errors.join(' '));
+      await o.ctx.close();
+      o = await open(browser, 'app.html?area=tci', {server: {tci, activities: sampleActivities(), activitiesTotal: 64}, lang: 'en'});
+      await o.tab.click('#tciPetBtn');
+      await o.tab.waitForFunction(() => /^Showing the 7/.test(document.getElementById('tciActivitiesNote').textContent));
+      eq(await text(o.tab, '#tciActivitiesNote'), 'Showing the 7 last updated of 64 activities.', 'en: how many there are');
+      const en = await o.tab.$$eval('#tciActivitiesList .tci-activity', l => l.map(n => [n.getAttribute('data-activity-id'), n.querySelector('.tci-activity-title').textContent,
+        n.querySelector('.tci-activity-chip span').textContent, (n.querySelector('.tci-activity-last') || {}).textContent || '']));
+      eq(en.map(r => r[2]), ['Done', 'Needs your attention', 'Running', 'Waiting', 'Paused', 'Cancelled', 'Failed'], 'en: each status');
+      eq(en.find(r => r[0] === '101').slice(1), ['Suche Zugverbindungen nach Testhausen', 'Needs your attention', 'I need you to sign in on the website.'],
+        'en: the person\u2019s words stay as written, what it needs in English');
+      eq(en.find(r => r[0] === '103')[1], 'Request without text', 'en: a request without text');
+      await o.tab.click('#tciActivitiesList [data-activity-id="105"]');
+      await o.tab.waitForFunction(() => document.getElementById('tciActivityDetailTitle').textContent === 'Baue die Testseite weiter');
+      await o.tab.waitForFunction(() => /^I was interrupted/.test(document.getElementById('tciActivityDetailNote').textContent));
+      eq([await text(o.tab, '#tciActivityBack'), await text(o.tab, '#tciActivityDetailStateText'), await text(o.tab, '#tciActivityDetailNote'),
+        await text(o.tab, '#tciActivityOpen'), await o.tab.$$eval('#tciActivityDetail dt, #tciActivityDetail h4', l => l.map(n => n.textContent.trim()))],
+        ['All activities', 'Paused', 'I was interrupted before I was done. The chat shows whether I can carry on.', 'View in chat',
+          ['Started', 'Last updated', 'Latest message', 'History']], 'en: an activity');
+      await o.tab.waitForFunction(() => document.querySelector('#tciActivityHistory li') && /No steps/.test(document.querySelector('#tciActivityHistory li').textContent));
+      eq(await text(o.tab, '#tciActivityHistory li'), 'No steps recorded yet.', 'en: no steps yet');
+      ok(!o.errors.length, 'en activities: no page error ' + o.errors.join(' '));
+      await o.ctx.close();
+    }
 
     // 8. The home screen: opening CoreAI (a new tab, a typed address, after signing in) opens the TCI's page;
     //    moving inside CoreAI, the way back to Mara (#mara), a reload and a link to a chat keep Mara's chat.
@@ -761,6 +983,7 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       ok(!(await shown(o.tab, '#tciOverviewEdit')), 'off with a TCI: no pencil');
       eq(await o.tab.$$eval('#tciPanelIdentity .tci-id-card', l => l.map(n => n.disabled)), [true, true], 'off with a TCI: the cards cannot be opened');
       ok(!o.srv.st.calls.some(c => /memories\.php/.test(c)), 'off with a TCI: its memories are not read');
+      ok(!o.srv.st.calls.some(c => /action=activit/.test(c)), 'off with a TCI: its activities are not read');
       await o.tab.click('#tciMenuBtn');
       eq(await o.tab.$$eval('#tciMenu [data-tci-action]', l => l.filter(n => !n.hidden).map(n => n.getAttribute('data-tci-action'))), ['delete'], 'off with a TCI: only delete');
       ok(!o.srv.st.calls.some(c => /console_sessions\.php\?action=list/.test(c)), 'off with a TCI: no list');
@@ -790,7 +1013,7 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       const tci = {id: 'tci_0123456789abcdef01234567', name: 'Nova', role: 'Assistenz', instructions: '', status: 'active', paused: false,
         home_screen: false, read_account_memories: false, avatar_url: null};
       for (const scheme of ['light', 'dark']) {
-        const o = await open(browser, 'app.html?area=tci', {server: {tci}, viewport: {width: 390, height: 844}, mobile: true, scheme});
+        const o = await open(browser, 'app.html?area=tci', {server: {tci, activities: sampleActivities()}, viewport: {width: 390, height: 844}, mobile: true, scheme});
         eq(await o.tab.getAttribute('#appTabTci', 'aria-current'), 'page', 'phone tci: the middle tab is current ' + scheme);
         eq(await o.tab.getAttribute('#appTabHome', 'aria-current'), null, 'phone tci: Start is not ' + scheme);
         ok(await sideways(o.tab) <= 0, 'phone tci: no sideways scrolling ' + scheme);
@@ -803,7 +1026,23 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
         ok(sheet && sheet.x <= 0.5 && sheet.y <= 0.5 && sheet.width >= 389 && sheet.height >= 843, 'phone tci: the overview fills the screen ' + scheme);
         ok(await sideways(o.tab) <= 0, 'phone tci: the overview without sideways scrolling ' + scheme);
         if (shots) await o.tab.screenshot({path: path.join(shots, 'personal-tci-overview-phone-' + scheme + '.png')});
-        eq(await o.tab.$$eval('#tciOverview [role="tab"]', l => l.length), 0, 'phone tci: no tab bar ' + scheme);
+        // 0.9.68: the bar with its two areas fits; the activities first, then Identität.
+        const bar = await o.tab.$$eval('#tciOverview [role="tab"]', l => l.map(n => { const r = n.getBoundingClientRect(); return [r.left, r.right, r.height]; }));
+        ok(bar.length === 2 && bar.every(b => b[0] >= 0 && b[1] <= 390 && b[2] >= 44), 'phone tci: the bar with two areas fits ' + scheme + ' ' + JSON.stringify(bar));
+        await o.tab.waitForSelector('#tciActivitiesList .tci-activity');
+        const rows = await o.tab.$$eval('#tciActivitiesList .tci-activity', l => l.map(n => { const r = n.getBoundingClientRect();
+          const t = n.querySelector('.tci-activity-title').getBoundingClientRect(), c = n.querySelector('.tci-activity-chip').getBoundingClientRect();
+          return [r.left, r.right, r.height, c.top >= t.bottom - 1, n.scrollWidth <= n.clientWidth + 1]; }));
+        ok(rows.length === 7 && rows.every(r => r[0] >= 0 && r[1] <= 390 && r[2] >= 44 && r[3] && r[4]),
+          'phone tci: the activities fit, the status below the title ' + scheme + ' ' + JSON.stringify(rows.slice(0, 2)));
+        ok(await sideways(o.tab) <= 0, 'phone tci: Aktivitäten without sideways scrolling ' + scheme);
+        if (shots) await o.tab.screenshot({path: path.join(shots, 'personal-tci-activities-phone-' + scheme + '.png')});
+        await o.tab.click('#tciActivitiesList [data-activity-id="101"]');
+        await o.tab.waitForFunction(() => document.querySelectorAll('#tciActivityHistory li[data-state]').length === 4);
+        ok(await sideways(o.tab) <= 0 && await shown(o.tab, '#tciActivityOpen'), 'phone tci: an activity without sideways scrolling ' + scheme);
+        if (shots) await o.tab.screenshot({path: path.join(shots, 'personal-tci-activity-phone-' + scheme + '.png')});
+        await o.tab.click('#tciActivityBack');
+        await o.tab.click('#tciTabIdentity');
         eq((await o.tab.$$eval('#tciPanelIdentity .tci-id-card', l => l.map(n => n.getBoundingClientRect().height))).every(h => h >= 44), true, 'phone tci: the cards big enough to tap ' + scheme);
         await o.tab.waitForFunction(() => document.getElementById('tciCardMemoriesMeta').textContent === '2 Erinnerungen');
         const cards = await o.tab.$$eval('#tciPanelIdentity .tci-id-card', l => l.map(n => { const r = n.getBoundingClientRect(); return [r.left, r.right, r.height, n.scrollWidth <= n.clientWidth]; }));
@@ -853,8 +1092,13 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       ok(true, 'en: the pet says what a tap does');
       await o.tab.click('#tciPetBtn');
       eq(await o.tab.getAttribute('#tciOverviewClose', 'aria-label'), 'Close the overview', 'en: close');
-      eq(await o.tab.getAttribute('#tciPanelIdentity', 'aria-label'), 'Identity', 'en: its identity');
+      eq(await o.tab.$$eval('#tciOverview [role="tab"]', l => l.map(n => n.textContent.trim())), ['Activities', 'Identity'], 'en: the two areas');
+      eq(await o.tab.getAttribute('#tciOverview [role="tablist"]', 'aria-label'), 'Areas of the personal TCI', 'en: the bar');
       eq(await text(o.tab, '#tciOverviewState'), 'Ready', 'en: ready');
+      await o.tab.waitForFunction(() => /^No activities/.test(document.getElementById('tciActivitiesNote').textContent));
+      eq(await text(o.tab, '#tciActivitiesNote'), 'No activities yet. When you give me something to do, it appears here.', 'en: no activities yet');
+      eq(await o.tab.$$eval('#tciActivitiesSort option', l => l.map(n => n.textContent)), ['Last updated', 'Status'], 'en: the sort');
+      eq(await text(o.tab, '.tci-activities-sort > span'), 'Sort by', 'en: its label');
       await o.tab.click('#tciOverviewEdit');
       eq(await o.tab.$$eval('#tciEditMenu [data-tci-edit]', l => l.map(n => n.textContent.trim())), ['Change picture and pet', 'Edit name'], 'en: the pencil menu');
       await o.tab.click('#tciEditMenu [data-tci-edit="name"]');
@@ -869,6 +1113,7 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       await o.tab.waitForFunction(() => /^I am Nova, your personal TCI\./.test(document.getElementById('tciHomeLead').textContent));
       eq(await o.tab.getAttribute('#inputMessage', 'placeholder'), 'Write a message to Nova…', 'en: the placeholder');
       await o.tab.click('#tciPetBtn');
+      await o.tab.click('#tciTabIdentity');
       eq([await text(o.tab, '#tciCardPersonality .tci-id-card-title'), await text(o.tab, '#tciCardPersonality .tci-id-card-sub'),
         await text(o.tab, '#tciCardMemories .tci-id-card-title'), await text(o.tab, '#tciCardMemories .tci-id-card-sub')],
         ['Personality', 'How I talk with you', 'Memory', 'What I remember about you'], 'en: the cards');

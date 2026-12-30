@@ -4945,6 +4945,34 @@
     'Ich darf auch lesen, was Mara über dich weiß. Das änderst du über den Stift.': 'I may also read what Mara knows about you. You change this with the pencil.',
     'Ich kenne nur, was du mir selbst erzählst. Was Mara über dich weiß, lese ich nicht.': 'I only know what you tell me yourself. I do not read what Mara knows about you.',
     'Bild und Pet ändern': 'Change picture and pet',
+    // 0.9.68: the activities of the personal TCI on its profile page.
+    'Aktivitäten': 'Activities',
+    'Zuletzt aktualisiert': 'Last updated',
+    'Status': 'Status',
+    'Alle Aktivitäten': 'All activities',
+    'Begonnen': 'Started',
+    'Letzte Meldung': 'Latest message',
+    'Im Chat ansehen': 'View in chat',
+    'Aufmerksamkeit erforderlich': 'Needs your attention',
+    'Wartet': 'Waiting',
+    'Erledigt': 'Done',
+    'Auftrag ohne Text': 'Request without text',
+    'Ich brauche deine Anmeldung auf der Website.': 'I need you to sign in on the website.',
+    'Die Website will eine Bestätigung von dir.': 'The website wants a confirmation from you.',
+    'Du steuerst gerade die Website.': 'You are steering the website right now.',
+    'Ich warte auf deine Freigabe für diese Website.': 'I am waiting for your approval for this website.',
+    'Ich warte auf deine Freigabe, bevor ich etwas absende.': 'I am waiting for your approval before I send anything.',
+    'Mein Rechercheplan wartet auf deinen Start.': 'My research plan is waiting for you to start it.',
+    'Für die Aktivitäten fehlt ein Datenbank-Update. Bitte den Inhaber, das Update auszuführen.': 'The activities need a database update. Ask the owner to run the update.',
+    'Noch keine Aktivitäten. Wenn du mir etwas aufträgst, erscheint es hier.': 'No activities yet. When you give me something to do, it appears here.',
+    'Aktivitäten werden geladen …': 'Loading activities …',
+    'Die Aktivitäten konnten nicht geladen werden. Versuche es gleich noch einmal.': 'The activities could not be loaded. Please try again in a moment.',
+    'Ich wurde unterbrochen, bevor ich fertig war. Im Chat siehst du, ob ich weitermachen kann.': 'I was interrupted before I was done. The chat shows whether I can carry on.',
+    'Noch keine Schritte aufgezeichnet.': 'No steps recorded yet.',
+    'Verlauf wird geladen …': 'Loading the history …',
+    'Der Verlauf konnte nicht geladen werden. Versuche es gleich noch einmal.': 'The history could not be loaded. Please try again in a moment.',
+    'Diese Nachricht ist im Chat gerade nicht zu finden.': 'This message cannot be found in the chat right now.',
+    'Diese Aktivität gibt es nicht mehr.': 'This activity no longer exists.',
 // @texts-end
   };
 
@@ -6155,6 +6183,9 @@
     [/^Core: Standard-Core$/, 'Core: default Core'],
     [/^(.+) \(nicht installiert\)$/, '$1 (not installed)'],
     [/^Persönliche TCI: ([\s\S]+)$/, function (m, t) { return 'Personal TCI: ' + t(m[1]); }],
+    // 0.9.68: the activities of the personal TCI: how many of them the list shows.
+    [/^Hier stehen die (\d+) zuletzt aktualisierten von (\d+) Aktivitäten\.$/,
+      function (m) { return 'Showing the ' + enDigits(m[1]) + ' last updated of ' + enDigits(m[2]) + ' activities.'; }],
     // @patterns-end
     // Last: a count in brackets and parts joined by " · ", each part on its own.
     // 0.8.83: not across sentences or parts joined by " · " ("Projektdateien · 2 von 3 fertig").

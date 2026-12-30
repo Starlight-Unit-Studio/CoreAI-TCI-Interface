@@ -23,6 +23,13 @@ declare(strict_types=1);
 // chat actions, the browser task in the TCI's voice, lines stored under Mara's id on the assistant's side) and, in a
 // throwaway test database, the one chat: the once-only removal of the earlier test conversations with the memories
 // noted in them (never while it works, never a chat made later), one chat for two tabs, an archived or gone chat.
+// 0.9.68: its activities (api/personal_tci_activities.php): the status of a request from its newest run and its browser or
+// research task (attention while the browser waits for the person or a plan waits for their start), the title from the
+// person's own words, a store that only reads, the endpoint's two actions and, on the database (rolled back): small talk,
+// a loaded skill and the lookups that run on their own are no activity, a tool step, a recorded tool or file step, a browser
+// and a research task make one, each status from real rows (a lost worker settled as paused first), a question changed or
+// deleted, another account and Mara's chats out of reach, the open ones always in the list of the 50 updated last, and the
+// history in its order with the browser's own steps, at most the newest 150.
 // With a database (api/config.local.php, or COREUI_SELFTEST_DB=1 with COREUI_DB_* set): migration 075,
 // creating and changing the TCI, one per account, the name rules, its conversations apart from Mara's
 // chats, every request on them bound to the TCI, another account out of reach, its memories, pause and
@@ -665,11 +672,61 @@ tci_test(str_contains($src('api/account_export_store.php'), "\$tciPersonalityCol
   && str_contains($src('api/account_export_store.php'), ". \$tciPetColumn . \$tciPersonalityColumn . 'created_at,updated_at '"),
   'the export holds the TCI\'s personality when the column is there');
 
+// 0.9.68: its activities. The status of a request from its newest run and, while that waits, from its task.
+require_once $root . '/api/personal_tci_activities.php';
+$act = static fn(string $status, ?array $browse = null, ?array $research = null): array
+  => coreui_tci_activity_state(['status' => $status], $browse, $research);
+tci_test($act('queued') === ['waiting', null] && $act('running') === ['running', null] && $act('completed') === ['done', null]
+  && $act('failed') === ['failed', null] && $act('cancelled') === ['cancelled', null] && $act('interrupted') === ['paused', null]
+  && $act('waiting_tool') === ['waiting', null] && $act('unknown') === ['failed', null], 'activities: each run status has its state');
+foreach (['login', 'verify', 'takeover', 'write_site', 'write_commit'] as $kind) {
+  tci_test($act('waiting_tool', ['status' => 'running', 'wait_kind' => $kind, 'wait_open' => '1']) === ['attention', $kind],
+    "activities: the browser waits for the person ({$kind})");
+}
+tci_test($act('waiting_tool', ['status' => 'running', 'wait_kind' => 'login', 'wait_open' => '0']) === ['running', null]
+  && $act('waiting_tool', ['status' => 'running', 'wait_kind' => 'other', 'wait_open' => '1']) === ['running', null]
+  && $act('waiting_tool', ['status' => 'running', 'wait_kind' => null, 'wait_open' => '0']) === ['running', null]
+  && $act('waiting_tool', ['status' => 'queued', 'wait_kind' => null, 'wait_open' => '0']) === ['waiting', null]
+  && $act('waiting_tool', ['status' => 'done', 'wait_kind' => null, 'wait_open' => '0']) === ['running', null],
+  'activities: an expired or unknown wait is no attention, a queued browser task waits');
+tci_test($act('waiting_tool', null, ['status' => 'editing', 'autostart' => '1']) === ['attention', 'research_plan']
+  && $act('waiting_tool', null, ['status' => 'planned', 'autostart' => '0']) === ['attention', 'research_plan']
+  && $act('waiting_tool', null, ['status' => 'planned', 'autostart' => '1']) === ['waiting', null]
+  && $act('waiting_tool', null, ['status' => 'queued', 'autostart' => '0']) === ['waiting', null]
+  && $act('waiting_tool', null, ['status' => 'running', 'autostart' => '0']) === ['running', null]
+  && $act('waiting_tool', null, ['status' => 'writing', 'autostart' => '0']) === ['running', null],
+  'activities: a research plan without its countdown waits for the person, one with it starts by itself');
+tci_test(coreui_tci_activity_title("\n \n  Suche   eine\tZugverbindung \nZweite Zeile") === 'Suche eine Zugverbindung'
+  && coreui_tci_activity_title("Glocke\u{0007}klingt") === 'Glocke klingt' && coreui_tci_activity_title(" \n ") === ''
+  && coreui_tci_activity_title(str_repeat('ä', 90)) === str_repeat('ä', 90)
+  && coreui_tci_activity_title(str_repeat('ä', 91)) === str_repeat('ä', 89) . "\u{2026}",
+  'activities: the title is the first line of the person\'s words, at most 90 characters');
+$actSrc = $src('api/personal_tci_activities.php');
+$actSql = '';
+foreach (token_get_all($actSrc) as $token) if (is_array($token) && $token[0] === T_CONSTANT_ENCAPSED_STRING) $actSql .= $token[1] . "\n";
+tci_test($actSql !== '' && preg_match('/\b(INSERT|UPDATE|DELETE|REPLACE|ALTER|DROP|TRUNCATE|CREATE)\b/', $actSql) === 0
+  && str_contains($actSql, 'SELECT') && substr_count($actSrc, 'coreui_tci_activities_settle($pdo, $uid, $sessionId);') === 2,
+  'activities: the store only reads; only the chat\'s own settling of ended runs comes first');
+tci_test(str_contains($actSrc, "AND w.title NOT IN (' . \$context . ') AND w.title NOT LIKE \\'Skill geladen%\\'")
+  && str_contains($src('api/chat.php'), "'Privates Wissen durchsucht', \$meta);")
+  && str_contains($src('api/chat.php'), "coreui_work_record(\$pdo, 'tool', 'success', 'CoreAI-Handbuch nachgeschlagen',")
+  && str_contains($src('api/chat.php'), "coreui_work_record(\$pdo,'tool','info','Werkzeugmarker ohne Werkzeug in diesem Zug entfernt',")
+  && str_contains($src('api/skills.php'), "coreui_work_record(\$pdo, 'tool', 'info', 'Skill geladen: ' . \$id,"),
+  'activities: the lookups that run on their own carry the names the chat records');
+$tciApi = $src('api/personal_tci.php');
+tci_test(str_contains($tciApi, "if (\$action === 'activities') stu_json(coreui_tci_activities_state(\$pdo, \$uid));")
+  && str_contains($tciApi, "  \$tci = coreui_tci_require(\$pdo, \$uid);\n  \$ready = coreui_tci_activities_ready(\$pdo);")
+  && str_contains($tciApi, "      \$tci = coreui_tci_require(\$pdo, \$uid);\n      \$turn = (string)(\$_GET['id'] ?? '');\n"
+    . "      if (!preg_match('/^[1-9][0-9]{0,18}\$/D', \$turn)) coreui_tci_fail('invalid_input', 422);")
+  && str_contains($tciApi, "if (\$activity === null) coreui_tci_fail('activity_not_found', 404);")
+  && str_contains($tciApi, "require_once __DIR__ . '/personal_tci_activities.php';"),
+  'activities: the endpoint reads them only for a usable TCI of the account, an id only as a number');
+
 $dbWanted = is_file($root . '/api/config.local.php') || getenv('COREUI_SELFTEST_DB') === '1';
 if (!$dbWanted) {
   echo "CoreAI personal TCI: owner switch fails closed, input rules, no guest, refusals, speaker and identity, memories kept apart, "
     . "own system text with the Modelfile only read, how it talks like a person and its own personality, its answer style apart from Mara's, "
-    . "a conversation whose TCI is gone, additive migrations and wiring OK (no database here)\n";
+    . "a conversation whose TCI is gone, the status of its activities from their runs, additive migrations and wiring OK (no database here)\n";
   exit(0);
 }
 
@@ -681,6 +738,8 @@ require_once $root . '/api/profile_store.php';
 require_once $root . '/api/console_session_store.php';
 require_once $root . '/api/account_delete.php';
 require_once $root . '/api/account_export_store.php';
+require_once $root . '/api/console_agent_runs.php';
+require_once $root . '/api/console_work_store.php';
 $pdo = stu_pdo();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 // Reading an app setting creates its table once, and MariaDB commits an open transaction on such a change.
@@ -858,6 +917,223 @@ try {
   $pdo->prepare('DELETE FROM stu_users WHERE id = ?')->execute([$a]);
   tci_test($count('SELECT COUNT(*) FROM stu_personal_tcis WHERE user_id = ?', [$a]) === 0
     && $count("SELECT COUNT(*) FROM stu_coreui_profile_media WHERE user_id = ? AND slot = 'tci'", [$a]) === 0, 'the TCI and its picture go with the account');
+
+  // 0.9.68: its activities, from the real runs of its one chat.
+  tci_test(coreui_tci_activities_ready($pdo), 'activities: the run tables are there');
+  $g = $mkUser("tci-g-{$tag}@coreui.invalid");
+  $h = $mkUser("tci-h-{$tag}@coreui.invalid");
+  $vega = coreui_tci_save($pdo, $g, ['name' => 'Vega']);
+  $vChat = coreui_console_session_create($pdo, $g, 'Vega', '', $vega['id']);
+  $vMara = coreui_console_session_create($pdo, $g, 'Mit Mara');
+  if (coreui_tci_chat_ready($pdo)) $pdo->prepare('UPDATE stu_personal_tcis SET chat_session_id = ? WHERE id = ?')->execute([$vChat['id'], $vega['id']]);
+  $vs = coreui_tci_activity_session($pdo, $g, coreui_tci_for_user($pdo, $g));
+  tci_test($vs === $vChat['id'], 'activities: of its one chat');
+  tci_test(coreui_tci_activities($pdo, $g, $vs) === ['items' => [], 'total' => 0], 'activities: none before it worked');
+  $ask = static function (string $sid, string $text, int $ago = 0) use ($pdo, $g): int {
+    $pdo->prepare("INSERT INTO stu_chat_messages (channel, session_id, user_id, character_id, character_name, message, created_at) "
+      . "VALUES ('console', ?, ?, 'user', 'Test Person', ?, NOW() - INTERVAL ? SECOND)")->execute([$sid, $g, $text, $ago]);
+    return (int)$pdo->lastInsertId();
+  };
+  $run = static function (string $sid, int $turn, string $status, int $ago = 0, ?string $error = null, string $key = 'base') use ($pdo, $g): string {
+    $id = bin2hex(random_bytes(16));
+    $done = in_array($status, ['completed', 'failed', 'cancelled', 'interrupted'], true);
+    $pdo->prepare('INSERT INTO stu_console_agent_runs (run_id, user_id, session_id, turn_id, run_key, status, error_code, created_at, updated_at, finished_at) '
+      . 'VALUES (?, ?, ?, ?, ?, ?, ?, NOW(3) - INTERVAL ? SECOND, NOW(3) - INTERVAL ? SECOND, ' . ($done ? 'NOW(3) - INTERVAL ? SECOND' : 'NULL') . ')')
+      ->execute(array_merge([$id, $g, $sid, $turn, $key, $status, $error, $ago, $ago], $done ? [$ago] : []));
+    return $id;
+  };
+  $step = static function (string $sid, int $turn, string $kind, string $state, string $title, int $ago = 0, string $key = 'base') use ($pdo, $g): void {
+    $pdo->prepare('INSERT INTO stu_console_work_events (user_id, session_id, turn_id, run_key, kind, state, title, created_at) '
+      . 'VALUES (?, ?, ?, ?, ?, ?, ?, NOW(3) - INTERVAL ? SECOND)')->execute([$g, $sid, $turn, $key, $kind, $state, $title, $ago]);
+  };
+  $action = static function (string $sid, string $runId, string $tool) use ($pdo, $g): void {
+    $pdo->prepare("INSERT INTO stu_console_task_actions (run_id, user_id, session_id, step_no, tool_name, input_sha256, state) VALUES (?, ?, ?, 1, ?, ?, 'verified')")
+      ->execute([$runId, $g, $sid, $tool, str_repeat('a', 64)]);
+  };
+  $ids = static fn(array $items): array => array_map(static fn(array $a): int => (int)$a['id'], $items);
+  $byId = static function (array $items): array { $out = []; foreach ($items as $a) $out[(int)$a['id']] = $a; return $out; };
+
+  // Small talk, a loaded skill and the lookups that run on their own are no activity.
+  $tTalk = $ask($vs, 'Wie geht es dir heute?', 900);
+  $run($vs, $tTalk, 'completed', 890);
+  $step($vs, $tTalk, 'tool', 'success', 'Privates Wissen durchsucht', 895);
+  $step($vs, $tTalk, 'tool', 'success', 'CoreAI-Handbuch nachgeschlagen', 894);
+  $step($vs, $tTalk, 'run', 'success', 'Antwort gespeichert', 890);
+  $tSkill = $ask($vs, 'Erklär mir kurz den Testskill.', 880);
+  $run($vs, $tSkill, 'completed', 870);
+  $step($vs, $tSkill, 'tool', 'info', 'Skill geladen: testskill', 875);
+  // A tool step in the task journal, a recorded file step, a failure, a stop and a cancel.
+  $tFile = $ask($vs, "Schreib mir eine Datei mit einer Liste\nmit drei Punkten.", 800);
+  $rFile = $run($vs, $tFile, 'completed', 700);
+  $action($vs, $rFile, 'pfile_edit');
+  $step($vs, $tFile, 'run', 'running', 'Auftrag gestartet', 800);
+  $step($vs, $tFile, 'artifact', 'success', 'Datei aus Arbeitsordner uebernommen', 760);
+  $step($vs, $tFile, 'run', 'success', 'Antwort gespeichert', 700);
+  $tWeb = $ask($vs, 'Suche im Netz nach dem Testthema.', 650);
+  $run($vs, $tWeb, 'failed', 600, 'provider_error');
+  $step($vs, $tWeb, 'tool', 'error', 'Websuche', 620);
+  $tStop = $ask($vs, 'Baue die Testseite weiter.', 560);
+  $rStop = $run($vs, $tStop, 'interrupted', 500, 'worker_lost');
+  $action($vs, $rStop, 'pfile_edit');
+  $tCancel = $ask($vs, 'Übersetze den Testtext.', 480);
+  $run($vs, $tCancel, 'cancelled', 450);
+  $step($vs, $tCancel, 'tool', 'running', 'Websuche', 470);
+  // A question changed while it worked: only the run of the new question counts, with its own steps.
+  $tChanged = $ask($vs, 'Fasse den Testbericht zusammen.', 440);
+  $run($vs, $tChanged, 'cancelled', 430, 'turn_deleted', str_repeat('c', 32));
+  $step($vs, $tChanged, 'tool', 'success', 'Schritt der alten Frage', 435, str_repeat('c', 32));
+  $run($vs, $tChanged, 'completed', 400, null, str_repeat('d', 32));
+  $step($vs, $tChanged, 'tool', 'success', 'Websuche', 410, str_repeat('d', 32));
+  // Only a changed question's run: no activity.
+  $tOnlyOld = $ask($vs, 'Eine Frage, die geändert wurde.', 390);
+  $run($vs, $tOnlyOld, 'cancelled', 385, 'turn_deleted');
+  $step($vs, $tOnlyOld, 'tool', 'success', 'Websuche', 386);
+  // A deleted question is gone with its runs.
+  $tDeleted = $ask($vs, 'Gelöschte Frage.', 380);
+  $run($vs, $tDeleted, 'completed', 370);
+  $step($vs, $tDeleted, 'tool', 'success', 'Websuche', 375);
+  $pdo->prepare('UPDATE stu_chat_messages SET deleted_at = NOW() WHERE id = ?')->execute([$tDeleted]);
+  // A run whose worker is gone (no sign of life for ten minutes): the chat's own settling ends it, the list says paused.
+  $tLost = $ask($vs, 'Rechne die Testzahlen durch.', 620);
+  $rLost = $run($vs, $tLost, 'running', 600);
+  $step($vs, $tLost, 'tool', 'running', 'Python-Analyse', 610);
+  // Working right now, and waiting in the serial Core queue.
+  $tNow = $ask($vs, 'Male einen Leuchtturm.', 30);
+  $run($vs, $tNow, 'running', 5);
+  $step($vs, $tNow, 'tool', 'running', 'Bild wird vorbereitet', 10);
+  $tQueue = $ask($vs, 'Und danach noch ein Testbild.', 20);
+  $rQueue = $run($vs, $tQueue, 'queued', 20);
+  $action($vs, $rQueue, 'image');
+  // The browser waits for the person's sign-in (bound like a real hand-off), three days ago.
+  $tLogin = $ask($vs, 'Melde dich auf der Testseite an und lies meine Termine.', 3 * 86400);
+  $rLogin = $run($vs, $tLogin, 'running', 3 * 86400 - 5);
+  $pdo->prepare('UPDATE stu_console_agent_runs SET updated_at = NOW(3) WHERE run_id = ?')->execute([$rLogin]);
+  tci_test(coreui_task_journal_begin($pdo, $g, $vs, $rLogin, $tLogin, 'chat'), 'activities: the journal of the browser request begins');
+  $pdo->prepare("INSERT INTO stu_ember_browse_jobs (status, goal, channel, recipient_uid, session_id, trigger_message_id) VALUES ('queued', 'Termine lesen', 'console', ?, ?, ?)")
+    ->execute([$g, $vs, $tLogin]);
+  $jLogin = (int)$pdo->lastInsertId();
+  tci_test(coreui_task_jobs_bind($pdo, $g, $vs, $rLogin, 'browse', $jLogin) && coreui_agent_run_transition($pdo, $g, $vs, $rLogin, 'running', 'waiting_tool'),
+    'activities: its browser task binds and the run waits for it');
+  $pdo->prepare("UPDATE stu_ember_browse_jobs SET status = 'running', started_at = NOW() - INTERVAL 3 DAY, wait_kind = 'login', wait_until = NOW() + INTERVAL 10 MINUTE WHERE id = ?")
+    ->execute([$jLogin]);
+  $pdo->prepare('UPDATE stu_console_agent_runs SET created_at = NOW(3) - INTERVAL 3 DAY, updated_at = NOW(3) - INTERVAL 3 DAY WHERE run_id = ?')->execute([$rLogin]);
+  $step($vs, $tLogin, 'tool', 'running', 'Browserauftrag eingereiht', 3 * 86400 - 10);
+  // A browser task from before the hand-offs (only the run's own job), still queued, with the browser's own steps.
+  $tShop = $ask($vs, 'Vergleiche zwei Testangebote im Browser.', 300);
+  $rShop = $run($vs, $tShop, 'waiting_tool', 280);
+  $pdo->prepare("INSERT INTO stu_ember_browse_jobs (status, goal, channel, recipient_uid, session_id, trigger_message_id) VALUES ('queued', 'Angebote', 'console', ?, ?, ?)")
+    ->execute([$g, $vs, $tShop]);
+  $jShop = (int)$pdo->lastInsertId();
+  $pdo->prepare('UPDATE stu_console_agent_runs SET browse_job_id = ? WHERE run_id = ?')->execute([$jShop, $rShop]);
+  $step($vs, $tShop, 'run', 'running', 'Auftrag gestartet', 300);
+  $pdo->prepare("INSERT INTO stu_ember_browse_steps (job_id, channel, recipient_uid, text, created_at) VALUES (?, 'console', ?, ?, NOW() - INTERVAL 290 SECOND)")
+    ->execute([$jShop, $g, 'Öffne https://example.org/angebote']);
+  $pdo->prepare("INSERT INTO stu_ember_browse_steps (job_id, channel, recipient_uid, text, created_at) VALUES (?, 'console', ?, ?, NOW() - INTERVAL 285 SECOND)")
+    ->execute([$jShop, $g, 'Seitentext, der nie in den Verlauf gehört']);
+  $step($vs, $tShop, 'tool', 'running', 'Browserauftrag eingereiht', 280);
+  // Two research plans: one waits for the person's start, the other starts by itself after its countdown.
+  $research = static function (string $text, ?string $autostart, int $ago) use ($pdo, $g, $vs, $ask, $run, $step): int {
+    $turn = $ask($vs, $text, $ago);
+    $runId = $run($vs, $turn, 'running', $ago - 5);
+    $pdo->prepare('UPDATE stu_console_agent_runs SET updated_at = NOW(3) WHERE run_id = ?')->execute([$runId]);
+    tci_test(coreui_task_journal_begin($pdo, $g, $vs, $runId, $turn, 'chat'), 'activities: the journal of a research request begins');
+    $pdo->prepare("INSERT INTO stu_deep_research_runs (user_id, session_id, status, query, title, plan_json, model, autostart_at) VALUES (?, ?, 'planned', ?, ?, '[\"Suchen\"]', 'local:fixture', "
+      . ($autostart === null ? 'NULL' : 'NOW() + INTERVAL 1 MINUTE') . ')')->execute([$g, $vs, $text, $text]);
+    $job = (int)$pdo->lastInsertId();
+    tci_test(coreui_task_jobs_bind($pdo, $g, $vs, $runId, 'research', $job) && coreui_agent_run_transition($pdo, $g, $vs, $runId, 'running', 'waiting_tool'),
+      'activities: the research binds and the run waits for it');
+    $pdo->prepare('UPDATE stu_console_agent_runs SET updated_at = NOW(3) - INTERVAL ? SECOND WHERE run_id = ?')->execute([$ago - 5, $runId]);
+    $step($vs, $turn, 'tool', 'success', 'Rechercheplan erstellt', $ago - 10);
+    return $turn;
+  };
+  $tPlan = $research('Recherchiere drei Testwege.', null, 250);
+  $tAuto = $research('Recherchiere zwei Testquellen.', 'soon', 240);
+  // Mara's chat and another account stay out.
+  $tMara = $ask($vMara['id'], 'Eine Aufgabe für Mara.', 200);
+  $rMara = $run($vMara['id'], $tMara, 'completed', 190);
+  $action($vMara['id'], $rMara, 'websearch');
+
+  $list = coreui_tci_activities($pdo, $g, $vs);
+  $items = $byId($list['items']);
+  tci_test($list['total'] === 12 && count($list['items']) === 12, 'activities: each request it worked on, once: ' . json_encode($ids($list['items'])));
+  tci_test(!isset($items[$tTalk]) && !isset($items[$tSkill]) && !isset($items[$tOnlyOld]) && !isset($items[$tDeleted]) && !isset($items[$tMara]),
+    'activities: no small talk, no skill alone, no changed or deleted question, nothing of Mara\'s chat');
+  $states = [];
+  foreach ([$tFile, $tWeb, $tStop, $tCancel, $tChanged, $tLost, $tNow, $tQueue, $tLogin, $tShop, $tPlan, $tAuto] as $t) $states[$t] = [$items[$t]['state'] ?? null, $items[$t]['wait'] ?? null];
+  tci_test($states === [$tFile => ['done', null], $tWeb => ['failed', null], $tStop => ['paused', null], $tCancel => ['cancelled', null],
+    $tChanged => ['done', null], $tLost => ['paused', null], $tNow => ['running', null], $tQueue => ['waiting', null],
+    $tLogin => ['attention', 'login'], $tShop => ['waiting', null], $tPlan => ['attention', 'research_plan'], $tAuto => ['waiting', null]],
+    'activities: each status from the real rows: ' . json_encode($states));
+  tci_test(coreui_agent_run_get($pdo, $g, $vs, $rLost)['status'] === 'interrupted' && coreui_agent_run_get($pdo, $g, $vs, $rLogin)['status'] === 'waiting_tool',
+    'activities: the lost run was settled as the chat settles it, the waiting one stays');
+  $file = $items[$tFile];
+  tci_test($file['title'] === 'Schreib mir eine Datei mit einer Liste' && $file['last']['title'] === 'Antwort gespeichert' && $file['last']['state'] === 'success'
+    && preg_match('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00$/', (string)$file['updated_at']) === 1 && strtotime((string)$file['created_at']) < strtotime((string)$file['updated_at'])
+    && !array_key_exists('updated_unix', $file) && !array_key_exists('history', $file),
+    'activities: title, latest message and times as the page reads them: ' . json_encode($file));
+  tci_test($items[$tStop]['last'] === null && $items[$tChanged]['last']['title'] === 'Websuche', 'activities: a step of a changed question never counts');
+  $order = $ids($list['items']);
+  $times = array_map(static fn(array $a): int => (int)strtotime((string)$a['updated_at']), $list['items']);
+  $sorted = $times;
+  rsort($sorted);
+  // The lost run changed its state when it was settled, just now; the browser request from three days ago comes last.
+  tci_test($times === $sorted && $order[0] === $tLost && $order[1] === $tNow && end($order) === $tLogin, 'activities: the last updated first: ' . json_encode($order));
+  tci_test(coreui_tci_activities($pdo, $h, $vs) === ['items' => [], 'total' => 0] && coreui_tci_activity($pdo, $h, $vs, $tFile) === null,
+    'activities: another account reads none of them');
+  tci_test(coreui_tci_activity($pdo, $g, $vs, $tMara) === null && coreui_tci_activity($pdo, $g, $vMara['id'], $tFile) === null
+    && coreui_tci_activity($pdo, $g, $vs, $tTalk) === null && coreui_tci_activity($pdo, $g, $vs, $tDeleted) === null,
+    'activities: a request of Mara\'s chat, small talk or a deleted question is no activity');
+
+  // One activity with its history: its steps in their order, the browser's own steps among them, never page text.
+  $one = coreui_tci_activity($pdo, $g, $vs, $tFile);
+  tci_test(array_map(static fn(array $h): string => $h['kind'] . '/' . $h['state'] . '/' . $h['title'], $one['history'])
+    === ['run/running/Auftrag gestartet', 'artifact/success/Datei aus Arbeitsordner uebernommen', 'run/success/Antwort gespeichert']
+    && $one['state'] === 'done' && $one['title'] === $file['title'], 'activity: its history in order: ' . json_encode($one['history']));
+  $shop = coreui_tci_activity($pdo, $g, $vs, $tShop);
+  tci_test(array_map(static fn(array $h): string => $h['title'], $shop['history']) === ['Auftrag gestartet', 'Website wird geöffnet', 'Browserauftrag eingereiht']
+    && !str_contains((string)json_encode($shop, JSON_UNESCAPED_UNICODE), 'Seitentext') && !str_contains((string)json_encode($shop), 'example.org'),
+    'activity: the browser\'s own steps in their place, without page text or addresses: ' . json_encode($shop['history'], JSON_UNESCAPED_UNICODE));
+  $changed = coreui_tci_activity($pdo, $g, $vs, $tChanged);
+  tci_test(array_map(static fn(array $h): string => $h['title'], $changed['history']) === ['Websuche'], 'activity: the changed question\'s steps are not in the history');
+  tci_test(coreui_tci_activity($pdo, $g, $vs, $tLogin)['wait'] === 'login', 'activity: what it waits for');
+  // The newest 150 steps.
+  $many = $ask($vs, 'Ein langer Testauftrag.', 150);
+  $rMany = $run($vs, $many, 'completed', 1);
+  $action($vs, $rMany, 'python');
+  $insert = $pdo->prepare("INSERT INTO stu_console_work_events (user_id, session_id, turn_id, run_key, kind, state, title, created_at) VALUES (?, ?, ?, 'base', 'tool', 'success', ?, NOW(3) - INTERVAL ? SECOND)");
+  for ($i = 1; $i <= 160; $i++) $insert->execute([$g, $vs, $many, 'Schritt ' . $i, 170 - $i]);
+  $long = coreui_tci_activity($pdo, $g, $vs, $many);
+  tci_test(count($long['history']) === 150 && $long['history'][0]['title'] === 'Schritt 11' && $long['history'][149]['title'] === 'Schritt 160'
+    && $long['last']['title'] === 'Schritt 160', 'activity: the newest 150 steps, the oldest first');
+  // The browser's wait has run out: no longer the person's turn.
+  $pdo->prepare('UPDATE stu_ember_browse_jobs SET wait_until = NOW() - INTERVAL 1 MINUTE WHERE id = ?')->execute([$jLogin]);
+  tci_test($byId(coreui_tci_activities($pdo, $g, $vs)['items'])[$tLogin]['state'] === 'running', 'activities: an expired wait is no attention');
+  $pdo->prepare('UPDATE stu_ember_browse_jobs SET wait_until = NOW() + INTERVAL 10 MINUTE WHERE id = ?')->execute([$jLogin]);
+
+  // The 50 updated last, the open ones always with them (the browser request from three days ago).
+  for ($i = 1; $i <= 50; $i++) {
+    $t = $ask($vs, 'Kleiner Testauftrag ' . $i, 2 * 86400 - $i);
+    $r = $run($vs, $t, 'completed', 2 * 86400 - $i);
+    $action($vs, $r, 'websearch');
+  }
+  $full = coreui_tci_activities($pdo, $g, $vs);
+  $fullIds = $ids($full['items']);
+  $fullById = $byId($full['items']);
+  $open = array_filter($full['items'], static fn(array $a): bool => in_array($a['state'], ['attention', 'running', 'waiting'], true));
+  tci_test($full['total'] === 63 && count($full['items']) === 50 && isset($fullById[$tLogin]) && count($open) === 6
+    && isset($fullById[$tNow], $fullById[$tQueue], $fullById[$tShop], $fullById[$tPlan], $fullById[$tAuto]),
+    'activities: 50 of 63, every open one among them: ' . count($full['items']) . '/' . $full['total']);
+  tci_test(end($fullIds) === $tLogin, 'activities: the list stays in the order of the last update');
+  // More than 50 open ones: all of them come along, none is cut.
+  for ($i = 1; $i <= 45; $i++) {
+    $t = $ask($vs, 'Wartender Testauftrag ' . $i, 4 * 86400 - $i);
+    $r = $run($vs, $t, 'waiting_tool', 4 * 86400 - $i);
+    $action($vs, $r, 'browse');
+  }
+  $crowd = coreui_tci_activities($pdo, $g, $vs);
+  tci_test($crowd['total'] === 108 && count($crowd['items']) === 51
+    && count(array_filter($crowd['items'], static fn(array $a): bool => in_array($a['state'], ['attention', 'running', 'waiting'], true))) === 51,
+    'activities: with 51 open ones, all 51 and no finished one: ' . count($crowd['items']) . '/' . $crowd['total']);
 } finally {
   if ($pdo->inTransaction()) $pdo->rollBack();
 }
@@ -1022,5 +1298,5 @@ if (preg_match('/_(test|selftest)$/', $dbName) === 1) {
 }
 
 echo "CoreAI personal TCI: owner switch, input rules, no guest, one per account, conversations apart from Mara's chats and bound to the TCI, "
-  . "another account out of reach, memories, pause and switch, picture slot, export, deletion and account deletion, the ready TCI, its pet and its personality OK "
+  . "another account out of reach, memories, pause and switch, picture slot, export, deletion and account deletion, the ready TCI, its pet, its personality and its activities OK "
   . "(database, rolled back; deletion with conversations: {$deleteDone}; the one chat and the once-only removal: {$chatDone})\n";

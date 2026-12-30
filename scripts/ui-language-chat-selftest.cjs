@@ -204,6 +204,9 @@ const PARTS = {
     ['\u26a0 Nova wurde unterbrochen, bevor eine Antwort gespeichert war. Du kannst die Nachricht erneut senden.'],
   'konnte gerade nicht antworten. Du kannst die Nachricht erneut senden.': ['\u26a0 Nova konnte gerade nicht antworten. Du kannst die Nachricht erneut senden.',
     '\u26a0 TCI konnte gerade nicht antworten. Du kannst die Nachricht erneut senden.'],
+  // 0.9.68: how many of its activities the TCI's profile page shows.
+  'Hier stehen die': ['Hier stehen die 50 zuletzt aktualisierten von 63 Aktivitäten.'],
+  'zuletzt aktualisierten von': 'Hier stehen die',
   // Words several files put together with a name or a number.
   'von': ['Dein Speicher ist voll (1,2 GB von 2 GB). Unter Einstellungen > Speicher kannst du Dateien oder Bilder löschen.',
     'web-recherche · gemeinsam von anna', 'Quelle 1 von 3 wird verarbeitet: notizen.pdf', '2 von 5 Projekten', '2 von 3 gewählt',
