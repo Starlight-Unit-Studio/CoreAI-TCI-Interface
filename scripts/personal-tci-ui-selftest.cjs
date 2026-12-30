@@ -18,6 +18,11 @@
 // keys switch), Identität with two cards in its own voice: Persönlichkeit opens the dialog with four presets
 // and its own words (the preselected one is kept as nothing), Gedächtnis opens its memories and counts them; the
 // chat menu has Persönlichkeit too; switched off, the cards cannot be opened; English; the phone.
+// 0.9.67: one chat without end: its page opens that chat (after a reload too), the first message makes it, "new" is
+// that chat, there is no list of conversations and no tab bar (the profile page shows its identity at once); the
+// chat has no tool bar, no Core choice, no Neuer Chat and no pin, archive or delete; while it works a small icon of
+// what it does stands in the live row instead of the work path; a failed answer names the TCI; the note when it
+// still works in an earlier conversation; the owner's Core for every TCI in Admin Core (installed Cores only).
 const {chromium} = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -66,12 +71,15 @@ function readyTci() {
 }
 
 function server(opts) {
-  const o = Object.assign({reason: '', guest: false, tci: null, level: 0, memories: null, ensure: true}, opts || {});
+  const o = Object.assign({reason: '', guest: false, tci: null, level: 0, memories: null, ensure: true, pending: ''}, opts || {});
   const st = {tci: o.tci, calls: [], posts: [], sessions: [], memories: o.memories || [
     {id: 41, fact: 'Mag kurze Antworten <b>ohne</b> Umschweife', updated_at: '2026-12-28T09:00:00Z'},
     {id: 42, fact: 'Arbeitet an einem Testprojekt', updated_at: '2026-12-27T09:00:00Z'},
-  ], admin: {schema_ready: true, enabled: true, saved: false, tci_count: 3}};
+  ], admin: {schema_ready: true, enabled: true, saved: false, tci_count: 3, core: '', standard_core: 'ember-coreui:latest',
+    cores: [{name: 'ember-coreui:latest', label: 'ember-coreui:latest', cloud: false}, {name: 'gemma4:26b-cloud', label: 'Gemma 4', cloud: true}]}};
+  // 0.9.67: like the server, the state carries the TCI's one chat ('' before its first message).
   const state = () => ({ok: true, available: !o.reason, reason: o.reason, tci: st.tci,
+    chat: st.tci && !o.reason ? {id: st.sessions[0] ? st.sessions[0].id : '', pending: o.pending} : null,
     limits: {name_chars: 48, role_chars: 160, instructions_chars: 4000, picture_mb: 4, personality_chars: 2000}, personality_presets: PRESETS});
   const fail = (error, status) => ({status, body: {ok: false, error}});
   function handle(method, url, body, headers, raw) {
@@ -158,6 +166,14 @@ function server(opts) {
         return {ok: true, sessions: url.searchParams.get('area') === 'tci' ? st.sessions : [], csrf_token: 'tok-tci'};
       }
       if (method === 'GET' && url.searchParams.get('action') === 'projects') return {ok: true, projects: [], csrf_token: 'tok-tci'};
+      // 0.9.67: the TCI's one chat is never archived, pinned or deleted on its own.
+      if (method === 'POST' && body && ['archive', 'restore', 'pin', 'delete', 'delete_permanently'].includes(body.action)
+          && st.sessions.some(x => x.id === body.id)) return fail('tci_chat_permanent', 409);
+      // Its first message makes its one chat; every later one gets the same chat.
+      if (method === 'POST' && body && body.action === 'create' && body.area === 'tci') {
+        if (o.pending) return fail(o.pending, 409);
+        if (st.sessions[0]) return {ok: true, session: st.sessions[0]};
+      }
       if (method === 'POST' && body && body.action === 'create') {
         const ses = {id: 'cs_tcitest' + (st.sessions.length + 1), title: body.title, project_id: null, pinned: false, archived: false,
           created_at: '2026-12-29 10:00:00', updated_at: '2026-12-29 10:00:00', message_count: 0};
@@ -180,7 +196,8 @@ function server(opts) {
         if (o.level !== 0) return fail('owner_only', 403);
         if (action === 'personal_tci_save') {
           if (typeof body.enabled !== 'boolean') return fail('invalid_input', 400);
-          st.admin = Object.assign({}, st.admin, {enabled: body.enabled, saved: true});
+          if ('core' in body && body.core !== '' && !st.admin.cores.some(c => c.name === body.core)) return fail('invalid_core', 400);
+          st.admin = Object.assign({}, st.admin, {enabled: body.enabled, saved: true}, 'core' in body ? {core: body.core} : {});
         }
         return {ok: true, personal_tci: st.admin, csrf_token: 'tok-admin'};
       }
@@ -242,6 +259,22 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
   const ok = (cond, what) => { assert.ok(cond, what); checks++; };
   const eq = (a, b, what) => { assert.deepEqual(a, b, what); checks++; };
   try {
+    // 0. 0.9.67 in the page's code: a failed answer in the TCI's chat names the TCI and points to no work path, and
+    //    the TCI's chat draws no work path at all (only the live icon).
+    {
+      const app = fs.readFileSync(path.join(root, 'js', 'console-app.js'), 'utf8');
+      const branch = app.slice(app.indexOf('function failedReplyText('), app.indexOf('var failedSession = sessionById(sessionId);'));
+      ok(/if \(TCI_MODE\) \{\n\s+var who = state\.assistantName \|\| 'TCI';/.test(branch)
+        && branch.includes("return '\u26a0 ' + who + ' konnte gerade nicht antworten. Du kannst die Nachricht erneut senden.';")
+        && branch.includes("return '\u26a0 ' + who + ' wurde unterbrochen, bevor eine Antwort gespeichert war. Du kannst die Nachricht erneut senden.';")
+        && !/Arbeitsweg|Fortschritt/.test(branch), 'code: a failed answer names the TCI, no work path');
+      ok(app.includes("if (role === 'ember' && !TCI_MODE && record && Array.isArray(record.work_events)")
+        && app.includes("if (window.CoreUIWorkEvents && events.length && !TCI_MODE) {")
+        && app.includes("var verifiedTimeline = window.CoreUIWorkEvents && savedWork.length && !TCI_MODE"), 'code: the TCI\'s chat draws no work path');
+      ok(app.includes("'tci_chat_permanent':  '\\u26a0 Der Chat mit deiner persönlichen TCI läuft immer weiter. Er lässt sich nicht einzeln archivieren, anheften oder löschen.',"),
+        'code: the refusal of a chat action says why');
+    }
+
     // 1. Mara's chat: the way to the TCI in the sidebar, the team bridge as before; Mara's list without area.
     {
       const {ctx, tab, srv, errors} = await open(browser, 'app.html');
@@ -259,6 +292,8 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       eq(srv.st.tci, null, 'chat: no TCI made by Mara\u2019s page');
       ok(!(await shown(tab, '#tciPetBtn')), 'chat: no TCI pet on Mara\u2019s chat');
       ok(await shown(tab, '.coreai-pet-dock'), 'chat: Mara\u2019s movable pet is there');
+      ok(await shown(tab, '#btnNewSession') && await shown(tab, '#coreModeChip') && await shown(tab, '#reasonEffortChip'),
+        'chat: Mara\u2019s chat keeps Neuer Chat and its Core and thinking choice');
       ok(!errors.length, 'chat: no page error ' + errors.join(' '));
       await ctx.close();
     }
@@ -288,6 +323,14 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
     ok(!(await shown(tab, '#welcomeScreen')), 'tci: no Mara welcome');
     ok(await shown(tab, '#inputMessage'), 'tci: the input row at once');
     ok(srv.st.calls.includes('GET /api/console_sessions.php?action=list&area=tci'), 'tci: its own conversations');
+    // 0.9.67: no Neuer Chat, no chat list, no tool bar and no Core choice (the owner chooses its Core in Admin Core).
+    eq(await tab.evaluate(() => ['#btnNewSession', '#pinnedZone', '.session-zone', '#insightChips', '#coreInsights', '#composerCoreBtn',
+      '#reasonEffortChip', '#coreModeChip'].filter(sel => { const n = document.querySelector(sel); return !n || getComputedStyle(n).display !== 'none'; })),
+      [], 'tci: no Neuer Chat, no chat list, no tool bar, no Core choice');
+    eq(await tab.evaluate(() => ['pin', 'archive', 'delete', 'lock', 'share', 'project', 'home'].filter(a => {
+      const n = document.querySelector('#chatMenu [data-chat-action="' + a + '"]'); return !n || getComputedStyle(n).display !== 'none'; })),
+      [], 'tci: its chat cannot be pinned, archived, deleted, locked, shared or moved');
+    ok(!(await tab.evaluate(() => window.CoreAIChatApp.active())), 'tci: before its first message there is no chat yet');
     eq(await text(tab, '.header-title'), 'PERSÖNLICHE TCI', 'tci: the header names the page');
     eq(await tab.getAttribute('#sidebarPersonalTci', 'aria-current'), 'page', 'tci: the sidebar marks the page');
     ok(!(await shown(tab, '#sidebarProjectsToggle')), 'tci: no projects in the sidebar');
@@ -333,13 +376,13 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
     eq(await text(tab, '#tciOverviewName'), 'TCI', 'overview: the name');
     eq(await text(tab, '#tciOverviewRole'), 'Persönliche TCI', 'overview: what it is without a role');
     eq(await tab.getAttribute('#tciOverviewFigure .coreai-pet', 'data-pet'), 'nova', 'overview: the pet, bigger');
-    ok(await shown(tab, '#tciOverviewEmpty') && await tab.$$eval('#tciOverviewList li', l => l.length) === 0, 'overview: no conversations yet');
-    eq(await text(tab, '#tciOverviewChatsTitle'), 'Unterhaltungen', 'overview: the list heading');
-    // 0.9.66: the profile page: its real state, the bar with two areas, Unterhaltungen first.
+    // 0.9.66: the profile page with its real state. 0.9.67: one chat without end: no tab bar, no list of conversations,
+    // no new conversation; its identity at once.
     eq([await text(tab, '#tciOverviewState'), await tab.getAttribute('#tciOverviewState', 'data-state')], ['Bereit', 'ready'], 'profile: ready');
-    eq(await tab.$$eval('#tciOverview [role="tab"]', l => l.map(n => [n.textContent.trim(), n.getAttribute('aria-selected')])),
-      [['Unterhaltungen', 'true'], ['Identität', 'false']], 'profile: two areas, Unterhaltungen first');
-    ok(await shown(tab, '#tciPanelChats') && !(await shown(tab, '#tciPanelIdentity')), 'profile: the conversations are shown');
+    eq(await tab.$$eval('#tciOverview [role="tab"], #tciOverview [role="tablist"], #tciOverview [role="tabpanel"]', l => l.length), 0, 'profile: no tab bar');
+    eq(await tab.evaluate(() => ['tciOverviewList', 'tciOverviewNew', 'tciOverviewEmpty', 'tciPanelChats', 'tciTabChats', 'tciTabIdentity']
+      .filter(id => document.getElementById(id))), [], 'profile: no list of conversations and no new conversation');
+    ok(await shown(tab, '#tciPanelIdentity'), 'profile: its identity at once');
     if (shots) await tab.screenshot({path: path.join(shots, 'personal-tci-overview.png')});
     await tab.keyboard.press('Escape');
     ok(!(await shown(tab, '#tciOverview')), 'overview: Escape closes it');
@@ -423,9 +466,7 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
     ok(!(await shown(tab, '#tciEditDialog')) && await shown(tab, '#tciOverview'), 'edit: Escape closes the dialog only');
 
     // 4b. 0.9.66: Identität: two cards in its own voice; Persönlichkeit with presets and own words, Gedächtnis.
-    await tab.click('#tciTabIdentity');
-    ok(await shown(tab, '#tciPanelIdentity') && !(await shown(tab, '#tciPanelChats')), 'identity: the area is shown');
-    eq(await tab.getAttribute('#tciTabIdentity', 'aria-selected'), 'true', 'identity: its tab is selected');
+    ok(await shown(tab, '#tciPanelIdentity'), 'identity: the area is shown');
     eq([await text(tab, '#tciCardPersonality .tci-id-card-title'), await text(tab, '#tciCardPersonality .tci-id-card-sub'),
       await text(tab, '#tciCardMemories .tci-id-card-title'), await text(tab, '#tciCardMemories .tci-id-card-sub')],
       ['Persönlichkeit', 'Wie ich mit dir spreche', 'Gedächtnis', 'Was ich mir über dich merke'], 'identity: the cards in its own voice');
@@ -472,11 +513,6 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
     ok(await shown(tab, '#tciMemoriesDialog'), 'memory: the card opens its memories');
     await tab.keyboard.press('Escape');
     ok(!(await shown(tab, '#tciMemoriesDialog')) && await shown(tab, '#tciPanelIdentity'), 'memory: Escape goes back to Identität');
-    // The arrow keys switch between the two areas.
-    await tab.focus('#tciTabIdentity');
-    await tab.keyboard.press('ArrowLeft');
-    eq([await tab.getAttribute('#tciTabChats', 'aria-selected'), await tab.evaluate(() => document.activeElement.id)], ['true', 'tciTabChats'], 'profile: the arrow keys switch the area');
-    ok(await shown(tab, '#tciPanelChats') && !(await shown(tab, '#tciPanelIdentity')), 'profile: the conversations again');
     await tab.click('#tciOverviewClose');
     ok(!(await shown(tab, '#tciOverview')), 'overview: X closes it');
     eq(await text(tab, '#tciPetName'), 'Nova <b>Test</b>', 'page: the name below the pet');
@@ -488,7 +524,7 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
     ok(/Nova/.test(await tab.title()), 'page: the browser tab names it');
     if (shots) await tab.screenshot({path: path.join(shots, 'personal-tci-page.png')});
 
-    // 5. Its chat: the first message makes a conversation of the TCI; a refusal names it; the overview lists it.
+    // 5. Its one chat: the first message makes it; a refusal names the TCI; "new" is that chat; a reload opens it.
     await tab.fill('#inputMessage', 'Hallo Nova');
     await tab.click('#btnSend');
     await tab.waitForFunction(() => /ist pausiert\. Setze sie fort/.test(document.getElementById('messagesInner').textContent));
@@ -499,15 +535,16 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
     ok(!(await shown(tab, '#tciHome')), 'chat: the start makes room for the conversation');
     ok(await shown(tab, '#tciPetBtn'), 'chat: the pet stays above the conversation');
     eq(await tab.$$eval('#messagesInner .is-branch', l => l.length), 0, 'chat: no branching');
-    await tab.click('#btnNewSession');
+    eq(srv.st.sessions.length, 1, 'chat: its one chat');
+    const chatId = srv.st.sessions[0].id;
+    eq(await tab.evaluate(() => window.CoreAIChatApp.active() && window.CoreAIChatApp.active().id), chatId, 'chat: that chat is open');
+    await tab.evaluate(() => window.CoreAIChatApp.newChat());
     await tab.waitForTimeout(300);
-    ok(await shown(tab, '#tciHome'), 'chat: Neuer Chat shows the TCI\u2019s start again');
+    eq(await tab.evaluate(() => window.CoreAIChatApp.active() && window.CoreAIChatApp.active().id), chatId, 'chat: "new" opens its one chat');
+    ok(!(await shown(tab, '#tciHome')), 'chat: its start does not come back');
+    eq(srv.st.posts.filter(p => p.file === '/api/console_sessions.php' && p.body && p.body.action === 'create').length, 1, 'chat: never a second chat');
     await tab.click('#tciPetBtn');
-    await tab.waitForFunction(() => document.querySelectorAll('#tciOverviewList li').length === 1);
-    eq(await text(tab, '#tciOverviewList li strong'), srv.st.sessions[0].title, 'overview: its conversation by title');
-    ok(/^Zuletzt aktiv: \d{2}\.\d{2}\.\d{4}, \d{2}:\d{2}$/.test(await text(tab, '#tciOverviewList li small')), 'overview: with its last activity');
-    ok(!(await shown(tab, '#tciOverviewEmpty')), 'overview: no empty text with a conversation');
-    // 0.9.66: while one of its conversations works, the profile says so.
+    // 0.9.66: while its chat works, the profile says so.
     await tab.evaluate(() => { const a = window.CoreAIChatApp; a.__list = a.tciSessions;
       a.tciSessions = function () { return a.__list().map(x => Object.assign({}, x, {busy: true})); };
       window.dispatchEvent(new Event('coreai:sessions-rendered')); });
@@ -515,14 +552,35 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
     await tab.evaluate(() => { const a = window.CoreAIChatApp; a.tciSessions = a.__list; delete a.__list;
       window.dispatchEvent(new Event('coreai:sessions-rendered')); });
     eq(await text(tab, '#tciOverviewState'), 'Bereit', 'profile: ready again');
-    await tab.click('#tciOverviewList li button');
-    ok(!(await shown(tab, '#tciOverview')), 'overview: a conversation closes it');
-    await tab.waitForFunction(() => !document.getElementById('tciHome') || document.getElementById('tciHome').hidden);
-    eq(await tab.evaluate(() => window.CoreAIChatApp.active() && window.CoreAIChatApp.active().id), srv.st.sessions[0].id, 'overview: that conversation is open');
-    await tab.click('#tciPetBtn');
-    await tab.click('#tciOverviewNew');
-    await tab.waitForTimeout(300);
-    ok(!(await shown(tab, '#tciOverview')) && await shown(tab, '#tciHome'), 'overview: Neue Unterhaltung starts one');
+    await tab.click('#tciOverviewClose');
+    // While it works: a small icon of what it is doing in the live row, never the work path.
+    const live = await tab.evaluate(() => {
+      const row = document.createElement('div'); row.className = 'msg-row ember';
+      const content = document.createElement('div'); content.className = 'msg-content'; row.appendChild(content);
+      const panel = window.CoreUIWorkEvents.create({live: true, expanded: true, events: [
+        {kind: 'tool', state: 'success', title: 'Wissen durchsuchen', at: new Date().toISOString()},
+        {kind: 'tool', state: 'running', title: 'Websuche', at: new Date().toISOString()}]});
+      content.appendChild(panel);
+      document.getElementById('messagesInner').appendChild(row);
+      return new Promise(done => setTimeout(() => {
+        const icon = panel.querySelector('.work-status .work-status-icon');
+        const out = {activity: panel.getAttribute('data-activity'), icon: !!icon && icon.getAttribute('aria-hidden') === 'true',
+          iconMask: icon ? getComputedStyle(icon).maskImage || getComputedStyle(icon).webkitMaskImage || '' : '',
+          steps: Array.from(panel.children).filter(n => !n.classList.contains('work-status')).filter(n => getComputedStyle(n).display !== 'none').length,
+          text: (panel.querySelector('.work-status-text') || {}).textContent || '',
+          textBox: (() => { const t = panel.querySelector('.work-status-text'); if (!t) return -1; const r = t.getBoundingClientRect(); return r.width * r.height; })()};
+        row.remove();
+        done(out);
+      }, 250));
+    });
+    eq([live.activity, live.icon, live.steps], ['search', true, 0], 'chat: while it works, a search icon and no work path ' + JSON.stringify(live));
+    ok(/svg/.test(live.iconMask), 'chat: the icon is drawn');
+    ok(live.text.length > 0 && live.textBox <= 1, 'chat: what it does stays readable for a screen reader only');
+    // A reload opens its one chat at once.
+    await tab.reload();
+    await tab.waitForTimeout(1100);
+    eq(await tab.evaluate(() => window.CoreAIChatApp.active() && window.CoreAIChatApp.active().id), chatId, 'chat: a reload opens its one chat');
+    ok(!(await shown(tab, '#tciHome')) && await shown(tab, '#tciPetBtn'), 'chat: and not its start');
 
     // 6. The menu, from the overview: home screen, pause and resume, memories; Escape goes back one step.
     await tab.click('#tciPetBtn');
@@ -615,21 +673,20 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
     ok(!(await shown(tab, '#tciOverview')), 'delete: the overview is closed');
     ok(await shown(tab, '#inputMessage'), 'delete: the new TCI can be written to at once');
     eq(await tab.getAttribute('#tciPetFigure .coreai-pet', 'data-pet'), 'nova', 'delete: the new TCI has the preselected pet');
-    await tab.click('#tciPetBtn');
-    ok(await shown(tab, '#tciOverviewEmpty'), 'delete: no conversations of the old one');
+    ok(srv.st.sessions.length === 0 && await shown(tab, '#tciHome') && !(await tab.evaluate(() => window.CoreAIChatApp.active())),
+      'delete: the new TCI\'s start, nothing of the old one\'s chat');
     // The memory card of the new TCI never shows the old one's count, not even when its own count fails.
     const memCalls = srv.st.calls.filter(c => c === 'GET /api/memories.php?area=tci&limit=250').length;
-    await tab.click('#tciTabIdentity');
+    await tab.click('#tciPetBtn');
     for (let i = 0; i < 50 && srv.st.calls.filter(c => c === 'GET /api/memories.php?area=tci&limit=250').length <= memCalls; i++) await tab.waitForTimeout(40);
     await tab.waitForTimeout(150);
     ok(srv.st.calls.filter(c => c === 'GET /api/memories.php?area=tci&limit=250').length > memCalls, 'delete: the new TCI\'s memories counted again');
     eq(await text(tab, '#tciCardMemoriesMeta'), 'Öffnen', 'delete: never the old count');
     srv.st.memHold = false;
-    await tab.click('#tciTabChats');
-    await tab.click('#tciTabIdentity');
+    await tab.click('#tciOverviewClose');
+    await tab.click('#tciPetBtn');
     await tab.waitForFunction(() => document.getElementById('tciCardMemoriesMeta').textContent === 'Noch nichts gemerkt');
     ok(true, 'delete: the new TCI has nothing remembered');
-    await tab.click('#tciTabChats');
     await tab.click('#tciOverviewClose');
     ok(!errors.length, 'tci: no page error ' + errors.join(' '));
     await ctx.close();
@@ -702,7 +759,6 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       ok(await shown(o.tab, '#tciPetBtn') && !(await shown(o.tab, '#inputMessage')), 'off with a TCI: its pet and name, no input row');
       await o.tab.click('#tciPetBtn');
       ok(!(await shown(o.tab, '#tciOverviewEdit')), 'off with a TCI: no pencil');
-      await o.tab.click('#tciTabIdentity');
       eq(await o.tab.$$eval('#tciPanelIdentity .tci-id-card', l => l.map(n => n.disabled)), [true, true], 'off with a TCI: the cards cannot be opened');
       ok(!o.srv.st.calls.some(c => /memories\.php/.test(c)), 'off with a TCI: its memories are not read');
       await o.tab.click('#tciMenuBtn');
@@ -747,8 +803,8 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
         ok(sheet && sheet.x <= 0.5 && sheet.y <= 0.5 && sheet.width >= 389 && sheet.height >= 843, 'phone tci: the overview fills the screen ' + scheme);
         ok(await sideways(o.tab) <= 0, 'phone tci: the overview without sideways scrolling ' + scheme);
         if (shots) await o.tab.screenshot({path: path.join(shots, 'personal-tci-overview-phone-' + scheme + '.png')});
-        eq((await o.tab.$$eval('#tciOverview [role="tab"]', l => l.map(n => n.getBoundingClientRect().height))).every(h => h >= 44), true, 'phone tci: the tabs big enough to tap ' + scheme);
-        await o.tab.click('#tciTabIdentity');
+        eq(await o.tab.$$eval('#tciOverview [role="tab"]', l => l.length), 0, 'phone tci: no tab bar ' + scheme);
+        eq((await o.tab.$$eval('#tciPanelIdentity .tci-id-card', l => l.map(n => n.getBoundingClientRect().height))).every(h => h >= 44), true, 'phone tci: the cards big enough to tap ' + scheme);
         await o.tab.waitForFunction(() => document.getElementById('tciCardMemoriesMeta').textContent === '2 Erinnerungen');
         const cards = await o.tab.$$eval('#tciPanelIdentity .tci-id-card', l => l.map(n => { const r = n.getBoundingClientRect(); return [r.left, r.right, r.height, n.scrollWidth <= n.clientWidth]; }));
         ok(cards.length === 2 && cards.every(c => c[0] >= 0 && c[1] <= 390 && c[2] >= 140 && c[3]) && cards[0][1] <= cards[1][0], 'phone tci: two cards side by side ' + scheme + ' ' + JSON.stringify(cards));
@@ -796,11 +852,8 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       await o.tab.waitForFunction(() => document.getElementById('tciPetBtn').getAttribute('aria-label') === 'Open the overview of TCI');
       ok(true, 'en: the pet says what a tap does');
       await o.tab.click('#tciPetBtn');
-      eq(await text(o.tab, '#tciOverviewChatsTitle'), 'Conversations', 'en: the list heading');
-      eq(await text(o.tab, '#tciOverviewEmpty'), 'No conversations yet. What you write to it in the chat appears here.', 'en: the empty list');
-      eq(await text(o.tab, '#tciOverviewNew'), 'New conversation', 'en: a new conversation');
       eq(await o.tab.getAttribute('#tciOverviewClose', 'aria-label'), 'Close the overview', 'en: close');
-      eq(await o.tab.$$eval('#tciOverview [role="tab"]', l => l.map(n => n.textContent.trim())), ['Conversations', 'Identity'], 'en: the two areas');
+      eq(await o.tab.getAttribute('#tciPanelIdentity', 'aria-label'), 'Identity', 'en: its identity');
       eq(await text(o.tab, '#tciOverviewState'), 'Ready', 'en: ready');
       await o.tab.click('#tciOverviewEdit');
       eq(await o.tab.$$eval('#tciEditMenu [data-tci-edit]', l => l.map(n => n.textContent.trim())), ['Change picture and pet', 'Edit name'], 'en: the pencil menu');
@@ -816,7 +869,6 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       await o.tab.waitForFunction(() => /^I am Nova, your personal TCI\./.test(document.getElementById('tciHomeLead').textContent));
       eq(await o.tab.getAttribute('#inputMessage', 'placeholder'), 'Write a message to Nova…', 'en: the placeholder');
       await o.tab.click('#tciPetBtn');
-      await o.tab.click('#tciTabIdentity');
       eq([await text(o.tab, '#tciCardPersonality .tci-id-card-title'), await text(o.tab, '#tciCardPersonality .tci-id-card-sub'),
         await text(o.tab, '#tciCardMemories .tci-id-card-title'), await text(o.tab, '#tciCardMemories .tci-id-card-sub')],
         ['Personality', 'How I talk with you', 'Memory', 'What I remember about you'], 'en: the cards');
@@ -849,14 +901,33 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
     {
       const o = await open(browser, 'admin/index.html#admin-betrieb', {server: {level: 0}});
       await o.tab.waitForSelector('#personalTciCard:not([hidden])', {state: 'attached'});
-      eq(await text(o.tab, '#personalTciStatus'), 'Eingeschaltet · 3 Konten haben eine persönliche TCI', 'admin: the state');
+      eq(await text(o.tab, '#personalTciStatus'), 'Eingeschaltet · 3 Konten haben eine persönliche TCI · Core: Standard-Core', 'admin: the state');
       eq(await o.tab.isChecked('#personalTciEnabled'), true, 'admin: on');
+      // 0.9.67: the Core every TCI answers with: the standard Core or one installed on this server.
+      eq(await o.tab.$$eval('#personalTciCore option', l => l.map(n => [n.value, n.textContent])),
+        [['', 'Standard-Core (ember-coreui:latest)'], ['ember-coreui:latest', 'ember-coreui:latest'], ['gemma4:26b-cloud', 'Gemma 4 (gemma4:26b-cloud) · Cloud']],
+        'admin: the standard Core and the installed Cores');
+      eq(await o.tab.inputValue('#personalTciCore'), '', 'admin: the standard Core chosen');
+      eq(await text(o.tab, 'label[for="personalTciCore"] strong'), 'CORE DER TCIS', 'admin: the field');
       await o.tab.evaluate(() => { const b = document.getElementById('personalTciEnabled'); b.checked = false; });
       await o.tab.evaluate(() => document.getElementById('personalTciForm').requestSubmit());
       await o.tab.waitForFunction(() => /ausgeschaltet/.test(document.getElementById('personalTciHint').textContent));
       const p = o.srv.st.posts.find(x => x.file === '/api/admin.php');
-      eq([p.body, p.csrf], [{enabled: false}, 'tok-admin'], 'admin: sends the switch with the token');
-      eq(await text(o.tab, '#personalTciStatus'), 'Ausgeschaltet · 3 Konten haben eine persönliche TCI', 'admin: the new state');
+      eq([p.body, p.csrf], [{enabled: false, core: ''}, 'tok-admin'], 'admin: sends the switch and the Core with the token');
+      eq(await text(o.tab, '#personalTciStatus'), 'Ausgeschaltet · 3 Konten haben eine persönliche TCI · Core: Standard-Core', 'admin: the new state');
+      await o.tab.evaluate(() => { document.getElementById('personalTciEnabled').checked = true; });
+      await o.tab.selectOption('#personalTciCore', 'gemma4:26b-cloud');
+      await o.tab.evaluate(() => document.getElementById('personalTciForm').requestSubmit());
+      await o.tab.waitForFunction(() => /Core: gemma4:26b-cloud/.test(document.getElementById('personalTciStatus').textContent));
+      eq(o.srv.st.posts.filter(x => x.file === '/api/admin.php').slice(-1)[0].body, {enabled: true, core: 'gemma4:26b-cloud'}, 'admin: the chosen Core is sent');
+      eq(await o.tab.inputValue('#personalTciCore'), 'gemma4:26b-cloud', 'admin: and stays chosen');
+      // A Core that is not installed (any more): the server refuses it and says why.
+      await o.tab.evaluate(() => { const s = document.getElementById('personalTciCore'); const x = document.createElement('option');
+        x.value = 'weg:latest'; x.textContent = 'weg:latest'; s.appendChild(x); s.value = 'weg:latest'; });
+      await o.tab.evaluate(() => document.getElementById('personalTciForm').requestSubmit());
+      await o.tab.waitForFunction(() => /nicht installiert/.test(document.getElementById('personalTciHint').textContent));
+      eq(await text(o.tab, '#personalTciHint'), 'Dieser Core ist auf dem Server nicht installiert. Bitte wähle einen aus der Liste.', 'admin: a Core that is not installed is refused');
+      eq(o.srv.st.admin.core, 'gemma4:26b-cloud', 'admin: nothing changed');
       ok(!(await o.tab.evaluate(() => /Nova|Test Person/.test(document.getElementById('personalTciCard').textContent))), 'admin: no names');
       await o.ctx.close();
       const a = await open(browser, 'admin/index.html#admin-betrieb', {server: {level: 1}});

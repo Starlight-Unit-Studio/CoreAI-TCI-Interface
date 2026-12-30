@@ -2,7 +2,8 @@
    js/coreui-personal-tci.js) in the STU theme of the chat: cut corners with amber and blue brackets, the
    Terran mono labels, the colours of the theme (css/console.css, css/coreui-theme.css), so light, dark and
    the optional skin apply as everywhere. Loaded on app.html only, after the frame.
-   0.9.65: its own pet fixed at the top of the chat with its name below, and its overview. */
+   0.9.65: its own pet fixed at the top of the chat with its name below, and its overview.
+   0.9.67: one chat without end, no tool bar or Core choice, small icons while it works instead of the work path. */
 
 /* --- What belongs to Mara's chat only stays away on the TCI's page (the server refuses it there too). --- */
 .coreui-tci-mode .coreui-projects-heading,
@@ -18,6 +19,22 @@
 /* 0.9.65: Mara's movable pet stays with Mara; the TCI has its own, fixed one. */
 .coreui-tci-mode .coreai-pet-dock { display: none !important; }
 
+/* 0.9.67: the TCI's chat is one conversation that goes on without end, on the Core the owner chose in Admin Core:
+   no new chat, no list of chats, no Core, thinking or mode choice in the input row and no Core and tool bar above
+   the chat. Pinning, archiving and deleting it alone are not offered (the server refuses them too). */
+.coreui-tci-mode #btnNewSession,
+.coreui-tci-mode #pinnedZone,
+.coreui-tci-mode .session-zone,
+.coreui-tci-mode .locked-chats-nav,
+.coreui-tci-mode #insightChips,
+.coreui-tci-mode #coreInsights,
+.coreui-tci-mode #composerCoreBtn,
+.coreui-tci-mode #reasonEffortChip,
+.coreui-tci-mode #coreModeChip,
+.coreui-tci-mode #chatMenu [data-chat-action="pin"],
+.coreui-tci-mode #chatMenu [data-chat-action="archive"],
+.coreui-tci-mode #chatMenu [data-chat-action="delete"] { display: none !important; }
+
 /* Without a usable TCI there is nothing to write to; while it is paused, the bar takes the input row's place. */
 html:not(.coreui-tci-mode) .coreui-tci-only { display: none !important; }
 .coreui-tci-none .composer { display: none !important; }
@@ -31,8 +48,8 @@ html:not(.coreui-tci-mode) .coreui-tci-only { display: none !important; }
   width: 100%; min-height: 100%; padding: 32px 20px 24px; box-sizing: border-box; text-align: center;
 }
 .tci-home[hidden], .tci-unavailable[hidden], .tci-home-state[hidden], .tci-home-lead[hidden], .tci-paused-bar[hidden],
-.tci-dialog[hidden], .tci-petbar[hidden], .tci-overview[hidden], .tci-overview-empty[hidden], .tci-edit-badge[hidden],
-.tci-overview-chats[hidden], .tci-overview-identity[hidden] { display: none; }
+.tci-dialog[hidden], .tci-petbar[hidden], .tci-overview[hidden], .tci-edit-badge[hidden],
+.tci-overview-identity[hidden] { display: none; }
 .tci-avatar {
   position: relative; display: grid; place-items: center; width: 96px; height: 96px; overflow: hidden; box-sizing: border-box;
   border: 1px solid rgba(91, 146, 255, 0.42); border-radius: 50%;
@@ -48,6 +65,8 @@ html:not(.coreui-tci-mode) .coreui-tci-only { display: none !important; }
   font-family: "Share Tech Mono", monospace; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase;
 }
 .tci-home-lead { margin: 0; max-width: 460px; color: var(--txt); font-size: 17px; line-height: 1.5; }
+.tci-home-note { margin: 0; max-width: 460px; color: var(--amb); font-size: 15px; line-height: 1.5; }
+.tci-home-note[hidden] { display: none; }
 .tci-unavailable {
   max-width: 480px; margin: 0; padding: 14px 18px; border: 1px solid var(--amb);
   background: rgba(255, 184, 77, 0.1); color: var(--txt); font-size: 16px; line-height: 1.5;
@@ -122,30 +141,9 @@ html:not(.coreui-tci-mode) .coreui-tci-only { display: none !important; }
 .tci-edit-badge:hover, .tci-edit-badge:focus-visible { box-shadow: var(--glow-cx); outline: none; }
 .tci-overview-name { margin: 6px 0 0; max-width: 100%; overflow-wrap: anywhere; color: var(--txt); font-size: clamp(26px, 4vw, 32px); line-height: 1.15; }
 .tci-overview-role { margin: 0; max-width: 100%; overflow-wrap: anywhere; color: var(--muted); font-size: 16px; line-height: 1.4; }
-.tci-overview-chats { display: grid; gap: 8px; }
-.tci-overview-chats-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.tci-overview-chats h3 {
-  margin: 0; color: var(--muted); font-family: "Share Tech Mono", monospace; font-size: 13px; font-weight: 400;
-  letter-spacing: 0.14em; text-transform: uppercase;
-}
-.tci-overview-chats .tci-overview-new { color: var(--cx); text-decoration: none; font-weight: 700; }
-.tci-overview-chats .tci-overview-new:hover, .tci-overview-chats .tci-overview-new:focus-visible { text-decoration: underline; outline: none; }
-.tci-overview-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
-.tci-overview-chat {
-  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 10px 8px; box-sizing: border-box; cursor: pointer;
-  border: 0; border-bottom: 1px solid var(--line-strong); background: transparent; color: var(--txt); font: inherit; text-align: left;
-}
-.tci-overview-chat:hover, .tci-overview-chat:focus-visible { background: rgba(91, 146, 255, 0.08); outline: none; }
-.tci-overview-chat[aria-current="true"] { box-shadow: inset 3px 0 0 var(--cx); }
-.tci-overview-chat-copy { display: grid; gap: 3px; flex: 1 1 auto; min-width: 0; }
-.tci-overview-chat-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; line-height: 1.3; }
-.tci-overview-chat-status { color: var(--amb); font-size: 14px; font-weight: 600; }
-.tci-overview-chat-copy small { color: var(--muted); font-size: 13px; }
-.tci-overview-chat svg { flex: 0 0 auto; width: 22px; height: 22px; fill: none; stroke: var(--muted); stroke-width: 1.7; stroke-linejoin: round; }
-.tci-overview-empty { margin: 4px 0 0; color: var(--muted); font-size: 15px; line-height: 1.5; }
 html.coreui-tci-overview-open { overflow: hidden; }
 
-/* --- 0.9.66: the profile page: its state, the bar with two areas, the identity cards, the pencil menu. --- */
+/* --- 0.9.66: the profile page: its state, the identity cards, the pencil menu (0.9.67: no bar of areas). --- */
 .tci-overview-state {
   display: inline-flex; align-items: center; gap: 8px; margin: 2px 0 0; color: var(--muted);
   font-family: "Share Tech Mono", monospace; font-size: 13px; letter-spacing: 0.14em; text-transform: uppercase;
@@ -156,18 +154,6 @@ html.coreui-tci-overview-open { overflow: hidden; }
 .tci-overview-state[data-state="paused"] i { background: var(--amb); box-shadow: none; }
 @keyframes tci-state-pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .tci-overview-state[data-state="working"] i { animation: none; } }
-.tci-overview-tabs {
-  display: flex; gap: 4px; padding: 4px; border: 1px solid rgba(91, 146, 255, 0.42); background: rgba(91, 146, 255, 0.05);
-  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
-}
-.tci-overview-tab {
-  display: inline-flex; flex: 1 1 0; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 10px;
-  cursor: pointer; border: 1px solid transparent; background: transparent; color: var(--muted); font: inherit; font-weight: 600;
-}
-.tci-overview-tab svg { flex: 0 0 auto; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.tci-overview-tab:hover { color: var(--txt); }
-.tci-overview-tab[aria-selected="true"] { color: var(--cx); border-color: var(--cx); background: rgba(91, 146, 255, 0.12); box-shadow: var(--glow-cx); }
-.tci-overview-tab:focus-visible { outline: 2px solid var(--cx); outline-offset: 2px; }
 .tci-overview-identity { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-content: start; }
 .tci-id-card {
   position: relative; display: grid; grid-template-rows: auto auto 1fr; gap: 6px; min-height: 168px; padding: 16px; box-sizing: border-box;
@@ -288,10 +274,46 @@ html[data-coreui-theme="dark"] .tci-avatar { background: linear-gradient(135deg,
   .tci-overview { padding: 0; background: var(--panel-solid, #ffffff); }
   .tci-overview-panel { width: 100%; height: 100%; padding: 10px 14px calc(22px + env(safe-area-inset-bottom, 0px)); border: 0; box-shadow: none; clip-path: none; }
   .tci-overview-panel::before { display: none; }
-  .tci-overview-tab span { font-size: 15px; }
   .tci-id-card { min-height: 150px; padding: 14px; }
   .tci-id-card-title { font-size: 18px; }
 }
 @media (max-width: 360px) { .tci-overview-identity { grid-template-columns: minmax(0, 1fr); } }
 html[data-coreui-theme="dark"] .tci-overview { background: rgba(6, 10, 20, 0.7); }
 @media (max-width: 760px) { html[data-coreui-theme="dark"] .tci-overview { background: rgba(14, 24, 44, 1); } }
+
+/* --- 0.9.67: while the TCI works, a small icon of what it is doing and three moving lights, nothing else; the
+   steps stay out of its chat (js/coreui-work-events.js sets data-activity on the live row). The text of the
+   step stays readable for screen readers. A finished answer shows no work path at all. --- */
+.coreui-tci-mode .msg-row.ember .work-panel.work-live > :not(.work-status) { display: none !important; }
+.coreui-tci-mode .msg-row.ember .work-panel.work-live { margin: 2px 0 8px; }
+.coreui-tci-mode .msg-row.ember .work-panel.work-live .work-status {
+  display: inline-flex; align-items: center; gap: 10px; min-height: 30px; padding: 4px 12px 4px 8px;
+  border: 1px solid rgba(91, 146, 255, 0.36); background: rgba(91, 146, 255, 0.06); border-radius: 999px;
+}
+.coreui-tci-mode .msg-row.ember .work-panel.work-live .work-status-text {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+}
+.coreui-tci-mode .msg-row.ember .work-panel.work-live .work-status-pet { display: none; }
+.coreui-tci-mode .work-status-icon {
+  display: inline-block; flex: 0 0 auto; width: 18px; height: 18px; background: var(--cx);
+  -webkit-mask: var(--tci-work-icon) center / contain no-repeat; mask: var(--tci-work-icon) center / contain no-repeat;
+  --tci-work-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M5 5h14v10H10l-5 4z'/></svg>");
+}
+.coreui-tci-mode [data-activity="search"] .work-status-icon {
+  --tci-work-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'><circle cx='10.5' cy='10.5' r='6.5'/><path d='m15.5 15.5 4.5 4.5'/></svg>");
+}
+.coreui-tci-mode [data-activity="browse"] .work-status-icon {
+  --tci-work-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'><circle cx='12' cy='12' r='8.5'/><path d='M3.5 12h17M12 3.5c2.4 2.4 3.5 5.2 3.5 8.5s-1.1 6.1-3.5 8.5c-2.4-2.4-3.5-5.2-3.5-8.5s1.1-6.1 3.5-8.5z'/></svg>");
+}
+.coreui-tci-mode [data-activity="knowledge"] .work-status-icon {
+  --tci-work-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M12 4a6 6 0 0 0-3.5 10.9V18h7v-3.1A6 6 0 0 0 12 4zM9.5 21h5'/></svg>");
+}
+.coreui-tci-mode [data-activity="file"] .work-status-icon {
+  --tci-work-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round'><path d='M7 3.5h7l4 4v13H7zM14 3.5v4h4'/></svg>");
+}
+.coreui-tci-mode [data-activity="image"] .work-status-icon {
+  --tci-work-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round'><rect x='3.5' y='5' width='17' height='14' rx='1.5'/><path d='m4 17 5-5 4 4 2.5-2.5L20 18'/><circle cx='15.5' cy='9.5' r='1.4'/></svg>");
+}
+.coreui-tci-mode [data-activity="listen"] .work-status-icon {
+  --tci-work-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'><path d='M5 10v4M9 7v10M13 4v16M17 8v8M21 11v2'/></svg>");
+}

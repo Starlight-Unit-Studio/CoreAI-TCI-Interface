@@ -11,7 +11,7 @@
   />
   <meta name="theme-color" content="#f0f4fa" />
   <meta name="color-scheme" content="light" />
-  <meta name="application-version" content="0.9.66" />
+  <meta name="application-version" content="0.9.67" />
   <meta name="application-name" content="CoreAI: TCI Interface" />
   <meta name="robots" content="noindex,nofollow" />
   <title>CoreAI: TCI Interface | Quantum Software</title>
@@ -23,9 +23,9 @@
   <link rel="stylesheet" href="./css/coreui-image-viewer.css?v=0313973833849871527956213" />
   <link rel="stylesheet" href="./css/coreui-chat-tci-layout.css?v=0692552423704018413771136" />
   <link rel="stylesheet" href="./css/coreui-feedback.css?v=0248446518621718122238802" />
-  <script src="./js/console-gate.js?v=0922180516407007175813737"></script>
+  <script src="./js/console-gate.js?v=0768274455936645537165478"></script>
   <script src="./js/coreui-preferences.js?v=0640482205043228853645977"></script>
-  <script src="./js/coreui-ui-lang-en.js?v=0631884240950202224877048"></script>
+  <script src="./js/coreui-ui-lang-en.js?v=0072325298524806019985778"></script>
   <script src="./js/coreui-ui-language.js?v=1205950517467291490836145"></script>
   <link rel="stylesheet" href="./css/coreui-projects.css?v=0291267436532057077454055" />
   <link rel="stylesheet" href="./css/coreui-project-files.css?v=0170985091358670413778928" />
@@ -39,7 +39,7 @@
   <link rel="stylesheet" href="./css/coreui-shell.css?v=0509962867709226412469373" />
   <link rel="stylesheet" href="./css/coreui-frame.css?v=0960535988596417731079667" />
   <link rel="stylesheet" href="./css/coreui-profile-crop.css?v=0852949496159567452926853" />
-  <link rel="stylesheet" href="./css/coreui-personal-tci.css?v=0009699920164243854001349" />
+  <link rel="stylesheet" href="./css/coreui-personal-tci.css?v=0807988944870153831751605" />
   <script src="./js/coreui-shell.js?v=0808257179647433334213551" defer></script>
   <script src="./js/coreui-welcome.js?v=0699503042756406137451240"></script>
 </head>
@@ -163,7 +163,7 @@
         <div class="brand-copy">
           <div class="brand-kicker">QUANTUM SOFTWARE</div>
           <div class="brand-title">COREAI:<span class="brand-product-part">TCI INTERFACE</span></div>
-          <div class="brand-signature">TERRA-NET MATRIX // N-73 // v0.9.66</div>
+          <div class="brand-signature">TERRA-NET MATRIX // N-73 // v0.9.67</div>
         </div>
       </div>
 
@@ -357,6 +357,8 @@
         <p class="tci-home-state" id="tciHomeState" role="status" aria-live="polite" hidden></p>
         <p class="tci-home-lead" id="tciHomeLead" hidden></p>
         <p class="tci-unavailable" id="tciUnavailable" role="status" hidden></p>
+        <!-- 0.9.67: why its one chat cannot open yet (showTciNote in the chat script). -->
+        <p class="tci-home-note" id="tciHomeNote" role="status" aria-live="polite" hidden></p>
         <p class="chat-ai-note welcome-ai-note" data-ai-note>Mara ist eine KI und kann Fehler machen. Bricht ein Lauf ab, tippe unter der Antwort auf ↻.</p>
       </section>
       <section class="project-directory project-home" id="coreuiProjectDirectory" hidden aria-label="Alle Projekte">
@@ -878,7 +880,7 @@
   <script src="./js/coreui-chat-follow.js?v=1032076577693718062959007"></script>
   <script src="./js/coreui-insights.js?v=0523323316357704570333323"></script>
   <script src="./js/coreui-pets.js?v=0829989137983521266401815"></script>
-  <script src="./js/coreui-work-events.js?v=0303158455778072193812917"></script>
+  <script src="./js/coreui-work-events.js?v=0028587172231105657695644"></script>
   <script src="./js/coreui-image-progress.js?v=1000590489774298639783221"></script>
   <script src="./js/coreui-net.js?v=0132860275159558225281415"></script>
   <script src="./js/coreui-image-viewer.js?v=0655288907062010501662741"></script>
@@ -895,7 +897,7 @@
   <script src="./js/coreui-shortcuts.js?v=0482832987385640130925630"></script>
   <script src="./js/coreui-pet-dock.js?v=0017317102097640680395691"></script>
   <script src="./js/coreui-time.js?v=0700070417263562213164853"></script>
-  <script src="./js/console-app.js?v=0734538057051078439318841"></script>
+  <script src="./js/console-app.js?v=0712954613778499128161235"></script>
   <script src="./js/coreui-core-mode.js?v=0847184833002543036544537"></script>
   <script src="./js/coreui-reasoning-effort.js?v=0841430074250571687831422"></script>
   <script src="./js/coreui-composer-phone.js?v=0978506359534617645708158"></script>
@@ -946,7 +948,8 @@
   <!-- 0.9.65: the personal TCI's overview, opened from its pet or name: close, menu, its figure with the pencil
        to edit it, its name and role, and its conversations (js/coreui-personal-tci.js).
        0.9.66: a profile page: its real state below the name, the pencil opens a small menu (picture and pet,
-       name), and a bar with two areas: Unterhaltungen and Identität (its personality and its memory). -->
+       name), and a bar with two areas: Unterhaltungen and Identität (its personality and its memory).
+       0.9.67: no bar and no list of conversations any more; Identität stands directly below the name. -->
   <div class="tci-overview" id="tciOverview" role="dialog" aria-modal="true" aria-labelledby="tciOverviewName" hidden>
     <div class="tci-overview-panel">
       <div class="tci-overview-bar">
@@ -968,23 +971,9 @@
         <p class="tci-overview-role" id="tciOverviewRole"></p>
         <p class="tci-overview-state" id="tciOverviewState" data-state="ready"><i aria-hidden="true"></i><span id="tciOverviewStateText">Bereit</span></p>
       </div>
-      <div class="tci-overview-tabs" role="tablist" aria-label="Bereiche der persönlichen TCI">
-        <button class="tci-overview-tab" id="tciTabChats" type="button" role="tab" aria-selected="true" aria-controls="tciPanelChats" data-tci-tab="chats">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" /></svg><span>Unterhaltungen</span>
-        </button>
-        <button class="tci-overview-tab" id="tciTabIdentity" type="button" role="tab" aria-selected="false" aria-controls="tciPanelIdentity" data-tci-tab="identity" tabindex="-1">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7.5 4.3v9.4L12 21l-7.5-4.3V7.3zM12 8.2a2.6 2.6 0 1 0 0 5.2a2.6 2.6 0 1 0 0-5.2zM8 17c1-1.6 2.4-2.4 4-2.4s3 .8 4 2.4" /></svg><span>Identität</span>
-        </button>
-      </div>
-      <section class="tci-overview-chats" id="tciPanelChats" role="tabpanel" aria-labelledby="tciTabChats">
-        <div class="tci-overview-chats-head">
-          <h3 id="tciOverviewChatsTitle">Unterhaltungen</h3>
-          <button class="tci-link-btn tci-overview-new" id="tciOverviewNew" type="button">Neue Unterhaltung</button>
-        </div>
-        <ul class="tci-overview-list" id="tciOverviewList"></ul>
-        <p class="tci-overview-empty" id="tciOverviewEmpty" hidden>Noch keine Unterhaltungen. Was du ihr im Chat schreibst, erscheint hier.</p>
-      </section>
-      <section class="tci-overview-identity" id="tciPanelIdentity" role="tabpanel" aria-labelledby="tciTabIdentity" hidden>
+      <!-- 0.9.67: the TCI has one chat without end, so the profile page shows its identity only: its personality and
+           its memory (the operator's decision of 30.12.2026). -->
+      <section class="tci-overview-identity" id="tciPanelIdentity" aria-label="Identität">
         <button class="tci-id-card tci-id-card-soul" id="tciCardPersonality" type="button" aria-describedby="tciCardPersonalityMeta">
           <span class="tci-id-card-title">Persönlichkeit</span>
           <span class="tci-id-card-sub">Wie ich mit dir spreche</span>
@@ -1203,6 +1192,6 @@
   <script src="./js/coreui-shortcuts-app.js?v=0377632378607135633789546"></script>
   <script src="./js/coreui-app-tabs.js?v=1021257864745450613845131"></script>
   <script src="./js/coreui-profile-crop.js?v=1144379354558788010633861"></script>
-  <script src="./js/coreui-personal-tci.js?v=0870246339294988223217581"></script>
+  <script src="./js/coreui-personal-tci.js?v=0342799082374292870628316"></script>
 </body>
 </html>

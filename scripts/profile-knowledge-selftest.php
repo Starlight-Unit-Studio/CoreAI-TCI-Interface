@@ -31,8 +31,9 @@ $chatSource = (string)file_get_contents(__DIR__ . '/../api/chat.php');
 // two adjacent tokens incorrectly reported a breach although BOTH prompt
 // paths still check channel, permission and the account-scoped lookup.
 // Since project isolation both paths also skip the account knowledge inside an isolated project.
+// 0.9.67: both paths also skip it for a greeting or small talk with the person's TCI (ember_tci_smalltalk_turn).
 $privateRagGuard = <<<'REGEX'
-~\$privateKnowledgeBlock\s*=\s*!\$projectIsolated\s*&&\s*\$channel\s*===\s*'console'\s*&&\s*\(\(\$GLOBALS\['COREUI_PERSONALIZATION_CONTEXT'\]\['knowledge_search'\]\s*\?\?\s*true\)\s*===\s*true\)\s*&&\s*function_exists\('coreui_private_knowledge_block'\)\s*\?\s*coreui_private_knowledge_block\(\$pdo,\s*\$uid,~s
+~\$privateKnowledgeBlock\s*=\s*!\$projectIsolated\s*&&\s*\$channel\s*===\s*'console'\s*&&\s*\(\(\$GLOBALS\['COREUI_PERSONALIZATION_CONTEXT'\]\['knowledge_search'\]\s*\?\?\s*true\)\s*===\s*true\)\s*&&\s*!ember_tci_smalltalk_turn\(\$cleanLoreQuestion\)\s*&&\s*function_exists\('coreui_private_knowledge_block'\)\s*\?\s*coreui_private_knowledge_block\(\$pdo,\s*\$uid,~s
 REGEX;
 $guardMatches = [];
 coreui_pk_assert(

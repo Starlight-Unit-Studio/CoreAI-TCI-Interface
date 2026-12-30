@@ -111,7 +111,9 @@ function ember_mara_character_name(): string {
 
 function ember_model(): string {
   // Validated, per-turn auto route. No persistent Core selection is modified.
-  $auto = trim((string)($GLOBALS['COREUI_AUTO_SELECTED_CORE'] ?? ''));
+  // 0.9.67: never in a TCI turn: it runs on the Core the owner chose for the TCIs.
+  $tciTurn = function_exists('coreui_tci_current') && coreui_tci_current() !== null;
+  $auto = $tciTurn ? '' : trim((string)($GLOBALS['COREUI_AUTO_SELECTED_CORE'] ?? ''));
   if ($auto !== '' && coreui_model_name_valid($auto)) return $auto;
   $runtime = function_exists('coreui_ai_runtime_settings') ? coreui_ai_runtime_settings() : [];
   $override = is_array($runtime) ? trim((string)($runtime['model_override'] ?? '')) : '';
@@ -200,6 +202,10 @@ function ember_extract_reply_from_thinking(string $think): string {
 // Fallback: letzten sinnvollen Absatz aus dem Think-Block extrahieren.
 function ember_strip_thinking_block(string $text): string {
   $text = trim($text);
+  if ($text === '') return '';
+  // 0.9.67: thought blocks some Cores write as <inner_thought>, <thinking> or <thought> never reach the chat.
+  $text = trim((string)preg_replace('~<(inner_thoughts?|thinking|thought)\b[^>]*>.*?</\1\s*>~si', '', $text));
+  $text = trim((string)preg_replace('~</?(?:inner_thoughts?|thinking|thought)\b[^>]*>~si', '', $text));
   if ($text === '') return '';
 
   // Markdown-Denkblöcke entfernen (ältere Artefakte)
@@ -3030,18 +3036,22 @@ function ember_browse_enqueue(
   if (coreui_provider_is_choice($model)) $numCtx = null;
   // 0.6.22: an https address in the goal is where the worker starts (it checks it again).
   $startUrl = coreui_browse_goal_start_url($goal);
+  // 0.9.67: in a conversation of the person's TCI the worker answers in the TCI's voice: its system text goes
+  // with the task (migration 078). Mara's tasks carry none; her Modelfile decides, as before.
+  $speakerSystem = $ch === 'console' && function_exists('coreui_tci_current') && coreui_tci_current() !== null
+    && coreui_tci_speaker_column_ready($pdo) ? coreui_tci_turn_system() : '';
   try {
     try {
-      coreui_task_jobs_atomic($pdo,static function()use($pdo,$goal,$startUrl,$ch,$recipientUid,$sessionId,$triggerMessageId,$triggerUid,$model,$numCtx,$contextJson,$writeScope,$maxSteps):void {
+      coreui_task_jobs_atomic($pdo,static function()use($pdo,$goal,$startUrl,$ch,$recipientUid,$sessionId,$triggerMessageId,$triggerUid,$model,$numCtx,$contextJson,$writeScope,$maxSteps,$speakerSystem):void {
       // The write column only for a browser task: a research job never needs migration 066.
       $st = $pdo->prepare(
         "INSERT INTO stu_ember_browse_jobs
            (status, goal, start_url, channel, recipient_uid, session_id, trigger_message_id, trigger_user_id, max_steps, model, num_ctx, context_json"
-           . ($writeScope !== null ? ", write_scope" : "") . ")
-         VALUES ('queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?" . ($writeScope !== null ? ", ?" : "") . ")"
+           . ($writeScope !== null ? ", write_scope" : "") . ($speakerSystem !== '' ? ", speaker_system" : "") . ")
+         VALUES ('queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?" . ($writeScope !== null ? ", ?" : "") . ($speakerSystem !== '' ? ", ?" : "") . ")"
       );
       $st->execute(array_merge([$goal, $startUrl, $ch, $recipientUid, $sessionId, $triggerMessageId, $triggerUid, $maxSteps, $model, $numCtx, $contextJson],
-        $writeScope !== null ? [$writeScope] : []));
+        $writeScope !== null ? [$writeScope] : [], $speakerSystem !== '' ? [$speakerSystem] : []));
       coreui_task_jobs_created($pdo,(int)$recipientUid,$sessionId,'browse',(int)$pdo->lastInsertId());
       });
     } catch (Throwable $eColumns) {
@@ -5491,6 +5501,14 @@ function ember_try_quick_reply(array $senderChar, string $userMsg): ?string {
   return null;
 }
 
+/**
+ * 0.9.67: a greeting or small talk with the person's TCI needs no search in their uploaded knowledge. Mara's
+ * chat keeps searching as before.
+ */
+function ember_tci_smalltalk_turn(string $msg): bool {
+  return function_exists('coreui_tci_current') && coreui_tci_current() !== null && ember_is_smalltalk($msg);
+}
+
 function ember_is_smalltalk(string $msg): bool {
   $m = trim(ember_msg_lower($msg));
   if ($m === '') return true;
@@ -5826,6 +5844,8 @@ function ember_build_context(
     : [];
   $emberUid = ember_user_id();
   $emberCid = strtolower(ember_character_id());
+  // 0.9.67: in a TCI conversation a line stored under Mara's id (the browser worker before 0.9.67) is the TCI's own.
+  $maraCid = function_exists('coreui_tci_current') && coreui_tci_current() !== null ? strtolower(ember_mara_character_id()) : '';
   // 0.8.53: each line of the private chat starts with its day and time in the person's zone
   // ("[heute 14:05] Patrick: ..."), so Mara sees when something was said and how long ago.
   $stampNow = coreui_context_now();
@@ -5837,7 +5857,8 @@ function ember_build_context(
     // v1.1.1.38: Embers EIGENE Antworten bleiben jetzt im Verlauf (vorher wurden sie gefiltert).
     // Ohne sie sah Ember nur offene Fremd-Nachrichten ohne ihre Antworten dazwischen und
     // beantwortete bereits Beantwortetes erneut (Wiederholungs-Bug). Markiert als "(du)".
-    $isEmberRow = ($emberUid > 0 && $uid === $emberUid) || ($emberCid !== '' && $cid === $emberCid);
+    $isEmberRow = ($emberUid > 0 && $uid === $emberUid) || ($emberCid !== '' && $cid === $emberCid)
+      || ($maraCid !== '' && $cid === $maraCid);
     $name = (string)($r['character_name'] ?? '');
     $msg = (string)($r['message'] ?? '');
     $msg = ($channel === 'console')
@@ -5991,6 +6012,7 @@ function ember_build_chat_prompt(
   // conversation; a large window gets more and longer passages.
   $privateKnowledgeBlock = !$projectIsolated && $channel === 'console'
     && (($GLOBALS['COREUI_PERSONALIZATION_CONTEXT']['knowledge_search'] ?? true) === true)
+    && !ember_tci_smalltalk_turn($cleanLoreQuestion)
     && function_exists('coreui_private_knowledge_block')
     ? coreui_private_knowledge_block($pdo, $uid, $cleanLoreQuestion, $profile['compact'] ? 4 : 6,
         ember_knowledge_followup_query($ctx), $profile['compact'] ? 2800 : 7000)
@@ -6691,6 +6713,7 @@ function ember_generate_reply(
   }
   $privateKnowledgeBlock = !$projectIsolated && $channel === 'console'
     && (($GLOBALS['COREUI_PERSONALIZATION_CONTEXT']['knowledge_search'] ?? true) === true)
+    && !ember_tci_smalltalk_turn($cleanLoreQuestion)
     && function_exists('coreui_private_knowledge_block')
     ? coreui_private_knowledge_block($pdo, $uid, $cleanLoreQuestion, $promptProfile['compact'] ? 4 : 6,
         ember_knowledge_followup_query($ctx), $promptProfile['compact'] ? 2800 : 7000)

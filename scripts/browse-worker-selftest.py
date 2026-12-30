@@ -407,6 +407,77 @@ check(not any(x in chat + console_stream for x in ("ember_console_afk", "ember_b
 check("$emberMsgId > 0 && $browseJobId <= 0 && !ember_agent_cancel_requested()" in console_stream,
       "a browse job goes before the compaction")
 
+# 0.9.67: in a conversation of a personal TCI the answer after a browser task comes from the TCI, in its voice.
+class SpeakerCursor:
+    def __init__(self, rows):
+        self.rows, self.row = rows, None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, sql, params=()):
+        key = "session" if "stu_console_sessions" in sql else "tci"
+        self.row = self.rows.get((key,) + tuple(params))
+
+    def fetchone(self):
+        return self.row
+
+
+class SpeakerConn:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def cursor(self):
+        return SpeakerCursor(self.rows)
+
+
+tci_id = "tci_0123456789abcdef01234567"
+rows = {("session", "cs_mara000001", 7): {"personal_tci_id": None},
+        ("session", "cs_tci0000001", 7): {"personal_tci_id": tci_id},
+        ("session", "cs_gone000001", 7): {"personal_tci_id": "tci_aaaaaaaaaaaaaaaaaaaaaaaa"},
+        ("tci", tci_id, 7): {"id": tci_id, "name": "Nova"}}
+speaker_conn = SpeakerConn(rows)
+check(w.conversation_speaker(speaker_conn, 7, "cs_mara000001") is None and w.conversation_speaker(speaker_conn, 7, "") is None
+      and w.conversation_speaker(speaker_conn, None, "cs_tci0000001") is None, "Mara's chat: Mara speaks")
+check(w.conversation_speaker(speaker_conn, 7, "cs_tci0000001") == {"id": tci_id, "name": "Nova"}, "a TCI conversation: the TCI speaks")
+check(w.conversation_speaker(speaker_conn, 8, "cs_tci0000001") is None, "another account's conversation is never looked up as its own")
+check(w.conversation_speaker(speaker_conn, 7, "cs_gone000001") == {"id": "tci_aaaaaaaaaaaaaaaaaaaaaaaa", "name": "TCI", "missing": True},
+      "a conversation whose TCI is gone: Mara never speaks there")
+check(w.speaker_system({"speaker_system": "Du bist Nova."}, None) == "", "Mara's task: no system text, her Modelfile decides")
+check(w.speaker_system({"speaker_system": "  Du bist Nova, eigene Regeln.  "}, {"id": tci_id, "name": "Nova"}) == "Du bist Nova, eigene Regeln.",
+      "the TCI's own text stored with the task")
+fallback_system = w.speaker_system({}, {"id": tci_id, "name": "Nova"})
+check(fallback_system.startswith("Du bist Nova, die persönliche TCI") and "nicht Mara Thorne" in fallback_system
+      and "verborgene Gedankengänge" in fallback_system and ("Mode" + "ll") not in fallback_system,
+      "a task queued before migration 078: a short text of its own, never Mara")
+src = WORKER.read_text(encoding="utf-8")
+check("speaker = conversation_speaker(conn, uid, session_id) if ch == \"console\" else None" in src
+      and "cid, name = speaker[\"id\"], speaker[\"name\"]" in src and "raise RuntimeError(\"tci_not_found\")" in src,
+      "the answer is stored under the TCI's id and name")
+check("report_system = speaker_system(job, speaker)" in src and "job_cfg, report_system," in src,
+      "the report is written with the TCI's system text")
+for raw, want in [("<inner_thought>Ich fasse zusammen.</inner_thought>Hier ist, was ich gefunden habe.", "Hier ist, was ich gefunden habe."),
+                  ("<think>x</think>\nIch habe drei Treffer gefunden.", "Ich habe drei Treffer gefunden."),
+                  ("</thinking>Nur ein loses Ende.", "Nur ein loses Ende."),
+                  ("<inner_thought>nur gedacht</inner_thought>", "")]:
+    check(w.clean_report(raw, console=True) == want, "thought text never reaches the chat: " + raw)
+
+
+class ThinkOnly:
+    def raise_for_status(self):
+        return None
+
+    def json(self):
+        return {"message": {"content": "", "thinking": "Ich denke laut nach."}}
+
+
+with patch.object(w.requests, "post", create=True, return_value=ThinkOnly()):
+    check(w.ollama_chat(cfg, "", "U", False) == "", "a written answer never consists of the Core's thoughts")
+    check(w.ollama_chat(cfg, "", "U", True) == "Ich denke laut nach.", "JSON keeps its fallback in the thinking field")
+
 print("CoreAI browse worker (rules): parser, elements, text window, safety, Core, prompts, heartbeat OK")
 
 # ----------------------------------------------------------------------------- Teil 2

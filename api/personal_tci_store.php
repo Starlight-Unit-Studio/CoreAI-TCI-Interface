@@ -23,6 +23,11 @@ declare(strict_types=1);
  *   It has its own pet (migration 076), fixed at the top of its chat, apart from the pet chosen for Mara.
  * - 0.9.66: it talks like a person in a chat (coreui_tci_talk_rules), with its own personality in the
  *   person's words (migration 077); without one it is warm and relaxed (COREUI_TCI_PERSONALITY_PRESETS).
+ * - 0.9.67: one continuous chat that goes on without end and cannot be deleted on its own, only with the TCI
+ *   or the account (migration 078, coreui_tci_chat_prepare and coreui_tci_chat_open). A TCI from before
+ *   0.9.67 loses its earlier test conversations once, the first time its page opens. Its turns run on the
+ *   Core the owner chose for the TCIs in Admin Core (coreui_tci_runtime_settings), not on the person's
+ *   choice in Mara's chat.
  */
 
 const COREUI_TCI_SETTING = 'personal_tci';
@@ -107,7 +112,40 @@ function coreui_tci_personality_ready(PDO $pdo): bool {
   return $ready[$key] = $ok;
 }
 
-/** The owner's switch. No saved row: on. A row that cannot be read: off (fail closed). */
+/**
+ * 0.9.67: the column of the TCI's one chat (migration 078). Apart from the other checks: a database without it
+ * keeps the TCI working; its page then shows the newest of its conversations and removes nothing.
+ */
+function coreui_tci_chat_ready(PDO $pdo): bool {
+  static $ready = [];
+  $key = spl_object_id($pdo);
+  if (array_key_exists($key, $ready)) return $ready[$key];
+  try {
+    $ok = $pdo->query('SELECT chat_session_id FROM stu_personal_tcis LIMIT 0') !== false;
+  } catch (Throwable) {
+    $ok = false;
+  }
+  return $ready[$key] = $ok;
+}
+
+/** 0.9.67: the browser tasks' column for the TCI's system text (migration 078). */
+function coreui_tci_speaker_column_ready(PDO $pdo): bool {
+  static $ready = [];
+  $key = spl_object_id($pdo);
+  if (array_key_exists($key, $ready)) return $ready[$key];
+  try {
+    $ok = $pdo->query('SELECT speaker_system FROM stu_ember_browse_jobs LIMIT 0') !== false;
+  } catch (Throwable) {
+    $ok = false;
+  }
+  return $ready[$key] = $ok;
+}
+
+/**
+ * The owner's switch. No saved row: on. A row that cannot be read: off (fail closed). 0.9.67: and the Core the
+ * TCIs answer on ('' : the server's standard Core, the same one Mara starts with). An earlier version ignores the
+ * extra key, so going back keeps the switch.
+ */
 function coreui_tci_settings(PDO $pdo): array {
   try {
     $st = $pdo->prepare('SELECT value FROM stu_app_settings WHERE k = ?');
@@ -116,16 +154,30 @@ function coreui_tci_settings(PDO $pdo): array {
   } catch (Throwable) {
     $raw = false;
   }
-  if (!is_string($raw) || $raw === '') return ['enabled' => true, 'saved' => false];
+  if (!is_string($raw) || $raw === '') return ['enabled' => true, 'saved' => false, 'core' => ''];
   $data = json_decode($raw, true);
   if (!is_array($data) || ($data['version'] ?? null) !== 1 || !is_bool($data['enabled'] ?? null)) {
-    return ['enabled' => false, 'saved' => true];
+    return ['enabled' => false, 'saved' => true, 'core' => ''];
   }
-  return ['enabled' => $data['enabled'], 'saved' => true];
+  $core = is_string($data['core'] ?? null) && coreui_tci_core_valid($data['core']) ? $data['core'] : '';
+  return ['enabled' => $data['enabled'], 'saved' => true, 'core' => $core];
 }
 
-function coreui_tci_settings_save(PDO $pdo, bool $enabled): array {
-  $json = json_encode(['version' => 1, 'enabled' => $enabled, 'updated_at' => gmdate('Y-m-d\TH:i:s\Z')],
+/**
+ * 0.9.67: a Core name the owner may give the TCIs: a Core of this server's Ollama, local or cloud, the same
+ * shape as the Core choice in the chat. External Cores (adapter) are not offered for the TCIs.
+ */
+function coreui_tci_core_valid(string $core): bool {
+  return $core !== '' && !str_starts_with(strtolower($core), 'extern:')
+    && preg_match('~^[A-Za-z0-9._:/-]{1,160}$~D', $core) === 1;
+}
+
+/** $core null keeps the saved Core; '' is the server's standard Core. */
+function coreui_tci_settings_save(PDO $pdo, bool $enabled, ?string $core = null): array {
+  $core = $core === null ? coreui_tci_settings($pdo)['core'] : trim($core);
+  if ($core !== '' && !coreui_tci_core_valid($core)) throw new InvalidArgumentException('invalid_core');
+  $json = json_encode(['version' => 1, 'enabled' => $enabled] + ($core !== '' ? ['core' => $core] : [])
+    + ['updated_at' => gmdate('Y-m-d\TH:i:s\Z')],
     JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
   $sql = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
     ? 'INSERT INTO stu_app_settings (k, value) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET value = excluded.value'
@@ -146,7 +198,15 @@ function coreui_tci_admin_state(PDO $pdo): array {
       $count = 0;
     }
   }
-  return ['schema_ready' => $ready, 'enabled' => $settings['enabled'], 'saved' => $settings['saved'], 'tci_count' => $count];
+  return ['schema_ready' => $ready, 'enabled' => $settings['enabled'], 'saved' => $settings['saved'], 'tci_count' => $count,
+    // 0.9.67: the Core the TCIs answer on ('' : the server's standard Core) and that standard Core's name.
+    'core' => $settings['core'] ?? '', 'standard_core' => coreui_tci_standard_core()];
+}
+
+/** 0.9.67: the server's standard Core, the one Mara starts with (config, never the person's own choice). */
+function coreui_tci_standard_core(): string {
+  $core = defined('STU_EMBER_MODEL') ? trim((string)constant('STU_EMBER_MODEL')) : '';
+  return $core !== '' ? $core : 'ember-coreui:latest';
 }
 
 function coreui_tci_is_guest(PDO $pdo, int $uid): bool {
@@ -183,6 +243,8 @@ function coreui_tci_row(array $row): array {
     'read_account_memories' => (int)($row['read_account_memories'] ?? 0) === 1,
     'pet' => (string)($row['pet'] ?? ''),
     'personality' => (string)($row['personality'] ?? ''),
+    // 0.9.67: its one chat; null before migration 078 ran its reset, '' while it has no message yet.
+    'chat_session_id' => array_key_exists('chat_session_id', $row) && $row['chat_session_id'] !== null ? (string)$row['chat_session_id'] : null,
     'created_ts' => (int)($row['created_ts'] ?? 0),
     'updated_ts' => (int)($row['updated_ts'] ?? 0),
   ];
@@ -192,6 +254,7 @@ function coreui_tci_for_user(PDO $pdo, int $uid): ?array {
   if ($uid <= 0 || !coreui_tci_schema_ready($pdo)) return null;
   $st = $pdo->prepare('SELECT ' . COREUI_TCI_COLUMNS . (coreui_tci_pet_ready($pdo) ? ', pet' : '')
     . (coreui_tci_personality_ready($pdo) ? ', personality' : '')
+    . (coreui_tci_chat_ready($pdo) ? ', chat_session_id' : '')
     . ' FROM stu_personal_tcis WHERE user_id = ? LIMIT 1');
   $st->execute([$uid]);
   $row = $st->fetch(PDO::FETCH_ASSOC);
@@ -401,6 +464,117 @@ function coreui_tci_session_ids(PDO $pdo, int $uid, string $tciId): array {
 }
 
 /**
+ * 0.9.67: the TCI's one chat, which goes on without end. Returns ['id' => its id or '' while there is none yet,
+ * 'pending' => '' or 'tci_working', 'removed' => how many earlier conversations went just now].
+ *
+ * - A TCI from before 0.9.67 (chat_session_id NULL) loses its earlier conversations once: they were tests of the
+ *   first stages (the operator's decision of 30.12.2026). They go through the chats' own deletion, with their
+ *   messages, files, runs and the memories noted in them; the TCI itself, its name, picture, pet, personality and
+ *   its other memories stay. While it is working in one of them, nothing goes and the page asks again later.
+ * - Its chat gone (a cleanup that removed it): the next message starts a new one.
+ * - Without migration 078: the newest of its conversations, nothing is removed.
+ */
+function coreui_tci_chat_prepare(PDO $pdo, int $uid, array $tci): array {
+  $sessions = coreui_tci_session_ids($pdo, $uid, (string)$tci['id']);
+  if (!coreui_tci_chat_ready($pdo)) {
+    $st = $pdo->prepare('SELECT id FROM stu_console_sessions WHERE user_id = ? AND personal_tci_id = ? AND archived_at IS NULL '
+      . 'ORDER BY updated_at DESC, id DESC LIMIT 1');
+    $st->execute([$uid, (string)$tci['id']]);
+    return ['id' => (string)($st->fetchColumn() ?: ''), 'pending' => '', 'removed' => 0];
+  }
+  $chat = $tci['chat_session_id'] ?? null;
+  if ($chat === null) {
+    $removed = coreui_tci_chat_reset($pdo, $uid, $tci, $sessions);
+    return $removed === null ? ['id' => '', 'pending' => 'tci_working', 'removed' => 0]
+      : ['id' => '', 'pending' => '', 'removed' => $removed];
+  }
+  if ($chat !== '' && in_array($chat, $sessions, true)) {
+    // Its chat is never archived (the chat actions refuse it); one archived by an older page comes back.
+    $pdo->prepare('UPDATE stu_console_sessions SET archived_at = NULL WHERE id = ? AND user_id = ? AND personal_tci_id = ? '
+      . 'AND archived_at IS NOT NULL')->execute([$chat, $uid, (string)$tci['id']]);
+    return ['id' => $chat, 'pending' => '', 'removed' => 0];
+  }
+  if ($chat !== '') {
+    $pdo->prepare("UPDATE stu_personal_tcis SET chat_session_id = '' WHERE id = ? AND user_id = ? AND chat_session_id = ?")
+      ->execute([(string)$tci['id'], $uid, $chat]);
+  }
+  return ['id' => '', 'pending' => '', 'removed' => 0];
+}
+
+/**
+ * The once-only removal of a TCI's conversations from before 0.9.67 (see coreui_tci_chat_prepare). Returns how
+ * many went (0 when another request does it), or null while one of them is still working (the next opening
+ * tries again).
+ */
+function coreui_tci_chat_reset(PDO $pdo, int $uid, array $tci, array $sessions): ?int {
+  if ($sessions !== [] && function_exists('coreui_agent_run_working_sessions')) {
+    $working = coreui_agent_run_working_sessions($pdo, $uid);
+    foreach ($sessions as $sid) {
+      if (isset($working[$sid])) return null;
+    }
+  }
+  // Claimed first: only one request removes them, and a chat whose first message comes after this moment is never
+  // in $sessions (read before), so it is never touched.
+  $claim = $pdo->prepare("UPDATE stu_personal_tcis SET chat_session_id = '' WHERE id = ? AND user_id = ? AND chat_session_id IS NULL");
+  $claim->execute([(string)$tci['id'], $uid]);
+  if ($claim->rowCount() !== 1) return 0;
+  $removed = 0;
+  $busy = false;
+  $archive = $pdo->prepare('UPDATE stu_console_sessions SET archived_at = COALESCE(archived_at, NOW()) '
+    . 'WHERE id = ? AND user_id = ? AND personal_tci_id = ?');
+  foreach ($sessions as $sid) {
+    // One by one and only these: a chat another tab starts at the same moment is never touched. The chats' own
+    // deletion removes archived chats only, so each is archived first (one archived or locked before stays too).
+    try {
+      $archive->execute([$sid, $uid, (string)$tci['id']]);
+      coreui_console_session_delete($pdo, $uid, $sid, true);
+      $removed++;
+    } catch (Throwable $e) {
+      if ($e->getMessage() === 'session_not_found') continue;
+      if ($e->getMessage() !== 'session_busy') throw $e;
+      $busy = true;
+    }
+  }
+  if ($busy) {
+    // Once more at the next opening, unless a first message has made the chat meanwhile.
+    $pdo->prepare("UPDATE stu_personal_tcis SET chat_session_id = NULL WHERE id = ? AND user_id = ? AND chat_session_id = ''")
+      ->execute([(string)$tci['id'], $uid]);
+    return null;
+  }
+  return $removed;
+}
+
+/**
+ * 0.9.67: the TCI's one chat for its first message (or the chat it already has). Two tabs at the same moment
+ * make one chat: the one stored first wins, the other new, empty one goes again.
+ */
+function coreui_tci_chat_open(PDO $pdo, int $uid, array $tci): array {
+  $state = coreui_tci_chat_prepare($pdo, $uid, $tci);
+  if ($state['pending'] !== '') throw new RuntimeException($state['pending']);
+  if ($state['id'] !== '') return coreui_tci_chat_session($pdo, $uid, $state['id']);
+  $session = coreui_console_session_create($pdo, $uid, (string)$tci['name'], '', (string)$tci['id']);
+  if (!coreui_tci_chat_ready($pdo)) return $session;
+  $st = $pdo->prepare("UPDATE stu_personal_tcis SET chat_session_id = ? WHERE id = ? AND user_id = ? AND chat_session_id = ''");
+  $st->execute([$session['id'], (string)$tci['id'], $uid]);
+  if ($st->rowCount() === 1) return $session;
+  coreui_console_session_archive($pdo, $uid, $session['id']);
+  coreui_console_session_delete($pdo, $uid, $session['id'], false);
+  $winner = coreui_tci_for_user($pdo, $uid);
+  $id = (string)($winner['chat_session_id'] ?? '');
+  if ($id === '') throw new RuntimeException('session_create_conflict');
+  return coreui_tci_chat_session($pdo, $uid, $id);
+}
+
+/** The chat as the chat list returns a conversation (id, title and its counters). */
+function coreui_tci_chat_session(PDO $pdo, int $uid, string $id): array {
+  $row = coreui_console_session_require($pdo, $uid, $id, true);
+  return ['id' => (string)$row['id'], 'title' => (string)$row['title'], 'project_id' => null,
+    'since_id' => (int)($row['since_id'] ?? 0), 'last_message_id' => (int)($row['last_message_id'] ?? 0),
+    'last_read_message_id' => (int)($row['last_read_message_id'] ?? 0),
+    'created_at' => $row['created_at'] ?? null, 'updated_at' => $row['updated_at'] ?? null, 'archived' => false];
+}
+
+/**
  * Deletes the TCI with everything that belongs to it: its conversations (through the chats' own
  * deletion, with their files, runs and the memories noted in them), its own memories, its picture and
  * its row. $confirmName must repeat its name. Refused while it is working in one of its conversations.
@@ -471,6 +645,43 @@ function coreui_tci_public(PDO $pdo, array $tci): array {
 
 // --- The request's speaker -----------------------------------------------------------------------------
 
+/**
+ * 0.9.67: the Core a TCI turn runs on: the owner's choice for the TCIs, or the server's standard Core in the
+ * variant the operator selected for it (like Mara's start).
+ */
+function coreui_tci_turn_core(PDO $pdo): string {
+  $core = coreui_tci_settings($pdo)['core'];
+  if ($core !== '') return $core;
+  $standard = coreui_tci_standard_core();
+  if (function_exists('coreui_tier_variant_effective')) {
+    try {
+      $effective = (string)coreui_tier_variant_effective($pdo, $standard);
+      if ($effective !== '') return $effective;
+    } catch (Throwable) {
+    }
+  }
+  return $standard;
+}
+
+/**
+ * 0.9.67: the turn's settings as a TCI turn sees them: its Core (coreui_tci_turn_core, never an external Core of
+ * the person's Mara chat) with that Core's own window. Everything else (thinking, language, tools) stays the
+ * person's.
+ */
+function coreui_tci_runtime_settings(array $settings): array {
+  $tci = coreui_tci_current();
+  if ($tci === null) return $settings;
+  $core = (string)($tci['turn_core'] ?? '');
+  if ($core === '') $core = coreui_tci_standard_core();
+  $settings['model_override'] = $core;
+  $settings['context_model'] = $core;
+  $settings['num_ctx'] = null;
+  $settings['external'] = null;
+  $settings['provider'] = 'local';
+  $settings['external_unavailable'] = '';
+  return $settings;
+}
+
 /** Binds this request to a TCI (its conversation) or back to Mara (null). */
 function coreui_tci_bind(?array $tci): void {
   $GLOBALS['COREUI_TCI_TURN'] = $tci;
@@ -492,7 +703,9 @@ function coreui_tci_for_session(PDO $pdo, int $uid, string $sessionId): ?array {
   $tciId = $st->fetchColumn();
   if (!is_string($tciId) || $tciId === '') return null;
   $tci = coreui_tci_for_user($pdo, $uid);
-  if ($tci !== null && $tci['id'] === $tciId) return $tci + ['person_name' => coreui_tci_person_name($pdo, $uid)];
+  if ($tci !== null && $tci['id'] === $tciId) {
+    return $tci + ['person_name' => coreui_tci_person_name($pdo, $uid), 'turn_core' => coreui_tci_turn_core($pdo)];
+  }
   return ['id' => $tciId, 'user_id' => $uid, 'name' => 'TCI', 'role' => '', 'instructions' => '', 'status' => 'paused',
     'home_screen' => false, 'read_account_memories' => false, 'pet' => '', 'created_ts' => 0, 'updated_ts' => 0, 'missing' => true,
     'person_name' => ''];
@@ -612,7 +825,11 @@ function coreui_tci_talk_rules(): string {
     . "- Du sprichst menschlich, gibst dich aber nicht als Mensch aus. Fragt die Person danach, sagst du ehrlich, "
     . "dass du ihre TCI bist, und erfindest keine Erlebnisse aus einem Leben, das du nicht hast.\n"
     . "- Werkzeugaufrufe, Code, Dateien und genaue Vorlagen bleiben genau und vollständig; der lockere Ton gilt "
-    . "für das Gespräch.\n";
+    . "für das Gespräch.\n"
+    // 0.9.67: a greeting started a web and browser research in the operator's test.
+    . "- Für eine Begrüßung, Smalltalk oder eine Frage zu eurem Gespräch brauchst du kein Werkzeug. Websuche, Recherche "
+    . "und Browser nutzt du nur, wenn die Person etwas wissen oder erledigt haben möchte, das du dafür nachschlagen "
+    . "oder im Netz tun musst.\n";
 }
 
 /** The person's display name, for the TCI's system text (Mara's own profile block is not used for a TCI). */

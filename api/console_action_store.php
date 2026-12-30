@@ -50,7 +50,10 @@ function coreui_console_action_message(
   $row = $st->fetch(PDO::FETCH_ASSOC);
   if (!$row) throw new RuntimeException('message_not_found');
   $isEmber = strtolower((string)($row['character_id'] ?? '')) === strtolower(ember_character_id())
-    || strtolower((string)($row['character_name'] ?? '')) === strtolower(ember_character_name());
+    || strtolower((string)($row['character_name'] ?? '')) === strtolower(ember_character_name())
+    // 0.9.67: in a TCI conversation a line stored under Mara's id (the browser worker before 0.9.67) is the TCI's.
+    || (function_exists('coreui_tci_current') && coreui_tci_current() !== null && function_exists('ember_mara_character_id')
+      && strtolower((string)($row['character_id'] ?? '')) === strtolower(ember_mara_character_id()));
   if ($mustBeEmber === true && !$isEmber) throw new RuntimeException('ember_message_required');
   if ($mustBeEmber === false && $isEmber) throw new RuntimeException('user_message_required');
   $row['is_ember'] = $isEmber;

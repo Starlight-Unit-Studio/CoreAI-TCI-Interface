@@ -364,6 +364,31 @@
     if (home) home.hidden = !on;
   }
 
+  // 0.9.67: the personal TCI has one chat that goes on without end (api/personal_tci_store.php). Its page always
+  // opens that chat; before the first message its start shows, and the first message makes the chat.
+  function tciChatSession() {
+    for (var i = 0; i < state.sessions.length; i++) {
+      if (!state.sessions[i].archived) return state.sessions[i];
+    }
+    return null;
+  }
+  function openTciChat() {
+    var chat = tciChatSession();
+    if (chat) return selectSession(chat.id);
+    showDraftChat();
+    showTciNote(state.tciState && state.tciState.chat && state.tciState.chat.pending === 'tci_working'
+      ? 'Ich arbeite gerade noch an etwas aus einer früheren Unterhaltung. Sobald ich fertig bin, beginnt unser Chat. Lade die Seite dann bitte neu.'
+      : '');
+    return Promise.resolve();
+  }
+  // A short line on the TCI's start (the chat could not be opened yet); '' hides it.
+  function showTciNote(text) {
+    var note = document.getElementById('tciHomeNote');
+    if (!note || !TCI_MODE) return;
+    note.textContent = text || '';
+    note.hidden = !text;
+  }
+
   // "Als Startbildschirm festlegen": opening CoreAI (after signing in, from the start page, a bookmark or a typed
   // address) opens the personal TCI. Moving inside CoreAI (a link from another page; the way back to Mara from the
   // TCI's page carries #mara), a reload, going back and links to a chat, a draft or the projects keep Mara's chat.
@@ -771,6 +796,8 @@
     .then(function(d) {
       if (d.ok) {
         var ses = d.session || d;
+        // 0.9.67: the TCI's one chat may already be in the list (another tab sent the first message).
+        if (TCI_MODE) state.sessions = state.sessions.filter(function (s) { return String(s.id) !== String(ses.id); });
         state.sessions.unshift(ses);
         return ses;
       }
@@ -1402,6 +1429,16 @@
   // #374 (0.9.26): also a cancelled run and one that was never started (the page that sent the question was
   // gone before the run began, and nobody opened the chat within ten minutes).
   function failedReplyText(sessionId, events, status, errorCode) {
+    // 0.9.67: the TCI's chat names the TCI and has no work path to point to (only small icons while it works).
+    if (TCI_MODE) {
+      var who = state.assistantName || 'TCI';
+      if (status === 'cancelled' && errorCode === 'never_started') {
+        return 'Diese Nachricht wurde nicht bearbeitet; ' + who + ' hat noch nicht daran gearbeitet. Du kannst sie erneut senden.';
+      }
+      if (status === 'cancelled') return 'Abgebrochen: ' + who + ' hat auf deinen Wunsch aufgehört, bevor eine Antwort gespeichert war.';
+      if (status === 'interrupted') return '⚠ ' + who + ' wurde unterbrochen, bevor eine Antwort gespeichert war. Du kannst die Nachricht erneut senden.';
+      return '⚠ ' + who + ' konnte gerade nicht antworten. Du kannst die Nachricht erneut senden.';
+    }
     var failedSession = sessionById(sessionId);
     var projectRun = !!(failedSession && failedSession.project_id) || (events || []).some(function (event) {
       return /^Projekt/.test(String(event && event.title || ''));
@@ -1472,7 +1509,8 @@
     var content = document.createElement('div');
     content.className = 'msg-content';
     content.appendChild(buildTciMessageHeading());
-    if (window.CoreUIWorkEvents && events.length) {
+    // 0.9.67: the TCI's chat shows no work path.
+    if (window.CoreUIWorkEvents && events.length && !TCI_MODE) {
       var timeline = window.CoreUIWorkEvents.create({events: events});
       if (timeline) content.appendChild(timeline);
     }
@@ -2276,7 +2314,8 @@
     // Fortschrittsnotizen bleiben Teil der Antwort; nur Schrittgruppen sind klappbar.
     var workTimeline = null;
     // 0.5.76: a plain answer without tools, notes, files or errors shows none.
-    if (role === 'ember' && record && Array.isArray(record.work_events)
+    // 0.9.67: the TCI's chat shows none at all; while it works, small icons stand in the live row instead.
+    if (role === 'ember' && !TCI_MODE && record && Array.isArray(record.work_events)
         && record.work_events.length > 0 && window.CoreUIWorkEvents
         && (typeof window.CoreUIWorkEvents.substantive !== 'function'
           || window.CoreUIWorkEvents.substantive(record.work_events))) {
@@ -2311,7 +2350,7 @@
     // Leere Blase unterdruecken, wenn nur Anhaenge gesendet wurden.
     if (text || attachments.length === 0) content.appendChild(bubble);
     // Move generated code out of the public answer into a folded work step.
-    if (role === 'ember' && window.CoreUIWorkEvents && window.CoreUIWorkEvents.tuckCode
+    if (role === 'ember' && !TCI_MODE && window.CoreUIWorkEvents && window.CoreUIWorkEvents.tuckCode
         && bubble.querySelector('.md-codeblock')) {
       if (!workTimeline) {
         workTimeline = window.CoreUIWorkEvents.create({codeOnly:true});
@@ -3863,8 +3902,17 @@
       ensureDraftSession().then(function() {
         state.draftSendRequested = false;
         sendMessage(text, options);
-      }).catch(function() {
+      }).catch(function(err) {
         state.draftSendRequested = false;
+        // 0.9.67: the TCI's page shows its own start, not Mara's welcome with its error line.
+        if (TCI_MODE) {
+          var code = err && err.message ? String(err.message) : '';
+          showTciNote(code === 'tci_working'
+            ? 'Ich arbeite gerade noch an etwas aus einer früheren Unterhaltung. Sobald ich fertig bin, beginnt unser Chat. Lade die Seite dann bitte neu.'
+            : code === 'tci_paused' ? 'Ich bin pausiert. Setze mich über das Menü fort, dann geht es weiter.'
+            : 'Unser Chat konnte gerade nicht geöffnet werden. Versuche es bitte noch einmal.');
+          return;
+        }
         if (welcomeError) {
           welcomeError.textContent = 'Der neue Chat konnte nicht angelegt werden. Versuche es erneut.';
           welcomeError.hidden = false;
@@ -3994,6 +4042,9 @@
           'personal_tci_disabled':'\u26a0 Die persönliche TCI ist auf diesem Server ausgeschaltet.',
           'tci_not_found':       '\u26a0 Diese persönliche TCI gibt es nicht mehr.',
           'not_available_for_tci':'\u26a0 Das geht in Unterhaltungen mit deiner persönlichen TCI nicht.',
+          // 0.9.67: the TCI's one chat goes on without end.
+          'tci_chat_permanent':  '\u26a0 Der Chat mit deiner persönlichen TCI läuft immer weiter. Er lässt sich nicht einzeln archivieren, anheften oder löschen.',
+          'tci_working':         '\u26a0 Deine TCI arbeitet gerade noch in einer früheren Unterhaltung. Lade die Seite gleich neu.',
           'daily_message_limit': '\u26a0 Dein Tageslimit an Nachrichten ist erreicht.'
             + (d.retry_at ? ' Wieder möglich ab ' + new Date(d.retry_at).toLocaleString('de-DE', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) + '.' : '')
         };
@@ -4481,7 +4532,7 @@
         var failedRow = state.typingEl;
         var failedContent = failedRow.querySelector('.msg-content');
         var liveTimeline = state.thinkingPanelEl;
-        var verifiedTimeline = window.CoreUIWorkEvents && savedWork.length
+        var verifiedTimeline = window.CoreUIWorkEvents && savedWork.length && !TCI_MODE
           ? window.CoreUIWorkEvents.create({events:savedWork,expanded:true}) : null;
         if (failedContent && liveTimeline && liveTimeline.parentNode && verifiedTimeline) {
           liveTimeline.parentNode.replaceChild(verifiedTimeline,liveTimeline);
@@ -6365,6 +6416,8 @@
 
   btnNewSession.addEventListener('click', function() {
     closeDrawer();
+    // 0.9.67: the TCI's page has one chat; there is no new one.
+    if (TCI_MODE) { openTciChat(); return; }
     showDraftChat();
   });
 
@@ -6515,7 +6568,13 @@
           busy: !!state.pendingBySession[s.id], active: isActiveSession(s.id)};
       });
     },
-    newChat: function () { showDraftChat(); closeDrawer(); if (inputEl && tciUsable()) inputEl.focus(); },
+    // 0.9.67: the TCI's page has one chat; "new" opens that chat.
+    newChat: function () {
+      closeDrawer();
+      return Promise.resolve(TCI_MODE ? openTciChat() : showDraftChat()).then(function () {
+        if (inputEl && tciUsable()) inputEl.focus();
+      });
+    },
     tciChanged: function (d) {
       var before = state.tci ? String(state.tci.id) : '';
       var wasUsable = tciUsable();
@@ -6526,7 +6585,7 @@
         state.sessions.forEach(function (s) { clearSessionRuntime(String(s.id)); delete state.messageCacheBySession[String(s.id)]; });
         state.sessions = [];
         state.activeSessionId = null;
-        return dbLoadSessions().then(function () { showDraftChat(); }, function () { showDraftChat(); });
+        return dbLoadSessions().then(function () { return TCI_MODE ? openTciChat() : showDraftChat(); }, function () { showDraftChat(); });
       }
       var ses = activeSession();
       if (ses && isActiveSession(ses.id)) renderHistory(ses);
@@ -6538,6 +6597,7 @@
       clearSessionRuntime(id);
       delete state.messageCacheBySession[id];
       return dbLoadSessions().then(function () {
+        if (TCI_MODE && (String(state.activeSessionId || '') === id || !activeSession())) return openTciChat();
         if (String(state.activeSessionId || '') === id || !activeSession()) showDraftChat();
         else renderSessionList();
       });
@@ -6598,6 +6658,12 @@
         var draft = takeLinkedDraft();
         return dbLoadSessions(true)
           .then(function () {
+            // 0.9.67: the TCI's page opens its one chat; a draft text from a link goes into its input row.
+            if (TCI_MODE) {
+              return openTciChat().then(function () {
+                if (draft) { setComposerText(draft); if (inputEl) inputEl.focus(); }
+              });
+            }
             var target = linked ? sessionById(linked) : null;
             if (target && !target.archived) return selectSession(target.id);
             if (draft) {
