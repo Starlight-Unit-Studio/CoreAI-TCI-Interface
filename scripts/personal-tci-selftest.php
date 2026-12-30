@@ -9,6 +9,10 @@ declare(strict_types=1);
 // text), the TCI's own system text (first person, not Mara, the person's instructions last, the tool
 // protocol of the operator Modelfile read only), its memories kept apart from every other account's,
 // a conversation whose TCI is gone, the migration (additive only) and the wiring of every endpoint.
+// 0.9.65: the ready TCI (made once, named TCI or the next free name, never for a guest, never while the area
+// is off, only from the TCI's page), its pet (never Mara's, an own pet only while it exists, the
+// preselected one when nothing or a gone pet is stored, kept when a request names none), migration 076
+// (additive) and, on the database, the ready TCI, its pet in the export and a new one after a deletion.
 // With a database (api/config.local.php, or COREUI_SELFTEST_DB=1 with COREUI_DB_* set): migration 075,
 // creating and changing the TCI, one per account, the name rules, its conversations apart from Mara's
 // chats, every request on them bound to the TCI, another account out of reach, its memories, pause and
@@ -19,6 +23,7 @@ declare(strict_types=1);
 // Synthetic accounts only. No real TCI, no network, no Core.
 if (PHP_SAPI !== 'cli') exit(1);
 $root = dirname(__DIR__);
+require_once $root . '/api/pets_store.php';
 require_once $root . '/api/personal_tci_store.php';
 require_once $root . '/api/memory_origin.php';
 
@@ -72,8 +77,10 @@ final class TciLitePdo extends PDO {
   }
 }
 
-function tci_lite(bool $schema = true): TciLitePdo {
-  $pdo = new TciLitePdo();
+function tci_lite(bool $schema = true, bool $pet = false): TciLitePdo {
+  // Every one is kept: the store caches what a connection holds by its object id, and a freed one's id comes back.
+  static $keep = [];
+  $pdo = $keep[] = new TciLitePdo();
   $pdo->exec('CREATE TABLE stu_app_settings (k TEXT PRIMARY KEY, value TEXT NOT NULL)');
   $pdo->exec('CREATE TABLE stu_users (id INTEGER PRIMARY KEY, username TEXT, is_guest INTEGER NOT NULL DEFAULT 0)');
   $pdo->exec("INSERT INTO stu_users (id, username, is_guest) VALUES (7, 'test-a', 0), (8, 'test-b', 0), (9, 'test-guest', 1)");
@@ -84,6 +91,14 @@ function tci_lite(bool $schema = true): TciLitePdo {
       role TEXT NOT NULL DEFAULT '', instructions TEXT NULL, status TEXT NOT NULL DEFAULT 'active', home_screen INTEGER NOT NULL DEFAULT 0,
       read_account_memories INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT '2026-12-29 10:00:00',
       updated_at TEXT NOT NULL DEFAULT '2026-12-29 10:00:00')");
+    // 0.9.65: migration 076, and the account's own pets (migration 034) for the pet choice.
+    if ($pet) $pdo->exec('ALTER TABLE stu_personal_tcis ADD COLUMN pet TEXT NULL');
+    $pdo->exec('CREATE TABLE stu_user_pets (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT \'\',
+      stored_name TEXT NOT NULL, mime_type TEXT NOT NULL, frames INTEGER NOT NULL, frame_px INTEGER NOT NULL, file_size INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT \'2026-12-29 10:00:00\')');
+    $pdo->exec("INSERT INTO stu_user_pets (id, user_id, name, stored_name, mime_type, frames, frame_px) VALUES
+      (5, 7, 'Eigenes Testpet', 'pet_00000000000000000000000000000005.png', 'image/png', 6, 32),
+      (6, 8, 'Fremdes Testpet', 'pet_00000000000000000000000000000006.png', 'image/png', 6, 32)");
     $pdo->exec('CREATE TABLE stu_console_sessions (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, personal_tci_id TEXT NULL, archived_at TEXT NULL)');
   }
   return $pdo;
@@ -109,7 +124,13 @@ foreach ([5, ['x'], true, "\xC3\x28"] as $bad) {
   tci_refused(static fn() => coreui_tci_text($bad, 48, false), 'invalid_input', 422, 'not a UTF-8 text: ' . json_encode(is_string($bad) ? bin2hex($bad) : $bad));
 }
 $in = coreui_tci_input(['name' => ' Nova ', 'role' => 'Planerin', 'instructions' => 'Knapp.', 'read_account_memories' => true]);
-tci_test($in === ['name' => 'Nova', 'role' => 'Planerin', 'instructions' => 'Knapp.', 'read_account_memories' => true], 'the input as stored');
+tci_test($in === ['name' => 'Nova', 'role' => 'Planerin', 'instructions' => 'Knapp.', 'read_account_memories' => true, 'pet' => null], 'the input as stored');
+tci_test(coreui_tci_input(['name' => 'Nova', 'pet' => 'komet'])['pet'] === 'komet' && coreui_tci_input(['name' => 'Nova', 'pet' => 'u5'])['pet'] === 'u5'
+  && coreui_tci_input(['name' => 'Nova', 'pet' => 'none'])['pet'] === 'none' && coreui_tci_input(['name' => 'Nova', 'pet' => 'op-luma-2'])['pet'] === 'op-luma-2',
+  'the pet as named: a built-in, an own, a library pet or none');
+foreach ([5, true, ['nova'], 'Nova', ' nova', '0u', '-nova', 'a b', '../nova', 'u5/', '', str_repeat('n', 40)] as $bad) {
+  tci_refused(static fn() => coreui_tci_input(['name' => 'Nova', 'pet' => $bad]), 'invalid_input', 422, 'a pet is a short id only: ' . json_encode($bad));
+}
 tci_test(coreui_tci_input(['name' => 'Nova'])['read_account_memories'] === false, 'Mara\'s memories stay closed unless the person allows them');
 tci_refused(static fn() => coreui_tci_input(['name' => '   ']), 'name_required', 422, 'a name is required');
 foreach (['Mara', 'mara', 'MARA THORNE', 'Mara  Thorne', 'Ember', 'ember'] as $reserved) {
@@ -193,6 +214,62 @@ tci_test(coreui_tci_bind_session($lite, 7, 'cs_tci')['id'] === $made['id'] && co
 tci_test(coreui_tci_bind_session($lite, 7, 'cs_mara') === null && coreui_tci_current() === null, 'and back to Mara');
 tci_refused(static fn() => coreui_tci_delete($lite, 7, 'Nova'), 'confirm_name_mismatch', 422, 'deleting needs the whole name');
 tci_refused(static fn() => coreui_tci_delete($lite, 7, ''), 'confirm_name_mismatch', 422, 'deleting needs a name');
+
+// --- 4b. 0.9.65: the ready TCI and its pet. ---
+$ready = tci_lite();
+tci_test(!coreui_tci_pet_ready($ready), 'without migration 076 there is no pet column');
+$first = coreui_tci_ensure($ready, 8);
+tci_test($first !== null && preg_match('/^tci_[0-9a-f]{24}$/', $first['id']) === 1 && $first['name'] === 'TCI' && $first['role'] === ''
+  && $first['instructions'] === '' && $first['read_account_memories'] === false && $first['status'] === 'active' && $first['home_screen'] === false,
+  'a ready TCI named TCI: no role, no instructions, Mara\'s memories closed');
+tci_test(coreui_tci_ensure($ready, 8)['id'] === $first['id'] && (int)$ready->query('SELECT COUNT(*) FROM stu_personal_tcis WHERE user_id = 8')->fetchColumn() === 1,
+  'asking again keeps the same one');
+$view = coreui_tci_public($ready, $first);
+tci_test(is_array($view['pet']) && $view['pet']['id'] === 'nova' && $view['pet_choice'] === 'nova' && str_ends_with($view['pet']['url'], '/nova.png'),
+  'its pet is the preselected one, also without migration 076');
+tci_refused(static fn() => coreui_tci_save($ready, 8, ['name' => 'TCI', 'pet' => 'komet']), 'migration_required', 503, 'a pet choice needs migration 076');
+tci_test(coreui_tci_save($ready, 8, ['name' => 'Lumen'])['name'] === 'Lumen', 'without a pet choice it saves without migration 076');
+tci_test(coreui_tci_ensure($ready, 9) === null && (int)$ready->query('SELECT COUNT(*) FROM stu_personal_tcis WHERE user_id = 9')->fetchColumn() === 0,
+  'a guest gets no ready TCI');
+tci_test(coreui_tci_ensure($ready, 0) === null && coreui_tci_ensure($ready, 404) === null, 'nobody signed in, an account that cannot be found: none');
+tci_test(coreui_tci_ensure(tci_lite(false), 7) === null, 'without migration 075: none');
+$off = tci_lite();
+coreui_tci_settings_save($off, false);
+tci_test(coreui_tci_ensure($off, 7) === null && (int)$off->query('SELECT COUNT(*) FROM stu_personal_tcis')->fetchColumn() === 0, 'switched off: none is made');
+// The name: TCI, unless a character of the account is called so.
+$names = tci_lite(true, true);
+$names->exec("INSERT INTO stu_characters (id, user_id, name) VALUES ('ch_t1', 7, ' tci '), ('ch_t2', 8, 'TCI'), ('ch_t3', 8, 'meine tci')");
+tci_test(coreui_tci_ensure($names, 7)['name'] === 'Meine TCI', 'a character named TCI: Meine TCI');
+tci_test(coreui_tci_ensure($names, 8)['name'] === 'Persönliche TCI', 'TCI and Meine TCI taken: Persönliche TCI');
+tci_test(coreui_tci_taken_names($names, 8) === ['tci' => true, 'meine tci' => true], 'the taken names in lower case');
+// The pet: checked, stored, resolved.
+$pets = tci_lite(true, true);
+tci_test(coreui_tci_pet_ready($pets), 'migration 076: the pet column');
+$t7 = coreui_tci_ensure($pets, 7);
+tci_test(($t7['pet'] ?? 'x') === '' && coreui_tci_public($pets, $t7)['pet_choice'] === 'nova', 'nothing stored: the preselected pet');
+tci_test(coreui_tci_pet_check($pets, 7, 'none') === '' && coreui_tci_pet_check($pets, 7, 'komet') === '' && coreui_tci_pet_check($pets, 7, 'u5') === '',
+  'no pet, a built-in pet, an own pet');
+tci_test(coreui_tci_pet_check($pets, 7, 'mara') === 'pet_not_allowed', 'Mara\'s pet stays Mara\'s');
+foreach (['u6', 'u99', 'u0', 'u-1', 'op-not-there', 'drache'] as $gone) {
+  tci_test(coreui_tci_pet_check($pets, 7, $gone) === 'pet_not_found', 'not a pet this account may choose: ' . $gone);
+}
+tci_refused(static fn() => coreui_tci_save($pets, 7, ['name' => 'TCI', 'pet' => 'mara']), 'pet_not_allowed', 422, 'Mara\'s pet is refused');
+tci_refused(static fn() => coreui_tci_save($pets, 7, ['name' => 'TCI', 'pet' => 'u6']), 'pet_not_found', 422, 'another account\'s pet is refused');
+tci_test(coreui_tci_for_user($pets, 7)['pet'] === '', 'a refused pet changes nothing');
+$withPet = coreui_tci_save($pets, 7, ['name' => 'Nova', 'pet' => 'komet']);
+$withView = coreui_tci_public($pets, $withPet);
+tci_test($withPet['pet'] === 'komet' && $withView['pet']['id'] === 'komet' && $withView['pet_choice'] === 'komet', 'a built-in pet is stored and shown');
+tci_test(coreui_tci_save($pets, 7, ['name' => 'Nova', 'role' => 'Planerin'])['pet'] === 'komet', 'a save that names no pet keeps it');
+$own = coreui_tci_public($pets, coreui_tci_save($pets, 7, ['name' => 'Nova', 'pet' => 'u5']));
+tci_test($own['pet']['id'] === 'u5' && $own['pet']['own'] === true && $own['pet']['url'] === './api/pets.php?action=sprite&id=5', 'an own pet is drawn from its own sprite');
+$pets->exec('DELETE FROM stu_user_pets WHERE id = 5');
+tci_test(coreui_tci_public($pets, coreui_tci_for_user($pets, 7))['pet']['id'] === 'nova', 'an own pet that is gone: the preselected one');
+$none = coreui_tci_public($pets, coreui_tci_save($pets, 7, ['name' => 'Nova', 'pet' => 'none']));
+tci_test($none['pet'] === null && $none['pet_choice'] === 'none', 'no pet: its picture stands there instead');
+foreach (['' => 'nova', 'mara' => 'nova', 'none' => null, 'komet' => 'komet', 'u99' => 'nova', 'op-gone' => 'nova', 'drache' => 'nova'] as $stored => $shown) {
+  $v = coreui_tci_pet_view($pets, 7, $stored);
+  tci_test(($v === null ? null : $v['id']) === $shown, 'a stored pet as shown: ' . json_encode($stored));
+}
 
 // --- 5. When a request of the TCI is refused. ---
 tci_test(coreui_tci_turn_refusal($lite, null) === '', 'Mara is never refused here');
@@ -291,6 +368,13 @@ tci_test(str_contains($migration, "ENUM('user','assistant','assistant_ref_1','as
 tci_test(str_contains($migration, 'ADD COLUMN IF NOT EXISTS personal_tci_id VARCHAR(40) NULL')
   && str_contains($migration, "INSERT INTO stu_schema_migrations (version) VALUES ('075_personal_tci')"), 'the conversation column and the migration mark');
 
+$migration76 = (string)file_get_contents($root . '/database/migrations/076_personal_tci_pet.sql');
+$statements76 = array_values(array_filter(array_map('trim', explode(';', (string)preg_replace('~--[^\n]*~', '', $migration76))), 'strlen'));
+tci_test(count($statements76) === 3 && str_starts_with($statements76[0], 'SET NAMES utf8mb4')
+  && preg_replace('~\s+~', ' ', $statements76[1]) === 'ALTER TABLE stu_personal_tcis ADD COLUMN IF NOT EXISTS pet VARCHAR(40) NULL AFTER read_account_memories'
+  && str_contains($statements76[2], "VALUES ('076_personal_tci_pet')"), 'migration 076: one new column, nothing else');
+tci_test(!preg_match('~\b(DROP|TRUNCATE|RENAME|DELETE FROM|MODIFY)\b~i', implode("\n", $statements76)), 'migration 076 removes and changes nothing');
+
 // --- 10. The wiring: every endpoint binds, refuses and keeps the two apart. ---
 $src = static fn(string $file): string => (string)file_get_contents($root . '/' . $file);
 $sessionStore = $src('api/console_session_store.php');
@@ -338,6 +422,18 @@ tci_test(str_contains($src('api/account_data_map.php'), "'stu_personal_tcis' => 
 tci_test(str_contains($src('api/account_delete.php'), "OR (scope = 'character' AND user_id = ? AND character_id LIKE 'tci!_%' ESCAPE '!')"),
   'the account deletion takes the TCI\'s memories');
 tci_test(str_contains($src('api/account_export_store.php'), "'personal_tci' => coreui_export_rows(\$pdo,"), 'the export holds the TCI');
+// 0.9.65: the ready TCI only from its own page (ensure=1), and in every answer to a change there.
+tci_test(str_contains($api, "stu_json(coreui_tci_state(\$pdo, \$uid, (string)(\$_GET['ensure'] ?? '') === '1'));")
+  && substr_count($api, 'coreui_tci_state($pdo, $uid, true)') === 6 && !str_contains($api, 'coreui_tci_state($pdo, $uid, false)'),
+  'the endpoint makes the ready TCI on a GET with ensure=1 and after every change');
+tci_test(str_contains($api, "\$tci = \$ready && !\$guest ? (\$ensure && \$enabled ? coreui_tci_ensure(\$pdo, \$uid) : coreui_tci_for_user(\$pdo, \$uid)) : null;"),
+  'never for a guest, never while the area is off');
+$appJs = $src('js/console-app.js');
+tci_test(str_contains($appJs, "return loadTci(true).then(applyTciState, function () { applyTciState(null); });")
+  && substr_count($appJs, 'loadTci(true)') === 1 && str_contains($appJs, "return loadTci().then(function (d) {"),
+  'only the TCI\'s page asks for it; the home screen look from Mara\'s page does not');
+tci_test(str_contains($src('api/account_export_store.php'), "\$tciPetColumn = \$pdo->query('SELECT pet FROM stu_personal_tcis LIMIT 0') !== false ? 'pet,' : '';"),
+  'the export holds the TCI\'s pet when the column is there');
 
 $dbWanted = is_file($root . '/api/config.local.php') || getenv('COREUI_SELFTEST_DB') === '1';
 if (!$dbWanted) {
@@ -361,6 +457,8 @@ stu_app_settings_install($pdo);
 coreui_tci_bind(null);
 tci_test((bool)$pdo->query("SELECT version FROM stu_schema_migrations WHERE version='075_personal_tci'")->fetchColumn(), 'migration 075 applied');
 tci_test(coreui_tci_schema_ready($pdo), 'the area is ready');
+tci_test((bool)$pdo->query("SELECT version FROM stu_schema_migrations WHERE version='076_personal_tci_pet'")->fetchColumn() && coreui_tci_pet_ready($pdo),
+  'migration 076 applied: the pet column');
 $count = static function (string $sql, array $params = []) use ($pdo): int {
   $st = $pdo->prepare($sql);
   $st->execute($params);
@@ -408,6 +506,31 @@ try {
   $public = coreui_tci_public($pdo, coreui_tci_for_user($pdo, $a));
   tci_test($public['avatar_url'] === null && !array_key_exists('user_id', $public) && $public['paused'] === false
     && preg_match('/^\d{4}-\d\d-\d\dT/', (string)$public['created_at']) === 1, 'what the browser sees: no account id, no path');
+
+  // 0.9.65: the ready TCI and its pet.
+  $d = $mkUser("tci-d-{$tag}@coreui.invalid");
+  $readyTci = coreui_tci_ensure($pdo, $d);
+  tci_test($readyTci !== null && $readyTci['name'] === 'TCI' && $readyTci['role'] === '' && $readyTci['instructions'] === ''
+    && $readyTci['read_account_memories'] === false && $readyTci['pet'] === '', 'a ready TCI named TCI on MariaDB');
+  tci_test(coreui_tci_ensure($pdo, $d)['id'] === $readyTci['id'] && $count('SELECT COUNT(*) FROM stu_personal_tcis WHERE user_id = ?', [$d]) === 1,
+    'asking again keeps the same one');
+  tci_test(coreui_tci_ensure($pdo, $a)['id'] === $nova['id'], 'an account with a TCI keeps its own');
+  tci_test(coreui_tci_ensure($pdo, $guest) === null && $count('SELECT COUNT(*) FROM stu_personal_tcis WHERE user_id = ?', [$guest]) === 0, 'never for a guest');
+  $e = $mkUser("tci-e-{$tag}@coreui.invalid");
+  $pdo->prepare('INSERT INTO stu_characters (id, user_id, name, name_norm) VALUES (?, ?, ?, ?)')->execute(['ch_e' . $tag, $e, 'TCI', 'tci']);
+  tci_test(coreui_tci_ensure($pdo, $e)['name'] === 'Meine TCI', 'a character named TCI: the next free name');
+  coreui_tci_settings_save($pdo, false);
+  $f = $mkUser("tci-f-{$tag}@coreui.invalid");
+  tci_test(coreui_tci_ensure($pdo, $f) === null && $count('SELECT COUNT(*) FROM stu_personal_tcis WHERE user_id = ?', [$f]) === 0, 'none while the area is off');
+  coreui_tci_settings_save($pdo, true);
+  tci_refused(static fn() => coreui_tci_save($pdo, $d, ['name' => 'TCI', 'pet' => 'mara']), 'pet_not_allowed', 422, 'Mara\'s pet is refused on MariaDB');
+  $petted = coreui_tci_save($pdo, $d, ['name' => 'Sira', 'pet' => 'komet']);
+  tci_test($petted['id'] === $readyTci['id'] && $petted['name'] === 'Sira' && $petted['pet'] === 'komet'
+    && coreui_tci_public($pdo, $petted)['pet']['id'] === 'komet', 'the ready TCI renamed with a pet');
+  tci_test(coreui_tci_save($pdo, $d, ['name' => 'Sira', 'role' => 'Begleiterin'])['pet'] === 'komet', 'a save without a pet keeps it');
+  $exportD = coreui_account_export_build($pdo, $d);
+  tci_test(($exportD['personal_tci'][0]['pet'] ?? null) === 'komet', 'the export holds its pet');
+  tci_test(coreui_tci_public($pdo, coreui_tci_save($pdo, $d, ['name' => 'Sira', 'pet' => 'none']))['pet'] === null, 'no pet on MariaDB');
 
   // Its conversations are apart from Mara's chats; every request on them is bound to it.
   $mara = coreui_console_session_create($pdo, $a, 'Mit Mara');
@@ -537,7 +660,11 @@ if (preg_match('/_(test|selftest)$/', $dbName) === 1) {
       && $count('SELECT COUNT(*) FROM ember_memories WHERE user_id = ? AND character_id = ?', [$owner, $vega['id']]) === 0, 'Mara\'s memory stays, the TCI\'s is gone');
     tci_test(coreui_tci_for_user($pdo, $owner) === null && $count("SELECT COUNT(*) FROM stu_coreui_profile_media WHERE user_id = ?", [$owner]) === 0,
       'the TCI and its picture are gone');
-    tci_test(coreui_tci_save($pdo, $owner, ['name' => 'Vega'])['id'] !== $vega['id'], 'a new TCI after the deletion has a new id');
+    $fresh = coreui_tci_ensure($pdo, $owner);
+    tci_test($fresh !== null && $fresh['id'] !== $vega['id'] && $fresh['name'] === 'TCI' && $fresh['pet'] === ''
+      && $count('SELECT COUNT(*) FROM stu_console_sessions WHERE user_id = ? AND personal_tci_id IS NOT NULL', [$owner]) === 0,
+      'after the deletion: a new, empty TCI named TCI with a new id and no conversation');
+    tci_test(coreui_tci_save($pdo, $owner, ['name' => 'Vega'])['id'] === $fresh['id'], 'and it is the one that is changed');
     $deleteDone = 'done';
   } finally {
     $cleanup();
@@ -546,5 +673,5 @@ if (preg_match('/_(test|selftest)$/', $dbName) === 1) {
 }
 
 echo "CoreAI personal TCI: owner switch, input rules, no guest, one per account, conversations apart from Mara's chats and bound to the TCI, "
-  . "another account out of reach, memories, pause and switch, picture slot, export, deletion and account deletion OK "
+  . "another account out of reach, memories, pause and switch, picture slot, export, deletion and account deletion, the ready TCI and its pet OK "
   . "(database, rolled back; deletion with conversations: {$deleteDone})\n";

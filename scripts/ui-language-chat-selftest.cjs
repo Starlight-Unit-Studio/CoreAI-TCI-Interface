@@ -176,15 +176,19 @@ const PARTS = {
   'Ich bin': ['Ich bin Nova, deine persönliche TCI. Schreib mir, womit ich dir helfen kann.'],
   ', deine persönliche TCI. Schreib mir, womit ich dir helfen kann.': 'Ich bin',
   'Menü von': ['Menü von Nova'],
-  'Deine TCI': ['Deine TCI Nova ist pausiert.', 'Deine TCI Nova arbeitet wieder.', 'Deine TCI Nova wurde gelöscht.'],
+  'Deine TCI': ['Deine TCI Nova ist pausiert.', 'Deine TCI Nova arbeitet wieder.', 'Deine TCI Nova wurde gelöscht. Eine neue, leere TCI ist da.'],
   'ist pausiert.': 'Deine TCI',
   'arbeitet wieder.': 'Deine TCI',
-  'wurde gelöscht.': 'Deine TCI',
+  // 0.9.65: after a deletion a new, empty TCI named TCI is there.
+  'wurde gelöscht. Eine neue, leere TCI ist da.': 'Deine TCI',
   'ist jetzt dein Startbildschirm.': ['Nova ist jetzt dein Startbildschirm.'],
-  'ist erstellt.': ['Deine persönliche TCI Nova ist erstellt.'],
   'wird mit allen Unterhaltungen, Erinnerungen und dem Bild endgültig gelöscht.':
-    ['Nova wird mit allen Unterhaltungen, Erinnerungen und dem Bild endgültig gelöscht. Das lässt sich nicht rückgängig machen. Maras Chats bleiben, wie sie sind.'],
-  'Das lässt sich nicht rückgängig machen. Maras Chats bleiben, wie sie sind.': 'wird mit allen Unterhaltungen, Erinnerungen und dem Bild endgültig gelöscht.',
+    ['Nova wird mit allen Unterhaltungen, Erinnerungen und dem Bild endgültig gelöscht. Das lässt sich nicht rückgängig machen. Danach ist eine neue, leere TCI mit dem Namen TCI da. Maras Chats bleiben, wie sie sind.'],
+  'Das lässt sich nicht rückgängig machen. Danach ist eine neue, leere TCI mit dem Namen TCI da. Maras Chats bleiben, wie sie sind.': 'wird mit allen Unterhaltungen, Erinnerungen und dem Bild endgültig gelöscht.',
+  // 0.9.65: the fixed pet with the name opens the TCI's overview; its conversations with their last activity.
+  'Übersicht von': ['Übersicht von Nova öffnen', 'Übersicht von TCI öffnen'],
+  'öffnen': 'Übersicht von',
+  'Zuletzt aktiv:': ['Zuletzt aktiv: 30.12.2026, 14:05'],
   'Das hat sich': ['Das hat sich Nova über dich gemerkt. Maras Erinnerungen findest du unter Einstellungen > Memory.'],
   'über dich gemerkt. Maras Erinnerungen findest du unter Einstellungen > Memory.': 'Das hat sich',
   // Words several files put together with a name or a number.

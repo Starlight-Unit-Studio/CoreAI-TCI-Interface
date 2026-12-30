@@ -145,6 +145,12 @@ function coreui_account_export_build(PDO $pdo, int $uid): array {
   } catch (Throwable) {
     $tciColumn = '';
   }
+  // 0.9.65 (migration 076): the personal TCI's own pet.
+  try {
+    $tciPetColumn = $pdo->query('SELECT pet FROM stu_personal_tcis LIMIT 0') !== false ? 'pet,' : '';
+  } catch (Throwable) {
+    $tciPetColumn = '';
+  }
   $sessions = coreui_export_rows(
     $pdo,
     'SELECT id,title,project_id,branch_source_id,since_id,last_message_id,last_read_message_id,created_at,updated_at,archived_at,pinned_at,locked_at'
@@ -179,8 +185,10 @@ function coreui_account_export_build(PDO $pdo, int $uid): array {
     'profile' => coreui_profile_load($pdo, $uid),
     'profile_media' => coreui_export_profile_media($pdo, $uid),
     // 0.9.64: the account's personal TCI (its picture is in profile_media, slot 'tci'; its memories in memories).
+    // 0.9.65: with its pet (migration 076), when that column is there.
     'personal_tci' => coreui_export_rows($pdo,
-      'SELECT id,name,role,instructions,status,home_screen,read_account_memories,created_at,updated_at '
+      'SELECT id,name,role,instructions,status,home_screen,read_account_memories,'
+        . $tciPetColumn . 'created_at,updated_at '
         . 'FROM stu_personal_tcis WHERE user_id=? ORDER BY id', [$uid]),
     'ai_settings' => coreui_ai_settings_load($pdo, $uid),
     'core_context_preferences' => coreui_export_rows($pdo,

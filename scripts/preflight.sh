@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.64: every signed-in person can make a personal TCI of their own in the middle tab (name, picture, role and instructions), with its own chat and its own memories apart from Mara's chats, a menu to edit, set as home screen, pause or delete it, and an owner switch in Admin Core; the team bridge moves into the areas tiles.
+# CoreAI: TCI Interface 0.9.65: every person has a ready personal TCI named TCI from the first visit, which they then edit; its own pet stands fixed at the top of its chat with its name, and a tap opens its overview with editing, its menu and its conversations (migration 076, additive).
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -545,6 +545,7 @@ UI_FILES=(
   database/migrations/073_team_bridge_tokens.sql
   database/migrations/074_team_bridge_oauth.sql
   database/migrations/075_personal_tci.sql
+  database/migrations/076_personal_tci_pet.sql
   api/console_task_journal.php
   scripts/task-journal-selftest.php
   scripts/task-goals-selftest.php
@@ -2235,7 +2236,7 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
   # the export and the deletion (on the database, rolled back; no real TCI, no network, no Core).
   personal_tci_test=''
   if personal_tci_test="$(compose exec -T php php scripts/personal-tci-selftest.php 2>&1)"; then
-    ok 'Personal TCI: owner switch, input rules, no guest, one per account, conversations apart from Mara’s chats and bound to the TCI, account isolation, memories, pause, picture slot, export, deletion and account deletion verified (with rollback).'
+    ok 'Personal TCI: owner switch, input rules, no guest, one per account, the ready TCI and its own pet (migration 076), conversations apart from Mara’s chats and bound to the TCI, account isolation, memories, pause, picture slot, export, deletion and account deletion verified (with rollback).'
   else
     fail "Personal TCI self-test: ${personal_tci_test:-Unknown error}"
   fi
@@ -3690,11 +3691,12 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     else
       warn 'Phone input box: UI test skipped (Playwright for Node.js is not installed).'
     fi
-    # 0.9.64: the personal TCI's page (app.html?area=tci): made with a name, a picture and a role, its own
-    # chat, the menu (edit, home screen, pause, delete with the name), Mara's chat unchanged; needs Playwright.
+    # 0.9.64: the personal TCI's page (app.html?area=tci): its own chat, the menu (edit, home screen, pause,
+    # delete with the name), Mara's chat unchanged. 0.9.65: the ready TCI named TCI, its own pet fixed at the
+    # top with its name, the overview behind it, the pet choice; needs Playwright.
     if node -e "require('playwright')" >/dev/null 2>&1; then
       if node "$PROJECT_ROOT/scripts/personal-tci-ui-selftest.cjs" >/dev/null 2>&1; then
-        ok 'Personal TCI page: creating it with name, picture and role, its own chat, menu, home screen, pause, deletion with the name, phone layout and English texts verified in browser; Mara’s chat unchanged.'
+        ok 'Personal TCI page: the ready TCI with its fixed pet and name, the overview with its conversations, editing name, picture and pet, its own chat, menu, home screen, pause, deletion with a new ready TCI, phone layout and English texts verified in browser; Mara’s chat and pet unchanged.'
       else
         fail 'Personal TCI page: UI test failed.'
       fi

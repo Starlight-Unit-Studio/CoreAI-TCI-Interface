@@ -18,12 +18,19 @@ declare(strict_types=1);
  * - The same serial Core queue as every other request: a TCI never runs a Core beside another request.
  * - The owner can switch the area off for every account in Admin Core (stu_app_settings 'personal_tci').
  *   A person can still delete their TCI while it is switched off.
+ * - 0.9.65: the person does not make it first. When they open its page, a ready TCI named TCI is there
+ *   (coreui_tci_ensure), which they change afterwards; deleting it gives a new, empty one on the next visit.
+ *   It has its own pet (migration 076), fixed at the top of its chat, apart from the pet chosen for Mara.
  */
 
 const COREUI_TCI_SETTING = 'personal_tci';
 const COREUI_TCI_NAME_MAX = 48;
 const COREUI_TCI_ROLE_MAX = 160;
 const COREUI_TCI_INSTRUCTIONS_MAX = 4000;
+// 0.9.65: the ready TCI's name; the next one when a character of the account already has it.
+const COREUI_TCI_DEFAULT_NAMES = ['TCI', 'Meine TCI', 'Persönliche TCI'];
+// 0.9.65: its pet until the person chooses another one (never Mara's own pet).
+const COREUI_TCI_DEFAULT_PET = 'nova';
 
 final class CoreuiTciError extends RuntimeException {
   public function __construct(public readonly string $reason, public readonly int $status = 400) {
@@ -43,6 +50,22 @@ function coreui_tci_schema_ready(PDO $pdo): bool {
     $ok = $pdo->query('SELECT id, user_id, name, role, instructions, status, home_screen, read_account_memories '
       . 'FROM stu_personal_tcis LIMIT 0') !== false
       && $pdo->query('SELECT personal_tci_id FROM stu_console_sessions LIMIT 0') !== false;
+  } catch (Throwable) {
+    $ok = false;
+  }
+  return $ready[$key] = $ok;
+}
+
+/**
+ * 0.9.65: the TCI's pet column (migration 076). Apart from coreui_tci_schema_ready, so a database without it
+ * still keeps every TCI conversation bound to its TCI; the pet is then the preselected one.
+ */
+function coreui_tci_pet_ready(PDO $pdo): bool {
+  static $ready = [];
+  $key = spl_object_id($pdo);
+  if (array_key_exists($key, $ready)) return $ready[$key];
+  try {
+    $ok = $pdo->query('SELECT pet FROM stu_personal_tcis LIMIT 0') !== false;
   } catch (Throwable) {
     $ok = false;
   }
@@ -123,6 +146,7 @@ function coreui_tci_row(array $row): array {
     'status' => (string)($row['status'] ?? 'active') === 'paused' ? 'paused' : 'active',
     'home_screen' => (int)($row['home_screen'] ?? 0) === 1,
     'read_account_memories' => (int)($row['read_account_memories'] ?? 0) === 1,
+    'pet' => (string)($row['pet'] ?? ''),
     'created_ts' => (int)($row['created_ts'] ?? 0),
     'updated_ts' => (int)($row['updated_ts'] ?? 0),
   ];
@@ -130,7 +154,8 @@ function coreui_tci_row(array $row): array {
 
 function coreui_tci_for_user(PDO $pdo, int $uid): ?array {
   if ($uid <= 0 || !coreui_tci_schema_ready($pdo)) return null;
-  $st = $pdo->prepare('SELECT ' . COREUI_TCI_COLUMNS . ' FROM stu_personal_tcis WHERE user_id = ? LIMIT 1');
+  $st = $pdo->prepare('SELECT ' . COREUI_TCI_COLUMNS . (coreui_tci_pet_ready($pdo) ? ', pet' : '')
+    . ' FROM stu_personal_tcis WHERE user_id = ? LIMIT 1');
   $st->execute([$uid]);
   $row = $st->fetch(PDO::FETCH_ASSOC);
   return is_array($row) ? coreui_tci_row($row) : null;
@@ -156,12 +181,84 @@ function coreui_tci_input(array $in): array {
   if (in_array($folded, ['mara', 'mara thorne', 'ember'], true)) coreui_tci_fail('name_reserved', 422);
   $read = $in['read_account_memories'] ?? false;
   if (!is_bool($read)) coreui_tci_fail('invalid_input', 422);
+  $pet = $in['pet'] ?? null;
+  if ($pet !== null && (!is_string($pet) || preg_match('~^(?:none|[a-z][a-z0-9-]{0,38}|u[1-9][0-9]{0,18})$~D', $pet) !== 1)) {
+    coreui_tci_fail('invalid_input', 422);
+  }
   return [
     'name' => $name,
     'role' => coreui_tci_text($in['role'] ?? null, COREUI_TCI_ROLE_MAX, false),
     'instructions' => coreui_tci_text($in['instructions'] ?? null, COREUI_TCI_INSTRUCTIONS_MAX, true),
     'read_account_memories' => $read,
+    'pet' => $pet,
   ];
+}
+
+/** The names of the account's own characters, lower case: the TCI may not carry one of them. */
+function coreui_tci_taken_names(PDO $pdo, int $uid): array {
+  $own = $pdo->prepare('SELECT name FROM stu_characters WHERE user_id = ?');
+  $own->execute([$uid]);
+  $out = [];
+  foreach ($own->fetchAll(PDO::FETCH_COLUMN) ?: [] as $taken) $out[mb_strtolower(trim((string)$taken), 'UTF-8')] = true;
+  return $out;
+}
+
+/**
+ * 0.9.65: a pet the TCI may have ('none', a built-in pet other than Mara's, a pet of the shared library, one
+ * of the account's own pets), else the reason it may not.
+ */
+function coreui_tci_pet_check(PDO $pdo, int $uid, string $pet): string {
+  if ($pet === 'none') return '';
+  if ($pet === 'mara') return 'pet_not_allowed';
+  if (!function_exists('coreui_pet_choice_normalise') || coreui_pet_choice_normalise($pet) !== $pet) return 'pet_not_found';
+  if (str_starts_with($pet, 'u') && coreui_pet_own_row($pdo, $uid, (int)substr($pet, 1)) === null) return 'pet_not_found';
+  return '';
+}
+
+/**
+ * 0.9.65: the TCI's pet as the browser draws it, or null for none. Nothing chosen, Mara's pet or a pet that
+ * is gone (an own pet deleted, a library pet withdrawn): the preselected one.
+ */
+function coreui_tci_pet_view(PDO $pdo, int $uid, string $stored): ?array {
+  if (!function_exists('coreui_pet_builtin_view')) return null;
+  $choice = $stored === '' || $stored === 'mara' ? COREUI_TCI_DEFAULT_PET : $stored;
+  if ($choice === 'none') return null;
+  if (str_starts_with($choice, 'u')) {
+    $row = coreui_pet_own_row($pdo, $uid, (int)substr($choice, 1));
+    if ($row !== null) return coreui_pet_own_view($row);
+    $choice = COREUI_TCI_DEFAULT_PET;
+  }
+  $views = coreui_pet_builtin_view();
+  if (str_starts_with($choice, 'op-') && function_exists('coreui_openpet_library_view')) $views = coreui_openpet_library_view();
+  foreach ($views as $view) if ($view['id'] === $choice) return $view;
+  foreach (coreui_pet_builtin_view() as $view) if ($view['id'] === COREUI_TCI_DEFAULT_PET) return $view;
+  return null;
+}
+
+/**
+ * 0.9.65: the person's TCI, made ready when they have none (named TCI, no role, no instructions, Mara's
+ * memories not read, the preselected pet). Only for a signed-in person, not a guest, while the owner's switch
+ * is on; called when the TCI's page is opened, so an account that never opens it gets no row.
+ */
+function coreui_tci_ensure(PDO $pdo, int $uid): ?array {
+  $tci = coreui_tci_for_user($pdo, $uid);
+  if ($tci !== null) return $tci;
+  if ($uid <= 0 || !coreui_tci_schema_ready($pdo) || coreui_tci_is_guest($pdo, $uid) || !coreui_tci_settings($pdo)['enabled']) {
+    return null;
+  }
+  $taken = coreui_tci_taken_names($pdo, $uid);
+  $name = COREUI_TCI_DEFAULT_NAMES[0];
+  foreach (COREUI_TCI_DEFAULT_NAMES as $candidate) {
+    if (!isset($taken[mb_strtolower($candidate, 'UTF-8')])) { $name = $candidate; break; }
+  }
+  try {
+    $pdo->prepare('INSERT INTO stu_personal_tcis (id, user_id, name, role, instructions, read_account_memories) VALUES (?, ?, ?, ?, NULL, 0)')
+      ->execute(['tci_' . bin2hex(random_bytes(12)), $uid, $name, '']);
+  } catch (PDOException $e) {
+    // Two tabs opening the page at once: the other one made it.
+    if (($e->errorInfo[0] ?? '') !== '23000') throw $e;
+  }
+  return coreui_tci_for_user($pdo, $uid);
 }
 
 /** Creates the person's TCI or changes its name, role, instructions and memory choice. */
@@ -169,10 +266,11 @@ function coreui_tci_save(PDO $pdo, int $uid, array $in): array {
   coreui_tci_gate($pdo, $uid);
   $v = coreui_tci_input($in);
   // The chat tells the person's messages from the TCI's by id and by name: never the person's own name.
-  $own = $pdo->prepare('SELECT name FROM stu_characters WHERE user_id = ?');
-  $own->execute([$uid]);
-  foreach ($own->fetchAll(PDO::FETCH_COLUMN) ?: [] as $taken) {
-    if (mb_strtolower(trim((string)$taken), 'UTF-8') === mb_strtolower($v['name'], 'UTF-8')) coreui_tci_fail('name_taken', 422);
+  if (isset(coreui_tci_taken_names($pdo, $uid)[mb_strtolower($v['name'], 'UTF-8')])) coreui_tci_fail('name_taken', 422);
+  if ($v['pet'] !== null) {
+    if (!coreui_tci_pet_ready($pdo)) coreui_tci_fail('migration_required', 503);
+    $refusal = coreui_tci_pet_check($pdo, $uid, $v['pet']);
+    if ($refusal !== '') coreui_tci_fail($refusal, 422);
   }
   $params = [$v['name'], $v['role'], $v['instructions'] === '' ? null : $v['instructions'],
     $v['read_account_memories'] ? 1 : 0];
@@ -190,6 +288,10 @@ function coreui_tci_save(PDO $pdo, int $uid, array $in): array {
   } else {
     $pdo->prepare('UPDATE stu_personal_tcis SET name = ?, role = ?, instructions = ?, read_account_memories = ? '
       . 'WHERE user_id = ?')->execute([...$params, $uid]);
+  }
+  // The pet only when the request names one (an older page sends none and keeps it).
+  if ($v['pet'] !== null) {
+    $pdo->prepare('UPDATE stu_personal_tcis SET pet = ? WHERE user_id = ?')->execute([$v['pet'], $uid]);
   }
   $tci = coreui_tci_for_user($pdo, $uid);
   if ($tci === null) coreui_tci_fail('save_failed', 500);
@@ -272,6 +374,7 @@ function coreui_tci_public(PDO $pdo, array $tci): array {
       $media = ['uuid' => $uuid, 'crop' => function_exists('coreui_profile_crop_meta') ? coreui_profile_crop_meta($uuid) : null];
     }
   }
+  $pet = coreui_tci_pet_view($pdo, (int)$tci['user_id'], (string)($tci['pet'] ?? ''));
   return [
     'id' => $tci['id'],
     'name' => $tci['name'],
@@ -281,6 +384,9 @@ function coreui_tci_public(PDO $pdo, array $tci): array {
     'paused' => $tci['status'] === 'paused',
     'home_screen' => $tci['home_screen'],
     'read_account_memories' => $tci['read_account_memories'],
+    // 0.9.65: its own pet at the top of its chat; pet_choice names it for the edit dialog ('none': no pet).
+    'pet' => $pet,
+    'pet_choice' => $pet !== null ? (string)$pet['id'] : 'none',
     'avatar_url' => $avatar,
     'avatar' => $media,
     'created_at' => $tci['created_ts'] > 0 ? gmdate('c', $tci['created_ts']) : null,
@@ -313,7 +419,7 @@ function coreui_tci_for_session(PDO $pdo, int $uid, string $sessionId): ?array {
   $tci = coreui_tci_for_user($pdo, $uid);
   if ($tci !== null && $tci['id'] === $tciId) return $tci + ['person_name' => coreui_tci_person_name($pdo, $uid)];
   return ['id' => $tciId, 'user_id' => $uid, 'name' => 'TCI', 'role' => '', 'instructions' => '', 'status' => 'paused',
-    'home_screen' => false, 'read_account_memories' => false, 'created_ts' => 0, 'updated_ts' => 0, 'missing' => true,
+    'home_screen' => false, 'read_account_memories' => false, 'pet' => '', 'created_ts' => 0, 'updated_ts' => 0, 'missing' => true,
     'person_name' => ''];
 }
 

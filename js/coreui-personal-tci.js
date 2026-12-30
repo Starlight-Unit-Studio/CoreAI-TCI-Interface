@@ -1,10 +1,13 @@
 /* CoreAI: TCI Interface 0.9.64: the page of the account's personal TCI (app.html?area=tci).
-   At the top its picture and name with its role, below the same chat as Mara's with its own
-   conversations. The menu: Namen und Bild bearbeiten, Als Startbildschirm festlegen, Erinnerungen,
-   Pausieren or Fortsetzen, Löschen. Without a TCI the page offers to make one. Everything goes through
+   The same chat as Mara's with its own conversations. The menu: Namen, Bild und Pet bearbeiten, Als
+   Startbildschirm festlegen, Erinnerungen, Pausieren or Fortsetzen, Löschen. Everything goes through
    api/personal_tci.php (and api/memories.php?area=tci for its memories), which checks the account,
    the CSRF token and the owner's switch again; this file only draws what the server sends, always as
-   text, never as HTML. The chat itself (js/console-app.js) owns the conversations. */
+   text, never as HTML. The chat itself (js/console-app.js) owns the conversations.
+   0.9.65: a ready TCI named TCI is there when the page opens (the server makes it); the person changes it
+   afterwards. Its own pet stands fixed at the top of the chat with its name below (it cannot be moved,
+   unlike Mara's pet, which stays away from this page). Figure and name open its overview: close, the menu,
+   the figure with a pencil to edit it, its name and role, and its conversations. */
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
@@ -16,10 +19,13 @@
   var home = $('tciHome');
   if (!home) return;
   var el = {
-    avatar: $('tciHomeAvatar'), name: $('tciHomeName'), role: $('tciHomeRole'), state: $('tciHomeState'),
-    lead: $('tciHomeLead'), head: $('tciHomeHead'), menuBtn: $('tciMenuBtn'), menu: $('tciMenu'),
-    create: $('tciCreate'), createBtn: $('tciCreateBtn'), unavailable: $('tciUnavailable'),
-    homeItem: $('tciMenuHome'), pauseLabel: $('tciMenuPauseLabel'),
+    state: $('tciHomeState'), lead: $('tciHomeLead'), menuBtn: $('tciMenuBtn'), menu: $('tciMenu'),
+    unavailable: $('tciUnavailable'), homeItem: $('tciMenuHome'), pauseLabel: $('tciMenuPauseLabel'),
+    petbar: $('tciPetbar'), petBtn: $('tciPetBtn'), petFigure: $('tciPetFigure'), petName: $('tciPetName'),
+    ov: $('tciOverview'), ovClose: $('tciOverviewClose'), ovFigure: $('tciOverviewFigure'), ovEdit: $('tciOverviewEdit'),
+    ovName: $('tciOverviewName'), ovRole: $('tciOverviewRole'), ovState: $('tciOverviewState'),
+    ovList: $('tciOverviewList'), ovEmpty: $('tciOverviewEmpty'), ovNew: $('tciOverviewNew'),
+    petOptions: $('tciPetOptions'), petNote: $('tciPetNote'),
     paused: $('tciPausedBar'), pausedText: $('tciPausedText'), resume: $('tciResumeBtn'),
     edit: $('tciEditDialog'), editTitle: $('tciEditTitle'), form: $('tciEditForm'), editAvatar: $('tciEditAvatar'),
     file: $('tciPictureFile'), pictureDelete: $('tciPictureDelete'), pictureNote: $('tciPictureNote'),
@@ -30,16 +36,18 @@
     toast: $('tciToast')
   };
   var cropper = window.CoreUIProfileCrop ? window.CoreUIProfileCrop.create() : null;
+  var pets = window.CoreAIPets && typeof window.CoreAIPets.make === 'function' ? window.CoreAIPets : null;
   var current = null;        // the last state the server sent
-  var pendingPicture = null; // picture and crop chosen before the TCI exists, sent right after it is made
-  var previewUrl = '';
   var busy = false;
   var openDialog = null, lastFocus = null, toastTimer = null;
+  var petCatalog = null;     // api/pets.php: the pets the TCI may have, loaded when the edit dialog opens
+  var paintedKey = {bar: '', overview: ''};
+  var compact = window.matchMedia ? window.matchMedia('(max-width: 760px)') : null;
 
   var REASONS = {
     personal_tci_disabled: 'Die persönliche TCI ist auf diesem Server ausgeschaltet. Der Inhaber kann sie in Admin Core einschalten.',
     guest_not_allowed: 'Gastzugänge haben keine persönliche TCI.',
-    migration_required: 'Für die persönliche TCI fehlt ein Datenbank-Update (Migration 075). Bitte den Inhaber, das Update auszuführen.',
+    migration_required: 'Für die persönliche TCI fehlt ein Datenbank-Update (Migration 075 oder 076). Bitte den Inhaber, das Update auszuführen.',
     load_failed: 'Die persönliche TCI konnte nicht geladen werden. Bitte lade die Seite neu.'
   };
   var ERRORS = {
@@ -62,6 +70,8 @@
     avatar_crop_too_small: 'Der Ausschnitt ist zu klein.',
     avatar_crop_must_be_square: 'Der Ausschnitt muss quadratisch sein.',
     upload_failed: 'Das Bild konnte nicht hochgeladen werden.',
+    pet_not_allowed: 'Maras Pet bleibt bei Mara. Bitte wähle ein anderes.',
+    pet_not_found: 'Dieses Pet gibt es nicht mehr. Bitte wähle ein anderes.',
     personal_tci_failed: 'Das hat nicht geklappt. Bitte versuche es noch einmal.'
   };
   function errorText(code) { return ERRORS[code] || ('Das hat nicht geklappt (' + (code || 'Fehler') + ').'); }
@@ -91,6 +101,7 @@
   function initials(name) {
     var clean = String(name || '').trim();
     if (!clean) return 'TCI';
+    if (/^[A-Z0-9]{2,3}$/.test(clean)) return clean;
     var parts = clean.split(/\s+/);
     return (parts.length > 1 ? parts[0].charAt(0) + parts[parts.length - 1].charAt(0) : clean.substring(0, 2)).toUpperCase();
   }
@@ -109,24 +120,71 @@
     img.src = String(url);
   }
 
+  // --- The figure: its pet, or without one its picture (or its initials) ------------------------------
+  function figureSize(where) {
+    var small = !!(compact && compact.matches);
+    return where === 'overview' ? (small ? 104 : 120) : (small ? 52 : 60);
+  }
+  function paintFigure(node, t, where) {
+    if (!node) return;
+    var size = figureSize(where);
+    var pet = t && t.pet && t.pet.url && pets ? t.pet : null;
+    var key = t ? [size, pet ? pet.id + '|' + pet.url + '|' + (pet.sprite_version || 0) : '-', t.avatar_url || '', t.name].join('\n') : '';
+    if (paintedKey[where] === key && node.firstChild) return;
+    paintedKey[where] = key;
+    node.replaceChildren();
+    node.classList.toggle('has-pet', !!pet);
+    if (!t) return;
+    if (pet) {
+      var sprite = pets.make(pet, size, 'tci-pet-sprite');
+      if (sprite) {
+        if (typeof pets.getActivity === 'function') pets.setState(sprite, pets.getActivity());
+        node.appendChild(sprite);
+        return;
+      }
+      node.classList.remove('has-pet');
+    }
+    var circle = document.createElement('span');
+    circle.className = 'tci-avatar tci-figure-avatar';
+    circle.style.width = circle.style.height = size + 'px';
+    circle.style.fontSize = Math.round(size * 0.3) + 'px';
+    paintAvatar(circle, t.avatar_url, t.name);
+    node.appendChild(circle);
+  }
+  // The pet follows the chat: it works while the TCI answers, waits for a tool, cheers when it is done.
+  document.addEventListener('coreai:pet-activity', function (e) {
+    if (!pets) return;
+    var next = e && e.detail ? e.detail.state : 'idle';
+    Array.prototype.forEach.call(document.querySelectorAll('.tci-pet-sprite'), function (node) { pets.setState(node, next); });
+  });
+  if (compact && typeof compact.addEventListener === 'function') {
+    compact.addEventListener('change', function () { paintedKey.bar = paintedKey.overview = ''; render(); });
+  }
+
   // --- The page -------------------------------------------------------------------------------------
+  // Untouched since the server made it: named TCI, no role, no instructions, no picture.
+  function untouched(t) {
+    return !!t && t.name === 'TCI' && !t.role && !t.instructions && !t.avatar_url;
+  }
   function render() {
     var t = tci();
-    var reason = current ? String(current.reason || '') : 'load_failed';
-    el.head.hidden = !t;
-    el.create.hidden = !!t || !(current && current.available);
-    el.unavailable.hidden = !(current && !current.available) && reason !== 'load_failed';
-    el.unavailable.textContent = el.unavailable.hidden ? '' : (REASONS[reason] || REASONS.load_failed);
+    var reason = !current ? 'load_failed' : (!current.available ? String(current.reason || '') : (t ? '' : 'load_failed'));
+    el.unavailable.hidden = !reason;
+    el.unavailable.textContent = reason ? (REASONS[reason] || REASONS.load_failed) : '';
+    el.petbar.hidden = !t;
+    el.state.hidden = !(t && t.paused);
+    el.state.textContent = t && t.paused ? 'Pausiert' : '';
+    el.lead.hidden = !(t && usable());
     if (t) {
-      paintAvatar(el.avatar, t.avatar_url, t.name);
-      el.name.textContent = t.name;
-      el.role.textContent = t.role || 'Persönliche TCI';
-      el.state.textContent = t.paused ? 'Pausiert' : '';
-      el.state.hidden = !t.paused;
       el.lead.textContent = t.paused
         ? t.name + ' ist pausiert und nimmt keine neuen Nachrichten an. Über das Menü setzt du sie fort.'
-        : 'Ich bin ' + t.name + ', deine persönliche TCI. Schreib mir, womit ich dir helfen kann.';
-      el.lead.hidden = !usable() && !t.paused;
+        : untouched(t)
+          ? 'Ich bin deine persönliche TCI. Schreib mir, womit ich dir helfen kann. Tippe oben auf meinen Namen, um mir einen eigenen Namen, ein Bild und ein Pet zu geben.'
+          : 'Ich bin ' + t.name + ', deine persönliche TCI. Schreib mir, womit ich dir helfen kann.';
+      paintFigure(el.petFigure, t, 'bar');
+      el.petName.textContent = t.name;
+      el.petBtn.setAttribute('aria-label', 'Übersicht von ' + t.name + ' öffnen');
+      el.petBtn.title = 'Übersicht von ' + t.name + ' öffnen';
       el.homeItem.setAttribute('aria-checked', t.home_screen ? 'true' : 'false');
       el.pauseLabel.textContent = t.paused ? 'Fortsetzen' : 'Pausieren';
       el.menuBtn.setAttribute('aria-label', 'Menü von ' + t.name);
@@ -135,6 +193,11 @@
       Array.prototype.forEach.call(el.menu.querySelectorAll('[data-tci-action]'), function (item) {
         item.hidden = !usable() && item.getAttribute('data-tci-action') !== 'delete';
       });
+      el.ovEdit.hidden = !usable();
+      if (!el.ov.hidden) renderOverview();
+    } else {
+      paintFigure(el.petFigure, null, 'bar');
+      if (!el.ov.hidden) closeOverview(false);
     }
     var showPaused = !!(t && usable() && t.paused);
     el.paused.hidden = !showPaused;
@@ -144,6 +207,97 @@
     if (title) { title.textContent = 'PERSÖNLICHE TCI'; }
     document.title = 'CoreAI: TCI Interface - ' + (t ? t.name : 'Persönliche TCI');
   }
+
+  // --- The overview ---------------------------------------------------------------------------------
+  var overviewFocus = null;
+  function sessionWhen(iso) {
+    var d = iso ? new Date(String(iso).replace(' ', 'T')) : null;
+    if (!d || isNaN(d.getTime())) return '';
+    return d.toLocaleString(document.documentElement.lang === 'en' ? 'en-GB' : 'de-DE',
+      {day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'});
+  }
+  function renderOverview() {
+    var t = tci();
+    if (!t) return;
+    paintFigure(el.ovFigure, t, 'overview');
+    el.ovName.textContent = t.name;
+    el.ovRole.textContent = t.role || 'Persönliche TCI';
+    el.ovState.hidden = !t.paused;
+    renderOverviewList();
+  }
+  function renderOverviewList() {
+    var list = typeof app.tciSessions === 'function' ? app.tciSessions() : [];
+    list.sort(function (a, b) { return (Date.parse(String(b.updated_at).replace(' ', 'T')) || 0) - (Date.parse(String(a.updated_at).replace(' ', 'T')) || 0); });
+    el.ovList.replaceChildren();
+    list.forEach(function (s) {
+      var li = document.createElement('li');
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'tci-overview-chat';
+      if (s.active) button.setAttribute('aria-current', 'true');
+      var copy = document.createElement('span');
+      copy.className = 'tci-overview-chat-copy';
+      var title = document.createElement('strong');
+      title.textContent = s.title || 'Unterhaltung';
+      copy.appendChild(title);
+      if (s.busy) {
+        var status = document.createElement('span');
+        status.className = 'tci-overview-chat-status';
+        status.textContent = 'Arbeitet gerade';
+        copy.appendChild(status);
+      }
+      var when = sessionWhen(s.updated_at);
+      if (when) {
+        var meta = document.createElement('small');
+        meta.textContent = 'Zuletzt aktiv: ' + when;
+        copy.appendChild(meta);
+      }
+      button.appendChild(copy);
+      var icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      icon.setAttribute('viewBox', '0 0 24 24');
+      icon.setAttribute('aria-hidden', 'true');
+      var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', 'M5 5h14v10H9l-4 4z');
+      icon.appendChild(path);
+      button.appendChild(icon);
+      button.addEventListener('click', function () {
+        closeOverview(false);
+        Promise.resolve(app.select(s.id)).catch(function () {});
+      });
+      li.appendChild(button);
+      el.ovList.appendChild(li);
+    });
+    el.ovEmpty.hidden = list.length > 0;
+  }
+  function openOverview() {
+    if (!tci() || !el.ov.hidden) return;
+    overviewFocus = document.activeElement;
+    renderOverview();
+    el.ov.hidden = false;
+    document.documentElement.classList.add('coreui-tci-overview-open');
+    el.petBtn.setAttribute('aria-expanded', 'true');
+    var sprite = el.petFigure.querySelector('.tci-pet-sprite');
+    if (sprite && pets && typeof pets.playTemporary === 'function') pets.playTemporary(sprite, 'waving', 900);
+    setTimeout(function () { el.ovClose.focus(); }, 0);
+  }
+  function closeOverview(focusBack) {
+    if (el.ov.hidden) return;
+    closeMenu(false);
+    el.ov.hidden = true;
+    document.documentElement.classList.remove('coreui-tci-overview-open');
+    el.petBtn.setAttribute('aria-expanded', 'false');
+    if (focusBack) {
+      var back = overviewFocus && document.contains(overviewFocus) ? overviewFocus : el.petBtn;
+      if (back && back.focus) back.focus();
+    }
+    overviewFocus = null;
+  }
+  el.petBtn.addEventListener('click', function () { openOverview(); });
+  el.ovClose.addEventListener('click', function () { closeOverview(true); });
+  el.ov.addEventListener('click', function (e) { if (e.target === el.ov) closeOverview(true); });
+  el.ovEdit.addEventListener('click', function () { if (usable()) openEdit(); });
+  el.ovNew.addEventListener('click', function () { closeOverview(false); app.newChat(); });
+  window.addEventListener('coreai:sessions-rendered', function () { if (!el.ov.hidden) renderOverviewList(); });
 
   window.addEventListener('coreai:personal-tci', function (e) {
     current = e && e.detail ? e.detail.state : null;
@@ -244,39 +398,96 @@
     if (e.key !== 'Escape') return;
     var crop = $('profileCropDialog');
     if (crop && !crop.hidden) return; // the cropper closes itself first
+    // One step back at a time: the dialog, then the menu, then the overview.
     if (openDialog) { e.preventDefault(); hide(); }
     else if (!el.menu.hidden) closeMenu(true);
+    else if (!el.ov.hidden) { e.preventDefault(); closeOverview(true); }
   });
 
-  // --- Make and edit --------------------------------------------------------------------------------
-  function releasePreview() {
-    if (previewUrl) { try { URL.revokeObjectURL(previewUrl); } catch (e) {} }
-    previewUrl = '';
-  }
+  // --- Edit: picture, pet, name, role, instructions, memory choice -----------------------------------
   function countInstructions() {
     var max = current && current.limits ? Number(current.limits.instructions_chars) || 4000 : 4000;
     el.fCount.textContent = el.fInstructions.value.length + ' / ' + max;
   }
   function openEdit() {
     var t = tci();
-    pendingPicture = null;
-    releasePreview();
-    el.editTitle.textContent = t ? 'Namen und Bild bearbeiten' : 'Persönliche TCI erstellen';
-    el.editSave.textContent = t ? 'Speichern' : 'Erstellen';
-    el.fName.value = t ? t.name : '';
-    el.fRole.value = t ? (t.role || '') : '';
-    el.fInstructions.value = t ? (t.instructions || '') : '';
-    el.fMemories.checked = !!(t && t.read_account_memories);
+    if (!t) return;
+    el.fName.value = t.name;
+    el.fRole.value = t.role || '';
+    el.fInstructions.value = t.instructions || '';
+    el.fMemories.checked = !!t.read_account_memories;
     el.editError.textContent = '';
-    el.pictureDelete.hidden = !(t && t.avatar_url);
+    el.pictureDelete.hidden = !t.avatar_url;
     el.pictureNote.textContent = 'PNG oder JPG bis 4 MB. Das Bild wird quadratisch zugeschnitten.';
-    paintAvatar(el.editAvatar, t ? t.avatar_url : '', t ? t.name : '');
+    paintAvatar(el.editAvatar, t.avatar_url, t.name);
     countInstructions();
+    showPets(t.pet_choice || 'none');
     show(el.edit, el.fName);
   }
-  el.createBtn.addEventListener('click', function () { if (usable() || (current && current.available)) openEdit(); });
   el.fInstructions.addEventListener('input', countInstructions);
-  el.fName.addEventListener('input', function () { if (!tci() && !pendingPicture) paintAvatar(el.editAvatar, '', el.fName.value); });
+
+  // The pets the TCI may have: none, the built-in ones except Mara's, the shared library, the account's own.
+  function petChoices() {
+    if (!petCatalog) return [];
+    var out = [{id: 'none', name: 'Kein Pet', pet: null}];
+    ['builtin', 'library', 'own'].forEach(function (group) {
+      (Array.isArray(petCatalog[group]) ? petCatalog[group] : []).forEach(function (pet) {
+        if (!pet || !pet.id || pet.id === 'mara') return;
+        out.push({id: String(pet.id), name: String(pet.name || pet.id), pet: pet});
+      });
+    });
+    return out;
+  }
+  function drawPetOptions(selected) {
+    el.petOptions.replaceChildren();
+    var choices = petChoices();
+    if (!choices.some(function (c) { return c.id === selected; })) selected = choices.length > 1 ? choices[1].id : 'none';
+    choices.forEach(function (choice) {
+      var label = document.createElement('label');
+      label.className = 'tci-pet-option';
+      var input = document.createElement('input');
+      input.type = 'radio';
+      input.name = 'tciPet';
+      input.value = choice.id;
+      input.checked = choice.id === selected;
+      var figure = document.createElement('span');
+      figure.className = 'tci-pet-option-figure';
+      figure.setAttribute('aria-hidden', 'true');
+      var sprite = choice.pet && pets ? pets.make(choice.pet, 40) : null;
+      if (sprite) figure.appendChild(sprite);
+      else figure.textContent = '∅';
+      var name = document.createElement('span');
+      name.className = 'tci-pet-option-name';
+      name.textContent = choice.name;
+      if (choice.id !== 'none') name.setAttribute('translate', 'no');
+      label.appendChild(input);
+      label.appendChild(figure);
+      label.appendChild(name);
+      el.petOptions.appendChild(label);
+    });
+  }
+  function showPets(selected) {
+    if (petCatalog) { el.petNote.textContent = ''; drawPetOptions(selected); return; }
+    el.petOptions.replaceChildren();
+    el.petNote.textContent = 'Pets werden geladen …';
+    fetch('./api/pets.php', {credentials: 'include', cache: 'no-store', headers: {'Accept': 'application/json'}})
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) {
+        if (!r.ok || !d || !d.ok) throw new Error('pets');
+        petCatalog = {builtin: d.builtin, library: d.library, own: d.own};
+      }); })
+      .then(function () {
+        el.petNote.textContent = '';
+        var t = tci();
+        drawPetOptions(t ? (t.pet_choice || 'none') : selected);
+      }, function () {
+        // Without the list the pet stays as it is; the rest can still be saved.
+        el.petNote.textContent = 'Die Pets konnten nicht geladen werden. Das Pet bleibt, wie es ist.';
+      });
+  }
+  function chosenPet() {
+    var checked = el.petOptions.querySelector('input[name="tciPet"]:checked');
+    return petCatalog && checked ? String(checked.value) : null;
+  }
 
   function uploadPicture(file, crop) {
     var form = new FormData();
@@ -299,15 +510,6 @@
       slot: 'tci',
       file: file,
       onConfirm: function (crop) {
-        if (!tci()) {
-          // Not made yet: the picture goes up right after the TCI is created.
-          pendingPicture = {file: file, crop: crop};
-          releasePreview();
-          previewUrl = URL.createObjectURL(file);
-          paintAvatar(el.editAvatar, previewUrl, el.fName.value);
-          el.pictureNote.textContent = 'Das Bild wird gespeichert, sobald du die TCI erstellst.';
-          return Promise.resolve();
-        }
         return uploadPicture(file, crop).then(function () {
           var t = tci();
           paintAvatar(el.editAvatar, t ? t.avatar_url : '', t ? t.name : '');
@@ -331,33 +533,22 @@
 
   el.form.addEventListener('submit', function (e) {
     e.preventDefault();
-    if (busy) return;
+    if (busy || !tci()) return;
     var name = el.fName.value.trim();
     if (!name) { el.editError.textContent = ERRORS.name_required; el.fName.focus(); return; }
-    var made = !tci();
     busy = true;
     el.editSave.disabled = true;
     el.editError.textContent = '';
-    post({action: 'save', name: name, role: el.fRole.value.trim(), instructions: el.fInstructions.value,
-      read_account_memories: !!el.fMemories.checked})
-      .then(function (d) {
-        var picture = pendingPicture;
-        pendingPicture = null;
-        if (made && picture) {
-          // The picture follows the new TCI; a refused picture keeps the TCI and says why.
-          return uploadPicture(picture.file, picture.crop).then(null, function (err) {
-            return changed(d).then(function () { say(err.message); });
-          });
-        }
-        return changed(d);
-      })
+    var body = {action: 'save', name: name, role: el.fRole.value.trim(), instructions: el.fInstructions.value,
+      read_account_memories: !!el.fMemories.checked};
+    var pet = chosenPet();
+    if (pet !== null) body.pet = pet;
+    post(body)
+      .then(changed)
       .then(function () {
-        releasePreview();
         busy = false;
         hide();
-        var t = tci();
-        say(made && t ? 'Deine persönliche TCI ' + t.name + ' ist erstellt.' : 'Gespeichert.');
-        if (made) app.newChat();
+        say('Gespeichert.');
       })
       .catch(function (err) {
         el.editError.textContent = err.message;
@@ -371,7 +562,7 @@
     var t = tci();
     if (!t) return;
     el.delText.textContent = t.name + ' wird mit allen Unterhaltungen, Erinnerungen und dem Bild endgültig gelöscht. '
-      + 'Das lässt sich nicht rückgängig machen. Maras Chats bleiben, wie sie sind.';
+      + 'Das lässt sich nicht rückgängig machen. Danach ist eine neue, leere TCI mit dem Namen TCI da. Maras Chats bleiben, wie sie sind.';
     el.delName.value = '';
     el.delName.setAttribute('placeholder', t.name);
     el.delError.textContent = '';
@@ -392,7 +583,8 @@
     post({action: 'delete', confirm_name: el.delName.value.trim()}).then(function (d) {
       busy = false;
       hide();
-      return changed(d).then(function () { say('Deine TCI ' + name + ' wurde gelöscht.'); });
+      closeOverview(false);
+      return changed(d).then(function () { say('Deine TCI ' + name + ' wurde gelöscht. Eine neue, leere TCI ist da.'); });
     }).catch(function (err) {
       el.delError.textContent = err.message;
       el.delOk.disabled = false;
