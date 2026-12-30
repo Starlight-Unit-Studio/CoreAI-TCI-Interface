@@ -11,7 +11,7 @@
   />
   <meta name="theme-color" content="#f0f4fa" />
   <meta name="color-scheme" content="light" />
-  <meta name="application-version" content="0.9.67" />
+  <meta name="application-version" content="0.9.68" />
   <meta name="application-name" content="CoreAI: TCI Interface" />
   <meta name="robots" content="noindex,nofollow" />
   <title>CoreAI: TCI Interface | Quantum Software</title>
@@ -23,9 +23,9 @@
   <link rel="stylesheet" href="./css/coreui-image-viewer.css?v=0313973833849871527956213" />
   <link rel="stylesheet" href="./css/coreui-chat-tci-layout.css?v=0692552423704018413771136" />
   <link rel="stylesheet" href="./css/coreui-feedback.css?v=0248446518621718122238802" />
-  <script src="./js/console-gate.js?v=0768274455936645537165478"></script>
+  <script src="./js/console-gate.js?v=0516141456384274597592313"></script>
   <script src="./js/coreui-preferences.js?v=0640482205043228853645977"></script>
-  <script src="./js/coreui-ui-lang-en.js?v=0072325298524806019985778"></script>
+  <script src="./js/coreui-ui-lang-en.js?v=1161799494618369051435939"></script>
   <script src="./js/coreui-ui-language.js?v=1205950517467291490836145"></script>
   <link rel="stylesheet" href="./css/coreui-projects.css?v=0291267436532057077454055" />
   <link rel="stylesheet" href="./css/coreui-project-files.css?v=0170985091358670413778928" />
@@ -39,7 +39,7 @@
   <link rel="stylesheet" href="./css/coreui-shell.css?v=0509962867709226412469373" />
   <link rel="stylesheet" href="./css/coreui-frame.css?v=0960535988596417731079667" />
   <link rel="stylesheet" href="./css/coreui-profile-crop.css?v=0852949496159567452926853" />
-  <link rel="stylesheet" href="./css/coreui-personal-tci.css?v=0807988944870153831751605" />
+  <link rel="stylesheet" href="./css/coreui-personal-tci.css?v=0905021739711011051861849" />
   <script src="./js/coreui-shell.js?v=0808257179647433334213551" defer></script>
   <script src="./js/coreui-welcome.js?v=0699503042756406137451240"></script>
 </head>
@@ -163,7 +163,7 @@
         <div class="brand-copy">
           <div class="brand-kicker">QUANTUM SOFTWARE</div>
           <div class="brand-title">COREAI:<span class="brand-product-part">TCI INTERFACE</span></div>
-          <div class="brand-signature">TERRA-NET MATRIX // N-73 // v0.9.67</div>
+          <div class="brand-signature">TERRA-NET MATRIX // N-73 // v0.9.68</div>
         </div>
       </div>
 
@@ -897,7 +897,7 @@
   <script src="./js/coreui-shortcuts.js?v=0482832987385640130925630"></script>
   <script src="./js/coreui-pet-dock.js?v=0017317102097640680395691"></script>
   <script src="./js/coreui-time.js?v=0700070417263562213164853"></script>
-  <script src="./js/console-app.js?v=0712954613778499128161235"></script>
+  <script src="./js/console-app.js?v=0028703736070614336860248"></script>
   <script src="./js/coreui-core-mode.js?v=0847184833002543036544537"></script>
   <script src="./js/coreui-reasoning-effort.js?v=0841430074250571687831422"></script>
   <script src="./js/coreui-composer-phone.js?v=0978506359534617645708158"></script>
@@ -949,7 +949,8 @@
        to edit it, its name and role, and its conversations (js/coreui-personal-tci.js).
        0.9.66: a profile page: its real state below the name, the pencil opens a small menu (picture and pet,
        name), and a bar with two areas: Unterhaltungen and Identität (its personality and its memory).
-       0.9.67: no bar and no list of conversations any more; Identität stands directly below the name. -->
+       0.9.67: no bar and no list of conversations any more; Identität stands directly below the name.
+       0.9.68: a bar with two areas again: Aktivitäten (what it worked on, from its real runs) and Identität. -->
   <div class="tci-overview" id="tciOverview" role="dialog" aria-modal="true" aria-labelledby="tciOverviewName" hidden>
     <div class="tci-overview-panel">
       <div class="tci-overview-bar">
@@ -971,9 +972,51 @@
         <p class="tci-overview-role" id="tciOverviewRole"></p>
         <p class="tci-overview-state" id="tciOverviewState" data-state="ready"><i aria-hidden="true"></i><span id="tciOverviewStateText">Bereit</span></p>
       </div>
-      <!-- 0.9.67: the TCI has one chat without end, so the profile page shows its identity only: its personality and
-           its memory (the operator's decision of 30.12.2026). -->
-      <section class="tci-overview-identity" id="tciPanelIdentity" aria-label="Identität">
+      <!-- 0.9.67: the TCI has one chat without end, so the profile page lists no conversations. 0.9.68: Aktivitäten
+           (each request it really worked on, with its status, its history and its latest message) and Identität (its
+           personality and its memory). -->
+      <div class="tci-overview-tabs" role="tablist" aria-label="Bereiche der persönlichen TCI">
+        <button class="tci-overview-tab" id="tciTabActivities" type="button" role="tab" aria-selected="true" aria-controls="tciPanelActivities" data-tci-tab="activities">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6 5 12 2.5-6h4" /></svg><span>Aktivitäten</span>
+        </button>
+        <button class="tci-overview-tab" id="tciTabIdentity" type="button" role="tab" aria-selected="false" aria-controls="tciPanelIdentity" data-tci-tab="identity" tabindex="-1">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7.5 4.3v9.4L12 21l-7.5-4.3V7.3zM12 8.2a2.6 2.6 0 1 0 0 5.2a2.6 2.6 0 1 0 0-5.2zM8 17c1-1.6 2.4-2.4 4-2.4s3 .8 4 2.4" /></svg><span>Identität</span>
+        </button>
+      </div>
+      <section class="tci-overview-activities" id="tciPanelActivities" role="tabpanel" aria-labelledby="tciTabActivities">
+        <div class="tci-activities-list-view" id="tciActivitiesListView">
+          <div class="tci-activities-head">
+            <label class="tci-activities-sort" for="tciActivitiesSort"><span>Sortieren nach</span>
+              <select id="tciActivitiesSort">
+                <option value="updated">Zuletzt aktualisiert</option>
+                <option value="status">Status</option>
+              </select>
+            </label>
+          </div>
+          <ul class="tci-activities-list" id="tciActivitiesList"></ul>
+          <p class="tci-activities-note" id="tciActivitiesNote" role="status" hidden></p>
+        </div>
+        <div class="tci-activity-detail" id="tciActivityDetail" hidden>
+          <button class="tci-activity-back" id="tciActivityBack" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg><span>Alle Aktivitäten</span>
+          </button>
+          <h3 class="tci-activity-detail-title" id="tciActivityDetailTitle" data-no-translate></h3>
+          <p class="tci-activity-chip" id="tciActivityDetailState" data-state="done"><i aria-hidden="true"></i><span id="tciActivityDetailStateText"></span></p>
+          <p class="tci-activity-detail-note" id="tciActivityDetailNote" hidden></p>
+          <dl class="tci-activity-times">
+            <div><dt>Begonnen</dt><dd id="tciActivityDetailCreated"></dd></div>
+            <div><dt>Zuletzt aktualisiert</dt><dd id="tciActivityDetailUpdated"></dd></div>
+          </dl>
+          <h4 class="tci-activity-detail-head">Letzte Meldung</h4>
+          <p class="tci-activity-detail-last" id="tciActivityDetailLast"></p>
+          <h4 class="tci-activity-detail-head">Verlauf</h4>
+          <ol class="tci-activity-history" id="tciActivityHistory"></ol>
+          <button class="tci-activity-open" id="tciActivityOpen" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v10H10l-5 4z" /></svg><span>Im Chat ansehen</span>
+          </button>
+        </div>
+      </section>
+      <section class="tci-overview-identity" id="tciPanelIdentity" role="tabpanel" aria-labelledby="tciTabIdentity" hidden>
         <button class="tci-id-card tci-id-card-soul" id="tciCardPersonality" type="button" aria-describedby="tciCardPersonalityMeta">
           <span class="tci-id-card-title">Persönlichkeit</span>
           <span class="tci-id-card-sub">Wie ich mit dir spreche</span>
@@ -1192,6 +1235,6 @@
   <script src="./js/coreui-shortcuts-app.js?v=0377632378607135633789546"></script>
   <script src="./js/coreui-app-tabs.js?v=1021257864745450613845131"></script>
   <script src="./js/coreui-profile-crop.js?v=1144379354558788010633861"></script>
-  <script src="./js/coreui-personal-tci.js?v=0342799082374292870628316"></script>
+  <script src="./js/coreui-personal-tci.js?v=0535923868233482908707025"></script>
 </body>
 </html>

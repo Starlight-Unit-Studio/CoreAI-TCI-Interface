@@ -6602,7 +6602,13 @@
         else renderSessionList();
       });
     },
-    reveal: revealMessage
+    reveal: revealMessage,
+    // 0.9.68: the request of an activity (the TCI's profile page): its one chat opens when no chat is open, then older
+    // pages load until the message is there.
+    revealMessage: function (messageId) {
+      if (!TCI_MODE) return Promise.resolve(false);
+      return Promise.resolve(activeSession() ? null : openTciChat()).then(function () { return revealMessage(messageId); });
+    }
   };
 
   // 0.6.87: app.html?session=cs_... (a notification, a home screen link) opens that chat

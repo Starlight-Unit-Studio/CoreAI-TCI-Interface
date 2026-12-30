@@ -7,6 +7,9 @@ declare(strict_types=1);
  * GET  ?action=get&ensure=1        0.9.65, from the TCI's page: a ready TCI named TCI when there is none yet;
  *                                  0.9.67: with its one chat ("chat": its id, '' before the first message), after
  *                                  the once-only removal of its conversations from before 0.9.67
+ * GET  ?action=activities          0.9.68: its activities, read from the real runs of its one chat
+ *                                  (api/personal_tci_activities.php): items and total
+ * GET  ?action=activity&id=<turn>  0.9.68: one activity with its history
  * POST {"action":"save", ...}      change name, role, instructions, memory choice and (0.9.65) its pet
  * POST {"action":"pause"|"resume"} new requests refused while paused
  * POST {"action":"home_screen","on":bool}
@@ -24,8 +27,10 @@ require_once __DIR__ . '/profile_store.php';
 require_once __DIR__ . '/console_session_store.php';
 require_once __DIR__ . '/console_project_store.php';
 require_once __DIR__ . '/console_agent_runs.php';
+require_once __DIR__ . '/console_work_store.php';
 require_once __DIR__ . '/pets_store.php';
 require_once __DIR__ . '/personal_tci_store.php';
+require_once __DIR__ . '/personal_tci_activities.php';
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $pdo = stu_pdo();
@@ -53,9 +58,32 @@ function coreui_tci_state(PDO $pdo, int $uid, bool $ensure): array {
   ];
 }
 
+/**
+ * 0.9.68: its activities, only while the area is usable and the TCI exists (coreui_tci_require), and only of its own
+ * chat; the store reads nothing of another account or another conversation.
+ */
+function coreui_tci_activities_state(PDO $pdo, int $uid): array {
+  $tci = coreui_tci_require($pdo, $uid);
+  $ready = coreui_tci_activities_ready($pdo);
+  $session = $ready ? coreui_tci_activity_session($pdo, $uid, $tci) : '';
+  $list = $session !== '' ? coreui_tci_activities($pdo, $uid, $session) : ['items' => [], 'total' => 0];
+  return ['ok' => true, 'available' => $ready, 'reason' => $ready ? '' : 'migration_required', 'tci_id' => $tci['id'],
+    'items' => $list['items'], 'total' => $list['total']];
+}
+
 try {
   if ($method === 'GET') {
     $action = strtolower(trim((string)($_GET['action'] ?? 'get')));
+    if ($action === 'activities') stu_json(coreui_tci_activities_state($pdo, $uid));
+    if ($action === 'activity') {
+      $tci = coreui_tci_require($pdo, $uid);
+      $turn = (string)($_GET['id'] ?? '');
+      if (!preg_match('/^[1-9][0-9]{0,18}$/D', $turn)) coreui_tci_fail('invalid_input', 422);
+      $session = coreui_tci_activities_ready($pdo) ? coreui_tci_activity_session($pdo, $uid, $tci) : '';
+      $activity = $session !== '' ? coreui_tci_activity($pdo, $uid, $session, (int)$turn) : null;
+      if ($activity === null) coreui_tci_fail('activity_not_found', 404);
+      stu_json(['ok' => true, 'tci_id' => $tci['id'], 'activity' => $activity]);
+    }
     if ($action !== 'get') stu_json(['ok' => false, 'error' => 'unknown_action'], 404);
     stu_json(coreui_tci_state($pdo, $uid, (string)($_GET['ensure'] ?? '') === '1'));
   }

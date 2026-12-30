@@ -3,7 +3,9 @@
    Terran mono labels, the colours of the theme (css/console.css, css/coreui-theme.css), so light, dark and
    the optional skin apply as everywhere. Loaded on app.html only, after the frame.
    0.9.65: its own pet fixed at the top of the chat with its name below, and its overview.
-   0.9.67: one chat without end, no tool bar or Core choice, small icons while it works instead of the work path. */
+   0.9.67: one chat without end, no tool bar or Core choice, small icons while it works instead of the work path.
+   0.9.68: the profile page has a bar with two areas again: Aktivitäten (each request with its status, its history and
+   its latest message) and Identität. */
 
 /* --- What belongs to Mara's chat only stays away on the TCI's page (the server refuses it there too). --- */
 .coreui-tci-mode .coreui-projects-heading,
@@ -177,6 +179,99 @@ html.coreui-tci-overview-open { overflow: hidden; }
 .tci-id-note { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
 .tci-edit-menu { width: min(280px, calc(100vw - 16px)); }
 
+/* --- 0.9.68: the bar of the two areas and the activities. Each state has its own colour and its own word, so the
+   word alone carries it (the colour is a help, never the only sign). --- */
+.tci-overview-tabs {
+  display: flex; gap: 4px; padding: 4px; border: 1px solid rgba(91, 146, 255, 0.42); background: rgba(91, 146, 255, 0.05);
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+}
+.tci-overview-tab {
+  display: inline-flex; flex: 1 1 0; align-items: center; justify-content: center; gap: 8px; min-width: 0; min-height: 44px; padding: 8px 10px;
+  cursor: pointer; border: 1px solid transparent; background: transparent; color: var(--muted); font: inherit; font-weight: 600;
+}
+.tci-overview-tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tci-overview-tab svg { flex: 0 0 auto; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tci-overview-tab:hover { color: var(--txt); }
+.tci-overview-tab[aria-selected="true"] { color: var(--cx); border-color: var(--cx); background: rgba(91, 146, 255, 0.12); box-shadow: var(--glow-cx); }
+.tci-overview-tab:focus-visible { outline: 2px solid var(--cx); outline-offset: 2px; }
+.tci-overview-activities, .tci-activities-list-view, .tci-activity-detail { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.tci-overview-activities[hidden], .tci-activities-list-view[hidden], .tci-activity-detail[hidden] { display: none; }
+.tci-activities-head { display: flex; justify-content: flex-end; }
+.tci-activities-sort { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
+.tci-activities-sort select {
+  min-height: 36px; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: 10px;
+  background: var(--panel-solid, #ffffff); color: var(--txt); font: inherit; font-size: 14px;
+}
+.tci-activities-sort select:focus-visible { border-color: var(--cx); box-shadow: var(--glow-cx); outline: none; }
+.tci-activities-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.tci-activity {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 60px; padding: 10px 14px;
+  box-sizing: border-box; cursor: pointer; border: 1px solid var(--line-strong); border-radius: 12px;
+  background: transparent; color: var(--txt); font: inherit; text-align: left;
+}
+.tci-activity:hover, .tci-activity:focus-visible { border-color: var(--cx); box-shadow: var(--glow-cx); outline: none; }
+.tci-activity-main { display: grid; gap: 3px; min-width: 0; }
+.tci-activity-title { overflow: hidden; color: var(--txt); font-size: 15px; font-weight: 600; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+.tci-activity-last { overflow: hidden; color: var(--muted); font-size: 13px; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+.tci-activity-side { display: grid; justify-items: end; gap: 4px; flex: 0 0 auto; }
+.tci-activity-time { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.tci-activity-chip {
+  display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 3px 10px; border: 1px solid currentColor; border-radius: 999px;
+  color: var(--muted); font-size: 12px; font-weight: 700; line-height: 1.3; white-space: nowrap;
+}
+.tci-activity-chip i { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.tci-activity-chip[data-state="attention"] { color: var(--amb); background: rgba(255, 184, 77, 0.12); }
+.tci-activity-chip[data-state="attention"] i { box-shadow: 0 0 8px rgba(255, 184, 77, 0.8); animation: tci-state-pulse 1.4s ease-in-out infinite; }
+.tci-activity-chip[data-state="running"] { color: var(--cx); background: rgba(91, 146, 255, 0.1); }
+.tci-activity-chip[data-state="running"] i { box-shadow: var(--glow-cx); animation: tci-state-pulse 1.4s ease-in-out infinite; }
+.tci-activity-chip[data-state="waiting"] { color: var(--cx); }
+.tci-activity-chip[data-state="paused"] { color: var(--amb); }
+.tci-activity-chip[data-state="failed"] { color: var(--red); }
+.tci-activity-chip[data-state="cancelled"] { color: var(--muted); }
+.tci-activity-chip[data-state="done"] { color: #23a05e; }
+@media (prefers-reduced-motion: reduce) { .tci-activity-chip i { animation: none !important; } }
+.tci-activities-note, .tci-activity-detail-note { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.tci-activity-detail-note { padding: 10px 12px; border: 1px solid var(--amb); background: rgba(255, 184, 77, 0.1); color: var(--txt); }
+.tci-activity-back {
+  display: inline-flex; align-items: center; gap: 6px; justify-self: start; min-height: 36px; padding: 4px 10px 4px 4px; cursor: pointer;
+  border: 0; background: transparent; color: var(--cx); font: inherit; font-weight: 600;
+}
+.tci-activity-back svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tci-activity-back:focus-visible { outline: 2px solid var(--cx); outline-offset: 2px; }
+.tci-activity-detail-title { margin: 0; color: var(--txt); font-size: 20px; line-height: 1.3; overflow-wrap: anywhere; }
+.tci-activity-detail .tci-activity-chip { justify-self: start; }
+.tci-activity-times { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 0; }
+.tci-activity-times div { display: grid; gap: 2px; }
+.tci-activity-times dt { color: var(--muted); font-family: "Share Tech Mono", monospace; font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; }
+.tci-activity-times dd { margin: 0; color: var(--txt); font-size: 14px; }
+.tci-activity-detail-head {
+  margin: 4px 0 0; color: var(--muted); font-family: "Share Tech Mono", monospace; font-size: 12px; font-weight: 400;
+  letter-spacing: 0.14em; text-transform: uppercase;
+}
+.tci-activity-detail-last { margin: 0; color: var(--txt); font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+.tci-activity-history { display: grid; gap: 0; margin: 0; padding: 0 0 0 14px; border-left: 2px solid rgba(91, 146, 255, 0.36); list-style: none; }
+.tci-activity-history li {
+  position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; padding: 6px 0;
+  color: var(--txt); font-size: 14px; line-height: 1.4;
+}
+.tci-activity-history li::before {
+  position: absolute; top: 12px; left: -19px; width: 8px; height: 8px; border-radius: 50%; content: ""; background: var(--cx);
+}
+.tci-activity-history li[data-state="success"]::before { background: #23a05e; }
+.tci-activity-history li[data-state="error"]::before { background: var(--red); }
+.tci-activity-history time { color: var(--muted); font-size: 12px; line-height: 1.7; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tci-activity-history span { overflow-wrap: anywhere; }
+.tci-activity-history .tci-activity-history-note { display: block; color: var(--muted); }
+.tci-activity-history .tci-activity-history-note::before { display: none; }
+.tci-activity-open {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; justify-self: start; min-height: 42px; padding: 8px 16px;
+  cursor: pointer; border: 1px solid var(--cx); background: rgba(91, 146, 255, 0.1); color: var(--cx); font: inherit; font-weight: 700;
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+}
+.tci-activity-open svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.tci-activity-open:hover, .tci-activity-open:focus-visible { box-shadow: var(--glow-cx); outline: none; }
+.tci-activity-open[hidden] { display: none; }
+
 /* --- The menu, opened from the overview (it lies above it, the dialogs above both). --- */
 .tci-menu { right: auto; z-index: 60; width: min(340px, calc(100vw - 16px)); }
 .tci-menu .chat-menu-item[hidden] { display: none; }
@@ -262,6 +357,9 @@ html.coreui-tci-overview-open { overflow: hidden; }
 /* --- Dark theme: the same surfaces as the frame. --- */
 html[data-coreui-theme="dark"] .tci-overview-panel, html[data-coreui-theme="dark"] .tci-pet-name,
 html[data-coreui-theme="dark"] .tci-edit-badge { background: rgba(14, 24, 44, 0.96); }
+html[data-coreui-theme="dark"] .tci-activities-sort select { background: rgba(14, 24, 44, 0.96); color: var(--txt); }
+html[data-coreui-theme="dark"] .tci-activity-chip[data-state="done"] { color: #45d58a; }
+html[data-coreui-theme="dark"] .tci-activity-history li[data-state="success"]::before { background: #45d58a; }
 html[data-coreui-theme="dark"] .tci-avatar { background: linear-gradient(135deg, rgba(91, 146, 255, 0.22), rgba(255, 184, 77, 0.18)), rgba(14, 24, 44, 0.9); }
 
 /* --- Phone. --- */
@@ -276,6 +374,13 @@ html[data-coreui-theme="dark"] .tci-avatar { background: linear-gradient(135deg,
   .tci-overview-panel::before { display: none; }
   .tci-id-card { min-height: 150px; padding: 14px; }
   .tci-id-card-title { font-size: 18px; }
+  .tci-overview-tab span { font-size: 15px; }
+  /* 0.9.68: on the phone the status stands below the title, so a long request keeps its words. */
+  .tci-activity { flex-direction: column; align-items: stretch; gap: 8px; }
+  .tci-activity-side { display: flex; align-items: center; justify-content: space-between; }
+  .tci-activity-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .tci-activity-detail-title { font-size: 18px; }
+  .tci-activity-open { justify-self: stretch; }
 }
 @media (max-width: 360px) { .tci-overview-identity { grid-template-columns: minmax(0, 1fr); } }
 html[data-coreui-theme="dark"] .tci-overview { background: rgba(6, 10, 20, 0.7); }

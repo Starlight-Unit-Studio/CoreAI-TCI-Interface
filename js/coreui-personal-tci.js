@@ -13,7 +13,10 @@
    Unterhaltungen and Identität. Identität holds two cards in its own voice: Persönlichkeit (Wie ich mit dir
    spreche, opens the personality dialog) and Gedächtnis (Was ich mir über dich merke, opens its memories).
    0.9.67: the TCI has one chat that goes on without end (js/console-app.js opens it), so the profile page has
-   no bar and no list of conversations: Identität stands directly below the name. */
+   no bar and no list of conversations: Identität stands directly below the name.
+   0.9.68: a bar with two areas again: Aktivitäten (each request it really worked on, read from the runs of its
+   chat by api/personal_tci.php?action=activities, with its status, its history and its latest message; Im Chat
+   ansehen shows the request in the chat) and Identität. */
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
@@ -30,7 +33,12 @@
     petbar: $('tciPetbar'), petBtn: $('tciPetBtn'), petFigure: $('tciPetFigure'), petName: $('tciPetName'),
     ov: $('tciOverview'), ovClose: $('tciOverviewClose'), ovFigure: $('tciOverviewFigure'), ovEdit: $('tciOverviewEdit'),
     ovName: $('tciOverviewName'), ovRole: $('tciOverviewRole'), ovState: $('tciOverviewState'), ovStateText: $('tciOverviewStateText'),
-    panelIdentity: $('tciPanelIdentity'),
+    panelIdentity: $('tciPanelIdentity'), tabActivities: $('tciTabActivities'), tabIdentity: $('tciTabIdentity'),
+    panelActivities: $('tciPanelActivities'), actListView: $('tciActivitiesListView'), actSort: $('tciActivitiesSort'),
+    actList: $('tciActivitiesList'), actNote: $('tciActivitiesNote'), actDetail: $('tciActivityDetail'), actBack: $('tciActivityBack'),
+    actTitle: $('tciActivityDetailTitle'), actState: $('tciActivityDetailState'), actStateText: $('tciActivityDetailStateText'),
+    actDetailNote: $('tciActivityDetailNote'), actCreated: $('tciActivityDetailCreated'), actUpdated: $('tciActivityDetailUpdated'),
+    actLast: $('tciActivityDetailLast'), actHistory: $('tciActivityHistory'), actOpen: $('tciActivityOpen'),
     cardPers: $('tciCardPersonality'), cardPersMeta: $('tciCardPersonalityMeta'), cardMem: $('tciCardMemories'),
     cardMemMeta: $('tciCardMemoriesMeta'), idNote: $('tciIdentityNote'), editMenu: $('tciEditMenu'),
     petOptions: $('tciPetOptions'), petNote: $('tciPetNote'),
@@ -83,6 +91,7 @@
     upload_failed: 'Das Bild konnte nicht hochgeladen werden.',
     pet_not_allowed: 'Maras Pet bleibt bei Mara. Bitte wähle ein anderes.',
     pet_not_found: 'Dieses Pet gibt es nicht mehr. Bitte wähle ein anderes.',
+    activity_not_found: 'Diese Aktivität gibt es nicht mehr.',
     personal_tci_failed: 'Das hat nicht geklappt. Bitte versuche es noch einmal.'
   };
   function errorText(code) { return ERRORS[code] || ('Das hat nicht geklappt (' + (code || 'Fehler') + ').'); }
@@ -230,6 +239,7 @@
     el.ovRole.textContent = t.role || 'Persönliche TCI';
     renderOverviewState();
     renderIdentity();
+    if (activities && activities.of !== t.id) { activities = null; if (activityOpen) closeActivity(false); }
   }
   // 0.9.66: what it is doing right now, as the server and the chat know it. 0.9.67: from its one chat.
   function renderOverviewState() {
@@ -240,7 +250,320 @@
     var state = t.paused ? 'paused' : working ? 'working' : 'ready';
     el.ovState.setAttribute('data-state', state);
     el.ovStateText.textContent = state === 'paused' ? 'Pausiert' : state === 'working' ? 'Arbeitet gerade' : 'Bereit';
+    // 0.9.68: when it starts or ends a run, its activities are read again at once.
+    if (lastWorking !== null && lastWorking !== working) refreshActivities();
+    lastWorking = working;
   }
+  var lastWorking = null;
+
+  // --- 0.9.68: the two areas of the profile page ----------------------------------------------------
+  var overviewTab = 'activities';
+  function selectTab(name, focus) {
+    overviewTab = name === 'identity' ? 'identity' : 'activities';
+    [[el.tabActivities, el.panelActivities, 'activities'], [el.tabIdentity, el.panelIdentity, 'identity']].forEach(function (row) {
+      var on = row[2] === overviewTab;
+      row[0].setAttribute('aria-selected', on ? 'true' : 'false');
+      row[0].tabIndex = on ? 0 : -1;
+      row[1].hidden = !on;
+      if (on && focus) row[0].focus();
+    });
+    if (overviewTab === 'identity') { renderIdentity(); loadMemoryCount(); }
+    refreshActivities();
+  }
+  [el.tabActivities, el.tabIdentity].forEach(function (tab) {
+    tab.addEventListener('click', function () { selectTab(tab.getAttribute('data-tci-tab'), false); });
+    tab.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
+        e.preventDefault();
+        var next = e.key === 'Home' ? 'activities' : e.key === 'End' ? 'identity' : overviewTab === 'activities' ? 'identity' : 'activities';
+        selectTab(next, true);
+      }
+    });
+  });
+
+  // --- 0.9.68: its activities, from its real runs ----------------------------------------------------
+  var ACTIVITY_STATES = {
+    attention: 'Aufmerksamkeit erforderlich', running: 'Läuft', waiting: 'Wartet', paused: 'Pausiert',
+    failed: 'Fehlgeschlagen', cancelled: 'Abgebrochen', done: 'Erledigt'
+  };
+  // The status sort: what needs the person first, what is done last (as the server orders its states).
+  var ACTIVITY_ORDER = ['attention', 'running', 'waiting', 'paused', 'failed', 'cancelled', 'done'];
+  var ACTIVITY_OPEN = {attention: 1, running: 1, waiting: 1};
+  // What the person is needed for while an activity needs their attention.
+  var ACTIVITY_WAITS = {
+    login: 'Ich brauche deine Anmeldung auf der Website.',
+    verify: 'Die Website will eine Bestätigung von dir.',
+    takeover: 'Du steuerst gerade die Website.',
+    write_site: 'Ich warte auf deine Freigabe für diese Website.',
+    write_commit: 'Ich warte auf deine Freigabe, bevor ich etwas absende.',
+    research_plan: 'Mein Rechercheplan wartet auf deinen Start.'
+  };
+  var activities = null;     // {items, total, available, of: the TCI's id}; null while unknown
+  var activitySort = 'updated';
+  var activityOpen = 0;      // the id of the request shown with its history, 0 while the list shows
+  var activityDetail = null; // its last answer from the server
+  var activityTimer = null;
+  var activityLoading = false;
+
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  // Today only its time, another day its date; with full, the date and the time.
+  function when(iso, full) {
+    var d = iso ? new Date(iso) : null;
+    if (!d || isNaN(d.getTime())) return '';
+    var now = new Date();
+    var time = pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+    var date = pad2(d.getDate()) + '.' + pad2(d.getMonth() + 1) + '.' + d.getFullYear();
+    var today = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+    if (full) return today && full === 'step' ? time : date + ', ' + time;
+    return today ? time : date;
+  }
+  // A step as the chat's work view names it (js/coreui-work-events.js: umlauts, never the word for the Core).
+  function stepTitle(title) {
+    var work = window.CoreUIWorkEvents;
+    return work && typeof work.displayTitle === 'function' ? work.displayTitle(title) : String(title || '');
+  }
+  function activityLine(a) {
+    if (a.state === 'attention' && ACTIVITY_WAITS[a.wait]) return ACTIVITY_WAITS[a.wait];
+    return a.last && a.last.title ? stepTitle(a.last.title) : '';
+  }
+  function paintChip(node, label, state) {
+    var known = Object.prototype.hasOwnProperty.call(ACTIVITY_STATES, state);
+    node.setAttribute('data-state', known ? state : 'failed');
+    label.textContent = known ? ACTIVITY_STATES[state] : ACTIVITY_STATES.failed;
+  }
+  // The person's own words stay as they wrote them; a request without text gets a name of its own.
+  function paintTitle(node, title) {
+    if (title) { node.setAttribute('data-no-translate', ''); node.textContent = title; }
+    else { node.removeAttribute('data-no-translate'); node.textContent = 'Auftrag ohne Text'; }
+  }
+  function sortedActivities() {
+    var list = activities && Array.isArray(activities.items) ? activities.items.slice() : [];
+    list.sort(function (a, b) {
+      if (activitySort === 'status') {
+        var byState = ACTIVITY_ORDER.indexOf(a.state) - ACTIVITY_ORDER.indexOf(b.state);
+        if (byState !== 0) return byState;
+      }
+      var at = Date.parse(a.updated_at || '') || 0, bt = Date.parse(b.updated_at || '') || 0;
+      return bt - at || Number(b.id) - Number(a.id);
+    });
+    return list;
+  }
+  function activityNote(text) {
+    el.actNote.textContent = text || '';
+    el.actNote.hidden = !text;
+  }
+  function renderActivities() {
+    el.actList.replaceChildren();
+    if (!activities) return;
+    if (!activities.available) {
+      activityNote('Für die Aktivitäten fehlt ein Datenbank-Update. Bitte den Inhaber, das Update auszuführen.');
+      return;
+    }
+    sortedActivities().forEach(function (a) {
+      var li = document.createElement('li');
+      var row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'tci-activity';
+      row.setAttribute('data-activity-id', String(a.id));
+      var main = document.createElement('span');
+      main.className = 'tci-activity-main';
+      var title = document.createElement('span');
+      title.className = 'tci-activity-title';
+      paintTitle(title, a.title);
+      main.appendChild(title);
+      var lineText = activityLine(a);
+      if (lineText) {
+        var line = document.createElement('span');
+        line.className = 'tci-activity-last';
+        line.textContent = lineText;
+        main.appendChild(line);
+      }
+      var side = document.createElement('span');
+      side.className = 'tci-activity-side';
+      var chip = document.createElement('span');
+      chip.className = 'tci-activity-chip';
+      var light = document.createElement('i');
+      light.setAttribute('aria-hidden', 'true');
+      var label = document.createElement('span');
+      chip.appendChild(light);
+      chip.appendChild(label);
+      paintChip(chip, label, a.state);
+      var time = document.createElement('time');
+      time.className = 'tci-activity-time';
+      time.dateTime = a.updated_at || '';
+      time.textContent = when(a.updated_at, false);
+      side.appendChild(chip);
+      side.appendChild(time);
+      row.appendChild(main);
+      row.appendChild(side);
+      li.appendChild(row);
+      el.actList.appendChild(li);
+    });
+    var shown = activities.items.length;
+    if (!shown) activityNote('Noch keine Aktivitäten. Wenn du mir etwas aufträgst, erscheint es hier.');
+    else if (activities.total > shown) activityNote('Hier stehen die ' + shown + ' zuletzt aktualisierten von ' + activities.total + ' Aktivitäten.');
+    else activityNote('');
+  }
+  function getJson(url) {
+    return fetch(url, {credentials: 'include', cache: 'no-store'}).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) {
+        if (!r.ok || !d || !d.ok) {
+          var err = new Error(errorText(d && d.error));
+          err.code = d && d.error ? d.error : 'load_failed';
+          throw err;
+        }
+        return d;
+      });
+    });
+  }
+  function activitiesShown() { return !el.ov.hidden && overviewTab === 'activities' && usable(); }
+  function refreshActivities() {
+    if (!activitiesShown()) { scheduleActivities(); return; }
+    if (activityOpen) loadActivity(activityOpen); else loadActivities();
+  }
+  function loadActivities() {
+    if (!activitiesShown() || activityLoading) return;
+    var forId = tci().id;
+    if (activities && activities.of !== forId) activities = null;
+    if (!activities) { el.actList.replaceChildren(); activityNote('Aktivitäten werden geladen …'); }
+    activityLoading = true;
+    getJson(API + '?action=activities').then(function (d) {
+      if (!tci() || tci().id !== forId) return;
+      activities = {items: Array.isArray(d.items) ? d.items : [], total: Number(d.total) || 0,
+        available: d.available !== false, of: forId};
+      renderActivities();
+    }).catch(function (err) {
+      // A list already shown stays until the next reading works; a general failure gets the activities' own words.
+      var general = !err.code || err.code === 'load_failed' || err.code === 'personal_tci_failed' || !ERRORS[err.code];
+      if (!activities) activityNote(general ? 'Die Aktivitäten konnten nicht geladen werden. Versuche es gleich noch einmal.' : err.message);
+    }).then(function () { activityLoading = false; scheduleActivities(); });
+  }
+  function scheduleActivities() {
+    if (activityTimer) { clearTimeout(activityTimer); activityTimer = null; }
+    if (!activitiesShown()) return;
+    var items = activityOpen && activityDetail ? [activityDetail] : (activities && activities.items) || [];
+    var open = items.some(function (a) { return ACTIVITY_OPEN[a.state] === 1; });
+    activityTimer = setTimeout(function () { activityTimer = null; refreshActivities(); }, open ? 5000 : 30000);
+  }
+  el.actSort.addEventListener('change', function () {
+    activitySort = el.actSort.value === 'status' ? 'status' : 'updated';
+    renderActivities();
+  });
+  el.actList.addEventListener('click', function (e) {
+    var row = e.target.closest ? e.target.closest('[data-activity-id]') : null;
+    if (row) openActivity(Number(row.getAttribute('data-activity-id')) || 0);
+  });
+
+  // One activity with its history.
+  function renderDetail(a, history) {
+    paintTitle(el.actTitle, a.title);
+    paintChip(el.actState, el.actStateText, a.state);
+    var note = a.state === 'attention' && ACTIVITY_WAITS[a.wait] ? ACTIVITY_WAITS[a.wait]
+      : a.state === 'paused' ? 'Ich wurde unterbrochen, bevor ich fertig war. Im Chat siehst du, ob ich weitermachen kann.' : '';
+    el.actDetailNote.textContent = note;
+    el.actDetailNote.hidden = !note;
+    el.actCreated.textContent = when(a.created_at, true);
+    el.actUpdated.textContent = when(a.updated_at, true);
+    el.actLast.textContent = a.last && a.last.title ? stepTitle(a.last.title) : 'Noch keine Schritte aufgezeichnet.';
+    el.actHistory.replaceChildren();
+    if (!Array.isArray(history)) {
+      var wait = document.createElement('li');
+      wait.className = 'tci-activity-history-note';
+      wait.textContent = 'Verlauf wird geladen …';
+      el.actHistory.appendChild(wait);
+      return;
+    }
+    if (!history.length) {
+      var none = document.createElement('li');
+      none.className = 'tci-activity-history-note';
+      none.textContent = 'Noch keine Schritte aufgezeichnet.';
+      el.actHistory.appendChild(none);
+    }
+    history.forEach(function (step) {
+      var li = document.createElement('li');
+      li.setAttribute('data-state', String(step.state || 'info'));
+      var time = document.createElement('time');
+      time.dateTime = step.time || '';
+      time.textContent = when(step.time, 'step');
+      var text = document.createElement('span');
+      text.textContent = stepTitle(step.title);
+      li.appendChild(time);
+      li.appendChild(text);
+      el.actHistory.appendChild(li);
+    });
+  }
+  function openActivity(id) {
+    if (!id) return;
+    var known = null;
+    ((activities && activities.items) || []).forEach(function (a) { if (Number(a.id) === id) known = a; });
+    if (!known) return;
+    activityOpen = id;
+    activityDetail = null;
+    el.actOpen.hidden = false;
+    renderDetail(known, null);
+    el.actListView.hidden = true;
+    el.actDetail.hidden = false;
+    el.actBack.focus();
+    loadActivity(id);
+  }
+  function closeActivity(focusRow) {
+    var id = activityOpen;
+    activityOpen = 0;
+    activityDetail = null;
+    el.actDetail.hidden = true;
+    el.actListView.hidden = false;
+    renderActivities();
+    if (focusRow) {
+      var row = el.actList.querySelector('[data-activity-id="' + String(id) + '"]');
+      (row || el.tabActivities).focus();
+    }
+    refreshActivities();
+  }
+  function loadActivity(id) {
+    if (!activitiesShown() || activityLoading) return;
+    var forId = tci().id;
+    activityLoading = true;
+    getJson(API + '?action=activity&id=' + encodeURIComponent(String(id))).then(function (d) {
+      if (activityOpen !== id || !tci() || tci().id !== forId || !d.activity) return;
+      activityDetail = d.activity;
+      // The list shows the same state when the person goes back.
+      if (activities && Array.isArray(activities.items)) {
+        activities.items = activities.items.map(function (a) {
+          if (Number(a.id) !== id) return a;
+          var copy = {};
+          Object.keys(d.activity).forEach(function (k) { if (k !== 'history') copy[k] = d.activity[k]; });
+          return copy;
+        });
+      }
+      renderDetail(d.activity, Array.isArray(d.activity.history) ? d.activity.history : []);
+    }).catch(function (err) {
+      if (activityOpen !== id) return;
+      if (err.code === 'activity_not_found') {
+        el.actDetailNote.textContent = err.message;
+        el.actDetailNote.hidden = false;
+        el.actHistory.replaceChildren();
+        el.actOpen.hidden = true;
+      } else if (!activityDetail) {
+        el.actHistory.replaceChildren();
+        var fail = document.createElement('li');
+        fail.className = 'tci-activity-history-note';
+        fail.textContent = 'Der Verlauf konnte nicht geladen werden. Versuche es gleich noch einmal.';
+        el.actHistory.appendChild(fail);
+      }
+    }).then(function () { activityLoading = false; scheduleActivities(); });
+  }
+  el.actBack.addEventListener('click', function () { closeActivity(true); });
+  // The request in the chat: the overview closes and the chat shows it (older pages are loaded until it is there).
+  el.actOpen.addEventListener('click', function () {
+    var id = activityOpen;
+    if (!id) return;
+    closeOverview(false);
+    var shown = typeof app.revealMessage === 'function' ? app.revealMessage(id) : null;
+    Promise.resolve(shown).then(function (found) {
+      if (!found) say('Diese Nachricht ist im Chat gerade nicht zu finden.');
+    });
+  });
+
 
   // --- 0.9.66: the identity on the profile page (0.9.67: shown directly, without a bar of areas) -----
   var memoryCount = null;    // loaded when the profile page opens; null while unknown
@@ -317,8 +640,9 @@
     if (!tci() || !el.ov.hidden) return;
     overviewFocus = document.activeElement;
     renderOverview();
-    loadMemoryCount();
     el.ov.hidden = false;
+    // 0.9.68: the area shown last (Aktivitäten first); Identität loads its memory count itself.
+    selectTab(overviewTab, false);
     document.documentElement.classList.add('coreui-tci-overview-open');
     el.petBtn.setAttribute('aria-expanded', 'true');
     var sprite = el.petFigure.querySelector('.tci-pet-sprite');
@@ -330,6 +654,8 @@
     closeMenu(false);
     closeEditMenu(false);
     el.ov.hidden = true;
+    if (activityOpen) closeActivity(false);
+    scheduleActivities();
     document.documentElement.classList.remove('coreui-tci-overview-open');
     el.petBtn.setAttribute('aria-expanded', 'false');
     if (focusBack) {
@@ -448,10 +774,11 @@
     if (e.key !== 'Escape') return;
     var crop = $('profileCropDialog');
     if (crop && !crop.hidden) return; // the cropper closes itself first
-    // One step back at a time: the dialog, then a menu, then the overview.
+    // One step back at a time: the dialog, then a menu, then (0.9.68) an open activity, then the overview.
     if (openDialog) { e.preventDefault(); hide(); }
     else if (!el.menu.hidden) closeMenu(true);
     else if (!el.editMenu.hidden) { e.preventDefault(); closeEditMenu(true); }
+    else if (!el.ov.hidden && activityOpen) { e.preventDefault(); closeActivity(true); }
     else if (!el.ov.hidden) { e.preventDefault(); closeOverview(true); }
   });
 

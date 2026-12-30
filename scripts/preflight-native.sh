@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.67: the personal TCI has one chat without end that cannot be deleted on its own (migration 078, additive; the update once removes the old test conversations of every TCI and what was noted in them); its chat has no tool bar, no Core choice and no work path, only a small icon while it works; the owner chooses the Core of every TCI in Admin Core; it answers as itself on its own side, without thought text.
+# CoreAI: TCI Interface 0.9.68: the personal TCI's profile page has the areas Activities and Identity again; each request it really worked on is an activity with its title, its history, its latest message and its status read from its real run (needs attention, running, waiting, paused, failed, cancelled, done), sorted by status or last update; reading them changes no run, and there is no migration.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -823,6 +823,7 @@ UI_FILES=(
   css/coreui-frame.css
   api/personal_tci_store.php
   api/personal_tci.php
+  api/personal_tci_activities.php
   scripts/personal-tci-selftest.php
   js/coreui-personal-tci.js
   js/coreui-admin-personal-tci.js
@@ -1786,7 +1787,7 @@ if command -v php >/dev/null 2>&1; then
   # the export and the deletion (on the database, rolled back; no real TCI, no network, no Core).
   personal_tci_test=''
   if personal_tci_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/personal-tci-selftest.php" 2>&1)"; then
-    ok 'Personal TCI: owner switch, input rules, no guest, one per account, the ready TCI and its own pet (migration 076), how it talks like a person in a chat and its own personality with presets (migration 077), its one chat without end and the once-only removal of the old test conversations (migration 078), the owner’s Core for every TCI, thought text kept out of its answers, its answer style apart from Mara’s, conversations apart from Mara’s chats and bound to the TCI, account isolation, memories, pause, picture slot, export, deletion and account deletion verified (with rollback).'
+    ok 'Personal TCI: owner switch, input rules, no guest, one per account, the ready TCI and its own pet (migration 076), how it talks like a person in a chat and its own personality with presets (migration 077), its one chat without end and the once-only removal of the old test conversations (migration 078), the owner’s Core for every TCI, thought text kept out of its answers, its answer style apart from Mara’s, conversations apart from Mara’s chats and bound to the TCI, its activities with their status read from its real runs, account isolation, memories, pause, picture slot, export, deletion and account deletion verified (with rollback).'
   else
     fail "Personal TCI self-test: ${personal_tci_test:-Unknown error}"
   fi
