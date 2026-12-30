@@ -342,7 +342,25 @@ class WriteGate:
         if self._ready is None:
             self._ready = (self.scope == "write" and self.console and self.uid > 0 and ready(self.conn)
                            and bool(self.pause and self.pause.available()))
-        return self._ready and not self.stopped
+        if not self._ready or self.stopped:
+            return False
+        # 0.9.69: the person can take writing back while the job runs (the rights of their personal TCI,
+        # api/personal_tci_rights.php): the server then takes 'write' off the job. From that moment nothing is
+        # typed, chosen or sent any more; a database error ends writing too.
+        if self._scope_now() != "write":
+            self.stopped = True
+            return False
+        return True
+
+    def _scope_now(self):
+        """The job's write_scope as the database has it now ('' when it cannot be read)."""
+        try:
+            with self.conn.cursor() as cur:
+                cur.execute("SELECT write_scope FROM stu_ember_browse_jobs WHERE id=%s", (self.job_id,))
+                row = cur.fetchone()
+        except Exception:
+            return ""
+        return str((row or {}).get("write_scope") or "")
 
     def _granted_site(self, site):
         with self.conn.cursor() as cur:

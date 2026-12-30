@@ -4,6 +4,8 @@ declare(strict_types=1);
 //   GET  ?action=status&id=N[&details=1]  plan, state, counts; with details sources, activity, report
 //   GET  ?action=download&id=N            the report as a Markdown file (with the numbered sources)
 //   POST {action: start|edit|cancel, id}  with X-CoreUI-CSRF
+//   0.9.69: in the chat of the person's TCI a start needs its rights research and web (403 tci_right_denied), and
+//   each start and stop goes into the TCI's history (api/personal_tci_rights.php). Stopping is always allowed.
 require_once __DIR__ . '/helpers.php';
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/deep_research_store.php';
@@ -51,7 +53,12 @@ $body = json_decode((string)file_get_contents('php://input'), true);
 $body = is_array($body) ? $body : [];
 $action = (string)($body['action'] ?? '');
 $id = (int)($body['id'] ?? 0);
-if ($id <= 0 || coreui_dr_row($pdo, $uid, $id) === null) stu_json(['ok' => false, 'error' => 'not_found'], 404);
+$researchRow = $id > 0 ? coreui_dr_row($pdo, $uid, $id) : null;
+if ($researchRow === null) stu_json(['ok' => false, 'error' => 'not_found'], 404);
+if ($action === 'start' && function_exists('coreui_tci_research_start_refusal')) {
+  $refusal = coreui_tci_research_start_refusal($pdo, $uid, $researchRow);
+  if ($refusal !== '') stu_json(['ok' => false, 'error' => $refusal], $refusal === 'tci_not_found' ? 404 : 403);
+}
 $ok = match ($action) {
   'start' => coreui_dr_start($pdo, $uid, $id),
   'edit' => coreui_dr_edit($pdo, $uid, $id),
@@ -60,5 +67,12 @@ $ok = match ($action) {
 };
 if ($ok === null) stu_json(['ok' => false, 'error' => 'unknown_action'], 400);
 coreui_task_jobs_reconcile_job($pdo,$uid,'research',$id);
+if ($ok && ($action === 'start' || $action === 'cancel') && function_exists('coreui_tci_research_decided')) {
+  try {
+    coreui_tci_research_decided($pdo, $uid, $researchRow, $action === 'start' ? 'started' : 'stopped');
+  } catch (Throwable $e) {
+    // The decision is done; a missing history line never undoes it.
+  }
+}
 $row = coreui_dr_row($pdo, $uid, $id);
 stu_json(['ok' => $ok, 'error' => $ok ? null : 'wrong_state', 'run' => coreui_dr_public($pdo, $row)], $ok ? 200 : 409);

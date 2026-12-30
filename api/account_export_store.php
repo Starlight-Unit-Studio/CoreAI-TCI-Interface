@@ -196,6 +196,11 @@ function coreui_account_export_build(PDO $pdo, int $uid): array {
       'SELECT id,name,role,instructions,status,home_screen,read_account_memories,'
         . $tciPetColumn . $tciPersonalityColumn . 'created_at,updated_at '
         . 'FROM stu_personal_tcis WHERE user_id=? ORDER BY id', [$uid]),
+    // 0.9.69: what it may do and the person's decisions for it (migration 079; empty before it).
+    'personal_tci_rights' => coreui_export_rows($pdo,
+      'SELECT tci_id,tool,level,updated_at FROM stu_personal_tci_rights WHERE user_id=? ORDER BY tci_id,tool', [$uid]),
+    'personal_tci_approvals' => coreui_export_rows($pdo,
+      'SELECT id,tci_id,kind,subject,decision,detail,turn_id,created_at FROM stu_personal_tci_approvals WHERE user_id=? ORDER BY id', [$uid]),
     'ai_settings' => coreui_ai_settings_load($pdo, $uid),
     'core_context_preferences' => coreui_export_rows($pdo,
       'SELECT core_name,num_ctx,updated_at FROM stu_user_core_contexts WHERE user_id=? ORDER BY core_name', [$uid]),

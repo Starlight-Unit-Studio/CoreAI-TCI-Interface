@@ -371,6 +371,18 @@ try:
           and wr.recover(bare, RUN) is None and wr.finish_job(bare, 1) == 0, "before migration 066 nothing asks and nothing breaks")
     check(db.rows("SELECT id FROM stu_ember_browse_writes") == [] and db.locks == [] and ran == [], "and no card, no row, no lock move")
 
+    # --- 0.9.69: writing taken back while the job runs (the rights of the personal TCI): the server takes 'write' off
+    # the job; from the next check on nothing is typed, asked or sent, and it stays so even if the column changed back.
+    gate = make_job(13)
+    check(gate.enabled(), "a write job may write while its scope says so")
+    db.db.execute("UPDATE stu_ember_browse_jobs SET write_scope=NULL WHERE id=13")
+    check(not gate.enabled() and gate.site(URL) is False and not gate.draft_ok(URL)
+          and gate.commit(URL, "send", "Senden", FIELDS, perform(), same_page()) == "not_allowed",
+          "writing taken back: no site asked, nothing typed, nothing sent")
+    db.db.execute("UPDATE stu_ember_browse_jobs SET write_scope='write' WHERE id=13")
+    check(not gate.enabled(), "once taken back, writing stays off in this job")
+    check(db.rows("SELECT id FROM stu_ember_browse_writes WHERE job_id=13") == [] and ran == [], "and no card, no action")
+
     # --- the site: nobody answers, then "do not allow", then "allow"
     gate = make_job(20)
     check(gate.enabled() and gate.site("ftp://forum.example/") is False, "only http(s) sites")

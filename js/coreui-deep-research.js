@@ -78,7 +78,9 @@
       var run = runs[id];
       run.data = d.run;
       if (details) run.details = d.run;
-      if (d.run.status === 'planned' && d.run.autostart_in != null) run.deadline = Date.now() + d.run.autostart_in * 1000;
+      // 0.9.69: a plan without a countdown (the person's TCI may not start it alone, or its countdown was taken back)
+      // waits for Starten; an earlier countdown never stays on it.
+      run.deadline = d.run.status === 'planned' && d.run.autostart_in != null ? Date.now() + d.run.autostart_in * 1000 : 0;
       renderAll(id);
       schedule(id);
       return d.run;
@@ -183,6 +185,7 @@
     if (run.notice) node.appendChild(el('p', 'dr-notice', run.notice));
     if (d.status === 'planned' || d.status === 'editing') {
       if (d.status === 'editing') node.appendChild(el('p', 'dr-hint', 'Schreib mir unten, was ich am Plan ändern soll. Ich mache dann einen neuen.'));
+      if (d.status === 'planned' && !run.deadline) node.appendChild(el('p', 'dr-hint', 'Ich warte, bis du die Recherche startest.'));
       var actions = el('div', 'dr-actions');
       actions.appendChild(button('Bearbeiten', '', function () { edit(id); }, run.busy || d.status === 'editing'));
       actions.appendChild(button('Abbrechen', '', function () { act(id, 'cancel'); }, run.busy));

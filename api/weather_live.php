@@ -25,6 +25,10 @@ const COREUI_WEATHER_WDR_URL = 'https://www1.wdr.de/nrw/wetter/wettervorhersage/
 const COREUI_WEATHER_WDR_REGION = 'Nordrhein-Westfalen';
 const COREUI_WEATHER_WDR_CHARS = 1800;
 const COREUI_WEATHER_DAYS = 3;
+// 0.9.69: the next hours, hour by hour ("wie wird das Wetter in den nächsten Stunden"), and up to three places in one
+// question ("Erfurt und Düsseldorf Hbf").
+const COREUI_WEATHER_HOURS = 12;
+const COREUI_WEATHER_PLACES_MAX = 3;
 // A WDR forecast older than this is not given as today's weather (a region page
 // was seen on 06.11.2026 with "Stand: 02.11.2026").
 const COREUI_WEATHER_WDR_MAX_AGE_HOURS = 36;
@@ -48,13 +52,36 @@ function coreui_weather_is_query(string $query): bool {
  * Wochenende" -> "Halle an der Saale").
  */
 function coreui_weather_place(string $query): string {
+  return coreui_weather_places($query)[0] ?? '';
+}
+
+/**
+ * 0.9.69: every place of a weather query (pure), at most COREUI_WEATHER_PLACES_MAX, in their order: the query is split
+ * at "und", "sowie", "&", commas and slashes, and each part is cleaned like a single place; a station word goes
+ * ("Düsseldorf Hbf" -> "Düsseldorf").
+ */
+function coreui_weather_places(string $query): array {
+  $out = [];
+  foreach (preg_split('~\s+(?:und|sowie|and|&)\s+|\s*[,;/]\s*~iu', $query) ?: [] as $part) {
+    $place = coreui_weather_place_part((string)$part);
+    if ($place !== '' && !in_array($place, $out, true)) $out[] = $place;
+    if (count($out) >= COREUI_WEATHER_PLACES_MAX) break;
+  }
+  return $out;
+}
+
+/** One place from one part of a weather query (pure). */
+function coreui_weather_place_part(string $query): string {
   $drop = ['wettervorhersage', 'wetterbericht', 'wetterlage', 'wetter', 'temperaturen', 'temperatur', 'vorhersage',
     'regenwahrscheinlichkeit', 'regenradar', 'regnet', 'regen', 'schnee', 'gewitter', 'weather', 'forecast',
     'aktuell', 'aktuelle', 'aktuelles', 'heute', 'morgen', 'übermorgen', 'uebermorgen', 'jetzt', 'gerade', 'nachher',
     'abend', 'abends', 'nacht', 'wochenende', 'woche', 'diese', 'dieses', 'nächste', 'naechste', 'kommende',
     'montag', 'dienstag', 'mittwoch', 'donnerstag', 'freitag', 'samstag', 'sonntag', 'today', 'tomorrow', 'now',
     'in', 'für', 'fuer', 'bei', 'im', 'am', 'um', 'von', 'das', 'die', 'der', 'wie', 'ist', 'wird', 'es', 'wo', 'was',
-    'grad', 'celsius', 'tage', 'tagen', 'deutschland', 'nrw', 'and', 'the', 'for', 'und', 'mit'];
+    'grad', 'celsius', 'tage', 'tagen', 'deutschland', 'nrw', 'and', 'the', 'for', 'und', 'mit',
+    // 0.9.69: the next hours and a station after the place.
+    'stunden', 'stunde', 'nächsten', 'naechsten', 'kommenden', 'stündlich', 'stuendlich', 'paar', 'hours', 'next',
+    'hbf', 'hauptbahnhof', 'bhf', 'bahnhof'];
   $clean = trim((string)preg_replace('~[?!.:;,"„“()\[\]]+~u', ' ', $query));
   $words = preg_split('~\s+~u', $clean) ?: [];
   $isDrop = static fn(string $w): bool => in_array(mb_strtolower($w), $drop, true) || preg_match('~^\d+$~', $w) === 1;
@@ -91,6 +118,23 @@ function coreui_weather_lines(array $forecast): array {
   if (($p = coreui_weather_number($cur['precipitation'] ?? null, 1)) !== null && (float)$cur['precipitation'] > 0) $now[] = 'Niederschlag ' . $p . ' mm';
   if (($w = coreui_weather_number($cur['wind_speed_10m'] ?? null)) !== null) $now[] = 'Wind ' . $w . ' km/h';
   if ($now !== []) $lines[] = 'Jetzt' . (!empty($cur['time']) ? ' (' . substr((string)$cur['time'], 11, 5) . ' Uhr)' : '') . ': ' . implode(', ', $now);
+  // 0.9.69: the next hours from the current one, hour by hour.
+  $hourly = is_array($forecast['hourly'] ?? null) ? $forecast['hourly'] : [];
+  $hours = [];
+  $day = '';
+  foreach (array_slice((array)($hourly['time'] ?? []), 0, COREUI_WEATHER_HOURS) as $i => $time) {
+    // An hour of the next day carries its date, so 0 Uhr is never read as tonight of the same day.
+    $date = preg_match('~^(\d{4})-(\d{2})-(\d{2})T~', (string)$time, $d) === 1 ? $d[3] . '.' . $d[2] . '.' : '';
+    $dayMark = $day !== '' && $date !== '' && $date !== $day ? $date . ' ' : '';
+    if ($date !== '') $day = $date;
+    $parts = [];
+    if (($t = coreui_weather_number($hourly['temperature_2m'][$i] ?? null)) !== null) $parts[] = $t . ' °C';
+    if (isset($hourly['weather_code'][$i])) $parts[] = coreui_weather_code_de($hourly['weather_code'][$i]);
+    if (($pp = coreui_weather_number($hourly['precipitation_probability'][$i] ?? null)) !== null) $parts[] = 'Regenrisiko ' . $pp . ' %';
+    if (($pr = coreui_weather_number($hourly['precipitation'][$i] ?? null, 1)) !== null && (float)$hourly['precipitation'][$i] > 0) $parts[] = $pr . ' mm';
+    if ($parts !== [] && preg_match('~T(\d{2}):\d{2}~', (string)$time, $m) === 1) $hours[] = $dayMark . (int)$m[1] . ' Uhr ' . implode(', ', $parts);
+  }
+  if ($hours !== []) $lines[] = 'Nächste Stunden: ' . implode('; ', $hours);
 
   $daily = is_array($forecast['daily'] ?? null) ? $forecast['daily'] : [];
   $names = ['Heute', 'Morgen', 'Übermorgen'];
@@ -108,6 +152,11 @@ function coreui_weather_lines(array $forecast): array {
     if (($ps = coreui_weather_number($daily['precipitation_sum'][$i] ?? null, 1)) !== null) $parts[] = $ps . ' mm';
     if (($wm = coreui_weather_number($daily['wind_speed_10m_max'][$i] ?? null)) !== null) $parts[] = 'Wind bis ' . $wm . ' km/h';
     if ($parts !== []) $lines[] = $label . ': ' . implode(', ', $parts);
+  }
+  // 0.9.69: when the data are from and in which time zone the hours are, so an answer names its data timestamp.
+  $zone = is_string($forecast['timezone'] ?? null) ? trim($forecast['timezone']) : '';
+  if ($lines !== [] && $zone !== '' && preg_match('~^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})~', (string)($cur['time'] ?? ''), $c) === 1) {
+    $lines[] = 'Datenstand: ' . $c[3] . '.' . $c[2] . '.' . $c[1] . ', ' . $c[4] . ' Uhr Ortszeit (' . $zone . ')';
   }
   return $lines;
 }
@@ -132,6 +181,7 @@ function coreui_weather_open_meteo(string $place, callable $getJson): ?array {
     . '&longitude=' . rawurlencode((string)$hit['longitude'])
     . '&current=temperature_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m'
     . '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max'
+    . '&hourly=temperature_2m,precipitation_probability,precipitation,weather_code&forecast_hours=' . COREUI_WEATHER_HOURS
     . '&forecast_days=' . COREUI_WEATHER_DAYS . '&timezone=' . rawurlencode((string)($hit['timezone'] ?? 'auto')));
   if (!is_array($forecast)) return null;
   $lines = coreui_weather_lines($forecast);
@@ -226,29 +276,50 @@ function coreui_weather_wdr_region_values(string $text, string $region): string 
  */
 function coreui_weather_sources(string $query, callable $getJson, callable $wdrText, ?string $today = null): array {
   if (!coreui_weather_is_query($query)) return [];
-  $place = coreui_weather_place($query);
-  $live = coreui_weather_open_meteo($place, $getJson);
-  if ($live === null) return [];
+  // 0.9.69: every place of the question (at most three), each with its own live data.
+  $lives = [];
+  $missing = [];
+  foreach (coreui_weather_places($query) as $place) {
+    $live = coreui_weather_open_meteo($place, $getJson);
+    if ($live !== null) $lives[] = $live;
+    else $missing[] = $place;
+  }
+  if ($lives === []) return [];
   $today ??= date('Y-m-d');
   $rows = [];
-  if ($live['region'] === COREUI_WEATHER_WDR_REGION) {
+  $nrw = array_values(array_filter($lives, static fn(array $live): bool => $live['region'] === COREUI_WEATHER_WDR_REGION));
+  if ($nrw !== []) {
     $wdr = trim((string)$wdrText());
     $stand = $wdr !== '' ? coreui_weather_wdr_stand($wdr) : null;
     // An old forecast is never given as today's weather.
     $fresh = $stand === null || strtotime($stand) >= strtotime($today . ' 12:00') - COREUI_WEATHER_WDR_MAX_AGE_HOURS * 3600;
     if ($wdr !== '' && $fresh) {
-      $region = coreui_weather_wdr_region((float)$live['lat'], (float)$live['lon']);
-      $values = coreui_weather_wdr_region_values($wdr, $region['name']);
-      $near = 'Naechste WDR-Region zu ' . $live['name'] . ': ' . $region['name']
-        . ($region['km'] >= 3 ? ' (etwa ' . (int)round($region['km']) . ' km entfernt)' : '')
-        . ($values !== '' ? ', ' . $values : '') . '. Fuer genau diesen Ort hat die WDR-Seite eine Ortssuche (PLZ oder Ort suchen).';
+      $near = [];
+      foreach ($nrw as $live) {
+        $region = coreui_weather_wdr_region((float)$live['lat'], (float)$live['lon']);
+        $values = coreui_weather_wdr_region_values($wdr, $region['name']);
+        $near[] = 'Naechste WDR-Region zu ' . $live['name'] . ': ' . $region['name']
+          . ($region['km'] >= 3 ? ' (etwa ' . (int)round($region['km']) . ' km entfernt)' : '')
+          . ($values !== '' ? ', ' . $values : '') . '.';
+      }
       $rows[] = ['title' => 'WDR Wetter, Vorhersage fuer Nordrhein-Westfalen'
           . ($stand !== null ? ' (Stand ' . date('d.m.Y, H:i', (int)strtotime($stand)) . ' Uhr)' : ''),
-        'url' => COREUI_WEATHER_WDR_URL, 'content' => $near . "\n" . $wdr, 'date' => $today];
+        'url' => COREUI_WEATHER_WDR_URL,
+        'content' => implode("\n", $near) . ' Fuer genau ' . (count($nrw) === 1 ? 'diesen Ort' : 'einen Ort')
+          . ' hat die WDR-Seite eine Ortssuche (PLZ oder Ort suchen).' . "\n" . $wdr, 'date' => $today];
     }
   }
-  $rows[] = ['title' => 'Live-Wetterdaten fuer ' . $live['place'] . ' (Open-Meteo, Wettermodelle)', 'url' => 'https://open-meteo.com/',
-    'content' => implode("\n", $live['lines']), 'date' => $today];
+  foreach ($lives as $live) {
+    $rows[] = ['title' => 'Live-Wetterdaten fuer ' . $live['place'] . ' (Open-Meteo, Daten nationaler Wetterdienste)', 'url' => 'https://open-meteo.com/',
+      'content' => implode("\n", $live['lines']), 'date' => $today];
+  }
+  // 0.9.69: a place the search did not find is named, so the answer does not leave it out without a word.
+  if ($missing !== []) {
+    $rows[] = ['title' => 'Live-Wetterdaten: kein Ort gefunden', 'url' => 'https://open-meteo.com/',
+      'content' => 'Fuer ' . implode(', ', array_map(static fn(string $p): string => '"' . $p . '"', $missing))
+        . ' hat die Ortssuche keinen Ort gefunden, dafuer fehlen die Live-Daten. Pruefe die Schreibweise oder nenne den Ort genauer.',
+      'date' => $today];
+  }
   return $rows;
 }
 
@@ -295,6 +366,8 @@ function coreui_weather_route(array $tool, array $allowed, callable $getJson): a
   if (($tool['tool'] ?? '') !== 'web' || !in_array('browse', $allowed, true)) return $tool;
   $query = (string)($tool['input'] ?? '');
   if (!coreui_weather_is_query($query)) return $tool;
+  // 0.9.69: a question about several places stays the quick web step, which has every place's live data.
+  if (count(coreui_weather_places($query)) > 1) return $tool;
   $place = coreui_weather_place($query);
   $hit = coreui_weather_geocode($place, $getJson);
   if ($hit === null || (string)($hit['admin1'] ?? '') !== COREUI_WEATHER_WDR_REGION) return $tool;

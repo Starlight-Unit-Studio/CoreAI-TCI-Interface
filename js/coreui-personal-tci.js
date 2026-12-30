@@ -34,6 +34,9 @@
     ov: $('tciOverview'), ovClose: $('tciOverviewClose'), ovFigure: $('tciOverviewFigure'), ovEdit: $('tciOverviewEdit'),
     ovName: $('tciOverviewName'), ovRole: $('tciOverviewRole'), ovState: $('tciOverviewState'), ovStateText: $('tciOverviewStateText'),
     panelIdentity: $('tciPanelIdentity'), tabActivities: $('tciTabActivities'), tabIdentity: $('tciTabIdentity'),
+    tabApprovals: $('tciTabApprovals'), panelApprovals: $('tciPanelApprovals'), rightsList: $('tciRightsList'),
+    grantsList: $('tciGrantsList'), apprHistory: $('tciApprovalsHistory'), apprNote: $('tciApprovalsNote'),
+    actDecision: $('tciActivityDecision'),
     panelActivities: $('tciPanelActivities'), actListView: $('tciActivitiesListView'), actSort: $('tciActivitiesSort'),
     actList: $('tciActivitiesList'), actNote: $('tciActivitiesNote'), actDetail: $('tciActivityDetail'), actBack: $('tciActivityBack'),
     actTitle: $('tciActivityDetailTitle'), actState: $('tciActivityDetailState'), actStateText: $('tciActivityDetailStateText'),
@@ -92,6 +95,15 @@
     pet_not_allowed: 'Maras Pet bleibt bei Mara. Bitte wähle ein anderes.',
     pet_not_found: 'Dieses Pet gibt es nicht mehr. Bitte wähle ein anderes.',
     activity_not_found: 'Diese Aktivität gibt es nicht mehr.',
+    tci_right_denied: 'Das darf ich gerade nicht. Du kannst es unter Freigaben ändern.',
+    browse_not_allowed: 'Der Browser ist für dein Konto gerade nicht freigegeben.',
+    browse_write_not_waiting: 'Diese Anfrage ist schon vorbei.',
+    browse_job_not_found: 'Diese Anfrage ist schon vorbei.',
+    browse_write_expired: 'Diese Anfrage ist abgelaufen. Nichts wurde ausgeführt.',
+    browse_write_site_gone: 'Die Erlaubnis für diese Seite ist vorbei. Nichts wurde ausgeführt.',
+    browse_write_not_allowed: 'Dieser Auftrag darf nichts ändern.',
+    browse_handoff_unavailable: 'Die sichere Übergabe ist gerade nicht verfügbar. Nichts wurde ausgeführt.',
+    wrong_state: 'Das geht in diesem Zustand nicht mehr.',
     personal_tci_failed: 'Das hat nicht geklappt. Bitte versuche es noch einmal.'
   };
   function errorText(code) { return ERRORS[code] || ('Das hat nicht geklappt (' + (code || 'Fehler') + ').'); }
@@ -256,11 +268,13 @@
   }
   var lastWorking = null;
 
-  // --- 0.9.68: the two areas of the profile page ----------------------------------------------------
+  // --- 0.9.68: the areas of the profile page (0.9.69: Aktivitäten, Freigaben, Identität) ---------------
+  var TABS = ['activities', 'approvals', 'identity'];
   var overviewTab = 'activities';
   function selectTab(name, focus) {
-    overviewTab = name === 'identity' ? 'identity' : 'activities';
-    [[el.tabActivities, el.panelActivities, 'activities'], [el.tabIdentity, el.panelIdentity, 'identity']].forEach(function (row) {
+    overviewTab = TABS.indexOf(name) >= 0 ? name : 'activities';
+    [[el.tabActivities, el.panelActivities, 'activities'], [el.tabApprovals, el.panelApprovals, 'approvals'],
+      [el.tabIdentity, el.panelIdentity, 'identity']].forEach(function (row) {
       var on = row[2] === overviewTab;
       row[0].setAttribute('aria-selected', on ? 'true' : 'false');
       row[0].tabIndex = on ? 0 : -1;
@@ -268,15 +282,18 @@
       if (on && focus) row[0].focus();
     });
     if (overviewTab === 'identity') { renderIdentity(); loadMemoryCount(); }
+    if (overviewTab === 'approvals') loadApprovals();
     refreshActivities();
   }
-  [el.tabActivities, el.tabIdentity].forEach(function (tab) {
+  [el.tabActivities, el.tabApprovals, el.tabIdentity].forEach(function (tab) {
     tab.addEventListener('click', function () { selectTab(tab.getAttribute('data-tci-tab'), false); });
     tab.addEventListener('keydown', function (e) {
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
         e.preventDefault();
-        var next = e.key === 'Home' ? 'activities' : e.key === 'End' ? 'identity' : overviewTab === 'activities' ? 'identity' : 'activities';
-        selectTab(next, true);
+        var at = TABS.indexOf(overviewTab);
+        var next = e.key === 'Home' ? 0 : e.key === 'End' ? TABS.length - 1
+          : (at + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length;
+        selectTab(TABS[next], true);
       }
     });
   });
@@ -284,10 +301,10 @@
   // --- 0.9.68: its activities, from its real runs ----------------------------------------------------
   var ACTIVITY_STATES = {
     attention: 'Aufmerksamkeit erforderlich', running: 'Läuft', waiting: 'Wartet', paused: 'Pausiert',
-    failed: 'Fehlgeschlagen', cancelled: 'Abgebrochen', done: 'Erledigt'
+    partial: 'Teilweise erledigt', failed: 'Fehlgeschlagen', cancelled: 'Abgebrochen', done: 'Erledigt'
   };
   // The status sort: what needs the person first, what is done last (as the server orders its states).
-  var ACTIVITY_ORDER = ['attention', 'running', 'waiting', 'paused', 'failed', 'cancelled', 'done'];
+  var ACTIVITY_ORDER = ['attention', 'running', 'waiting', 'paused', 'partial', 'failed', 'cancelled', 'done'];
   var ACTIVITY_OPEN = {attention: 1, running: 1, waiting: 1};
   // What the person is needed for while an activity needs their attention.
   var ACTIVITY_WAITS = {
@@ -459,12 +476,14 @@
     paintTitle(el.actTitle, a.title);
     paintChip(el.actState, el.actStateText, a.state);
     var note = a.state === 'attention' && ACTIVITY_WAITS[a.wait] ? ACTIVITY_WAITS[a.wait]
-      : a.state === 'paused' ? 'Ich wurde unterbrochen, bevor ich fertig war. Im Chat siehst du, ob ich weitermachen kann.' : '';
+      : a.state === 'paused' ? 'Ich wurde unterbrochen, bevor ich fertig war. Im Chat siehst du, ob ich weitermachen kann.'
+      : a.state === 'partial' ? 'Ich habe nicht alles herausgefunden. Im Chat steht, was noch fehlt.' : '';
     el.actDetailNote.textContent = note;
     el.actDetailNote.hidden = !note;
     el.actCreated.textContent = when(a.created_at, true);
     el.actUpdated.textContent = when(a.updated_at, true);
     el.actLast.textContent = a.last && a.last.title ? stepTitle(a.last.title) : 'Noch keine Schritte aufgezeichnet.';
+    renderDecision(a);
     el.actHistory.replaceChildren();
     if (!Array.isArray(history)) {
       var wait = document.createElement('li');
@@ -491,6 +510,126 @@
       li.appendChild(text);
       el.actHistory.appendChild(li);
     });
+  }
+  // 0.9.69: what waits for the person right here (the same request as in the chat; the server checks it again).
+  var BROWSE_VERBS = {submit: 'Absenden', publish: 'Veröffentlichen', send: 'Senden', save: 'Speichern',
+    'delete': 'Löschen', upload: 'Hochladen', accept: 'Zustimmen'};
+  var ARM_MS = 1000;
+  var decisionKey = '';      // the request the box shows, so a refresh keeps its armed buttons
+  var decisionBusy = false;
+  function node(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function decisionButton(label, primary, onClick, disabled) {
+    var b = node('button', 'tci-decision-btn' + (primary ? ' is-primary' : ''), label);
+    b.type = 'button';
+    b.disabled = !!disabled || decisionBusy;
+    b.addEventListener('click', onClick);
+    return b;
+  }
+  function decisionDone(text, id) {
+    decisionBusy = false;
+    decisionKey = '';
+    say(text);
+    if (activityOpen === id) loadActivity(id);
+  }
+  function decisionFailed(err) {
+    decisionBusy = false;
+    decisionKey = '';
+    say(err && err.message ? err.message : errorText(''));
+    if (activityOpen) loadActivity(activityOpen);
+  }
+  function postTo(url, body) {
+    return fetch(url, {method: 'POST', credentials: 'include', cache: 'no-store',
+      headers: {'Content-Type': 'application/json', 'X-COREUI-CSRF': app.csrf()}, body: JSON.stringify(body)})
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (d) {
+          if (!r.ok || !d || !d.ok) {
+            var err = new Error(errorText(d && d.error));
+            err.code = d && d.error ? d.error : '';
+            throw err;
+          }
+          return d;
+        });
+      });
+  }
+  function decideResearch(d, action) {
+    if (decisionBusy) return;
+    var id = activityOpen;
+    decisionBusy = true;
+    renderDecision(activityDetail || {decision: d});
+    postTo(app.apiBase + '/deep_research.php', {action: action, id: Number(d.id) || 0}).then(function () {
+      decisionDone(action === 'start' ? 'Ich fange mit der Recherche an.' : 'Die Recherche ist abgebrochen.', id);
+    }).catch(decisionFailed);
+  }
+  function decideBrowser(d, decision) {
+    if (decisionBusy) return;
+    var id = activityOpen;
+    var w = d.wait || {};
+    var body = {session_id: String(d.session_id || ''), job_id: Number(d.job_id) || 0, decision: decision};
+    if (decision !== 'stop') { body.seq = Number(w.seq) || 0; body.write_id = Number(w.write_id) || 0; }
+    decisionBusy = true;
+    renderDecision(activityDetail || {decision: d});
+    postTo(app.apiBase + '/console_browse_write.php', body).then(function () {
+      decisionDone({allow: 'Erlaubt. Ich bereite die Änderungen vor.', confirm: 'Bestätigt. Ich führe es genau einmal aus.',
+        stop: 'Schreiben beendet. In diesem Auftrag ändere ich nichts mehr.'}[decision]
+        || (w.kind === 'write_commit' ? 'Nicht ausgeführt. Ich mache ohne diese Änderung weiter.' : 'Nicht erlaubt. Ich ändere hier nichts.'), id);
+    }).catch(decisionFailed);
+  }
+  function renderDecision(a) {
+    var box = el.actDecision;
+    var d = a && a.decision;
+    box.replaceChildren();
+    if (!d || (d.type !== 'research' && d.type !== 'browser')) { box.hidden = true; decisionKey = ''; return; }
+    var key = d.type === 'research' ? 'r' + d.id + d.status : 'b' + d.job_id + ':' + ((d.wait && d.wait.seq) || 0);
+    var fresh = key !== decisionKey;
+    decisionKey = key;
+    var actions = node('div', 'tci-decision-actions');
+    if (d.type === 'research') {
+      box.appendChild(node('p', 'tci-decision-title', d.title ? 'Rechercheplan: ' + d.title : 'Rechercheplan'));
+      if (Array.isArray(d.steps) && d.steps.length) {
+        var steps = node('ol', 'tci-decision-steps');
+        d.steps.slice(0, 12).forEach(function (step) { steps.appendChild(node('li', '', String(step))); });
+        box.appendChild(steps);
+      }
+      if (d.status === 'editing') box.appendChild(node('p', 'tci-decision-hint', 'Ich überarbeite den Plan gerade nach deiner Nachricht.'));
+      else if (!d.may_start) box.appendChild(node('p', 'tci-decision-hint', 'Eine gründliche Recherche darf ich gerade nicht starten. Du kannst es unter Freigaben ändern.'));
+      if (d.status === 'planned') actions.appendChild(decisionButton('Starten', true, function () { decideResearch(d, 'start'); }, !d.may_start));
+      actions.appendChild(decisionButton('Abbrechen', false, function () { decideResearch(d, 'cancel'); }));
+    } else {
+      var w = d.wait || {};
+      var host = String(w.host || '') || 'dieser Seite';
+      var commit = w.kind === 'write_commit';
+      box.appendChild(node('p', 'tci-decision-title', commit ? (BROWSE_VERBS[w.action] || 'Ausführen') + ' auf ' + host + '?'
+        : 'Darf ich auf ' + host + ' etwas ändern?'));
+      if (w.label) box.appendChild(node('p', 'tci-decision-hint', String(w.label)));
+      if (commit && Array.isArray(w.fields) && w.fields.length) {
+        var fields = node('ul', 'tci-decision-fields');
+        w.fields.forEach(function (f) {
+          var li = node('li');
+          li.appendChild(node('strong', '', String(f.label || 'Feld')));
+          li.appendChild(node('span', '', String(f.preview || '')));
+          fields.appendChild(li);
+        });
+        box.appendChild(fields);
+      }
+      if (!d.may_allow) box.appendChild(node('p', 'tci-decision-hint', 'Auf Webseiten handeln darf ich gerade nicht. Du kannst es unter Freigaben ändern.'));
+      var yes = decisionButton(commit ? 'Bestätigen' : 'Erlauben', true, function () { decideBrowser(d, commit ? 'confirm' : 'allow'); }, !d.may_allow);
+      actions.appendChild(yes);
+      actions.appendChild(decisionButton(commit ? 'Nicht ausführen' : 'Ablehnen', false, function () { decideBrowser(d, 'deny'); }));
+      if (commit) actions.appendChild(decisionButton('Schreiben beenden', false, function () { decideBrowser(d, 'stop'); }));
+      // A double tap on the list must not land on a confirmation that just appeared.
+      if (fresh && d.may_allow && !decisionBusy) {
+        yes.disabled = true;
+        var armedFor = key;
+        setTimeout(function () { if (decisionKey === armedFor && !decisionBusy) yes.disabled = false; }, ARM_MS);
+      }
+    }
+    box.appendChild(actions);
+    box.hidden = false;
   }
   function openActivity(id) {
     if (!id) return;
@@ -564,6 +703,152 @@
     });
   });
 
+
+  // --- 0.9.69: Freigaben, what the TCI may do (api/personal_tci_rights.php) ---------------------------
+  // The server decides; the page only shows its levels. The system's own safety rules always come first.
+  var RIGHT_NAMES = {
+    web: ['Websuche', 'Im Netz nach aktuellen Antworten suchen.'],
+    browse: ['Webseiten ansehen', 'Webseiten im Browser öffnen und lesen.'],
+    browse_write: ['Auf Webseiten handeln', 'Formulare ausfüllen und absenden. Jede Website erlaubst du, jedes Absenden bestätigst du.'],
+    research: ['Gründliche Recherche', 'Viele Quellen durchsehen und einen Bericht schreiben.'],
+    image: ['Bilder erstellen', 'Bilder nach deiner Beschreibung machen.'],
+    python: ['Code ausführen', 'Kleine Programme zum Rechnen und Auswerten ausführen.']
+  };
+  var LEVEL_NAMES = {allow: 'Erlaubt', ask: 'Nur mit deiner Freigabe', auto: 'Startet von selbst', deny: 'Nicht erlaubt'};
+  var LEVEL_FOR = {research: {ask: 'Wartet auf deinen Start'}};
+  var HISTORY_TEXT = {
+    site_granted: 'Website erlaubt', site_denied: 'Website abgelehnt', site_expired: 'Erlaubnis abgelaufen',
+    site_revoked: 'Erlaubnis widerrufen', commit_confirmed: 'Absenden bestätigt', commit_denied: 'Absenden abgelehnt',
+    commit_expired: 'Rückfrage abgelaufen', commit_changed: 'Seite hatte sich geändert, nichts abgesendet',
+    commit_done: 'Abgesendet', commit_failed: 'Absenden fehlgeschlagen', commit_unclear: 'Absenden nicht sicher bestätigt',
+    write_stopped: 'Schreiben beendet', started: 'Recherche gestartet', stopped: 'Recherche abgebrochen'
+  };
+  var approvals = null;      // the server's last answer for this TCI
+  var approvalsBusy = false;
+  var approvalsTimer = null; // while the area shows: read again, so a website permission that ran out leaves the list
+  function levelName(tool, level) { return (LEVEL_FOR[tool] && LEVEL_FOR[tool][level]) || LEVEL_NAMES[level] || level; }
+  function approvalsNote(text) {
+    el.apprNote.textContent = text || '';
+    el.apprNote.hidden = !text;
+  }
+  function historyText(item) {
+    if (item.source === 'right') {
+      var name = RIGHT_NAMES[item.subject] ? RIGHT_NAMES[item.subject][0] : item.subject;
+      return name + ': ' + levelName(item.subject, item.event)
+        + (item.detail ? ' (vorher ' + levelName(item.subject, item.detail) + ')' : '');
+    }
+    var text = HISTORY_TEXT[item.event] || item.event;
+    if (item.source === 'browser' && item.host) return text + ': ' + item.host;
+    if (item.source === 'research' && item.detail) return text + ': ' + item.detail;
+    return text;
+  }
+  function renderApprovals() {
+    el.rightsList.replaceChildren();
+    el.grantsList.replaceChildren();
+    el.apprHistory.replaceChildren();
+    if (!approvals) return;
+    if (!approvals.available) approvalsNote(REASONS.migration_required);
+    else approvalsNote('');
+    (approvals.rights || []).forEach(function (r) {
+      var names = RIGHT_NAMES[r.tool] || [r.tool, ''];
+      var li = node('li', 'tci-right');
+      li.setAttribute('data-tool', r.tool);
+      var label = node('label', 'tci-right-label');
+      var id = 'tciRight_' + r.tool;
+      label.htmlFor = id;
+      label.appendChild(node('span', 'tci-right-name', names[0]));
+      label.appendChild(node('span', 'tci-right-sub', r.server ? names[1] : 'Auf diesem Server abgeschaltet.'));
+      var select = document.createElement('select');
+      select.id = id;
+      select.className = 'tci-right-level';
+      (r.levels || []).forEach(function (level) {
+        var o = document.createElement('option');
+        o.value = level;
+        o.textContent = levelName(r.tool, level);
+        select.appendChild(o);
+      });
+      select.value = r.level;
+      select.disabled = !r.server || !approvals.available || approvalsBusy;
+      select.addEventListener('change', function () { setRight(r.tool, select.value); });
+      li.appendChild(label);
+      li.appendChild(select);
+      el.rightsList.appendChild(li);
+    });
+    var grants = approvals.grants || [];
+    if (!grants.length) el.grantsList.appendChild(node('li', 'tci-approvals-empty', 'Gerade darf ich auf keiner Website handeln.'));
+    grants.forEach(function (g) {
+      var li = node('li', 'tci-grant');
+      var text = node('span', 'tci-grant-text');
+      text.appendChild(node('strong', '', g.host || g.origin || 'Website'));
+      var minutes = Math.max(1, Math.round((Number(g.seconds_left) || 0) / 60));
+      text.appendChild(node('small', '', 'noch ' + minutes + ' Min.'));
+      li.appendChild(text);
+      var revoke = decisionButton('Zurücknehmen', false, function () { revokeGrant(g, revoke); });
+      revoke.disabled = approvalsBusy;
+      li.appendChild(revoke);
+      el.grantsList.appendChild(li);
+    });
+    var history = approvals.history || [];
+    if (!history.length) el.apprHistory.appendChild(node('li', 'tci-approvals-empty', 'Noch keine Entscheidungen.'));
+    history.forEach(function (item) {
+      var li = node('li');
+      li.setAttribute('data-source', String(item.source || ''));
+      var time = document.createElement('time');
+      time.dateTime = item.time || '';
+      time.textContent = when(item.time, 'step');
+      li.appendChild(time);
+      li.appendChild(node('span', '', historyText(item)));
+      el.apprHistory.appendChild(li);
+    });
+  }
+  function approvalsShown() { return !el.ov.hidden && overviewTab === 'approvals' && usable(); }
+  function loadApprovals() {
+    if (!approvalsShown() || approvalsBusy) return;
+    var forId = tci().id;
+    if (approvals && approvals.tci_id !== forId) approvals = null;
+    if (!approvals) { renderApprovals(); approvalsNote('Freigaben werden geladen …'); }
+    if (approvalsTimer) { clearTimeout(approvalsTimer); approvalsTimer = null; }
+    getJson(API + '?action=approvals').then(function (d) {
+      if (!tci() || tci().id !== forId) return;
+      approvals = d;
+      renderApprovals();
+    }).catch(function (err) {
+      if (!approvals) approvalsNote(err.code && ERRORS[err.code] ? err.message : 'Die Freigaben konnten nicht geladen werden. Versuche es gleich noch einmal.');
+    }).then(function () {
+      if (approvalsShown() && !approvalsTimer) approvalsTimer = setTimeout(function () { approvalsTimer = null; loadApprovals(); }, 30000);
+    });
+  }
+  function effectsText(e) {
+    var parts = [];
+    if (e && e.writing_stopped) parts.push('In laufenden Aufträgen ändere ich nichts mehr.');
+    if (e && e.tasks_stopped) parts.push('Laufende Browser-Aufträge sind beendet.');
+    if (e && e.research_stopped) parts.push('Laufende Recherchen sind abgebrochen.');
+    if (e && e.plans_waiting) parts.push('Offene Recherchepläne warten jetzt auf deinen Start.');
+    return parts.join(' ');
+  }
+  function setRight(tool, level) {
+    if (approvalsBusy || !usable()) return;
+    approvalsBusy = true;
+    renderApprovals();
+    post({action: 'set_right', tool: tool, level: level}).then(function (d) {
+      approvals = d;
+      var more = effectsText(d.effects);
+      say(d.changed ? 'Gespeichert. Das gilt ab sofort.' + (more ? ' ' + more : '') : 'Das war schon so eingestellt.');
+    }).catch(function (err) { say(err.message); }).then(function () {
+      approvalsBusy = false;
+      renderApprovals();
+      loadApprovals();
+    });
+  }
+  function revokeGrant(g, button) {
+    if (approvalsBusy) return;
+    approvalsBusy = true;
+    if (button) button.disabled = true;
+    postTo(app.apiBase + '/console_browse_write.php', {session_id: String(g.session_id || ''), job_id: Number(g.job_id) || 0, decision: 'stop'})
+      .then(function () { say('Widerrufen. Auf ' + (g.host || 'dieser Website') + ' ändere ich nichts mehr.'); })
+      .catch(function (err) { say(err.message); })
+      .then(function () { approvalsBusy = false; loadApprovals(); });
+  }
 
   // --- 0.9.66: the identity on the profile page (0.9.67: shown directly, without a bar of areas) -----
   var memoryCount = null;    // loaded when the profile page opens; null while unknown

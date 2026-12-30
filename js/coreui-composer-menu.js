@@ -277,6 +277,13 @@
     return box;
   }
 
+  // 0.9.69 (operator, 30.12.2026): in the chat of the person's own TCI (html.coreui-tci-mode, js/console-app.js) the +
+  // menu only attaches. The TCI picks its tools itself and starts a thorough research or a browser task on its own or
+  // when the person asks for it (api/personal_tci_rights.php), so there is nothing to choose here.
+  function tciChat() {
+    return document.documentElement.classList.contains('coreui-tci-mode');
+  }
+
   function build() {
     var image = toolState('image'), web = toolState('web'), browse = toolState('browse'), task = toolState('task'), deep = toolState('deep');
     // An older server does not know the browser task: offered only where the server names it.
@@ -315,8 +322,12 @@
     var box = el('div', 'composer-menu');
     box.id = 'composerMenu';
     box.setAttribute('role', 'menu');
-    box.setAttribute('aria-label', 'Anhängen und Werkzeuge');
+    box.setAttribute('aria-label', tciChat() ? 'Anhängen' : 'Anhängen und Werkzeuge');
     box.appendChild(section('Anhängen', attach));
+    if (tciChat()) {
+      box.addEventListener('keydown', onKey);
+      return box;
+    }
     box.appendChild(section('Werkzeuge', work));
     if (skillsEntry) {
       var skillDetail = '', skillOff = false;
@@ -353,6 +364,7 @@
 
   function open() {
     if (menu) return;
+    btn.setAttribute('aria-label', tciChat() ? 'Anhängen' : 'Anhängen und Werkzeuge');
     menu = build();
     frame.appendChild(menu);
     btn.setAttribute('aria-expanded', 'true');
@@ -362,6 +374,7 @@
     // The answer may come a moment later: rebuild with what the account may use, without
     // playing the opening again and with the focus on the same entry.
     var shown = menu;
+    if (tciChat()) return;
     loadTools(false).then(function () {
       if (!menu || menu !== shown) return;
       var focusedId = menu.contains(document.activeElement) ? document.activeElement.getAttribute('data-id') : null;

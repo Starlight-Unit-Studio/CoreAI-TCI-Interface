@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.68: the personal TCI's profile page has the areas Activities and Identity again; each request it really worked on is an activity with its title, its history, its latest message and its status read from its real run (needs attention, running, waiting, paused, failed, cancelled, done), sorted by status or last update; reading them changes no run, and there is no migration.
+# CoreAI: TCI Interface 0.9.69: the personal TCI has a right per tool (web search, browser, acting on web pages, thorough research, images, Python) with an approvals history and its decisions in its activities (migration 079); a right taken back stops what depends on it at once; it follows a request until every part has a verified result and marks a partial one; it starts thorough research and browser tasks itself within its rights, talks like a helpful personal assistant, and its chat's plus menu holds attachments only.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -491,6 +491,7 @@ UI_FILES=(
   database/migrations/076_personal_tci_pet.sql
   database/migrations/077_personal_tci_personality.sql
   database/migrations/078_personal_tci_chat.sql
+  database/migrations/079_personal_tci_rights.sql
   api/console_task_journal.php
   scripts/task-journal-selftest.php
   scripts/task-goals-selftest.php
@@ -824,7 +825,9 @@ UI_FILES=(
   api/personal_tci_store.php
   api/personal_tci.php
   api/personal_tci_activities.php
+  api/personal_tci_rights.php
   scripts/personal-tci-selftest.php
+  scripts/tci-orchestration-selftest.php
   js/coreui-personal-tci.js
   js/coreui-admin-personal-tci.js
   css/coreui-personal-tci.css
@@ -1787,7 +1790,7 @@ if command -v php >/dev/null 2>&1; then
   # the export and the deletion (on the database, rolled back; no real TCI, no network, no Core).
   personal_tci_test=''
   if personal_tci_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/personal-tci-selftest.php" 2>&1)"; then
-    ok 'Personal TCI: owner switch, input rules, no guest, one per account, the ready TCI and its own pet (migration 076), how it talks like a person in a chat and its own personality with presets (migration 077), its one chat without end and the once-only removal of the old test conversations (migration 078), the owner’s Core for every TCI, thought text kept out of its answers, its answer style apart from Mara’s, conversations apart from Mara’s chats and bound to the TCI, its activities with their status read from its real runs, account isolation, memories, pause, picture slot, export, deletion and account deletion verified (with rollback).'
+    ok 'Personal TCI: owner switch, input rules, no guest, one per account, the ready TCI and its own pet (migration 076), how it talks like a person in a chat and its own personality with presets (migration 077), its one chat without end and the once-only removal of the old test conversations (migration 078), the owner’s Core for every TCI, thought text kept out of its answers, its answer style apart from Mara’s, conversations apart from Mara’s chats and bound to the TCI, its activities with their status read from its real runs, its rights per tool and the approvals history (migration 079), what a right taken back stops at once, its decisions in its activities, a partial result as its own status, account isolation, memories, pause, picture slot, export, deletion and account deletion verified (with rollback).'
   else
     fail "Personal TCI self-test: ${personal_tci_test:-Unknown error}"
   fi
@@ -2622,6 +2625,15 @@ if command -v php >/dev/null 2>&1; then
     ok '0.6.22: live weather within web search (WDR for NRW, live data for any location, no stale results) verified.'
   else
     fail "Weather-self-test: ${weather_test:-Unknown error}"
+  fi
+
+  # 0.9.69: the personal TCI follows a request until every part has a verified result (fake tools, no Core,
+  # no network): each place fetched, a partial result marked, no repeated step, no keyword route.
+  tci_orchestration_test=''
+  if tci_orchestration_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/tci-orchestration-selftest.php" 2>&1)"; then
+    ok 'Personal TCI tool use: every part of a request fetched, partial results marked and not shown as done, no repeated failed step, the original task continued on a nudge, sources and data time named, no keyword route (fake tools, mutations detected).'
+  else
+    fail "Personal TCI tool use self-test: $(printf '%s\n' "$tci_orchestration_test" | tail -n 3)"
   fi
 
   mention_test=''

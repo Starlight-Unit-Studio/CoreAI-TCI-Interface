@@ -1,0 +1,47 @@
+COREAI: TCI INTERFACE // PERSONAL TCI: APPROVALS AND RIGHTS PER TOOL, ITS DECISIONS IN ITS ACTIVITIES, ITS TOOL USE UNTIL EVERY PART HAS A RESULT // 30.12.2026
+Source version: 0.9.69; base main 0.9.68 / PR #543 (merged). Follows the plan the operator approved, the operator's test on the real server and the operator's work order of 30.12.2026: the person decides per tool what their TCI may do, sees and takes back what it may do right now and decides on its open questions in its activities; the TCI follows a request with the tools it may use until every part has a verified result and says what is still missing. Mara, her chats, her pet, her Modelfile, her Core choice, the serial Core queue and Globalchat are unchanged; the work loop keeps its six steps. One additive migration (079).
+
+What changed:
+- database/migrations/079_personal_tci_rights.sql (new, additive): stu_personal_tci_rights (one row per TCI and right, its level) and stu_personal_tci_approvals (the history of the person's decisions); both with foreign keys to the TCI and the account, cascade on delete.
+- api/personal_tci_rights.php (new): COREUI_TCI_RIGHTS with web, browse, image, python (allow, deny), browse_write (ask, deny) and research (auto, ask, deny); coreui_tci_rights (defaults before 079 and without a row; an unknown level, a missing TCI or an unreadable database mean deny; read again at most two seconds later), coreui_tci_right_set (with its history row and what a right taken back stops), coreui_tci_rights_revoke (writing, browser tasks, research, research countdown; only the TCI's own chat), coreui_tci_activity_decision (the decision an activity offers, and whether its rights allow it), coreui_tci_approvals_state and coreui_tci_approvals_history (newest 100, host only, no page text, no field values, no full address), the prompt rules for its tool use, and the markers [DEEP: ...], [ERLEDIGEN: ...] and [OFFEN: ...], which never stay in the answer.
+- api/chat.php, api/console_stream.php, api/console_browse_write.php, api/deep_research.php, api/deep_research_store.php, tools/coreai_browse_write.py: in the TCI's chat the checks of the web search, the browser, Python, images and browser tasks also ask its rights; direct requests (allowing a website, confirming a submit, starting a research plan) are refused with tci_right_denied (403) when the right is not given; refusing and stopping always work; the browser worker reads the write scope again before every step.
+- api/console_agent_loop.php: after each result the TCI checks it against the request (what is verified, what is missing, the next allowed step); a step that brought nothing in this request does not run again; a nudge continues the original request; a partial answer is recorded as such.
+- api/weather_live.php: up to three places from one question, the next twelve hours hour by hour, the data time with its time zone; a search without a place tells the TCI how to name the places.
+- api/personal_tci.php: GET ?action=approvals and POST set_right (CSRF); the activities carry their decision. api/personal_tci_activities.php: the partial status. api/personal_tci_store.php: the preset Herzlich und hilfsbereit and rules to help instead of sending the person elsewhere.
+- tools/ember_browse_worker.py: a browser report in a chat no longer opens with the person's own message word for word.
+- app.html, js/coreui-personal-tci.js, css/coreui-personal-tci.css: the third area Freigaben (rights, websites allowed right now with Zurücknehmen, the history), the decisions in an activity (with the short delay of the browser card before allowing or confirming), the status Teilweise erledigt.
+- js/coreui-composer-menu.js, js/console-app.js, js/coreui-deep-research.js: in the TCI's chat the + menu only attaches files, pictures and recordings; the input starts with one line and grows up to ten; the research plan the TCI starts itself.
+- js/coreui-work-events.js: the step Teilergebnis: Es fehlt noch etwas with its note in the work steps (the stored title stays in plain letters).
+- js/coreui-ui-lang-en.js: English for every new text.
+- api/account_data_map.php, api/account_export_store.php: both new tables in the data map and in the account's copy.
+- Tests: scripts/tci-orchestration-selftest.php (new), scripts/personal-tci-selftest.php, scripts/personal-tci-ui-selftest.cjs and the other tests named below; both preflights (migration 079, the new files, the new test with its own success line, the TCI test's success line names its rights), the CI job (migration loop, php -l list, offline run) and scripts/preflight-sync-selftest.py.
+- Docs: README and docs/CAPABILITIES.md describe approvals, decisions and tool use as current state; ROADMAP status 0.9.69 with 0.9.70 background tasks next.
+
+Decisions to know:
+- The button that takes a website back says Zurücknehmen (English Take back), not Widerrufen: the dictionary already turns Widerrufen into Revoked for the states of team bridge keys, and a button needs a verb.
+- Without a stored row the levels of before apply (everything allowed, research starts on its own), so nothing changes for a TCI until the person changes a right. Setting research back to Startet von selbst keeps its row.
+- A right taken back stops at once what depends on it, but only in the TCI's own chat; Mara's tasks and other accounts stay as they are.
+- In the TCI's chat a weather question stays a web step, so its result can hold every place and the next hours; Mara keeps her route to the regional weather page.
+- A browser report still ends a request in one step; a browser task in the background has no partial marker yet.
+- How well the TCI follows its work rules depends on the Core the owner chooses.
+- The seventh state Abgebrochen of 0.9.68 stays; Teilweise erledigt is a status of its own next to Erledigt.
+
+Tests (run here):
+- tci-orchestration-selftest.php passes: the acceptance cases TCI-ORCH-01 to TCI-ORCH-10 of the work order with a fake Core, a fake search engine and a fake Open-Meteo (synthetic places, no network); the two mutations of the work order run inside the test and make it fail.
+- personal-tci-selftest.php passes offline and on a MariaDB 10.11 test database (every migration up to 079, 079 also applied a second time without an error); afterwards no test rows are left; the last line keeps its ending.
+- Found by that database test and fixed before this version: an activity still offered Erlauben after acting on web pages was taken back.
+- personal-tci-ui-selftest.cjs passes (419 checks, in a browser; screenshots on the PC and the phone, light and dark, looked at).
+- Deliberate faults, all caught and the files restored: three in the rights file with the database, one in the browser's write gate, and the earlier ones in the work loop and the activities.
+- Brought up to date with the changed code, no check removed: composer-intent-selftest.php, web-search-selftest.php, progressive-web-search-selftest.php, ui-language-work-selftest.cjs.
+- The full suite without a database on a copy of the checkout (347 tests): 335 pass; the other 12 are the same 12 as on 0.9.68 here (the content origin set-up, the image service and generation, Playwright for Python, the Python worker test, a writable image store in a copy, the package test without Git, and tests/test_cache_bust.py, which still expects six pages).
+- The 28 other PHP self-tests that read the run, task journal, work step, browser task or research files, on the test database: all pass (the crash test and the website acceptance with a main database name of their own).
+- Gates: tci-language, terran-terminology, terminal-language, all 16 language tests, the sync gate plain and with --ci, preflight-package (on the checkout, with Git), branding-license, version-merge-check from 0.9.68, cache-bust --verify, php -l on every changed and new PHP file, node --check on the changed scripts, py_compile on the changed Python files, bash -n on both preflights.
+
+For the operator:
+- After the merge and the update (migration 079 runs with it): open the TCI, tap its pet and open Freigaben. Set Auf Webseiten handeln to Nicht erlaubt while a browser task writes: the page says what was stopped, the task's card closes its question. Set Gründliche Recherche to Wartet auf deinen Start and ask for a thorough research: the plan waits for Starten. Look at the history below.
+- In the TCI's chat ask for the weather in two places for the next hours: it answers for both, hour by hour, with the source and the data time; if one part is missing it says so and the activity shows Teilweise erledigt.
+- Ask it something small ("Hallo"): it answers without tools. Tap +: only attachments.
+- Not run here: the two preflights on the real server, the update itself, a real Core working in the TCI chat and a real phone.
+
+Rollback: back on 0.9.68 the profile page has no Freigaben area and the TCI uses every tool as before; the two tables of migration 079 stay and are not read, nothing else stored changes.
+Next: 0.9.70, background tasks.

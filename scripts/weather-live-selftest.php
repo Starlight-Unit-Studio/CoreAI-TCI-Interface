@@ -229,4 +229,28 @@ $voiceSrc = (string)file_get_contents($root . '/api/voice_transcribe.php');
 wx_test(str_contains($voiceSrc, "if (in_array('browse', \$tools, true) && function_exists('coreui_weather_browse_hint')) \$task .= \"\\n\" . coreui_weather_browse_hint();"),
   'after a voice message too');
 
+// 0.9.69: several places in one question, a station after the place, the next hours hour by hour (a TCI answered
+// with search snippets and sent the person to a weather app).
+$multi = 'Wetter nächste Stunden Bergisch Gladbach und Köln Hbf';
+wx_test(coreui_weather_places($multi) === ['Bergisch Gladbach', 'Köln'] && coreui_weather_place($multi) === 'Bergisch Gladbach'
+  && coreui_weather_places('Wetter Köln, Bergisch Gladbach / Berchtesgaden sowie Atlantis') === ['Köln', 'Bergisch Gladbach', 'Berchtesgaden']
+  && coreui_weather_places('Wetter heute und morgen in Köln') === ['Köln'] && coreui_weather_places('Wetter für die nächsten Stunden') === []
+  && coreui_weather_places('wie wird das Wetter in Halle an der Saale am Wochenende?') === ['Halle an der Saale'],
+  'every place of a question, at most three, without a station word: ' . json_encode(coreui_weather_places($multi), JSON_UNESCAPED_UNICODE));
+$hourly = $forecast + ['hourly' => ['time' => ['2026-11-06T14:00', '2026-11-06T15:00', '2026-11-06T16:00'],
+  'temperature_2m' => [8.4, 7.9, 7.2], 'weather_code' => [61, 3, 80], 'precipitation_probability' => [70, 20, 55], 'precipitation' => [0.4, 0, 1.25]]];
+$hourLines = coreui_weather_lines($hourly);
+wx_test($hourLines[1] === 'Nächste Stunden: 14 Uhr 8 °C, leichter Regen, Regenrisiko 70 %, 0,4 mm; 15 Uhr 8 °C, bedeckt, Regenrisiko 20 %; '
+  . '16 Uhr 7 °C, leichte Regenschauer, Regenrisiko 55 %, 1,3 mm' && count($hourLines) === 5 && $hourLines[0] === $lines[0] && $hourLines[2] === $lines[1],
+  'the next hours after the current weather, before the days: ' . json_encode($hourLines[1] ?? null, JSON_UNESCAPED_UNICODE));
+$asked = [];
+$rows = coreui_weather_sources($multi, $getJson, $wdrText, '2026-11-06');
+wx_test(count($rows) === 3 && $rows[0]['url'] === COREUI_WEATHER_WDR_URL
+  && str_starts_with($rows[0]['content'], "Naechste WDR-Region zu Bergisch Gladbach: Köln (etwa 13 km entfernt).\nNaechste WDR-Region zu Köln: Köln. Fuer genau einen Ort")
+  && str_contains($rows[1]['title'], 'Bergisch Gladbach,') && str_contains($rows[2]['title'], 'Köln,')
+  && str_contains($asked[1], 'forecast_hours=' . COREUI_WEATHER_HOURS) && str_contains($asked[1], 'hourly=temperature_2m,precipitation_probability'),
+  'two places in NRW: one WDR forecast with both regions, then the live data of each place with its next hours');
+wx_test(coreui_weather_route(['tool' => 'web', 'input' => $multi], ['web', 'browse'], $getJson) === ['tool' => 'web', 'input' => $multi],
+  'a question about several places stays the quick web step with every place');
+
 echo "CoreAI live weather: WDR for NRW and live data for every place instead of old search snippets OK\n";

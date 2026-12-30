@@ -53,7 +53,9 @@ const DYNAMIC = {
   "'Server abgerufen, HTTP ' . (int)$answer['status']": ['Server abgerufen, HTTP 200'],
   "$run['status'] === 'done' && $exit!==null ? 'Projekt ausgefuehrt, Exitcode ' . $exit : 'Projektlauf ohne bestaetigten Exitcode'":
     ['Projekt ausgefuehrt, Exitcode 0', 'Projektlauf ohne bestaetigten Exitcode'],
-  "$n === 1 ? '1 Datei im Projekt gespeichert' : $n . ' Dateien im Projekt gespeichert'": ['1 Datei im Projekt gespeichert', '4 Dateien im Projekt gespeichert']
+  "$n === 1 ? '1 Datei im Projekt gespeichert' : $n . ' Dateien im Projekt gespeichert'": ['1 Datei im Projekt gespeichert', '4 Dateien im Projekt gespeichert'],
+  // 0.9.69: the step of a partial answer of the personal TCI (api/personal_tci_rights.php).
+  "COREUI_TCI_PARTIAL_TITLE": ['Teilergebnis: es fehlt noch etwas']
 };
 const usedDynamic = new Set();
 

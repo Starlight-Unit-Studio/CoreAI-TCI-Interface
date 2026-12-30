@@ -337,7 +337,7 @@ foreach (['' => 'nova', 'mara' => 'nova', 'none' => null, 'komet' => 'komet', 'u
 // --- 4c. 0.9.66: its personality in the person's words. ---
 $presets = coreui_tci_personality_presets();
 tci_test(array_column($presets, 'id') === ['herzlich', 'direkt', 'frech', 'ruhig']
-  && array_column($presets, 'label') === ['Herzlich und locker', 'Direkt und knapp', 'Frech und verspielt', 'Ruhig und sachlich'],
+  && array_column($presets, 'label') === ['Herzlich und hilfsbereit', 'Direkt und knapp', 'Frech und verspielt', 'Ruhig und sachlich'],
   'four presets, warm and relaxed first');
 foreach ($presets as $preset) {
   tci_test($preset['text'] !== '' && $preset['text_en'] !== '' && $preset['text'] !== $preset['text_en']
@@ -401,7 +401,9 @@ coreui_tci_bind($tciA);
 tci_test(coreui_tci_speaker() === 'Nova' && ember_turn_speaker() === 'Nova', 'the TCI speaks in its conversation');
 tci_test(ember_character_id() === $tciA['id'] && ember_character_name() === 'Nova', 'what the request writes as the assistant follows the TCI');
 tci_test(ember_mara_character_id() === 'ember' && ember_mara_character_name() === 'Mara', 'Mara\'s own id and name stay hers');
-tci_test(ember_persona_system_for('ember-coreui:latest') === coreui_tci_system_text($tciA) && ember_turn_persona_system() === coreui_tci_system_text($tciA),
+// 0.9.69: its own text first, then what its rights say (here without a database: everything refused, fail-closed).
+tci_test(ember_persona_system_for('ember-coreui:latest') === coreui_tci_turn_system() && ember_turn_persona_system() === coreui_tci_turn_system()
+  && str_starts_with(coreui_tci_turn_system(), coreui_tci_system_text($tciA)),
   'the TCI\'s own text goes with its request on every Core');
 coreui_tci_bind(null);
 tci_test(ember_character_id() === 'ember' && ember_turn_speaker() === 'Mara', 'unbound again');
@@ -434,6 +436,163 @@ foreach (['Was steht in meinem hochgeladenen Vertrag über die Kündigungsfrist?
   tci_test(!ember_tci_smalltalk_turn($ask), 'a real question to the TCI still searches: ' . $ask);
 }
 coreui_tci_bind(null);
+
+// --- 6c. 0.9.69: what the TCI may do (api/personal_tci_rights.php, migration 079). ---
+$defaults = ['web' => 'allow', 'browse' => 'allow', 'browse_write' => 'ask', 'research' => 'auto', 'image' => 'allow', 'python' => 'allow'];
+tci_test(array_map(static fn(array $r): array => $r['levels'], COREUI_TCI_RIGHTS) === ['web' => ['allow', 'deny'], 'browse' => ['allow', 'deny'],
+  'browse_write' => ['ask', 'deny'], 'research' => ['auto', 'ask', 'deny'], 'image' => ['allow', 'deny'], 'python' => ['allow', 'deny']],
+  'the tools with a right and their levels');
+tci_test(array_map(static fn(array $r): string => $r['default'], COREUI_TCI_RIGHTS) === $defaults, 'each right starts where it was before 0.9.69');
+tci_test(!isset(COREUI_TCI_RIGHTS['document']) && !isset(COREUI_TCI_RIGHTS['archive']) && !isset(COREUI_TCI_RIGHTS['skill']),
+  'reading its own files, the archive and a skill have no right of their own');
+tci_test(coreui_tci_rights_levels([]) === $defaults, 'nothing stored: every tool keeps its default');
+tci_test(coreui_tci_rights_levels(['research' => 'ask', 'web' => 'deny']) === array_merge($defaults, ['web' => 'deny', 'research' => 'ask']),
+  'a stored level counts, the tools in their order');
+tci_test(coreui_tci_rights_levels(['web' => 'sometimes', 'browse' => 7, 'browse_write' => 'allow', 'research' => ''])
+  === ['web' => 'deny', 'browse' => 'deny', 'browse_write' => 'deny', 'research' => 'deny', 'image' => 'allow', 'python' => 'allow'],
+  'a level this version does not know allows nothing (fail-closed), also allow where only ask exists');
+tci_test(!array_key_exists('mail', coreui_tci_rights_levels(['mail' => 'allow'])), 'an unknown tool gets no level');
+
+// The system text: nothing while everything keeps its default; what is denied, named; research that waits.
+tci_test(coreui_tci_rights_prompt([]) === '' && coreui_tci_rights_prompt($defaults) === '', 'no rights block while nothing narrows');
+$rp = coreui_tci_rights_prompt(['web' => 'deny', 'python' => 'deny', 'research' => 'ask']);
+tci_test(str_contains($rp, '- Nicht erlaubt: Websuche, Code ausführen.') && str_contains($rp, 'unter Freigaben ändern')
+  && str_contains($rp, 'Dein Plan startet nicht von selbst') && !str_contains($rp, 'Bilder'), 'the rights block names what is denied and what waits');
+$allDenied = coreui_tci_rights_prompt(array_fill_keys(array_keys(COREUI_TCI_RIGHTS), 'deny'));
+foreach (COREUI_TCI_RIGHT_NAMES as $tool => $name) tci_test(str_contains($allDenied, $name), 'everything denied names ' . $tool);
+
+// Without a bound TCI (Mara): defaults, no blocks. A TCI whose row is gone, or rights that cannot be read: nothing allowed.
+coreui_tci_bind(null);
+tci_test(coreui_tci_tool_level('web') === 'allow' && coreui_tci_tool_level('research') === 'auto' && coreui_tci_tool_allowed('browse_write')
+  && coreui_tci_rights_turn_block() === '' && coreui_tci_autonomy_turn_block() === '' && coreui_tci_research_autostart(45) === 45
+  && coreui_tci_research_refusal() === '', 'Mara\'s chats: every tool as before, no rights, no own work');
+tci_test(coreui_tci_tool_level('document') === 'allow', 'a tool without a right is never stopped by one');
+coreui_tci_bind($tciA + ['missing' => true]);
+tci_test(!coreui_tci_tool_allowed('web') && !coreui_tci_tool_allowed('image') && coreui_tci_rights_turn_block() === $allDenied
+  && coreui_tci_autonomy_turn_block() === '', 'a TCI whose row is gone may use no tool with a right');
+coreui_tci_bind($tciA);
+tci_test(!coreui_tci_tool_allowed('web') && !coreui_tci_tool_allowed('python') && coreui_tci_rights_turn_block() === $allDenied,
+  'rights that cannot be read (no database here) allow nothing');
+tci_test(str_contains(coreui_tci_turn_system(), $allDenied), 'and its system text says so');
+
+// On SQLite: before migration 079 nothing narrows; with it, the stored rows, read again after a change.
+$rl = tci_lite(true, true, true);
+$rTci = coreui_tci_save($rl, 7, ['name' => 'Nova']);
+tci_test(!coreui_tci_rights_ready($rl) && coreui_tci_rights($rl, 7, $rTci['id']) === $defaults, 'before migration 079 every tool keeps its default');
+tci_refused(static fn() => coreui_tci_right_set($rl, 7, 'web', 'deny'), 'migration_required', 503, 'without migration 079 no right can be set');
+$rl2 = tci_lite(true, true, true);
+$rTci2 = coreui_tci_save($rl2, 7, ['name' => 'Nova']);
+$rl2->exec('CREATE TABLE stu_personal_tci_rights (tci_id TEXT NOT NULL, user_id INTEGER NOT NULL, tool TEXT NOT NULL, level TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT \'2026-12-29 10:00:00\', PRIMARY KEY (tci_id, tool))');
+$rl2->exec('CREATE TABLE stu_personal_tci_approvals (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, tci_id TEXT NOT NULL,
+  kind TEXT NOT NULL, subject TEXT NOT NULL DEFAULT \'\', decision TEXT NOT NULL, detail TEXT NOT NULL DEFAULT \'\', turn_id INTEGER NULL,
+  created_at TEXT NOT NULL DEFAULT \'2026-12-29 10:00:00\')');
+tci_test(coreui_tci_rights_ready($rl2) && coreui_tci_rights($rl2, 7, $rTci2['id']) === $defaults, 'with migration 079 and no row: the defaults');
+tci_refused(static fn() => coreui_tci_right_set($rl2, 7, 'mail', 'deny'), 'invalid_input', 422, 'an unknown tool');
+tci_refused(static fn() => coreui_tci_right_set($rl2, 7, 'browse_write', 'allow'), 'invalid_input', 422, 'acting on websites never without asking');
+tci_refused(static fn() => coreui_tci_right_set($rl2, 7, 'web', ['deny']), 'invalid_input', 422, 'a level that is no text');
+tci_refused(static fn() => coreui_tci_right_set($rl2, 8, 'web', 'deny'), 'tci_not_found', 404, 'an account without a TCI');
+coreui_tci_rights_forget();
+$rl2->prepare('INSERT INTO stu_personal_tci_rights (tci_id, user_id, tool, level) VALUES (?, 7, ?, ?), (?, 7, ?, ?), (?, 8, ?, ?)')
+  ->execute([$rTci2['id'], 'web', 'deny', $rTci2['id'], 'research', 'ask', 'tci_ffffffffffffffffffffffff', 'python', 'deny']);
+tci_test(coreui_tci_rights($rl2, 7, $rTci2['id']) === array_merge($defaults, ['web' => 'deny', 'research' => 'ask']), 'the stored rows of this TCI only');
+tci_test(coreui_tci_right_set($rl2, 7, 'web', 'deny') === ['changed' => false, 'effects' => coreui_tci_rights_no_effects()]
+  && (int)$rl2->query('SELECT COUNT(*) FROM stu_personal_tci_approvals')->fetchColumn() === 0, 'setting the same level again changes nothing and logs nothing');
+coreui_tci_bind(coreui_tci_for_user($rl2, 7));
+tci_test(!coreui_tci_tool_allowed('web', $rl2) && coreui_tci_tool_allowed('python', $rl2) && coreui_tci_research_autostart(45, $rl2) === 0,
+  'its request: the web search denied, a plan waits for Starten');
+tci_test(str_contains(coreui_tci_research_refusal($rl2), 'brauche ich die Websuche') && coreui_tci_autonomy_turn_block($rl2) === '',
+  'research without the web search: it says why and offers no own research');
+$rl2->prepare('UPDATE stu_personal_tci_rights SET level = ? WHERE tci_id = ? AND tool = ?')->execute(['allow', $rTci2['id'], 'web']);
+tci_test(!coreui_tci_tool_allowed('web', $rl2), 'read again only after a moment (a long task sees a change at its next step)');
+coreui_tci_rights_forget();
+tci_test(coreui_tci_tool_allowed('web', $rl2) && coreui_tci_research_refusal($rl2) === '', 'and then the new level');
+$rl2->prepare('UPDATE stu_personal_tci_rights SET level = ? WHERE tci_id = ? AND tool = ?')->execute(['deny', $rTci2['id'], 'research']);
+coreui_tci_rights_forget();
+tci_test(str_contains(coreui_tci_research_refusal($rl2), 'nicht erlaubt') && str_contains(coreui_tci_research_refusal($rl2), 'unter Freigaben'),
+  'research denied: its answer names where the person changes it');
+$GLOBALS['COREUI_TCI_RIGHTS_CACHE'] = ['key' => 'x', 'at' => microtime(true), 'levels' => $defaults];
+tci_test(!coreui_tci_tool_allowed('research', $rl2), 'the cache of another TCI or connection is never used');
+coreui_tci_bind(null);
+
+// Its own work: the markers only where its rights and the server allow them, never in Mara's chats.
+$ap = coreui_tci_autonomy_prompt($defaults, true, true);
+tci_test(str_contains($ap, '[DEEP: konkrete Recherchefrage]') && str_contains($ap, '[ERLEDIGEN: konkreter Auftrag]')
+  && str_contains($ap, 'bestätigt jedes Absenden selbst'), 'it may start a research and a browser task itself, the person still confirms');
+tci_test(coreui_tci_autonomy_prompt($defaults, false, false) === '', 'neither on this server: no block');
+foreach ([['research', 'deny', 'DEEP'], ['web', 'deny', 'DEEP'], ['browse', 'deny', 'ERLEDIGEN'], ['browse_write', 'deny', 'ERLEDIGEN']] as [$tool, $level, $marker]) {
+  tci_test(!str_contains(coreui_tci_autonomy_prompt([$tool => $level], true, true), '[' . $marker . ':'), "{$tool} {$level}: no {$marker}");
+}
+tci_test(str_contains(coreui_tci_autonomy_prompt(['research' => 'ask'], true, false), '[DEEP:'), 'research that waits for Starten may still be planned');
+$wp = coreui_tci_work_prompt(true, true);
+tci_test(coreui_tci_work_prompt(false, false) === '' && str_contains($wp, 'deckst du jeden davon ab') && str_contains($wp, '[BROWSE: ...]')
+  && !str_contains(coreui_tci_work_prompt(true, false), '[BROWSE:') && str_contains($wp, 'statt ihre Nachricht zu wiederholen')
+  && str_contains($wp, 'Small Talk'), 'how it works on a request: every part, its next step itself, follow-ups continue, small talk without tools');
+foreach ([$rp, $allDenied, $ap, $wp, coreui_tci_step_review(false), coreui_tci_step_review(true), coreui_tci_research_refusal($rl2)] as $i => $txt) {
+  tci_test(!str_contains($txt, $forbiddenWord) && preg_match($longDash, $txt) !== 1 && !str_contains($txt, 'Mara'), "prompt text {$i}: no Mara, no long dash");
+}
+tci_test(coreui_tci_marker_text("Gern.\n[DEEP:  Preise   von Testgeraeten ]", COREUI_TCI_DEEP_MARKER_RE, 400) === 'Preise von Testgeraeten'
+  && coreui_tci_marker_text("```\n[DEEP: im Code]\n```", COREUI_TCI_DEEP_MARKER_RE, 400) === null
+  && coreui_tci_marker_text('`[ERLEDIGEN: inline]`', COREUI_TCI_TASK_MARKER_RE, 200) === null
+  && coreui_tci_marker_text('[DEEP: ]', COREUI_TCI_DEEP_MARKER_RE, 400) === null
+  && mb_strlen((string)coreui_tci_marker_text('[ERLEDIGEN: ' . str_repeat('ä', 300) . ']', COREUI_TCI_TASK_MARKER_RE, 200)) === 200,
+  'a marker counts outside code, trimmed, within its length');
+tci_test(coreui_tci_deep_goal('[DEEP: Testthema]') === null && coreui_tci_task_goal('[ERLEDIGEN: Testauftrag]') === null
+  && coreui_tci_open_note('[OFFEN: Stundenwerte]') === null, 'Mara\'s chats: the markers mean nothing');
+coreui_tci_bind($tciA + ['missing' => true]);
+tci_test(coreui_tci_deep_goal('[DEEP: Testthema]') === null && coreui_tci_task_goal('[ERLEDIGEN: Testauftrag]') === null, 'a gone TCI starts nothing');
+coreui_tci_bind($tciA);
+tci_test(coreui_tci_deep_goal('[DEEP: Testthema]') === 'Testthema' && coreui_tci_task_goal('[erledigen: Testauftrag]') === 'Testauftrag'
+  && coreui_tci_open_note('Teil eins.' . "\n" . '[OFFEN: Stundenwerte]') === 'Stundenwerte', 'its own markers');
+unset($GLOBALS['COREUI_TCI_TASK_GOAL']);
+tci_test(!coreui_tci_task_goal_is('Testauftrag'), 'a browser goal is no task of its own unless it was noted');
+$GLOBALS['COREUI_TCI_TASK_GOAL'] = 'Testauftrag';
+tci_test(coreui_tci_task_goal_is(' Testauftrag ') && !coreui_tci_task_goal_is('Anderer Auftrag'), 'only the noted goal may ask to change things');
+coreui_tci_bind(null);
+tci_test(!coreui_tci_task_goal_is('Testauftrag'), 'and never in Mara\'s chats');
+unset($GLOBALS['COREUI_TCI_TASK_GOAL']);
+tci_test(coreui_tci_strip_open("Erfurt: 3 Grad.\n[OFFEN: Neustadt]\n```\n[OFFEN: Code bleibt]\n```") === "Erfurt: 3 Grad.\n```\n[OFFEN: Code bleibt]\n```",
+  'the open note leaves the reply, code keeps every character');
+
+// What an activity shows to decide: nothing while it does not need the person; a sign-in stays in the chat.
+$rl2->prepare('INSERT INTO stu_console_sessions (id, user_id, personal_tci_id) VALUES (?, 7, ?), (?, 7, NULL)')->execute(['cs_r1', $rTci2['id'], 'cs_rm']);
+tci_test(coreui_tci_activity_decision($rl2, 7, 'cs_r1', 'running', 'login', []) === null
+  && coreui_tci_activity_decision($rl2, 7, 'cs_r1', 'attention', null, []) === null, 'nothing to decide while it does not wait for the person');
+tci_test(coreui_tci_activity_decision($rl2, 7, 'cs_r1', 'attention', 'login', []) === ['type' => 'chat', 'wait' => 'login'],
+  'a sign-in or a takeover stays in the chat');
+tci_test(coreui_tci_activity_decision($rl2, 7, 'cs_rm', 'attention', 'login', []) === null, 'Mara\'s chat has no decision on this page');
+tci_test(coreui_tci_activity_decision($rl2, 7, 'cs_r1', 'attention', 'write_site', ['browse' => ['id' => 0]]) === null
+  && coreui_tci_activity_decision($rl2, 7, 'cs_r1', 'attention', 'research_plan', ['research' => ['id' => 0]]) === null,
+  'no task, nothing to decide');
+
+// The history: the person's decisions, newest first, at most the limit; another account's never.
+$rl2->prepare('INSERT INTO stu_personal_tci_approvals (user_id, tci_id, kind, subject, decision, detail, turn_id, created_at) VALUES
+  (7, ?, \'right\', \'web\', \'deny\', \'allow\', NULL, \'2026-12-29 10:00:00\'),
+  (7, ?, \'research\', \'31\', \'started\', \'Testfrage\', 101, \'2026-12-29 11:00:00\'),
+  (8, ?, \'right\', \'python\', \'deny\', \'allow\', NULL, \'2026-12-29 11:30:00\')')->execute([$rTci2['id'], $rTci2['id'], $rTci2['id']]);
+$hist = coreui_tci_approval_history($rl2, 7, $rTci2);
+tci_test(array_map(static fn(array $h): array => [$h['source'], $h['event'], $h['subject'], $h['detail'], $h['activity']], $hist)
+  === [['research', 'started', '31', 'Testfrage', 101], ['right', 'deny', 'web', 'allow', null]], 'the history, newest first, only this account');
+tci_test($hist[0]['time'] === '2026-12-29T11:00:00+00:00' && !array_key_exists('unix', $hist[0]) && !array_key_exists('order', $hist[0]), 'each with its time');
+tci_test(count(coreui_tci_approval_history($rl2, 7, $rTci2, 1)) === 1 && count(coreui_tci_approval_history($rl2, 7, $rTci2, 0)) === 1
+  && COREUI_TCI_APPROVALS_MAX === 100, 'the history keeps to its limit');
+coreui_tci_approval_log($rl2, 7, $rTci2['id'], 'research', '32', 'cancelled', "Zeile 1\nZeile\t2 " . str_repeat('x', 300), 0);
+$logged = $rl2->query('SELECT detail, turn_id FROM stu_personal_tci_approvals ORDER BY id DESC LIMIT 1')->fetch(PDO::FETCH_ASSOC);
+tci_test(str_starts_with($logged['detail'], 'Zeile 1 Zeile 2 x') && mb_strlen($logged['detail']) === 160 && $logged['turn_id'] === null,
+  'a logged decision: one line, at most 160 characters, no turn without a number');
+coreui_tci_approval_log($rl2, 0, $rTci2['id'], 'right', 'web', 'deny');
+coreui_tci_approval_log($rl2, 7, '', 'right', 'web', 'deny');
+tci_test((int)$rl2->query('SELECT COUNT(*) FROM stu_personal_tci_approvals')->fetchColumn() === 4, 'nothing is logged without an account or a TCI');
+$state = coreui_tci_approvals_state($rl2, 7, $rTci2, ['image' => false]);
+tci_test($state['ok'] === true && $state['available'] === true && $state['reason'] === '' && $state['tci_id'] === $rTci2['id']
+  && array_column($state['rights'], 'tool') === array_keys(COREUI_TCI_RIGHTS) && $state['grants'] === [] && count($state['history']) === 3,
+  'the Freigaben area: each tool, no websites here, the history');
+$byTool = array_column($state['rights'], null, 'tool');
+tci_test($byTool['image']['server'] === false && $byTool['web']['server'] === true && $byTool['research']['level'] === 'deny'
+  && $byTool['research']['levels'] === ['auto', 'ask', 'deny'] && $byTool['research']['default'] === 'auto', 'what the server allows, each level, the default');
+$noMig = coreui_tci_approvals_state($rl, 7, $rTci, []);
+tci_test($noMig['available'] === false && $noMig['reason'] === 'migration_required' && $noMig['history'] === []
+  && array_column($noMig['rights'], 'level', 'tool') === $defaults, 'without migration 079: the defaults, nothing to change, the reason');
 
 // --- 7. Which memories a request reads, run on real rows. ---
 $mem = new TciLitePdo();
@@ -484,10 +643,14 @@ tci_test(str_contains(coreui_tci_system_text($tciA), 'dieser Person im Quantum')
 $rules = coreui_tci_talk_rules();
 foreach (['Du schreibst wie ein Mensch im Chat, nicht wie ein Handbuch', 'meist ein paar Sätze', 'Im Gespräch keine Überschriften, Aufzählungen oder Tabellen',
     'Keine Floskeln', 'Geht es ihr nicht gut, reagierst du zuerst menschlich und mitfühlend', 'Freut sie sich, freust du dich mit.',
-    'Du hast eine eigene Meinung', 'widersprichst du freundlich, statt nur zuzustimmen', 'aber nicht nach jeder Antwort',
+    'Du hast eine eigene Meinung', 'sagst du es freundlich und begründet, statt nur zuzustimmen', 'aber nicht nach jeder Antwort',
     'wie jemand, der zugehört hat', 'Fragt sie, woher du etwas weißt, sagst du es ehrlich.', 'nie auf Kosten der Person',
-    'ab und zu mit ihrem Namen an', 'Weißt du etwas nicht, sag es einfach. Hast du dich geirrt, gib es zu.',
-    'Hilf wirklich, statt unterwürfig zu wirken', 'gibst dich aber nicht als Mensch aus', 'dass du ihre TCI bist',
+    'ab und zu mit ihrem Namen an', 'Weißt du etwas nicht und kannst es auch nicht nachsehen, sag es einfach. Hast du dich geirrt, gib es zu.',
+    'Hilf aufmerksam und zuverlässig, ohne unterwürfig zu wirken',
+    // 0.9.69: a helpful personal assistant that does the work itself and stays friendly when the person follows up.
+    'wiederhole weder ihre Frage noch ihre Nachricht', 'Du bist ihre persönliche Assistenz und hilfst gern.',
+    'statt ihr die Arbeit zurückzugeben: Schick sie nicht zu einer App', 'Klappt ein Weg nicht, versuch einen anderen.',
+    'was du gefunden hast und was genau noch fehlt', 'bleibst du freundlich und geduldig', 'Nie schnippisch, beleidigt oder widerwillig.', 'gibst dich aber nicht als Mensch aus', 'dass du ihre TCI bist',
     'Werkzeugaufrufe, Code, Dateien und genaue Vorlagen bleiben genau und vollständig'] as $rule) {
   tci_test(str_contains($rules, $rule), 'it talks like a person in a chat: ' . $rule);
 }
@@ -568,6 +731,20 @@ tci_test(count($statements78) === 4 && str_starts_with($statements78[0], 'SET NA
   && str_contains($statements78[3], "VALUES ('078_personal_tci_chat')"), 'migration 078: the one chat and the browser task\'s speaker, two new columns');
 tci_test(!preg_match('~\b(DROP|TRUNCATE|RENAME|DELETE FROM|MODIFY|UPDATE\s+stu_)\b~i', implode("\n", $statements78)),
   'migration 078 removes and changes nothing (the earlier test conversations go from the TCI\'s page, not here)');
+// 0.9.69: migration 079, two new tables, removed with the TCI and with the account.
+$migration79 = (string)file_get_contents($root . '/database/migrations/079_personal_tci_rights.sql');
+$statements79 = array_values(array_filter(array_map('trim', explode(';', (string)preg_replace('~--[^\n]*~', '', $migration79))), 'strlen'));
+tci_test(count($statements79) === 4 && str_starts_with($statements79[0], 'SET NAMES utf8mb4')
+  && str_starts_with($statements79[1], 'CREATE TABLE IF NOT EXISTS stu_personal_tci_rights')
+  && str_starts_with($statements79[2], 'CREATE TABLE IF NOT EXISTS stu_personal_tci_approvals')
+  && str_contains($statements79[3], "VALUES ('079_personal_tci_rights')"), 'migration 079: two new tables, nothing else');
+tci_test(!preg_match('~\b(DROP|TRUNCATE|RENAME|DELETE FROM|MODIFY|ALTER|UPDATE\s+stu_)\b~i', implode("\n", $statements79)),
+  'migration 079 removes and changes nothing that was there');
+tci_test(substr_count($migration79, 'REFERENCES stu_personal_tcis(id) ON DELETE CASCADE') === 2
+  && substr_count($migration79, 'REFERENCES stu_users(id) ON DELETE CASCADE') === 2 && str_contains($migration79, 'PRIMARY KEY (tci_id, tool)'),
+  'one level per tool, gone with the TCI and with the account');
+tci_test(!preg_match('~\b(password|secret|token|value|field_value|page_text)\b~i', implode("\n", $statements79)),
+  'the history keeps no field value, no password and no page text');
 
 // --- 10. The wiring: every endpoint binds, refuses and keeps the two apart. ---
 $src = static fn(string $file): string => (string)file_get_contents($root . '/' . $file);
@@ -722,11 +899,48 @@ tci_test(str_contains($tciApi, "if (\$action === 'activities') stu_json(coreui_t
   && str_contains($tciApi, "require_once __DIR__ . '/personal_tci_activities.php';"),
   'activities: the endpoint reads them only for a usable TCI of the account, an id only as a number');
 
+// 0.9.69: its rights narrow every tool switch of its requests (never Mara's), and the endpoints that act on its tasks ask them.
+$chatSrc = $src('api/chat.php');
+tci_test(str_contains($chatSrc, "return \$allowed && coreui_personalization_tool_allowed('web') && coreui_tci_tool_allowed('web');")
+  && str_contains($chatSrc, "return \$allowed && coreui_personalization_tool_allowed('browse') && coreui_tci_tool_allowed('browse');")
+  && str_contains($chatSrc, "return \$allowed && coreui_tci_tool_allowed('python');")
+  && str_contains($chatSrc, "return \$known[\$uid] && coreui_tci_tool_allowed('image');")
+  && str_contains($chatSrc, "return \$known[\$uid] && coreui_tci_tool_allowed('browse_write');"),
+  'rights: each tool switch of a request also asks the TCI\'s right, after the owner\'s and the server\'s');
+tci_test(str_contains($chatSrc, "\$tciRefusal = coreui_tci_research_refusal(\$pdo);\n    if (\$tciRefusal !== '') return \$tciRefusal;")
+  && str_contains($chatSrc, "if (\$tciDeepGoal !== null) return coreui_tci_deep_reply(\$pdo, \$consoleUid, (string)\$consoleSessionId, \$tciDeepGoal);")
+  && str_contains($src('api/console_stream.php'), "\$fallback = coreui_tci_deep_reply(\$pdo, (int)\$uid, \$sessionId, \$tciDeepGoal);"),
+  'rights: a research it may not start is refused in its voice; one it starts itself answers with the plan (both paths)');
+tci_test(str_contains($chatSrc, "\$tciTask = function_exists('coreui_tci_task_goal_is') && coreui_tci_task_goal_is(\$goal);")
+  && str_contains($chatSrc, "&& ember_browse_task_allowed((int)\$recipientUid)) ? 'write' : null;"),
+  'rights: only its own browser task may ask to change things, and only while browse_write allows it');
+tci_test(str_contains($chatSrc, '(?:WEB|BROWSE|DEEP|ERLEDIGEN)[ \t]*:'), 'rights: its markers never reach the chat as text');
+$bwSrc = $src('api/console_browse_write.php');
+tci_test(str_contains($bwSrc, "\$grants = \$decision === 'allow' || \$decision === 'confirm';")
+  && str_contains($bwSrc, "if (\$grants && (!coreui_tci_tool_allowed('browse', \$pdo) || !coreui_tci_tool_allowed('browse_write', \$pdo))) {\n"
+    . "    stu_json(['ok'=>false, 'error'=>'tci_right_denied'], 403);")
+  && strpos($bwSrc, 'coreui_console_session_require($pdo, $uid, $sessionId') < strpos($bwSrc, '$grants && (!coreui_tci_tool_allowed'),
+  'rights: allowing a website or confirming a submit needs the rights of the chat\'s TCI (bound first); refusing and stopping always work');
+$drSrc = $src('api/deep_research.php');
+tci_test(str_contains($drSrc, "\$refusal = coreui_tci_research_start_refusal(\$pdo, \$uid, \$researchRow);")
+  && str_contains($drSrc, "stu_json(['ok' => false, 'error' => \$refusal], \$refusal === 'tci_not_found' ? 404 : 403);")
+  && str_contains($drSrc, "coreui_tci_research_decided(\$pdo, \$uid, \$researchRow, \$action === 'start' ? 'started' : 'stopped');")
+  && str_contains($src('api/deep_research_store.php'), "coreui_tci_research_autostart(COREUI_DR_AUTOSTART_SECONDS, \$pdo)"),
+  'rights: a start needs research and the web search, each start and stop goes into its history, a plan waits for Starten when asked');
+tci_test(str_contains($tciApi, "if (\$action === 'approvals') stu_json(coreui_tci_approvals_answer(\$pdo, \$uid));")
+  && strpos($tciApi, 'stu_require_csrf();') < strpos($tciApi, "if (\$action === 'set_right') {")
+  && str_contains($tciApi, "\$result = coreui_tci_right_set(\$pdo, \$uid, \$body['tool'] ?? null, \$body['level'] ?? null);")
+  && str_contains($tciApi, "\$tci = coreui_tci_require(\$pdo, \$uid, true);\n  return coreui_tci_approvals_state("),
+  'rights: the endpoint reads them for the account\'s TCI (also while paused or switched off) and changes one only with the token');
+$gate = $src('tools/coreai_browse_write.py');
+tci_test(str_contains($gate, 'cur.execute("SELECT write_scope FROM stu_ember_browse_jobs WHERE id=%s", (self.job_id,))'),
+  'rights: the browser worker reads the task\'s write scope again, so writing stops when the right is taken back');
+
 $dbWanted = is_file($root . '/api/config.local.php') || getenv('COREUI_SELFTEST_DB') === '1';
 if (!$dbWanted) {
   echo "CoreAI personal TCI: owner switch fails closed, input rules, no guest, refusals, speaker and identity, memories kept apart, "
     . "own system text with the Modelfile only read, how it talks like a person and its own personality, its answer style apart from Mara's, "
-    . "a conversation whose TCI is gone, the status of its activities from their runs, additive migrations and wiring OK (no database here)\n";
+    . "a conversation whose TCI is gone, the status of its activities from their runs, its rights and its own work, additive migrations and wiring OK (no database here)\n";
   exit(0);
 }
 
@@ -740,6 +954,9 @@ require_once $root . '/api/account_delete.php';
 require_once $root . '/api/account_export_store.php';
 require_once $root . '/api/console_agent_runs.php';
 require_once $root . '/api/console_work_store.php';
+// 0.9.69: what a right taken back stops at once (the browser's writing and tasks, a research).
+require_once $root . '/api/browse_write.php';
+require_once $root . '/api/deep_research_store.php';
 $pdo = stu_pdo();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 // Reading an app setting creates its table once, and MariaDB commits an open transaction on such a change.
@@ -1134,6 +1351,169 @@ try {
   tci_test($crowd['total'] === 108 && count($crowd['items']) === 51
     && count(array_filter($crowd['items'], static fn(array $a): bool => in_array($a['state'], ['attention', 'running', 'waiting'], true))) === 51,
     'activities: with 51 open ones, all 51 and no finished one: ' . count($crowd['items']) . '/' . $crowd['total']);
+
+  // 0.9.69: its rights on the database: a change, what it stops at once, the history, the decisions, a partial result.
+  tci_test(coreui_tci_rights_ready($pdo) && (bool)$pdo->query("SELECT version FROM stu_schema_migrations WHERE version='079_personal_tci_rights'")->fetchColumn(),
+    'rights: migration 079 applied');
+  $p = $mkUser("tci-p-{$tag}@coreui.invalid");
+  $q = $mkUser("tci-q-{$tag}@coreui.invalid");
+  $lumen = coreui_tci_save($pdo, $p, ['name' => 'Lumen']);
+  $lChat = coreui_console_session_create($pdo, $p, 'Lumen', '', $lumen['id'])['id'];
+  $lMara = coreui_console_session_create($pdo, $p, 'Mit Mara')['id'];
+  $qTci = coreui_tci_save($pdo, $q, ['name' => 'Lumen']);
+  $qChat = coreui_console_session_create($pdo, $q, 'Lumen', '', $qTci['id'])['id'];
+  coreui_tci_rights_forget();
+  tci_test(coreui_tci_rights($pdo, $p, $lumen['id']) === $defaults, 'rights: a new TCI keeps every default');
+  $bJob = static function (int $uid, string $sid, string $status, ?string $scope, ?string $waitKind = null, int $seq = 0) use ($pdo): int {
+    $pdo->prepare("INSERT INTO stu_ember_browse_jobs (status, goal, channel, recipient_uid, session_id, write_scope, wait_kind, wait_key, wait_until, wait_seq) "
+      . "VALUES (?, 'Testformular ausfuellen', 'console', ?, ?, ?, ?, ?, " . ($waitKind !== null ? 'NOW() + INTERVAL 10 MINUTE' : 'NULL') . ', ?)')
+      ->execute([$status, $uid, $sid, $scope, $waitKind, $waitKind !== null ? str_repeat('k', 43) : null, $seq]);
+    return (int)$pdo->lastInsertId();
+  };
+  $bWrite = static function (int $jobId, int $uid, string $origin, string $status) use ($pdo): int {
+    $pdo->prepare("INSERT INTO stu_ember_browse_writes (job_id, user_id, kind, origin, run_key, status, expires_at, decided_at) "
+      . "VALUES (?, ?, 'site', ?, ?, ?, NOW() + INTERVAL 20 MINUTE, NOW())")->execute([$jobId, $uid, $origin, str_repeat('r', 32), $status]);
+    return (int)$pdo->lastInsertId();
+  };
+  $jW = $bJob($p, $lChat, 'running', 'write', 'write_site', 3);
+  $gW = $bWrite($jW, $p, 'https://shop.example', 'granted');
+  $aW = $bWrite($jW, $p, 'https://form.example', 'asked');
+  $pdo->prepare('UPDATE stu_ember_browse_jobs SET wait_info = ? WHERE id = ?')
+    ->execute([json_encode(['id' => $aW, 'origin' => 'https://form.example', 'label' => 'Anmeldung zum Testkurs']), $jW]);
+  coreui_browse_write_log($pdo, $jW, $p, $gW, 'https://shop.example', 'site_granted');
+  $jM = $bJob($p, $lMara, 'running', 'write');
+  $gM = $bWrite($jM, $p, 'https://mara.example', 'granted');
+  coreui_browse_write_log($pdo, $jM, $p, $gM, 'https://mara.example', 'site_granted');
+  $jQ = $bJob($q, $qChat, 'running', 'write');
+  $bWrite($jQ, $q, 'https://other.example', 'granted');
+  $grants = coreui_tci_approval_grants($pdo, $p, $lumen);
+  tci_test(count($grants) === 1 && $grants[0]['host'] === 'shop.example' && $grants[0]['job_id'] === $jW && $grants[0]['session_id'] === $lChat
+    && $grants[0]['seconds_left'] > 1100 && $grants[0]['seconds_left'] <= 1200, 'rights: the website it may act on now, only in its own chat');
+  $dec = coreui_tci_activity_decision($pdo, $p, $lChat, 'attention', 'write_site', ['browse' => ['id' => $jW]]);
+  tci_test(($dec['type'] ?? '') === 'browser' && $dec['job_id'] === $jW && $dec['may_allow'] === true && $dec['wait']['host'] === 'form.example'
+    && $dec['wait']['seq'] === 3 && $dec['wait']['write_id'] === $aW, 'rights: the website question of its task, to decide on the activity');
+  tci_test(coreui_tci_activity_decision($pdo, $p, $lChat, 'attention', 'write_commit', ['browse' => ['id' => $jW]]) === null
+    && coreui_tci_activity_decision($pdo, $q, $lChat, 'attention', 'write_site', ['browse' => ['id' => $jW]]) === null,
+    'rights: no decision for another question or another account');
+  $off = coreui_tci_right_set($pdo, $p, 'browse_write', 'deny');
+  tci_test($off['changed'] === true && $off['effects'] === ['writing_stopped' => 1, 'tasks_stopped' => 0, 'research_stopped' => 0, 'plans_waiting' => 0],
+    'rights: acting on websites taken back: writing stops in its one running write task');
+  $scope = static fn(int $id) => $pdo->query('SELECT write_scope FROM stu_ember_browse_jobs WHERE id = ' . $id)->fetchColumn();
+  tci_test($scope($jW) === null && $scope($jM) === 'write' && $scope($jQ) === 'write', 'rights: only its own task loses the write scope, Mara\'s and another account\'s keep it');
+  tci_test($count("SELECT COUNT(*) FROM stu_ember_browse_writes WHERE job_id = ? AND status = 'revoked' AND reason = 'tci_right'", [$jW]) === 2
+    && $count("SELECT COUNT(*) FROM stu_ember_browse_writes WHERE job_id IN (?, ?) AND status = 'granted'", [$jM, $jQ]) === 2,
+    'rights: its website permission and its open question end');
+  tci_test($count("SELECT COUNT(*) FROM stu_ember_browse_write_log WHERE job_id = ? AND event = 'write_stopped' AND detail = 'tci_right'", [$jW]) === 1
+    && $count("SELECT COUNT(*) FROM stu_ember_browse_inputs WHERE job_id = ? AND kind = 'write_stop'", [$jW]) === 1,
+    'rights: the browser\'s log says why, and the waiting card closes at once');
+  tci_test(coreui_tci_approval_grants($pdo, $p, $lumen) === []
+    && coreui_tci_activity_decision($pdo, $p, $lChat, 'attention', 'write_site', ['browse' => ['id' => $jW]]) === null,
+    'rights: no website left, nothing to allow');
+  coreui_tci_bind(coreui_tci_for_session($pdo, $p, $lChat));
+  tci_test(!coreui_tci_tool_allowed('browse_write', $pdo) && coreui_tci_tool_allowed('browse', $pdo), 'rights: its next request may read, not act');
+  coreui_tci_bind(null);
+  $hist = coreui_tci_approval_history($pdo, $p, $lumen);
+  $hView = array_map(static fn(array $h): string => $h['source'] . ':' . $h['event'] . ':' . $h['subject'] . ':' . $h['detail'] . ':' . $h['host'], $hist);
+  tci_test(in_array('right:deny:browse_write:ask:', $hView, true) && in_array('browser:write_stopped::tci_right:', $hView, true)
+    && in_array('browser:site_granted:::shop.example', $hView, true) && !preg_grep('~mara\.example|other\.example~', $hView),
+    'rights: the history holds the change and the browser\'s steps of its own chat only: ' . implode(' | ', $hView));
+  tci_test(coreui_tci_right_set($pdo, $p, 'browse_write', 'deny')['changed'] === false
+    && $count('SELECT COUNT(*) FROM stu_personal_tci_approvals WHERE user_id = ?', [$p]) === 1, 'rights: the same level again logs nothing');
+  tci_test($count('SELECT COUNT(*) FROM stu_personal_tci_rights WHERE tci_id = ?', [$qTci['id']]) === 0, 'rights: another account\'s TCI is untouched');
+
+  // The browser taken back: its tasks end (a waiting one through its run, a queued one directly), Mara's stay.
+  $pAsk = static function (string $text, int $ago) use ($pdo, $p, $lChat): int {
+    $pdo->prepare("INSERT INTO stu_chat_messages (channel, session_id, user_id, character_id, character_name, message, created_at) "
+      . "VALUES ('console', ?, ?, 'user', 'Test Person', ?, NOW() - INTERVAL ? SECOND)")->execute([$lChat, $p, $text, $ago]);
+    return (int)$pdo->lastInsertId();
+  };
+  $jQueued = $bJob($p, $lChat, 'queued', null);
+  $jRun = $bJob($p, $lChat, 'running', null);
+  $rRun = bin2hex(random_bytes(16));
+  $pdo->prepare("INSERT INTO stu_console_agent_runs (run_id, user_id, session_id, turn_id, run_key, status, browse_job_id, created_at, updated_at) "
+    . "VALUES (?, ?, ?, ?, 'base', 'waiting_tool', ?, NOW(3), NOW(3))")->execute([$rRun, $p, $lChat, $pAsk('Lies die Testseite.', 120), $jRun]);
+  $jMaraQueued = $bJob($p, $lMara, 'queued', null);
+  $offB = coreui_tci_right_set($pdo, $p, 'browse', 'deny');
+  tci_test($offB['effects']['tasks_stopped'] === 2, 'rights: the browser taken back ends its open tasks: ' . json_encode($offB['effects']));
+  tci_test($pdo->query("SELECT CONCAT(status, '/', COALESCE(error, '')) FROM stu_ember_browse_jobs WHERE id = {$jQueued}")->fetchColumn() === 'error/async_cancelled'
+    && $pdo->query("SELECT cancel_requested_at IS NOT NULL FROM stu_console_agent_runs WHERE run_id = " . $pdo->quote($rRun))->fetchColumn() == 1
+    && $pdo->query("SELECT status FROM stu_ember_browse_jobs WHERE id = {$jMaraQueued}")->fetchColumn() === 'queued',
+    'rights: a queued task ends at once, a running one through its run as the stop button does; Mara\'s task goes on');
+
+  // Research: ask holds a countdown, deny ends open research, the web search taken back too; a start is refused.
+  $plan = static function (string $sid, bool $countdown) use ($pdo, $p): int {
+    $pdo->prepare("INSERT INTO stu_deep_research_runs (user_id, session_id, status, query, title, plan_json, model, autostart_at) "
+      . "VALUES (?, ?, 'planned', 'Testfrage', 'Testthema', '[\"Suchen\"]', 'local:fixture', " . ($countdown ? 'NOW() + INTERVAL 1 MINUTE' : 'NULL') . ')')
+      ->execute([$p, $sid]);
+    return (int)$pdo->lastInsertId();
+  };
+  $dr = static fn(int $id): array => $pdo->query("SELECT status, autostart_at IS NOT NULL AS counting FROM stu_deep_research_runs WHERE id = {$id}")->fetch(PDO::FETCH_ASSOC);
+  $p1 = $plan($lChat, true);
+  $pM = $plan($lMara, true);
+  tci_test(coreui_tci_right_set($pdo, $p, 'research', 'ask')['effects']['plans_waiting'] === 1 && (int)$dr($p1)['counting'] === 0
+    && (int)$dr($pM)['counting'] === 1, 'rights: research set to ask: its plan stops counting down, Mara\'s does not');
+  tci_test(coreui_tci_research_start_refusal($pdo, $p, coreui_dr_row($pdo, $p, $p1)) === '', 'rights: a plan that waits may still be started');
+  coreui_tci_bind(coreui_tci_for_session($pdo, $p, $lChat));
+  tci_test(coreui_tci_research_autostart(COREUI_DR_AUTOSTART_SECONDS, $pdo) === 0, 'rights: its next plan waits for Starten');
+  coreui_tci_bind(null);
+  $offR = coreui_tci_right_set($pdo, $p, 'research', 'deny');
+  tci_test($offR['effects']['research_stopped'] === 1 && $dr($p1)['status'] === 'cancelled' && $dr($pM)['status'] === 'planned',
+    'rights: research taken back ends its open research, Mara\'s stays');
+  tci_test(coreui_tci_research_start_refusal($pdo, $p, coreui_dr_row($pdo, $p, $p1)) === 'tci_right_denied'
+    && coreui_tci_research_start_refusal($pdo, $p, coreui_dr_row($pdo, $p, $pM)) === '', 'rights: a start in its chat is refused, Mara\'s research is not asked');
+  coreui_tci_right_set($pdo, $p, 'research', 'auto');
+  $p2 = $plan($lChat, true);
+  tci_test(coreui_tci_right_set($pdo, $p, 'web', 'deny')['effects']['research_stopped'] === 1 && $dr($p2)['status'] === 'cancelled'
+    && coreui_tci_research_start_refusal($pdo, $p, coreui_dr_row($pdo, $p, $p2)) === 'tci_right_denied',
+    'rights: the web search taken back ends research too (it needs the web)');
+  coreui_tci_research_decided($pdo, $p, coreui_dr_row($pdo, $p, $p2), 'stopped');
+  coreui_tci_research_decided($pdo, $p, coreui_dr_row($pdo, $p, $pM), 'started');
+  $last = coreui_tci_approval_history($pdo, $p, $lumen, 1)[0];
+  tci_test([$last['source'], $last['event'], $last['subject'], $last['detail']] === ['research', 'stopped', (string)$p2, 'Testthema']
+    && $count("SELECT COUNT(*) FROM stu_personal_tci_approvals WHERE user_id = ? AND kind = 'research'", [$p]) === 1,
+    'rights: a research decision in its chat goes into its history, one in Mara\'s chat does not');
+  $state = coreui_tci_approvals_state($pdo, $p, $lumen, []);
+  tci_test(array_column($state['rights'], 'level', 'tool') === array_merge($defaults, ['web' => 'deny', 'browse' => 'deny', 'browse_write' => 'deny'])
+    && $state['available'] === true && $state['grants'] === [], 'rights: the Freigaben area as stored');
+
+  // A partial result is its own status on the activity (the run itself completed).
+  $pTurn = $pAsk('Wie wird das Wetter an zwei Testorten?', 60);
+  $pRun = bin2hex(random_bytes(16));
+  $pdo->prepare("INSERT INTO stu_console_agent_runs (run_id, user_id, session_id, turn_id, run_key, status, created_at, updated_at, finished_at) "
+    . "VALUES (?, ?, ?, ?, 'base', 'completed', NOW(3) - INTERVAL 50 SECOND, NOW(3) - INTERVAL 40 SECOND, NOW(3) - INTERVAL 40 SECOND)")->execute([$pRun, $p, $lChat, $pTurn]);
+  $pdo->prepare("INSERT INTO stu_console_task_actions (run_id, user_id, session_id, step_no, tool_name, input_sha256, state) VALUES (?, ?, ?, 1, 'websearch', ?, 'verified')")
+    ->execute([$pRun, $p, $lChat, str_repeat('b', 64)]);
+  $pEvent = static function (string $kind, string $state, string $title, int $ago) use ($pdo, $p, $lChat, $pTurn): void {
+    $pdo->prepare("INSERT INTO stu_console_work_events (user_id, session_id, turn_id, run_key, kind, state, title, created_at) "
+      . "VALUES (?, ?, ?, 'base', ?, ?, ?, NOW(3) - INTERVAL ? SECOND)")->execute([$p, $lChat, $pTurn, $kind, $state, $title, $ago]);
+  };
+  $pEvent('tool', 'success', 'Websuche ausgefuehrt', 45);
+  $pEvent('run', 'success', 'Antwort gespeichert', 40);
+  $pItem = $byId(coreui_tci_activities($pdo, $p, $lChat)['items'])[$pTurn] ?? null;
+  tci_test(($pItem['state'] ?? '') === 'done', 'partial: a complete answer is done');
+  $pEvent('run', 'info', COREUI_TCI_PARTIAL_TITLE, 41);
+  $pItem = $byId(coreui_tci_activities($pdo, $p, $lChat)['items'])[$pTurn] ?? null;
+  tci_test(($pItem['state'] ?? '') === 'partial', 'partial: an answer that says what is missing is its own status, not done');
+  $pOne = coreui_tci_activity($pdo, $p, $lChat, $pTurn);
+  tci_test(($pOne['state'] ?? '') === 'partial' && in_array('Teilergebnis: Es fehlt noch etwas', array_column($pOne['history'] ?? [], 'title'), true),
+    'partial: its history says so in the person\'s words');
+  tci_test(($byId(coreui_tci_activities($pdo, $g, $vs)['items'])[$tTalk] ?? null) === null, 'partial: another chat\'s activities stay as they were');
+
+  // Export and deletion: its rights and history are in the copy and go with the TCI.
+  $exportP = coreui_account_export_build($pdo, $p);
+  // Four stored rights (research set back to auto keeps its row) and seven decisions: six changes of a right, one research stopped.
+  tci_test(count($exportP['personal_tci_rights']) === 4 && count($exportP['personal_tci_approvals']) === 7
+    && !str_contains((string)json_encode($exportP['personal_tci_approvals']), 'other.example'), 'rights: in the account\'s copy, its own only: '
+    . count($exportP['personal_tci_rights'] ?? []) . '/' . count($exportP['personal_tci_approvals'] ?? []));
+  $r = $mkUser("tci-r-{$tag}@coreui.invalid");
+  $rTci = coreui_tci_save($pdo, $r, ['name' => 'Sirius']);
+  coreui_tci_right_set($pdo, $r, 'python', 'deny');
+  tci_test($count('SELECT COUNT(*) FROM stu_personal_tci_rights WHERE tci_id = ?', [$rTci['id']]) === 1
+    && $count('SELECT COUNT(*) FROM stu_personal_tci_approvals WHERE tci_id = ?', [$rTci['id']]) === 1, 'rights: stored for the TCI');
+  coreui_tci_delete($pdo, $r, 'Sirius');
+  tci_test($count('SELECT COUNT(*) FROM stu_personal_tci_rights WHERE tci_id = ?', [$rTci['id']]) === 0
+    && $count('SELECT COUNT(*) FROM stu_personal_tci_approvals WHERE tci_id = ?', [$rTci['id']]) === 0, 'rights: gone with the TCI');
+  coreui_tci_rights_forget();
 } finally {
   if ($pdo->inTransaction()) $pdo->rollBack();
 }
@@ -1298,5 +1678,5 @@ if (preg_match('/_(test|selftest)$/', $dbName) === 1) {
 }
 
 echo "CoreAI personal TCI: owner switch, input rules, no guest, one per account, conversations apart from Mara's chats and bound to the TCI, "
-  . "another account out of reach, memories, pause and switch, picture slot, export, deletion and account deletion, the ready TCI, its pet, its personality and its activities OK "
+  . "another account out of reach, memories, pause and switch, picture slot, export, deletion and account deletion, the ready TCI, its pet, its personality, its activities and its rights OK "
   . "(database, rolled back; deletion with conversations: {$deleteDone}; the one chat and the once-only removal: {$chatDone})\n";
