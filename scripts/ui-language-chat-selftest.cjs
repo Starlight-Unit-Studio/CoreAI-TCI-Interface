@@ -185,10 +185,9 @@ const PARTS = {
   'wird mit allen Unterhaltungen, Erinnerungen und dem Bild endgültig gelöscht.':
     ['Nova wird mit allen Unterhaltungen, Erinnerungen und dem Bild endgültig gelöscht. Das lässt sich nicht rückgängig machen. Danach ist eine neue, leere TCI mit dem Namen TCI da. Maras Chats bleiben, wie sie sind.'],
   'Das lässt sich nicht rückgängig machen. Danach ist eine neue, leere TCI mit dem Namen TCI da. Maras Chats bleiben, wie sie sind.': 'wird mit allen Unterhaltungen, Erinnerungen und dem Bild endgültig gelöscht.',
-  // 0.9.65: the fixed pet with the name opens the TCI's overview; its conversations with their last activity.
+  // 0.9.65: the fixed pet with the name opens the TCI's overview (0.9.67: without a list of conversations).
   'Übersicht von': ['Übersicht von Nova öffnen', 'Übersicht von TCI öffnen'],
   'öffnen': 'Übersicht von',
-  'Zuletzt aktiv:': ['Zuletzt aktiv: 30.12.2026, 14:05'],
   'Das hat sich': ['Das hat sich Nova über dich gemerkt. Maras Erinnerungen findest du unter Einstellungen > Memory.'],
   'über dich gemerkt. Maras Erinnerungen findest du unter Einstellungen > Memory.': 'Das hat sich',
   // 0.9.66: the profile page's cards and the personality dialog name the TCI.
@@ -197,6 +196,14 @@ const PARTS = {
   'Beschreibe in eigenen Worten, wie': ['Beschreibe in eigenen Worten, wie Nova mit dir spricht. Eine Vorlage füllt das Feld, danach kannst du es anpassen.'],
   'mit dir spricht.': 'Beschreibe in eigenen Worten, wie',
   'Eine Vorlage füllt das Feld, danach kannst du es anpassen.': 'Beschreibe in eigenen Worten, wie',
+  // 0.9.67: an answer of the TCI that could not be saved names the TCI, and there is no work path to point to.
+  'Diese Nachricht wurde nicht bearbeitet;': ['Diese Nachricht wurde nicht bearbeitet; Nova hat noch nicht daran gearbeitet. Du kannst sie erneut senden.'],
+  'hat noch nicht daran gearbeitet. Du kannst sie erneut senden.': 'Diese Nachricht wurde nicht bearbeitet;',
+  'hat auf deinen Wunsch aufgehört, bevor eine Antwort gespeichert war.': ['Abgebrochen: Nova hat auf deinen Wunsch aufgehört, bevor eine Antwort gespeichert war.'],
+  'wurde unterbrochen, bevor eine Antwort gespeichert war. Du kannst die Nachricht erneut senden.':
+    ['\u26a0 Nova wurde unterbrochen, bevor eine Antwort gespeichert war. Du kannst die Nachricht erneut senden.'],
+  'konnte gerade nicht antworten. Du kannst die Nachricht erneut senden.': ['\u26a0 Nova konnte gerade nicht antworten. Du kannst die Nachricht erneut senden.',
+    '\u26a0 TCI konnte gerade nicht antworten. Du kannst die Nachricht erneut senden.'],
   // Words several files put together with a name or a number.
   'von': ['Dein Speicher ist voll (1,2 GB von 2 GB). Unter Einstellungen > Speicher kannst du Dateien oder Bilder löschen.',
     'web-recherche · gemeinsam von anna', 'Quelle 1 von 3 wird verarbeitet: notizen.pdf', '2 von 5 Projekten', '2 von 3 gewählt',

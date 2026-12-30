@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.66: the personal TCI talks like a person in a chat, in a personality the person describes in their own words or picks from four presets (migration 077, additive); its overview is a profile page with its state, a pencil menu and the areas Conversations and Identity (personality and memory).
+# CoreAI: TCI Interface 0.9.67: the personal TCI has one chat without end that cannot be deleted on its own (migration 078, additive; the update once removes the old test conversations of every TCI and what was noted in them); its chat has no tool bar, no Core choice and no work path, only a small icon while it works; the owner chooses the Core of every TCI in Admin Core; it answers as itself on its own side, without thought text.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -547,6 +547,7 @@ UI_FILES=(
   database/migrations/075_personal_tci.sql
   database/migrations/076_personal_tci_pet.sql
   database/migrations/077_personal_tci_personality.sql
+  database/migrations/078_personal_tci_chat.sql
   api/console_task_journal.php
   scripts/task-journal-selftest.php
   scripts/task-goals-selftest.php
@@ -2237,7 +2238,7 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
   # the export and the deletion (on the database, rolled back; no real TCI, no network, no Core).
   personal_tci_test=''
   if personal_tci_test="$(compose exec -T php php scripts/personal-tci-selftest.php 2>&1)"; then
-    ok 'Personal TCI: owner switch, input rules, no guest, one per account, the ready TCI and its own pet (migration 076), how it talks like a person in a chat and its own personality with presets (migration 077), its answer style apart from Mara’s, conversations apart from Mara’s chats and bound to the TCI, account isolation, memories, pause, picture slot, export, deletion and account deletion verified (with rollback).'
+    ok 'Personal TCI: owner switch, input rules, no guest, one per account, the ready TCI and its own pet (migration 076), how it talks like a person in a chat and its own personality with presets (migration 077), its one chat without end and the once-only removal of the old test conversations (migration 078), the owner’s Core for every TCI, thought text kept out of its answers, its answer style apart from Mara’s, conversations apart from Mara’s chats and bound to the TCI, account isolation, memories, pause, picture slot, export, deletion and account deletion verified (with rollback).'
   else
     fail "Personal TCI self-test: ${personal_tci_test:-Unknown error}"
   fi
@@ -3698,7 +3699,7 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     # pencil menu, Unterhaltungen and Identität with the cards Persönlichkeit and Gedächtnis); needs Playwright.
     if node -e "require('playwright')" >/dev/null 2>&1; then
       if node "$PROJECT_ROOT/scripts/personal-tci-ui-selftest.cjs" >/dev/null 2>&1; then
-        ok 'Personal TCI page: the ready TCI with its fixed pet and name, its profile page with its state, the pencil menu and the areas Conversations and Identity (personality with presets, memory), editing name, picture and pet, its own chat, menu, home screen, pause, deletion with a new ready TCI, phone layout and English texts verified in browser; Mara’s chat and pet unchanged.'
+        ok 'Personal TCI page: the ready TCI with its fixed pet and name, its profile page with its state, the pencil menu and its identity (personality with presets, memory), editing name, picture and pet, its one chat without end (no new chat, no tool bar, no Core choice, a small icon while it works), the owner’s Core choice in Admin Core, menu, home screen, pause, deletion with a new ready TCI, phone layout and English texts verified in browser; Mara’s chat and pet unchanged.'
       else
         fail 'Personal TCI page: UI test failed.'
       fi

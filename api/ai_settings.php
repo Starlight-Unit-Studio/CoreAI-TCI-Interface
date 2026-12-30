@@ -496,7 +496,13 @@ function coreui_ai_runtime_apply(PDO $pdo, int $uid): array {
 
 function coreui_ai_runtime_settings(): array {
   $value = $GLOBALS['COREUI_AI_RUNTIME_SETTINGS'] ?? [];
-  return is_array($value) ? $value : [];
+  if (!is_array($value)) return [];
+  // 0.9.67: a turn of the person's TCI runs on the Core the owner chose for the TCIs (Admin Core), with that
+  // Core's own window; the person's Core choice in Mara's chat does not apply there (api/personal_tci_store.php).
+  if (function_exists('coreui_tci_current') && coreui_tci_current() !== null && function_exists('coreui_tci_runtime_settings')) {
+    return coreui_tci_runtime_settings($value);
+  }
+  return $value;
 }
 
 /** The window the account chose for this run, null for the Core default. */

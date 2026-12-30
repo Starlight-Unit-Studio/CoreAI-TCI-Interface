@@ -11,7 +11,9 @@
    0.9.66: the overview is its profile page: its real state below the name (Bereit, Arbeitet gerade, Pausiert),
    the pencil opens a small menu (Bild und Pet ändern, Namen bearbeiten), and a bar switches between two areas:
    Unterhaltungen and Identität. Identität holds two cards in its own voice: Persönlichkeit (Wie ich mit dir
-   spreche, opens the personality dialog) and Gedächtnis (Was ich mir über dich merke, opens its memories). */
+   spreche, opens the personality dialog) and Gedächtnis (Was ich mir über dich merke, opens its memories).
+   0.9.67: the TCI has one chat that goes on without end (js/console-app.js opens it), so the profile page has
+   no bar and no list of conversations: Identität stands directly below the name. */
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
@@ -28,8 +30,7 @@
     petbar: $('tciPetbar'), petBtn: $('tciPetBtn'), petFigure: $('tciPetFigure'), petName: $('tciPetName'),
     ov: $('tciOverview'), ovClose: $('tciOverviewClose'), ovFigure: $('tciOverviewFigure'), ovEdit: $('tciOverviewEdit'),
     ovName: $('tciOverviewName'), ovRole: $('tciOverviewRole'), ovState: $('tciOverviewState'), ovStateText: $('tciOverviewStateText'),
-    ovList: $('tciOverviewList'), ovEmpty: $('tciOverviewEmpty'), ovNew: $('tciOverviewNew'),
-    tabChats: $('tciTabChats'), tabIdentity: $('tciTabIdentity'), panelChats: $('tciPanelChats'), panelIdentity: $('tciPanelIdentity'),
+    panelIdentity: $('tciPanelIdentity'),
     cardPers: $('tciCardPersonality'), cardPersMeta: $('tciCardPersonalityMeta'), cardMem: $('tciCardMemories'),
     cardMemMeta: $('tciCardMemoriesMeta'), idNote: $('tciIdentityNote'), editMenu: $('tciEditMenu'),
     petOptions: $('tciPetOptions'), petNote: $('tciPetNote'),
@@ -221,101 +222,29 @@
 
   // --- The overview ---------------------------------------------------------------------------------
   var overviewFocus = null;
-  function sessionWhen(iso) {
-    var d = iso ? new Date(String(iso).replace(' ', 'T')) : null;
-    if (!d || isNaN(d.getTime())) return '';
-    return d.toLocaleString(document.documentElement.lang === 'en' ? 'en-GB' : 'de-DE',
-      {day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'});
-  }
   function renderOverview() {
     var t = tci();
     if (!t) return;
     paintFigure(el.ovFigure, t, 'overview');
     el.ovName.textContent = t.name;
     el.ovRole.textContent = t.role || 'Persönliche TCI';
-    renderOverviewList();
+    renderOverviewState();
     renderIdentity();
   }
-  // 0.9.66: what it is doing right now, as the server and the chat know it.
-  function renderOverviewState(list) {
+  // 0.9.66: what it is doing right now, as the server and the chat know it. 0.9.67: from its one chat.
+  function renderOverviewState() {
     var t = tci();
     if (!t) return;
+    var list = typeof app.tciSessions === 'function' ? app.tciSessions() : [];
     var working = list.some(function (s) { return !!s.busy; });
     var state = t.paused ? 'paused' : working ? 'working' : 'ready';
     el.ovState.setAttribute('data-state', state);
     el.ovStateText.textContent = state === 'paused' ? 'Pausiert' : state === 'working' ? 'Arbeitet gerade' : 'Bereit';
   }
-  function renderOverviewList() {
-    var list = typeof app.tciSessions === 'function' ? app.tciSessions() : [];
-    list.sort(function (a, b) { return (Date.parse(String(b.updated_at).replace(' ', 'T')) || 0) - (Date.parse(String(a.updated_at).replace(' ', 'T')) || 0); });
-    el.ovList.replaceChildren();
-    list.forEach(function (s) {
-      var li = document.createElement('li');
-      var button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'tci-overview-chat';
-      if (s.active) button.setAttribute('aria-current', 'true');
-      var copy = document.createElement('span');
-      copy.className = 'tci-overview-chat-copy';
-      var title = document.createElement('strong');
-      title.textContent = s.title || 'Unterhaltung';
-      copy.appendChild(title);
-      if (s.busy) {
-        var status = document.createElement('span');
-        status.className = 'tci-overview-chat-status';
-        status.textContent = 'Arbeitet gerade';
-        copy.appendChild(status);
-      }
-      var when = sessionWhen(s.updated_at);
-      if (when) {
-        var meta = document.createElement('small');
-        meta.textContent = 'Zuletzt aktiv: ' + when;
-        copy.appendChild(meta);
-      }
-      button.appendChild(copy);
-      var icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      icon.setAttribute('viewBox', '0 0 24 24');
-      icon.setAttribute('aria-hidden', 'true');
-      var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      path.setAttribute('d', 'M5 5h14v10H9l-4 4z');
-      icon.appendChild(path);
-      button.appendChild(icon);
-      button.addEventListener('click', function () {
-        closeOverview(false);
-        Promise.resolve(app.select(s.id)).catch(function () {});
-      });
-      li.appendChild(button);
-      el.ovList.appendChild(li);
-    });
-    el.ovEmpty.hidden = list.length > 0;
-    renderOverviewState(list);
-  }
 
-  // --- 0.9.66: the two areas of the profile page ----------------------------------------------------
-  var overviewTab = 'chats';
-  var memoryCount = null;    // loaded when Identität opens; null while unknown
+  // --- 0.9.66: the identity on the profile page (0.9.67: shown directly, without a bar of areas) -----
+  var memoryCount = null;    // loaded when the profile page opens; null while unknown
   var memoryCountOf = null;  // the TCI the count belongs to (a new TCI after a deletion starts unknown)
-  function selectTab(name, focus) {
-    overviewTab = name === 'identity' ? 'identity' : 'chats';
-    [[el.tabChats, el.panelChats, 'chats'], [el.tabIdentity, el.panelIdentity, 'identity']].forEach(function (row) {
-      var on = row[2] === overviewTab;
-      row[0].setAttribute('aria-selected', on ? 'true' : 'false');
-      row[0].tabIndex = on ? 0 : -1;
-      row[1].hidden = !on;
-      if (on && focus) row[0].focus();
-    });
-    if (overviewTab === 'identity') { renderIdentity(); loadMemoryCount(); }
-  }
-  [el.tabChats, el.tabIdentity].forEach(function (tab) {
-    tab.addEventListener('click', function () { selectTab(tab.getAttribute('data-tci-tab'), false); });
-    tab.addEventListener('keydown', function (e) {
-      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
-        e.preventDefault();
-        var next = e.key === 'Home' ? 'chats' : e.key === 'End' ? 'identity' : overviewTab === 'chats' ? 'identity' : 'chats';
-        selectTab(next, true);
-      }
-    });
-  });
   function presetFor(text) {
     var list = personalityPresets();
     if (!text) return list[0] || null;
@@ -388,7 +317,7 @@
     if (!tci() || !el.ov.hidden) return;
     overviewFocus = document.activeElement;
     renderOverview();
-    selectTab(overviewTab, false);
+    loadMemoryCount();
     el.ov.hidden = false;
     document.documentElement.classList.add('coreui-tci-overview-open');
     el.petBtn.setAttribute('aria-expanded', 'true');
@@ -417,8 +346,7 @@
     if (!usable()) return;
     if (el.editMenu.hidden) openEditMenu(); else closeEditMenu(true);
   });
-  el.ovNew.addEventListener('click', function () { closeOverview(false); app.newChat(); });
-  window.addEventListener('coreai:sessions-rendered', function () { if (!el.ov.hidden) renderOverviewList(); });
+  window.addEventListener('coreai:sessions-rendered', function () { if (!el.ov.hidden) renderOverviewState(); });
 
   window.addEventListener('coreai:personal-tci', function (e) {
     current = e && e.detail ? e.detail.state : null;

@@ -17,6 +17,12 @@ declare(strict_types=1);
 // it is a TCI), its personality in the person's words with four presets (stored only for its own account,
 // the preselected one as NULL, never without migration 077), the order in its system text, the answer style
 // block of a TCI turn (Mara's unchanged), migration 077 (additive) and, on the database, its personality.
+// 0.9.67: the Core the owner chooses for every TCI (an installed Core of this server, never an external one; the
+// person's choice in Mara's chat does not apply), the turn's settings on that Core, thought text that never reaches
+// the chat, small talk without a knowledge search, migration 078 (additive), the wiring of the one chat (refused
+// chat actions, the browser task in the TCI's voice, lines stored under Mara's id on the assistant's side) and, in a
+// throwaway test database, the one chat: the once-only removal of the earlier test conversations with the memories
+// noted in them (never while it works, never a chat made later), one chat for two tabs, an archived or gone chat.
 // With a database (api/config.local.php, or COREUI_SELFTEST_DB=1 with COREUI_DB_* set): migration 075,
 // creating and changing the TCI, one per account, the name rules, its conversations apart from Mara's
 // chats, every request on them bound to the TCI, another account out of reach, its memories, pause and
@@ -153,24 +159,67 @@ tci_test(COREUI_TCI_NAME_MAX === 48 && COREUI_TCI_ROLE_MAX === 160 && COREUI_TCI
 
 // --- 2. The owner's switch: on without a saved value, off when the saved value cannot be read. ---
 $lite = tci_lite();
-tci_test(coreui_tci_settings($lite) === ['enabled' => true, 'saved' => false], 'no saved value: on');
+tci_test(coreui_tci_settings($lite) === ['enabled' => true, 'saved' => false, 'core' => ''], 'no saved value: on, with the standard Core');
 foreach (['kaputt', '{}', '[]', '{"version":2,"enabled":true}', '{"version":1}', '{"version":1,"enabled":"yes"}', '{"version":1,"enabled":1}', '{"version":"1","enabled":true}'] as $raw) {
   $lite->prepare('INSERT OR REPLACE INTO stu_app_settings (k, value) VALUES (?, ?)')->execute([COREUI_TCI_SETTING, $raw]);
-  tci_test(coreui_tci_settings($lite) === ['enabled' => false, 'saved' => true], 'a broken saved value switches the area off: ' . $raw);
+  tci_test(coreui_tci_settings($lite) === ['enabled' => false, 'saved' => true, 'core' => ''], 'a broken saved value switches the area off: ' . $raw);
 }
 $lite->prepare('INSERT OR REPLACE INTO stu_app_settings (k, value) VALUES (?, ?)')->execute([COREUI_TCI_SETTING, '']);
 tci_test(coreui_tci_settings($lite)['enabled'] === true, 'an empty saved value: on');
-tci_test(coreui_tci_settings_save($lite, false) === ['enabled' => false, 'saved' => true], 'switched off');
+tci_test(coreui_tci_settings_save($lite, false) === ['enabled' => false, 'saved' => true, 'core' => ''], 'switched off');
 $saved = json_decode((string)$lite->query("SELECT value FROM stu_app_settings WHERE k = 'personal_tci'")->fetchColumn(), true);
 tci_test($saved['version'] === 1 && $saved['enabled'] === false && preg_match('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/', $saved['updated_at']) === 1
   && count($saved) === 3, 'the saved value holds the version, the switch and the time, nothing else');
 tci_test(coreui_tci_settings_save($lite, true)['enabled'] === true, 'switched on again');
 tci_test(coreui_tci_settings(new TciLitePdo())['enabled'] === true, 'no settings table yet: on (Admin Core creates it)');
 
+// --- 2b. 0.9.67: the Core every TCI answers with, chosen by the owner (never by the accounts). ---
+foreach (['ember-coreui:latest', 'gemma4:26b-cloud', 'library/qwen3:8b', 'a.b_c-d:e'] as $core) {
+  tci_test(coreui_tci_core_valid($core), 'a Core name of this server is valid: ' . $core);
+}
+foreach (['', 'extern:anbieter/core', 'EXTERN:x', 'core mit leerzeichen', "core\n", str_repeat('a', 161), 'ü-core'] as $core) {
+  tci_test(!coreui_tci_core_valid($core), 'not a Core for the TCIs: ' . json_encode($core));
+}
+$saved = coreui_tci_settings_save($lite, true, 'gemma4:26b-cloud');
+tci_test($saved === ['enabled' => true, 'saved' => true, 'core' => 'gemma4:26b-cloud'], 'the owner gives the TCIs a Core');
+$raw = json_decode((string)$lite->query("SELECT value FROM stu_app_settings WHERE k = 'personal_tci'")->fetchColumn(), true);
+tci_test($raw['version'] === 1 && $raw['enabled'] === true && $raw['core'] === 'gemma4:26b-cloud' && count($raw) === 4,
+  'the saved value stays version 1 with one more key (an earlier version still reads the switch)');
+tci_test(coreui_tci_settings_save($lite, false)['core'] === 'gemma4:26b-cloud', 'switching keeps the chosen Core');
+tci_test(coreui_tci_settings_save($lite, true, '')['core'] === '' && !array_key_exists('core',
+  json_decode((string)$lite->query("SELECT value FROM stu_app_settings WHERE k = 'personal_tci'")->fetchColumn(), true)),
+  'the standard Core again: no Core stored');
+$threw = '';
+try { coreui_tci_settings_save($lite, true, 'extern:anbieter/core'); } catch (InvalidArgumentException $e) { $threw = $e->getMessage(); }
+tci_test($threw === 'invalid_core' && coreui_tci_settings($lite)['core'] === '', 'an external Core is refused and nothing changes');
+$lite->prepare('INSERT OR REPLACE INTO stu_app_settings (k, value) VALUES (?, ?)')->execute([COREUI_TCI_SETTING, '{"version":1,"enabled":true,"core":"extern:x"}']);
+tci_test(coreui_tci_settings($lite) === ['enabled' => true, 'saved' => true, 'core' => ''], 'a stored value that is no Core of this server: the standard Core');
+$admin = coreui_tci_admin_state($lite);
+tci_test($admin['core'] === '' && $admin['standard_core'] === coreui_tci_standard_core() && $admin['standard_core'] !== '',
+  'Admin Core sees the chosen Core and the standard Core');
+tci_test(coreui_tci_turn_core($lite) === coreui_tci_standard_core(), 'no Core chosen: a TCI turn runs on the standard Core');
+coreui_tci_settings_save($lite, true, 'gemma4:26b-cloud');
+tci_test(coreui_tci_turn_core($lite) === 'gemma4:26b-cloud', 'a chosen Core: a TCI turn runs on it');
+coreui_tci_settings_save($lite, true, '');
+// What a TCI turn sees of the turn's settings: its Core with that Core's own window, never the person's Mara choice.
+$person = ['model_override' => 'extern:anbieter/core', 'context_model' => 'extern:anbieter/core', 'num_ctx' => 65536,
+  'provider' => 'external', 'external' => ['id' => 'x'], 'external_unavailable' => 'core_not_offered', 'thinking_enabled' => false];
+coreui_tci_bind(null);
+tci_test(coreui_tci_runtime_settings($person) === $person, 'Mara\'s chat: the person\'s settings stay as they are');
+coreui_tci_bind($tciA + ['person_name' => 'Alex Test', 'turn_core' => 'gemma4:26b-cloud']);
+$turn = coreui_tci_runtime_settings($person);
+tci_test($turn['model_override'] === 'gemma4:26b-cloud' && $turn['context_model'] === 'gemma4:26b-cloud' && $turn['num_ctx'] === null
+  && $turn['provider'] === 'local' && $turn['external'] === null && $turn['external_unavailable'] === '' && $turn['thinking_enabled'] === false,
+  'a TCI turn: the owner\'s Core with its own window, no external Core, the person\'s other settings kept');
+coreui_tci_bind($tciA);
+tci_test(coreui_tci_runtime_settings($person)['model_override'] === coreui_tci_standard_core(), 'a TCI without a known Core: the standard Core');
+coreui_tci_bind(null);
+
 // --- 3. Who may use the area. ---
 $noSchema = tci_lite(false);
 tci_test(!coreui_tci_schema_ready($noSchema) && coreui_tci_schema_ready($lite), 'the area needs migration 075');
-tci_test(coreui_tci_admin_state($noSchema) === ['schema_ready' => false, 'enabled' => false, 'saved' => false, 'tci_count' => 0], 'Admin Core without the migration');
+tci_test(coreui_tci_admin_state($noSchema) === ['schema_ready' => false, 'enabled' => false, 'saved' => false, 'tci_count' => 0,
+  'core' => '', 'standard_core' => coreui_tci_standard_core()], 'Admin Core without the migration');
 tci_refused(static fn() => coreui_tci_gate($lite, 0), 'not_authenticated', 401, 'nobody signed in');
 tci_refused(static fn() => coreui_tci_gate($noSchema, 7), 'migration_required', 503, 'without migration 075');
 tci_refused(static fn() => coreui_tci_gate($lite, 9), 'guest_not_allowed', 403, 'a guest has no TCI');
@@ -199,7 +248,8 @@ tci_test(coreui_tci_set_status($lite, 7, 'paused')['status'] === 'paused', 'paus
 tci_refused(static fn() => coreui_tci_set_status($lite, 7, 'deleted'), 'invalid_input', 422, 'only paused or active');
 tci_test(coreui_tci_set_status($lite, 7, 'active')['status'] === 'active', 'resumed');
 tci_test(coreui_tci_set_home($lite, 7, true)['home_screen'] === true && coreui_tci_set_home($lite, 7, false)['home_screen'] === false, 'home screen on and off');
-tci_test(coreui_tci_admin_state($lite) === ['schema_ready' => true, 'enabled' => true, 'saved' => true, 'tci_count' => 1], 'Admin Core counts TCIs, nothing else');
+tci_test(coreui_tci_admin_state($lite) === ['schema_ready' => true, 'enabled' => true, 'saved' => true, 'tci_count' => 1,
+  'core' => '', 'standard_core' => coreui_tci_standard_core()], 'Admin Core counts TCIs and names the Core, nothing else');
 $lite->prepare('INSERT INTO stu_console_sessions (id, user_id, personal_tci_id) VALUES (?, 7, NULL), (?, 7, ?), (?, 7, ?), (?, 8, ?)')
   ->execute(['cs_mara', 'cs_tci', $made['id'], 'cs_gone', 'tci_ffffffffffffffffffffffff', 'cs_other', $made['id']]);
 tci_test(coreui_tci_for_session($lite, 7, 'cs_mara') === null, 'a chat with Mara has no TCI');
@@ -349,6 +399,35 @@ tci_test(ember_persona_system_for('ember-coreui:latest') === coreui_tci_system_t
 coreui_tci_bind(null);
 tci_test(ember_character_id() === 'ember' && ember_turn_speaker() === 'Mara', 'unbound again');
 
+// --- 6b. 0.9.67: thought text never reaches the chat; small talk with the TCI searches nothing. ---
+tci_chat_load($root, ['ember_strip_thinking_block', 'ember_msg_lower', 'ember_msg_len', 'ember_strip_direct_ember_address',
+  'ember_is_smalltalk', 'ember_tci_smalltalk_turn']);
+foreach ([
+  "<inner_thought>Die Person grüßt mich. Ich antworte locker.</inner_thought>\nHey! Schön, dass du da bist." => 'Hey! Schön, dass du da bist.',
+  "<inner_thoughts>plane kurz</inner_thoughts>Hallo zurück." => 'Hallo zurück.',
+  "<thinking type=\"plan\">erst grüßen</thinking>\n\nMoin!" => 'Moin!',
+  "<THOUGHT>groß geschrieben</THOUGHT>Alles gut bei mir." => 'Alles gut bei mir.',
+  "Gern.<inner_thought>ein Rest</inner_thought> Bis später." => 'Gern. Bis später.',
+  "</inner_thought>Nur ein loses Ende." => 'Nur ein loses Ende.',
+  "<inner_thought>ohne Ende" => 'ohne Ende',
+  "<think>alt</think>Die alte Form bleibt." => 'Die alte Form bleibt.',
+  "Ich denke über <thoughtful> Wörter nach." => 'Ich denke über <thoughtful> Wörter nach.',
+] as $raw => $want) {
+  $got = ember_strip_thinking_block($raw);
+  tci_test($got === $want, 'thought text is removed: ' . json_encode($raw) . ' gave ' . json_encode($got));
+}
+tci_test(ember_strip_thinking_block('<inner_thought>nur gedacht</inner_thought>') === '', 'an answer of thought text only is empty (retried, never shown)');
+coreui_tci_bind(null);
+tci_test(!ember_tci_smalltalk_turn('Hallo') && !ember_tci_smalltalk_turn('wie geht es dir'), 'Mara\'s chat: her knowledge search runs as before');
+coreui_tci_bind($tciA);
+foreach (['Hallo', 'hi!', 'Guten Morgen', 'wie geht es dir?', 'danke'] as $talk) {
+  tci_test(ember_tci_smalltalk_turn($talk), 'small talk with the TCI searches nothing: ' . $talk);
+}
+foreach (['Was steht in meinem hochgeladenen Vertrag über die Kündigungsfrist?', 'Suche mir Zugverbindungen nach Hamburg am Freitag'] as $ask) {
+  tci_test(!ember_tci_smalltalk_turn($ask), 'a real question to the TCI still searches: ' . $ask);
+}
+coreui_tci_bind(null);
+
 // --- 7. Which memories a request reads, run on real rows. ---
 $mem = new TciLitePdo();
 $mem->exec('CREATE TABLE ember_memories (id INTEGER PRIMARY KEY, scope TEXT NOT NULL, user_id INTEGER NULL, character_id TEXT NULL, fact TEXT NOT NULL)');
@@ -474,6 +553,14 @@ tci_test(count($statements77) === 3 && str_starts_with($statements77[0], 'SET NA
   && preg_replace('~\s+~', ' ', $statements77[1]) === 'ALTER TABLE stu_personal_tcis ADD COLUMN IF NOT EXISTS personality TEXT NULL AFTER instructions'
   && str_contains($statements77[2], "VALUES ('077_personal_tci_personality')"), 'migration 077: one new column, nothing else');
 tci_test(!preg_match('~\b(DROP|TRUNCATE|RENAME|DELETE FROM|MODIFY)\b~i', implode("\n", $statements77)), 'migration 077 removes and changes nothing');
+$migration78 = (string)file_get_contents($root . '/database/migrations/078_personal_tci_chat.sql');
+$statements78 = array_values(array_filter(array_map('trim', explode(';', (string)preg_replace('~--[^\n]*~', '', $migration78))), 'strlen'));
+tci_test(count($statements78) === 4 && str_starts_with($statements78[0], 'SET NAMES utf8mb4')
+  && preg_replace('~\s+~', ' ', $statements78[1]) === 'ALTER TABLE stu_personal_tcis ADD COLUMN IF NOT EXISTS chat_session_id VARCHAR(40) NULL AFTER personality'
+  && preg_replace('~\s+~', ' ', $statements78[2]) === 'ALTER TABLE stu_ember_browse_jobs ADD COLUMN IF NOT EXISTS speaker_system TEXT NULL'
+  && str_contains($statements78[3], "VALUES ('078_personal_tci_chat')"), 'migration 078: the one chat and the browser task\'s speaker, two new columns');
+tci_test(!preg_match('~\b(DROP|TRUNCATE|RENAME|DELETE FROM|MODIFY|UPDATE\s+stu_)\b~i', implode("\n", $statements78)),
+  'migration 078 removes and changes nothing (the earlier test conversations go from the TCI\'s page, not here)');
 
 // --- 10. The wiring: every endpoint binds, refuses and keeps the two apart. ---
 $src = static fn(string $file): string => (string)file_get_contents($root . '/' . $file);
@@ -501,9 +588,45 @@ tci_test(str_contains($src('api/image_gen.php'), "if (function_exists('coreui_tc
   && str_contains($src('api/chat.php'), "\$reference = !empty(\$request['self_reference']) && !\$tciImage ? coreui_profile_image_reference(\$pdo, \$uid) : null;"),
   'Mara\'s reference pictures stay hers');
 $sessionsApi = $src('api/console_sessions.php');
-tci_test(str_contains($sessionsApi, "\$tciId = (\$_GET['area'] ?? '') === 'tci' ? coreui_tci_require(\$pdo, (int)\$uid)['id'] : '';")
+tci_test(str_contains($sessionsApi, "\$tci = (\$_GET['area'] ?? '') === 'tci' ? coreui_tci_require(\$pdo, (int)\$uid) : null;")
   && str_contains($sessionsApi, "\$refusal = coreui_tci_turn_refusal(\$pdo, \$tci);"), 'the conversation list and a new conversation of the TCI');
+// 0.9.67: one chat without end. The list holds it only, a new chat is that chat, and the chat actions refuse it.
+tci_test(str_contains($sessionsApi, "\$chatId = coreui_tci_chat_prepare(\$pdo, (int)\$uid, \$tci)['id'];")
+  && str_contains($sessionsApi, "static fn(array \$row): bool => \$chatId !== '' && (string)\$row['id'] === \$chatId")
+  && str_contains($sessionsApi, "\$session = coreui_tci_chat_open(\$pdo, (int)\$uid, \$tci);"), 'the list shows the one chat, a new chat is that chat');
+$guardAt = strpos($sessionsApi, "if (in_array(\$action, ['archive', 'restore', 'pin', 'delete', 'delete_permanently'], true)\n"
+  . "      && coreui_tci_for_session(\$pdo, (int)\$uid, \$sessionId) !== null) {\n    throw new RuntimeException('tci_chat_permanent');");
+tci_test($guardAt !== false && $guardAt < strpos($sessionsApi, "if (\$action === 'archive')") && $guardAt < strpos($sessionsApi, "if (\$action === 'delete' || \$action === 'delete_permanently')")
+  && $guardAt < strpos($sessionsApi, "if (\$action === 'pin')") && $guardAt < strpos($sessionsApi, "if (\$action === 'restore')"), 'archive, restore, pin and delete of the TCI\'s chat are refused before they run');
+tci_test(str_contains($sessionsApi, "'tci_paused','tci_chat_permanent','tci_working','session_create_conflict'], true) ? 409"), 'those refusals are 409');
+tci_test(str_contains($src('api/console_chat_lock_store.php'), "if (function_exists('coreui_tci_current') && coreui_tci_current()!==null) throw new RuntimeException('not_available_for_tci');"),
+  'the TCI\'s chat is never locked away');
+// 0.9.67: a TCI turn answers as the TCI on the owner's Core, wherever the answer is written.
+$chatSrc = $src('api/chat.php');
+tci_test(str_contains($chatSrc, "\$auto = \$tciTurn ? '' : trim((string)(\$GLOBALS['COREUI_AUTO_SELECTED_CORE'] ?? ''));")
+  && str_contains($src('api/ai_settings.php'), "return coreui_tci_runtime_settings(\$value);"),
+  'a TCI turn: no automatic Core choice of Mara\'s chat and the owner\'s Core in the turn\'s settings');
+tci_test(str_contains($chatSrc, "\$speakerSystem = \$ch === 'console' && function_exists('coreui_tci_current') && coreui_tci_current() !== null\n"
+  . "    && coreui_tci_speaker_column_ready(\$pdo) ? coreui_tci_turn_system() : '';")
+  && str_contains($chatSrc, "(\$speakerSystem !== '' ? \", speaker_system\" : \"\")")
+  && str_contains($chatSrc, "\$speakerSystem !== '' ? [\$speakerSystem] : []"), 'a browser task of a TCI carries its system text, Mara\'s none');
+tci_test(substr_count($chatSrc, "&& !ember_tci_smalltalk_turn(\$cleanLoreQuestion)") === 2, 'both answer paths skip the knowledge search for small talk with the TCI');
+tci_test(str_contains($chatSrc, "|| (\$maraCid !== '' && \$cid === \$maraCid);")
+  && str_contains($src('api/console_messages.php'), "|| (\$maraCid !== '' && strtolower((string)(\$row['character_id'] ?? '')) === \$maraCid);")
+  && str_contains($src('api/console_action_store.php'), "&& strtolower((string)(\$row['character_id'] ?? '')) === strtolower(ember_mara_character_id()));"),
+  'in a TCI conversation a line stored under Mara\'s id stands on the assistant\'s side (history, list, actions)');
+$adminSrc = $src('api/admin.php');
+tci_test(str_contains($adminSrc, "if (\$name === '' || coreui_core_is_generator(\$name) || !coreui_tci_core_valid(\$name)) continue;")
+  && str_contains($adminSrc, "if (!coreui_tci_core_valid(\$core) || !in_array(\$core, \$names, true)) {")
+  && str_contains($adminSrc, "'error' => \$names === [] ? 'core_list_unavailable' : 'invalid_core'")
+  && str_contains($adminSrc, "['enabled' => \$enabled, 'core' => \$saved['core'] !== '' ? \$saved['core'] : 'standard']"),
+  'Admin Core: only an installed chat Core of this server, the choice in the audit');
+$worker = $src('tools/ember_browse_worker.py');
+tci_test(str_contains($worker, 'def conversation_speaker(') && str_contains($worker, 'def speaker_system(')
+  && str_contains($worker, 'raise RuntimeError("tci_not_found")'), 'the browser worker writes in the TCI\'s name and voice');
 $api = $src('api/personal_tci.php');
+tci_test(str_contains($api, "\$chat = \$tci !== null && \$ensure && \$reason === '' ? coreui_tci_chat_prepare(\$pdo, \$uid, \$tci) : null;"),
+  'only the TCI\'s own page prepares its one chat');
 $csrfAt = strpos($api, 'stu_require_csrf();');
 tci_test($csrfAt !== false && $csrfAt < strpos($api, "\$body = stu_read_json_body();") && $csrfAt < strpos($api, 'coreui_profile_store_avatar(')
   && $csrfAt > strpos($api, "if (\$method === 'GET') {"), 'every change needs the CSRF token');
@@ -791,6 +914,113 @@ if (preg_match('/_(test|selftest)$/', $dbName) === 1) {
   tci_test($count('SELECT COUNT(*) FROM stu_users WHERE username = ?', ["tci-del-{$tag}@coreui.invalid"]) === 0, 'the committed test rows are removed');
 }
 
+// --- 13. 0.9.67: the TCI's one chat and the once-only removal of the earlier test conversations (commits). ---
+$chatDone = 'skipped (not a _test database)';
+if (preg_match('/_(test|selftest)$/', $dbName) === 1) {
+  tci_test((bool)$pdo->query("SELECT version FROM stu_schema_migrations WHERE version='078_personal_tci_chat'")->fetchColumn()
+    && coreui_tci_chat_ready($pdo) && coreui_tci_speaker_column_ready($pdo), 'migration 078 applied: the chat and the speaker columns');
+  $chatOwner = 0;
+  $chatCleanup = static function () use ($pdo, &$chatOwner): void {
+    if ($chatOwner <= 0) return;
+    if ($pdo->inTransaction()) $pdo->rollBack();
+    $pdo->prepare('DELETE FROM stu_console_agent_runs WHERE user_id = ?')->execute([$chatOwner]);
+    $pdo->prepare('DELETE FROM ember_memories WHERE user_id = ?')->execute([$chatOwner]);
+    $pdo->prepare('DELETE FROM stu_chat_messages WHERE user_id = ?')->execute([$chatOwner]);
+    $pdo->prepare('DELETE FROM stu_console_sessions WHERE user_id = ?')->execute([$chatOwner]);
+    $pdo->prepare('DELETE FROM stu_users WHERE id = ?')->execute([$chatOwner]);
+    $chatOwner = 0;
+  };
+  register_shutdown_function($chatCleanup);
+  $tciRow = static function () use ($pdo, &$chatOwner): array {
+    return coreui_tci_for_user($pdo, $chatOwner) ?? [];
+  };
+  $tciChats = static function (string $tciId) use ($pdo, &$chatOwner): int {
+    $st = $pdo->prepare('SELECT COUNT(*) FROM stu_console_sessions WHERE user_id = ? AND personal_tci_id = ?');
+    $st->execute([$chatOwner, $tciId]);
+    return (int)$st->fetchColumn();
+  };
+  try {
+    $chatOwner = $mkUser("tci-chat-{$tag}@coreui.invalid");
+    $lyra = coreui_tci_save($pdo, $chatOwner, ['name' => 'Lyra']);
+    // A TCI from before 0.9.67 with four test conversations: one open, one archived, one locked, one with a memory.
+    $pdo->prepare('UPDATE stu_personal_tcis SET chat_session_id = NULL WHERE id = ?')->execute([$lyra['id']]);
+    $maraChat = coreui_console_session_create($pdo, $chatOwner, 'Mit Mara');
+    $old = [];
+    foreach (['Test 1', 'Test 2', 'Test 3', 'Test 4'] as $title) $old[] = coreui_console_session_create($pdo, $chatOwner, $title, '', $lyra['id'])['id'];
+    $pdo->prepare('UPDATE stu_console_sessions SET archived_at = NOW() WHERE id = ?')->execute([$old[1]]);
+    if (coreui_console_chat_lock_ready($pdo)) $pdo->prepare('UPDATE stu_console_sessions SET locked_at = NOW() WHERE id = ?')->execute([$old[2]]);
+    $noted = $mkMemory('character', $chatOwner, $lyra['id'], "lyra noted in a test {$tag}");
+    $manual = $mkMemory('character', $chatOwner, $lyra['id'], "lyra entered by hand {$tag}");
+    $maraNoted = $mkMemory('user', $chatOwner, null, "mara noted {$tag}");
+    $pdo->prepare("UPDATE ember_memories SET source_kind = 'chat', source_session_id = ? WHERE id = ?")->execute([$old[3], $noted]);
+    $pdo->prepare("UPDATE ember_memories SET source_kind = 'manual' WHERE id = ?")->execute([$manual]);
+    $pdo->prepare("UPDATE ember_memories SET source_kind = 'chat', source_session_id = ? WHERE id = ?")->execute([$maraChat['id'], $maraNoted]);
+    $pdo->prepare("INSERT INTO stu_chat_messages (user_id, character_id, character_name, message, channel, session_id) VALUES (?, ?, 'Test Person', 'hallo', 'console', ?)")
+      ->execute([$chatOwner, 'ch_test', $old[0]]);
+    $turn = (int)$pdo->lastInsertId();
+    tci_test($tciRow()['chat_session_id'] === null && $tciChats($lyra['id']) === 4, 'before: four test conversations, no chat stored');
+
+    // While it works in one of them, nothing goes; the page asks again later.
+    $runId = bin2hex(random_bytes(16));
+    $pdo->prepare("INSERT INTO stu_console_agent_runs (run_id, user_id, session_id, turn_id, run_key, status) VALUES (?, ?, ?, ?, 'base', 'running')")
+      ->execute([$runId, $chatOwner, $old[0], $turn]);
+    tci_test(coreui_tci_chat_prepare($pdo, $chatOwner, $tciRow()) === ['id' => '', 'pending' => 'tci_working', 'removed' => 0]
+      && $tciChats($lyra['id']) === 4 && $tciRow()['chat_session_id'] === null, 'a working run: nothing removed, nothing marked');
+    $pdo->prepare("UPDATE stu_console_agent_runs SET status = 'completed', finished_at = NOW(3) WHERE run_id = ?")->execute([$runId]);
+
+    // The once-only removal. A request that read the TCI before the removal was claimed removes nothing afterwards.
+    $stale = $tciRow();
+    $first = coreui_tci_chat_prepare($pdo, $chatOwner, $stale);
+    tci_test($first === ['id' => '', 'pending' => '', 'removed' => 4], 'the once-only removal: all four, archived and locked ones too');
+    tci_test($tciChats($lyra['id']) === 0 && $tciRow()['chat_session_id'] === '', 'no conversation of the TCI left, the removal marked done');
+    tci_test($count('SELECT COUNT(*) FROM stu_console_sessions WHERE id = ?', [$maraChat['id']]) === 1, 'Mara\'s chat stays');
+    tci_test($count('SELECT COUNT(*) FROM ember_memories WHERE id = ?', [$noted]) === 0
+      && $count('SELECT COUNT(*) FROM ember_memories WHERE id = ?', [$manual]) === 1
+      && $count('SELECT COUNT(*) FROM ember_memories WHERE id = ?', [$maraNoted]) === 1,
+      'the memory noted in a test conversation goes; one entered by hand and Mara\'s stay');
+    tci_test($tciRow()['id'] === $lyra['id'] && $tciRow()['name'] === 'Lyra', 'the TCI itself stays');
+    tci_test(coreui_tci_chat_prepare($pdo, $chatOwner, $stale) === ['id' => '', 'pending' => '', 'removed' => 0], 'a second request removes nothing');
+    tci_test(coreui_tci_chat_prepare($pdo, $chatOwner, $tciRow()) === ['id' => '', 'pending' => '', 'removed' => 0], 'opening again removes nothing');
+
+    // The first message makes the one chat; every later one gets the same chat.
+    $chat = coreui_tci_chat_open($pdo, $chatOwner, $tciRow());
+    tci_test(preg_match('/^[A-Za-z0-9_-]{8,40}$/', $chat['id']) === 1 && $chat['title'] === 'Lyra' && $chat['archived'] === false
+      && $tciRow()['chat_session_id'] === $chat['id'], 'the first message makes the TCI\'s one chat, named after it');
+    $removedBefore = $stale;
+    tci_test(coreui_tci_chat_prepare($pdo, $chatOwner, $removedBefore)['removed'] === 0 && $tciChats($lyra['id']) === 1,
+      'a request with the TCI read before the removal never removes the new chat');
+    tci_test(coreui_tci_chat_open($pdo, $chatOwner, $tciRow())['id'] === $chat['id'] && $tciChats($lyra['id']) === 1, 'a second open: the same chat');
+    tci_test(coreui_tci_chat_prepare($pdo, $chatOwner, $tciRow()) === ['id' => $chat['id'], 'pending' => '', 'removed' => 0], 'its page finds it');
+
+    // Two tabs at the same moment: the one stored first wins, the other's new chat goes again.
+    $late = ['chat_session_id' => ''] + $tciRow();
+    tci_test(coreui_tci_chat_open($pdo, $chatOwner, $late)['id'] === $chat['id'] && $tciChats($lyra['id']) === 1,
+      'two tabs: one chat, the later one gets the first');
+
+    // Archived by an older page: it comes back when its page opens.
+    $pdo->prepare('UPDATE stu_console_sessions SET archived_at = NOW() WHERE id = ?')->execute([$chat['id']]);
+    tci_test(coreui_tci_chat_prepare($pdo, $chatOwner, $tciRow())['id'] === $chat['id']
+      && $count('SELECT COUNT(*) FROM stu_console_sessions WHERE id = ? AND archived_at IS NULL', [$chat['id']]) === 1, 'an archived chat comes back');
+    tci_test(coreui_tci_for_session($pdo, $chatOwner, $chat['id']) !== null, 'the chat actions recognise it as the TCI\'s chat (and refuse them)');
+
+    // Its chat gone (a cleanup removed it): the next message makes a new one.
+    $pdo->prepare('DELETE FROM stu_console_sessions WHERE id = ?')->execute([$chat['id']]);
+    tci_test(coreui_tci_chat_prepare($pdo, $chatOwner, $tciRow()) === ['id' => '', 'pending' => '', 'removed' => 0]
+      && $tciRow()['chat_session_id'] === '', 'a gone chat: the mark is cleared, nothing else removed');
+    $again = coreui_tci_chat_open($pdo, $chatOwner, $tciRow());
+    tci_test($again['id'] !== $chat['id'] && $tciRow()['chat_session_id'] === $again['id'], 'and the next message makes a new one');
+
+    // Paused or switched off: no chat is made.
+    coreui_tci_set_status($pdo, $chatOwner, 'paused');
+    tci_test(coreui_tci_turn_refusal($pdo, $tciRow()) === 'tci_paused', 'paused: the endpoint refuses before the chat is opened');
+    coreui_tci_set_status($pdo, $chatOwner, 'active');
+    $chatDone = 'done';
+  } finally {
+    $chatCleanup();
+  }
+  tci_test($count('SELECT COUNT(*) FROM stu_users WHERE username = ?', ["tci-chat-{$tag}@coreui.invalid"]) === 0, 'the committed chat test rows are removed');
+}
+
 echo "CoreAI personal TCI: owner switch, input rules, no guest, one per account, conversations apart from Mara's chats and bound to the TCI, "
   . "another account out of reach, memories, pause and switch, picture slot, export, deletion and account deletion, the ready TCI, its pet and its personality OK "
-  . "(database, rolled back; deletion with conversations: {$deleteDone})\n";
+  . "(database, rolled back; deletion with conversations: {$deleteDone}; the one chat and the once-only removal: {$chatDone})\n";

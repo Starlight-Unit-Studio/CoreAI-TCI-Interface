@@ -169,6 +169,11 @@ try {
 
 $emberCid = strtolower(ember_character_id());
 $emberName = strtolower(ember_character_name());
+// 0.9.67: in a conversation of the person's TCI a message stored under Mara's id (the browser worker before 0.9.67
+// wrote its status line and answer that way) still stands on the assistant's side and is cleaned like an answer;
+// the TCI's own messages carry its id. The person's character cannot be called Mara (name_reserved).
+$tciConversation = function_exists('coreui_tci_current') && coreui_tci_current() !== null;
+$maraCid = $tciConversation ? strtolower(ember_mara_character_id()) : '';
 $showThinking = (bool)(coreui_ai_settings_load($pdo, (int)$uid)['thinking_enabled'] ?? true);
 $feedbackMap = [];
 $generationMap = [];
@@ -199,7 +204,8 @@ foreach ($rows as &$row) {
   $row['work_events'] = $workMap[$id] ?? [];
   $row['reply_to_id'] = (int)($row['reply_to_id'] ?? 0);
   $isEmber = strtolower((string)($row['character_id'] ?? '')) === $emberCid
-    || strtolower((string)($row['character_name'] ?? '')) === $emberName;
+    || strtolower((string)($row['character_name'] ?? '')) === $emberName
+    || ($maraCid !== '' && strtolower((string)($row['character_id'] ?? '')) === $maraCid);
   $row['is_ember'] = $isEmber;
   $text = chat_console_transport_text((string)($row['message'] ?? ''));
   if ($isEmber) {

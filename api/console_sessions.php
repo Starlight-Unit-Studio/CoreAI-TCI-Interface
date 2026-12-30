@@ -62,8 +62,13 @@ try {
   if ($action === 'list') {
     $includeArchived = !empty($_GET['include_archived']);
     // 0.9.64: app.html?area=tci lists the conversations of the person's TCI, every other page Mara's chats.
-    $tciId = ($_GET['area'] ?? '') === 'tci' ? coreui_tci_require($pdo, (int)$uid)['id'] : '';
-    $rows = coreui_console_session_list($pdo, (int)$uid, $includeArchived, $tciId);
+    $tci = ($_GET['area'] ?? '') === 'tci' ? coreui_tci_require($pdo, (int)$uid) : null;
+    $rows = coreui_console_session_list($pdo, (int)$uid, $includeArchived, $tci !== null ? $tci['id'] : '');
+    // 0.9.67: the TCI has one chat that goes on without end; its list holds that chat only.
+    if ($tci !== null) {
+      $chatId = coreui_tci_chat_prepare($pdo, (int)$uid, $tci)['id'];
+      $rows = array_values(array_filter($rows, static fn(array $row): bool => $chatId !== '' && (string)$row['id'] === $chatId));
+    }
     // 0.6.19: a spinner in the list while Mara works in a chat (also from another tab or device).
     try {
       $working = coreui_agent_run_working_sessions($pdo, (int)$uid);
@@ -189,7 +194,9 @@ try {
       $tci = coreui_tci_require($pdo, (int)$uid);
       $refusal = coreui_tci_turn_refusal($pdo, $tci);
       if ($refusal !== '') throw new RuntimeException($refusal);
-      $tciId = $tci['id'];
+      // 0.9.67: never a second conversation: its first message makes its one chat, every later one gets that chat.
+      $session = coreui_tci_chat_open($pdo, (int)$uid, $tci);
+      stu_json(['ok'=>true, 'session'=>$session] + $session, 201);
     }
     $session = coreui_console_session_create($pdo, (int)$uid, (string)($body['title'] ?? ''), (string)($body['project_id'] ?? ''), $tciId);
     stu_json(['ok'=>true, 'session'=>$session] + $session, 201);
@@ -197,6 +204,12 @@ try {
 
   $sessionId = coreui_console_session_normalize_id($body['id'] ?? $body['session_id'] ?? '');
   if ($sessionId === '') stu_json(['ok'=>false, 'error'=>'invalid_session'], 400);
+  // 0.9.67: the personal TCI's one chat goes on without end. It is not archived, pinned or deleted on its own;
+  // it goes only with the TCI (its menu) or the account.
+  if (in_array($action, ['archive', 'restore', 'pin', 'delete', 'delete_permanently'], true)
+      && coreui_tci_for_session($pdo, (int)$uid, $sessionId) !== null) {
+    throw new RuntimeException('tci_chat_permanent');
+  }
 
   if ($action === 'rename') {
     $title = coreui_console_session_rename($pdo, (int)$uid, $sessionId, (string)($body['title'] ?? ''));
@@ -258,7 +271,7 @@ try {
 } catch (RuntimeException $e) {
   $code = $e->getMessage();
   $status = (in_array($code,['session_not_found','project_not_found'],true)) ? 404
-    : (in_array($code, ['session_limit_reached', 'session_must_be_archived', 'session_busy', 'session_delete_conflict','account_busy','tci_paused'], true) ? 409
+    : (in_array($code, ['session_limit_reached', 'session_must_be_archived', 'session_busy', 'session_delete_conflict','account_busy','tci_paused','tci_chat_permanent','tci_working','session_create_conflict'], true) ? 409
       : (in_array($code,['missing_schema_032','project_migration_required','chat_lock_migration_required','account_file_erasure_migration_required',
           'erasure_ledger_unavailable','erasure_ledger_invalid','erasure_ledger_full'],true) ? 503
         : ($code==='chat_pin_temporarily_blocked' ? 429 : (in_array($code,['invalid_current_password','protected_account','password_required'],true) ? 403 : 400))));

@@ -74,6 +74,8 @@ const failedEvents = [
     await page.addScriptTag({content: fs.readFileSync(path.join(root, 'js/coreui-artifacts.js'), 'utf8')});
     await page.addScriptTag({content: `
       var messagesInner = document.getElementById('host');
+      // 0.9.67: the page's flag for the personal TCI's chat (false: Mara's chat).
+      var TCI_MODE = false;
       var state = {activeSessionId: 's1', assistantName: 'Mara', pendingBySession: {}};
       var sessions = {s1: {id: 's1', project_id: ''}, p1: {id: 'p1', project_id: 'a'.repeat(32)}};
       function sessionById(id) { return sessions[String(id)] || null; }
@@ -143,6 +145,20 @@ const failedEvents = [
     assert.equal(await lost.locator('.msg-bubble').textContent(), '⚠ Der Lauf wurde unterbrochen, bevor Mara eine Antwort speichern konnte.');
     assert.equal(await lost.locator('.msg-failed-reason').textContent(), 'GRUNDDer Serverprozess der Antwort ging verloren');
     assert.equal(await page.evaluate(() => window.text('s1', [], 'failed', 'transport_error')), '⚠ Mara konnte keine Antwort speichern.');
+    // 0.9.67: in the personal TCI's chat a reply that could not be saved names the TCI and points to no work steps.
+    {
+      const tci = await page.evaluate(() => {
+        TCI_MODE = true; state.assistantName = 'Nova';
+        const out = [window.text('s1', [{title: 'Websuche ausgefuehrt'}], 'failed', 'transport_error'), window.text('p1', [], 'interrupted', 'worker_lost'),
+          window.text('s1', [], 'cancelled', null), window.text('s1', [], 'cancelled', 'never_started')];
+        TCI_MODE = false; state.assistantName = 'Mara';
+        return out;
+      });
+      assert.deepEqual(tci, ['\u26a0 Nova konnte gerade nicht antworten. Du kannst die Nachricht erneut senden.',
+        '\u26a0 Nova wurde unterbrochen, bevor eine Antwort gespeichert war. Du kannst die Nachricht erneut senden.',
+        'Abgebrochen: Nova hat auf deinen Wunsch aufgehört, bevor eine Antwort gespeichert war.',
+        'Diese Nachricht wurde nicht bearbeitet; Nova hat noch nicht daran gearbeitet. Du kannst sie erneut senden.'], 'TCI chat: the reply names the TCI');
+    }
     assert.equal(await page.evaluate(() => window.text('p1', [], 'interrupted', 'worker_lost')),
       '⚠ Der Lauf wurde unterbrochen, bevor Mara eine Antwort speichern konnte. Bereits gesicherte Dateien bleiben erhalten.');
     assert.equal(await page.evaluate(() => window.draw({id: 48, session_id: 's1',

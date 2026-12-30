@@ -35,6 +35,27 @@ require_once __DIR__ . '/team_bridge_store.php';
 require_once __DIR__ . '/team_bridge_oauth_store.php';
 require_once __DIR__ . '/personal_tci_store.php';
 
+/**
+ * 0.9.67: the Cores of this server the owner can give the personal TCIs: installed in Ollama, chat Cores only
+ * (never the image generator, never an external provider). [] while Ollama cannot be reached.
+ */
+function coreui_admin_tci_cores(): array {
+  require_once __DIR__ . '/model_catalog.php';
+  try {
+    $models = coreui_ollama_models();
+  } catch (Throwable) {
+    return [];
+  }
+  $cores = [];
+  foreach ($models as $model) {
+    $name = (string)($model['name'] ?? '');
+    if ($name === '' || coreui_core_is_generator($name) || !coreui_tci_core_valid($name)) continue;
+    $cores[] = ['name' => $name, 'label' => coreui_core_label($name),
+      'cloud' => preg_match('~(?:^|[:._-])cloud(?:$|[:._-])~i', $name) === 1];
+  }
+  return $cores;
+}
+
 $pdo = stu_pdo();
 $actorId = stu_require_user_id();
 $actorLevel = stu_require_permission_at_most(1, $pdo);
@@ -293,7 +314,8 @@ if ($method === 'GET') {
     if ($actorLevel !== 0) stu_json(['ok' => false, 'error' => 'owner_only'], 403);
     $csrf = stu_csrf_token();
     if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
-    stu_json(['ok' => true, 'personal_tci' => coreui_tci_admin_state($pdo), 'csrf_token' => $csrf]);
+    // 0.9.67: the Cores the owner can give the TCIs (installed on this server; never the image generator).
+    stu_json(['ok' => true, 'personal_tci' => coreui_tci_admin_state($pdo) + ['cores' => coreui_admin_tci_cores()], 'csrf_token' => $csrf]);
   }
 
   // 0.5.94: voice test results (P20.0), Inhaber only. The runs come from
@@ -1068,18 +1090,34 @@ if ($action === 'browser_task_save' || $action === 'browser_task_reset') {
 
 // 0.9.64: the Inhaber switches the personal TCI area on or off for every account (stu_admin_audit
 // 'personal_tci_settings'). Switched off, no TCI answers and none can be made; each account can still
-// delete its own.
+// delete its own. 0.9.67: and chooses the Core every TCI answers with ('core': '' = the standard Core); the
+// accounts have no Core choice in the TCI's chat.
 if ($action === 'personal_tci_save') {
   if ($actorLevel !== 0) stu_json(['ok' => false, 'error' => 'owner_only'], 403);
   $csrf = stu_csrf_token();
   if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
   $enabled = $body['enabled'] ?? null;
-  if (!is_bool($enabled)) stu_json(['ok' => false, 'error' => 'invalid_input', 'csrf_token' => $csrf], 400);
+  $core = array_key_exists('core', $body) ? $body['core'] : null;
+  if (!is_bool($enabled) || ($core !== null && !is_string($core))) {
+    stu_json(['ok' => false, 'error' => 'invalid_input', 'csrf_token' => $csrf], 400);
+  }
   try {
     if (!coreui_tci_schema_ready($pdo)) stu_json(['ok' => false, 'error' => 'migration_required', 'csrf_token' => $csrf], 503);
-    coreui_tci_settings_save($pdo, $enabled);
-    coreui_admin_audit($pdo, (int)$actorId, 'personal_tci_settings', 'app_settings', COREUI_TCI_SETTING, ['enabled' => $enabled]);
-    stu_json(['ok' => true, 'personal_tci' => coreui_tci_admin_state($pdo), 'csrf_token' => $csrf]);
+    $core = $core !== null ? trim($core) : null;
+    // A new Core must be installed on this server; the saved one stays allowed while Ollama is away.
+    if ($core !== null && $core !== '' && $core !== coreui_tci_settings($pdo)['core']) {
+      $names = array_column(coreui_admin_tci_cores(), 'name');
+      if (!coreui_tci_core_valid($core) || !in_array($core, $names, true)) {
+        stu_json(['ok' => false, 'error' => $names === [] ? 'core_list_unavailable' : 'invalid_core', 'csrf_token' => $csrf], 400);
+      }
+    }
+    coreui_tci_settings_save($pdo, $enabled, $core);
+    $saved = coreui_tci_settings($pdo);
+    coreui_admin_audit($pdo, (int)$actorId, 'personal_tci_settings', 'app_settings', COREUI_TCI_SETTING,
+      ['enabled' => $enabled, 'core' => $saved['core'] !== '' ? $saved['core'] : 'standard']);
+    stu_json(['ok' => true, 'personal_tci' => coreui_tci_admin_state($pdo) + ['cores' => coreui_admin_tci_cores()], 'csrf_token' => $csrf]);
+  } catch (InvalidArgumentException $e) {
+    stu_json(['ok' => false, 'error' => 'invalid_core', 'csrf_token' => $csrf], 400);
   } catch (Throwable $e) {
     if (function_exists('stu__log_error')) stu__log_error(['type' => 'personal_tci_admin_failed', 'action' => $action, 'message' => get_class($e)]);
     stu_json(['ok' => false, 'error' => 'personal_tci_failed', 'csrf_token' => $csrf], 500);

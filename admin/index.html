@@ -5,7 +5,7 @@
   <meta http-equiv="Content-Language" content="de-DE" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#f0f4fa" />
-  <meta name="application-version" content="0.9.66" />
+  <meta name="application-version" content="0.9.67" />
   <meta name="application-name" content="CoreAI: TCI Interface" />
   <meta name="robots" content="noindex,nofollow" />
   <title>CoreAI: TCI Interface - Admin Core</title>
@@ -13,9 +13,9 @@
   <link rel="stylesheet" href="../css/settings.css?v=0445258895195814083637616" />
   <link rel="stylesheet" href="../css/coreui-theme.css?v=0811414017836201231739959" />
   <link rel="stylesheet" href="../css/coreui-settings-theme.css?v=1142906450847234350551167" />
-  <script src="../js/console-gate.js?v=0922180516407007175813737"></script>
+  <script src="../js/console-gate.js?v=0768274455936645537165478"></script>
   <script src="../js/coreui-preferences.js?v=0640482205043228853645977"></script>
-  <script src="../js/coreui-ui-lang-en.js?v=0631884240950202224877048"></script>
+  <script src="../js/coreui-ui-lang-en.js?v=0072325298524806019985778"></script>
   <script src="../js/coreui-ui-language.js?v=1205950517467291490836145"></script>
   <link rel="stylesheet" href="../css/coreui-softglass.css?v=0153004357286450490722998" />
   <link rel="stylesheet" href="../css/coreui-shell.css?v=0509962867709226412469373" />
@@ -66,7 +66,7 @@
       <div class="settings-title-block"><span class="settings-rune" aria-hidden="true">⌬</span>
         <div><div class="settings-kicker">TERRANISCHE SYSTEMKONFIGURATION</div><h1>ADMIN CORE</h1></div>
       </div>
-      <div class="settings-version">COREAI: TCI INTERFACE // v0.9.66</div>
+      <div class="settings-version">COREAI: TCI INTERFACE // v0.9.67</div>
     </header>
     <section class="cfg-admin-auth-gate settings-panel" id="adminAccessGate" role="status" aria-live="polite">
       <h2 id="adminAccessMessage">Berechtigung wird geprüft ...</h2>
@@ -492,12 +492,17 @@
                 <span class="settings-panel-glyph" aria-hidden="true">◎</span>
                 <div><span>PERSÖNLICHE TCI</span><h3 id="adminPersonalTciTitle">Persönliche TCI</h3></div>
               </header>
-              <p class="cfg-card-note">Jedes Konto bekommt beim ersten Öffnen der Seite eine eigene TCI und gibt ihr Namen, Bild, Pet und Anweisungen; sie hat einen eigenen Chat und eigene Erinnerungen. Gastzugänge bekommen keine. Hier schaltest du den Bereich für alle Konten ein oder aus. Namen, Bilder, Anweisungen und Unterhaltungen bleiben beim jeweiligen Konto und erscheinen hier nie. Ausgeschaltet antwortet keine persönliche TCI und es entsteht keine neue; löschen kann jedes Konto seine eigene trotzdem.</p>
+              <p class="cfg-card-note">Jedes Konto bekommt beim ersten Öffnen der Seite eine eigene TCI und gibt ihr Namen, Bild, Pet und Anweisungen; sie hat einen eigenen, durchgehenden Chat und eigene Erinnerungen. Gastzugänge bekommen keine. Hier schaltest du den Bereich für alle Konten ein oder aus. Namen, Bilder, Anweisungen und Unterhaltungen bleiben beim jeweiligen Konto und erscheinen hier nie. Ausgeschaltet antwortet keine persönliche TCI und es entsteht keine neue; löschen kann jedes Konto seine eigene trotzdem.</p>
               <p class="mail-status" id="personalTciStatus" role="status" aria-live="polite">Persönliche TCI wird geprüft …</p>
               <form class="admin-form mail-form personal-tci-form" id="personalTciForm" novalidate>
                 <label class="setting-row" for="personalTciEnabled">
                   <span class="setting-copy"><strong>PERSÖNLICHE TCI ERLAUBEN</strong><small>Gilt sofort für alle Konten außer Gästen.</small></span>
                   <span class="settings-switch"><input id="personalTciEnabled" type="checkbox" /><i aria-hidden="true"></i></span>
+                </label>
+                <!-- 0.9.67: the Core every personal TCI answers with; the accounts have no Core choice in its chat. -->
+                <label class="settings-field" for="personalTciCore">
+                  <span><strong>CORE DER TCIS</strong><small>Mit diesem Core antworten alle persönlichen TCIs. Im Chat der TCI gibt es keine eigene Core-Auswahl. Nur Cores, die in Ollama auf diesem Server installiert sind.</small></span>
+                  <select id="personalTciCore"><option value="">Standard-Core</option></select>
                 </label>
                 <div class="form-actions wide">
                   <button class="settings-action" id="personalTciSave" type="submit">SPEICHERN</button>
@@ -831,7 +836,7 @@
   <script src="../js/coreui-admin-browser-tasks.js?v=0224444871983511562602818"></script>
   <script src="../js/coreui-team-bridge-texts.js?v=0438174322526260079795528"></script>
   <script src="../js/coreui-admin-team-bridge.js?v=0803033429943792065747039"></script>
-  <script src="../js/coreui-admin-personal-tci.js?v=0358043600905606554936583"></script>
+  <script src="../js/coreui-admin-personal-tci.js?v=0902559183833742051919034"></script>
   <script src="../js/coreui-voice-samples.js?v=0278037950254427350622906"></script>
 </body>
 </html>

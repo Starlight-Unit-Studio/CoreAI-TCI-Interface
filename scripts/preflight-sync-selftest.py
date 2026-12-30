@@ -386,9 +386,12 @@ def verify_ci(root: Path) -> list[str]:
                              r"team-bridge-mcp\.out\s*$", job):
         failures.append("CI: the team bridge MCP test does not run against the job's real MariaDB over real HTTP")
     # 0.9.64: the personal TCI on the job's real MariaDB (rolled back), the deletion with its conversations in the test database.
+    # 0.9.67: and its one chat with the once-only removal of the old conversations, also in the test database.
     if not re.search(r"(?m)^\s+set -euo pipefail\n\s+php scripts/personal-tci-selftest\.php \| tee personal-tci\.out\s*$", job) \
-            or not re.search(r"(?m)^\s+grep -q '\(database, rolled back; deletion with conversations: done\)\$' personal-tci\.out\s*$", job):
-        failures.append("CI: the personal TCI test does not run against the job's real MariaDB with the deletion of its conversations")
+            or not re.search(r"(?m)^\s+grep -q '\(database, rolled back; deletion with conversations: done; the one chat and the once-only "
+                             r"removal: done\)\$' personal-tci\.out\s*$", job):
+        failures.append("CI: the personal TCI test does not run against the job's real MariaDB with the deletion of its conversations "
+                        "and its one chat")
     if not re.search(r"(?m)^\s+php scripts/run-state-history-selftest\.php \| tee run-state\.out\s*$", job) \
             or not re.search(r"(?m)^\s+grep -q 'OK \(database\)\$' run-state\.out\s*$", job) \
             or not re.search(r"(?m)^\s+set -euo pipefail\n\s+php scripts/run-state-history-selftest\.php", job):

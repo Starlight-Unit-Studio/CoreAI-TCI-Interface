@@ -4,7 +4,9 @@ declare(strict_types=1);
 /**
  * CoreAI 0.9.64: the personal TCI's own page (app.html?area=tci) talks to this endpoint.
  * GET  ?action=get                 the area's state and the person's TCI (or null)
- * GET  ?action=get&ensure=1        0.9.65, from the TCI's page: a ready TCI named TCI when there is none yet
+ * GET  ?action=get&ensure=1        0.9.65, from the TCI's page: a ready TCI named TCI when there is none yet;
+ *                                  0.9.67: with its one chat ("chat": its id, '' before the first message), after
+ *                                  the once-only removal of its conversations from before 0.9.67
  * POST {"action":"save", ...}      change name, role, instructions, memory choice and (0.9.65) its pet
  * POST {"action":"pause"|"resume"} new requests refused while paused
  * POST {"action":"home_screen","on":bool}
@@ -36,11 +38,14 @@ function coreui_tci_state(PDO $pdo, int $uid, bool $ensure): array {
   $enabled = $ready && coreui_tci_settings($pdo)['enabled'];
   $tci = $ready && !$guest ? ($ensure && $enabled ? coreui_tci_ensure($pdo, $uid) : coreui_tci_for_user($pdo, $uid)) : null;
   $reason = !$ready ? 'migration_required' : ($guest ? 'guest_not_allowed' : (!$enabled ? 'personal_tci_disabled' : ''));
+  // 0.9.67: its one chat, only for its own page (that page alone may remove the earlier test conversations).
+  $chat = $tci !== null && $ensure && $reason === '' ? coreui_tci_chat_prepare($pdo, $uid, $tci) : null;
   return [
     'ok' => true,
     'available' => $reason === '',
     'reason' => $reason,
     'tci' => $tci !== null ? coreui_tci_public($pdo, $tci) : null,
+    'chat' => $chat !== null ? ['id' => $chat['id'], 'pending' => $chat['pending']] : null,
     'limits' => ['name_chars' => COREUI_TCI_NAME_MAX, 'role_chars' => COREUI_TCI_ROLE_MAX,
       'instructions_chars' => COREUI_TCI_INSTRUCTIONS_MAX, 'personality_chars' => COREUI_TCI_PERSONALITY_MAX, 'picture_mb' => 4],
     // 0.9.66: the presets of the personality dialog; the first is the TCI's own until the person writes another.

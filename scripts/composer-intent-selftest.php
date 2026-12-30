@@ -302,9 +302,9 @@ intent_test(str_contains($chat, "\$known[\$uid] = !coreui_ai_account_is_guest(\$
   && str_contains($chat, "if (\$uid <= 0 || !ember_browse_enabled()) return false;"), 'browser task: browser on, no guest, migration 066');
 intent_test(str_contains($chat, "\$writeScope = ((\$triggerIntent['tool'] ?? '') === 'browse' && !empty(\$triggerIntent['write'])\n    && ember_browse_task_allowed((int)\$recipientUid)) ? 'write' : null;")
   && str_contains($chat, "\$triggerIntent = is_string(\$triggerMessage) ? coreui_composer_intent_peek(\$triggerMessage) : null;")
-  && str_contains($chat, '. ($writeScope !== null ? ", write_scope" : "") . ")')
-  && str_contains($chat, "\$writeScope !== null ? [\$writeScope] : []));"),
-  'only the person\'s own [[browser-aufgabe]] message makes a write job; research jobs keep the old insert');
+  && str_contains($chat, '. ($writeScope !== null ? ", write_scope" : "") . ($speakerSystem !== \'\' ? ", speaker_system" : "") . ")')
+  && str_contains($chat, "\$writeScope !== null ? [\$writeScope] : [], \$speakerSystem !== '' ? [\$speakerSystem] : []));"),
+  'only the person\'s own [[browser-aufgabe]] message makes a write job; research jobs keep the old insert (0.9.67: a TCI\'s job adds its system text only)');
 intent_test(substr_count($chat, "write_scope") === 2, 'chat.php sets write_scope nowhere else');
 intent_test(str_contains($chat, "\$maxSteps = \$writeScope === 'write' ? 24 : 12;")
   && str_contains($chat, "\$triggerUid, \$maxSteps, \$model, \$numCtx, \$contextJson],")

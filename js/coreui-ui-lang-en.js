@@ -4884,7 +4884,13 @@
     'Deine TCI ist pausiert. Setze sie fort, um ihr wieder zu schreiben.': 'Your TCI is paused. Resume it to write to it again.',
     'Diese persönliche TCI gibt es nicht mehr.': 'This personal TCI no longer exists.',
     'Das geht in Unterhaltungen mit deiner persönlichen TCI nicht.': 'This is not possible in conversations with your personal TCI.',
-    'Jedes Konto bekommt beim ersten Öffnen der Seite eine eigene TCI und gibt ihr Namen, Bild, Pet und Anweisungen; sie hat einen eigenen Chat und eigene Erinnerungen. Gastzugänge bekommen keine. Hier schaltest du den Bereich für alle Konten ein oder aus. Namen, Bilder, Anweisungen und Unterhaltungen bleiben beim jeweiligen Konto und erscheinen hier nie. Ausgeschaltet antwortet keine persönliche TCI und es entsteht keine neue; löschen kann jedes Konto seine eigene trotzdem.': 'Every account gets a TCI of its own when it first opens the page and gives it a name, picture, pet and instructions; it has its own chat and memories. Guest access gets none. Here you switch the area on or off for every account. Names, pictures, instructions and conversations stay with each account and never appear here. Switched off, no personal TCI answers and no new one is made; every account can still delete its own.',
+    // 0.9.67: the TCI's one chat that goes on without end.
+    'Der Chat mit deiner persönlichen TCI läuft immer weiter. Er lässt sich nicht einzeln archivieren, anheften oder löschen.': 'The chat with your personal TCI goes on without end. It cannot be archived, pinned or deleted on its own.',
+    'Deine TCI arbeitet gerade noch in einer früheren Unterhaltung. Lade die Seite gleich neu.': 'Your TCI is still working in an earlier conversation. Please reload the page in a moment.',
+    'Ich arbeite gerade noch an etwas aus einer früheren Unterhaltung. Sobald ich fertig bin, beginnt unser Chat. Lade die Seite dann bitte neu.': 'I am still finishing something from an earlier conversation. Once I am done, our chat begins. Please reload the page then.',
+    'Ich bin pausiert. Setze mich über das Menü fort, dann geht es weiter.': 'I am paused. Resume me from the menu and we carry on.',
+    'Unser Chat konnte gerade nicht geöffnet werden. Versuche es bitte noch einmal.': 'Our chat could not be opened just now. Please try again.',
+    'Jedes Konto bekommt beim ersten Öffnen der Seite eine eigene TCI und gibt ihr Namen, Bild, Pet und Anweisungen; sie hat einen eigenen, durchgehenden Chat und eigene Erinnerungen. Gastzugänge bekommen keine. Hier schaltest du den Bereich für alle Konten ein oder aus. Namen, Bilder, Anweisungen und Unterhaltungen bleiben beim jeweiligen Konto und erscheinen hier nie. Ausgeschaltet antwortet keine persönliche TCI und es entsteht keine neue; löschen kann jedes Konto seine eigene trotzdem.': 'Every account gets a TCI of its own when it first opens the page and gives it a name, picture, pet and instructions; it has its own continuous chat and memories. Guest access gets none. Here you switch the area on or off for every account. Names, pictures, instructions and conversations stay with each account and never appear here. Switched off, no personal TCI answers and no new one is made; every account can still delete its own.',
     'Persönliche TCI wird geprüft …': 'Checking the personal TCI …',
     'PERSÖNLICHE TCI ERLAUBEN': 'ALLOW PERSONAL TCI',
     'Gilt sofort für alle Konten außer Gästen.': 'Applies at once to every account except guests.',
@@ -4895,6 +4901,11 @@
     '1 Konto hat eine persönliche TCI': '1 account has a personal TCI',
     'Gespeichert. Persönliche TCIs sind ab sofort erlaubt.': 'Saved. Personal TCIs are allowed from now on.',
     'Gespeichert. Persönliche TCIs sind ab sofort ausgeschaltet.': 'Saved. Personal TCIs are switched off from now on.',
+    // 0.9.67: the Core of the personal TCIs, chosen by the owner.
+    'CORE DER TCIS': 'CORE OF THE TCIS',
+    'Mit diesem Core antworten alle persönlichen TCIs. Im Chat der TCI gibt es keine eigene Core-Auswahl. Nur Cores, die in Ollama auf diesem Server installiert sind.': 'Every personal TCI answers with this Core. The TCI\u2019s chat has no Core choice of its own. Only Cores installed in Ollama on this server.',
+    'Dieser Core ist auf dem Server nicht installiert. Bitte wähle einen aus der Liste.': 'This Core is not installed on the server. Please choose one from the list.',
+    'Die Liste der Cores ist gerade nicht erreichbar. Bitte versuche es gleich noch einmal.': 'The list of Cores cannot be reached right now. Please try again in a moment.',
     'Maras Chat': 'Mara\u2019s chat',
     // 0.9.65: the ready TCI, its fixed pet with its name, its overview and its pet choice.
     'Übersicht der persönlichen TCI öffnen': 'Open the personal TCI\u2019s overview',
@@ -6130,6 +6141,19 @@
       'Describe in your own words how $1 talks with you. A preset fills the field; you can change it afterwards.'],
     [/^Das hat nicht geklappt \(([^)]*)\)\.$/, 'That did not work ($1).'],
     [/^(\d+) Konten haben eine persönliche TCI$/, function (m) { return enDigits(m[1]) + ' accounts have a personal TCI'; }],
+    // 0.9.67: an answer of the personal TCI that could not be saved, with its name.
+    [/^Diese Nachricht wurde nicht bearbeitet; (.+) hat noch nicht daran gearbeitet\. Du kannst sie erneut senden\.$/,
+      'This message was not worked on; $1 has not started on it yet. You can send it again.'],
+    [/^Abgebrochen: (.+) hat auf deinen Wunsch aufgehört, bevor eine Antwort gespeichert war\.$/,
+      'Cancelled: $1 stopped at your request before an answer was saved.'],
+    [/^(.+) wurde unterbrochen, bevor eine Antwort gespeichert war\. Du kannst die Nachricht erneut senden\.$/,
+      '$1 was interrupted before an answer was saved. You can send the message again.'],
+    [/^(.+) konnte gerade nicht antworten\. Du kannst die Nachricht erneut senden\.$/,
+      '$1 could not answer just now. You can send the message again.'],
+    // 0.9.67: the Core line of the personal TCI card; a Core's own name stays as it is.
+    [/^Standard-Core \(([^()]+)\)$/, 'Default Core ($1)'],
+    [/^Core: Standard-Core$/, 'Core: default Core'],
+    [/^(.+) \(nicht installiert\)$/, '$1 (not installed)'],
     [/^Persönliche TCI: ([\s\S]+)$/, function (m, t) { return 'Personal TCI: ' + t(m[1]); }],
     // @patterns-end
     // Last: a count in brackets and parts joined by " · ", each part on its own.

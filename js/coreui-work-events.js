@@ -969,6 +969,18 @@
     if (!text) return event.state === 'running' ? displayTitle(event.title) : 'Arbeite weiter';
     return text.replace('{f}', event.meta.file_name || 'die Datei');
   }
+  // 0.9.67: what kind of work the current step is, for the small icon the personal TCI's chat shows instead of the
+  // work path (css/coreui-personal-tci.css draws it from data-activity).
+  function activityKind(event) {
+    var title = String(event && event.title || '');
+    if (/^Bild/.test(title)) return 'image';
+    if (/Websuche|Webquellen|Recherche/.test(title)) return 'search';
+    if (/Browser|Webseite/.test(title)) return 'browse';
+    if (/Wissen|Handbuch|Erinnerung/.test(title)) return 'knowledge';
+    if (/Aufnahme|Tonspur|Stimm/.test(title)) return 'listen';
+    if (/Anhang|Datei|Projekt|Python|Quell/.test(title)) return 'file';
+    return 'think';
+  }
   function formatDuration(ms) {
     var seconds = Math.max(0, Math.round(ms / 1000));
     var minutes = Math.floor(seconds / 60);
@@ -1283,8 +1295,10 @@
     var live = !!options.live;
     var events = live ? [] : initialEvents;
     if (!live && events.length === 0 && !options.codeOnly) return null;
-    var timeline = el('section','work-panel work-flow');
+    var timeline = el('section','work-panel work-flow' + (live ? ' work-live' : ''));
     timeline.setAttribute('aria-label','Fortschritt deiner CoreAI');
+    // 0.9.67: on the personal TCI's page a live row shows a small icon of what it is doing, not the steps.
+    var iconOnly = live && !!(document.documentElement && document.documentElement.classList.contains('coreui-tci-mode'));
     var counters = el('span','work-counts');
     if (options.codeOnly) counters.hidden = true;
     var body = el('div','work-body');
@@ -1329,6 +1343,12 @@
       }, 0);
       var start = startedAt || eventMs(events[0]) || Date.now();
       status.textContent = '';
+      if (iconOnly) {
+        timeline.setAttribute('data-activity', activityKind(events[events.length - 1]));
+        var icon = el('span','work-status-icon');
+        icon.setAttribute('aria-hidden','true');
+        status.appendChild(icon);
+      }
       // The persistent pet lives outside the transient work timeline.
       var dots = el('span','work-status-dots');
       dots.appendChild(el('i',''));
