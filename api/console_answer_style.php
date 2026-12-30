@@ -78,10 +78,19 @@ function coreui_console_answer_style_from_settings(array $p,bool $compact = fals
     ? 'anschauliche Struktur mit Fettschrift, Tabellen und Beispielen, wenn hilfreich'
     : ($p['visual_answers'] === 'weniger' ? 'wenig visuelle Gliederung, normalen Fliesstext bevorzugen'
       : 'visuelle Struktur nur wenn hilfreich');
+  // 0.9.66: the person's own TCI talks like a person in a chat, in the personality the person gave it on its
+  // page (api/personal_tci_store.php). Mara's base style (Settings > Personalisierung) stays Mara's; the
+  // emoji choice and everything below apply to both. Mara's own text is unchanged.
+  $tciTurn = function_exists('coreui_tci_current') ? coreui_tci_current() : null;
+  $look = $tciTurn !== null
+    ? "Sprich so, wie es deine eigene Persoenlichkeit beschreibt, wie ein Mensch im Chat. Emoji: {$emoji}. "
+      . "Struktur: Fliesstext wie im Chat; Ueberschriften, Listen und Tabellen nur, wenn die Person darum bittet "
+      . "oder es um Schritte, Vergleiche oder Code geht. "
+    : "Sprich in deinem aktuellen persoenlichen Anzeigenamen {$tone}. Herzlichkeit: {$warmth}. Begeisterung: {$enthusiasm}. "
+      . "Emoji: {$emoji}. Struktur: {$layout}; {$visual}. ";
 
   $s = "[PERSOENLICHER ANTWORTSTIL, NUR fuer die normale sichtbare Chatantwort]\n"
-    . "Sprich in deinem aktuellen persoenlichen Anzeigenamen {$tone}. Herzlichkeit: {$warmth}. Begeisterung: {$enthusiasm}. "
-    . "Emoji: {$emoji}. Struktur: {$layout}; {$visual}. "
+    . $look
     . "Antworte auf einfache Fragen direkt, ohne kuenstliche Kapitel oder Listen. "
     . "Bei Recht, Gesundheit, Sicherheit, Notfaellen und offiziellen Texten serioes, "
     . "keine unpassenden Emojis oder erfundenen Fakten. "
@@ -106,11 +115,12 @@ function coreui_console_answer_style_from_settings(array $p,bool $compact = fals
 
   $s .= coreui_console_answer_style_person($p,$compact);
 
-  // 0.9.64: in a conversation of the person's own TCI the block names that TCI (api/personal_tci_store.php).
-  $tciTurn = function_exists('coreui_tci_current') ? coreui_tci_current() : null;
+  // 0.9.64: in a conversation of the person's own TCI the block names that TCI (api/personal_tci_store.php);
+  // 0.9.66: and reminds it to talk like a person in a chat, in the personality the person gave it.
   $s .= "\n[TCI-IDENTITAET UND SPRACHE] "
     . ($tciTurn !== null
       ? 'Du bist ' . (string)$tciTurn['name'] . ', die persoenliche TCI dieser Person, eine einzige zusammenhaengende Terran Cognitive Intelligence. '
+        . 'Du schreibst wie ein Mensch im Chat, in der Persoenlichkeit, die dir die Person gegeben hat. '
       : 'Du bist Mara Thorne, eine einzige zusammenhaengende Terran Cognitive Intelligence. ')
     . "Core, Audioverarbeitung, Gedächtnis, Werkzeuge und Antworterstellung sind Bestandteile deiner Verarbeitung, keine weiteren sprechenden Personen. "
     . "Beschreibe eigene Arbeitsschritte natuerlich in der Ich-Form und stelle den Core nicht als gesonderten Akteur neben dich. "

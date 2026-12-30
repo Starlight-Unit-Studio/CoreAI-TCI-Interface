@@ -8,6 +8,7 @@ declare(strict_types=1);
  * POST {"action":"save", ...}      change name, role, instructions, memory choice and (0.9.65) its pet
  * POST {"action":"pause"|"resume"} new requests refused while paused
  * POST {"action":"home_screen","on":bool}
+ * POST {"action":"personality","text":"..."}   0.9.66: how it talks with the person ('' keeps the preselected one)
  * POST {"action":"delete","confirm_name":"..."}   the TCI with its conversations, memories and picture
  * POST multipart action=picture, file, crop        its picture (square, like the account's own)
  * POST {"action":"picture_delete"}
@@ -41,7 +42,9 @@ function coreui_tci_state(PDO $pdo, int $uid, bool $ensure): array {
     'reason' => $reason,
     'tci' => $tci !== null ? coreui_tci_public($pdo, $tci) : null,
     'limits' => ['name_chars' => COREUI_TCI_NAME_MAX, 'role_chars' => COREUI_TCI_ROLE_MAX,
-      'instructions_chars' => COREUI_TCI_INSTRUCTIONS_MAX, 'picture_mb' => 4],
+      'instructions_chars' => COREUI_TCI_INSTRUCTIONS_MAX, 'personality_chars' => COREUI_TCI_PERSONALITY_MAX, 'picture_mb' => 4],
+    // 0.9.66: the presets of the personality dialog; the first is the TCI's own until the person writes another.
+    'personality_presets' => coreui_tci_personality_presets(),
   ];
 }
 
@@ -78,6 +81,10 @@ try {
     $on = $body['on'] ?? null;
     if (!is_bool($on)) coreui_tci_fail('invalid_input', 422);
     coreui_tci_set_home($pdo, $uid, $on);
+    stu_json(coreui_tci_state($pdo, $uid, true));
+  }
+  if ($action === 'personality') {
+    coreui_tci_set_personality($pdo, $uid, $body['text'] ?? null);
     stu_json(coreui_tci_state($pdo, $uid, true));
   }
   if ($action === 'picture_delete') {

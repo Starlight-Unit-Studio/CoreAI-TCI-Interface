@@ -13,6 +13,11 @@
 // overview (close, the menu above it, the pencil opens the edit dialog above it, its conversations open the
 // chat); the pet choice (never Mara's pet) is sent with the save; Escape goes back one step at a time;
 // after a deletion a new, empty TCI is there.
+// 0.9.66: the overview is its profile page: its real state (Bereit, Arbeitet gerade, Pausiert), the pencil opens
+// a small menu (Bild und Pet ändern, Namen bearbeiten), a bar with two areas (Unterhaltungen, Identität; arrow
+// keys switch), Identität with two cards in its own voice: Persönlichkeit opens the dialog with four presets
+// and its own words (the preselected one is kept as nothing), Gedächtnis opens its memories and counts them; the
+// chat menu has Persönlichkeit too; switched off, the cards cannot be opened; English; the phone.
 const {chromium} = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -46,11 +51,18 @@ const PETS = {
   komet: {id: 'komet', name: 'Komet', url: './images/pets/komet.png', frames: 6, frame_px: 32, sprite_version: 0, own: false},
   u5: {id: 'u5', name: 'Eigenes <i>Testpet</i>', url: './images/pets/luna.png', frames: 6, frame_px: 32, sprite_version: 0, own: true},
 };
+// Synthetic presets: the page shows what the server sends.
+const PRESETS = [
+  {id: 'herzlich', label: 'Herzlich und locker', text: 'Herzlich, locker und ehrlich. (Testvorlage)', text_en: 'Warm, relaxed and honest. (test preset)'},
+  {id: 'direkt', label: 'Direkt und knapp', text: 'Direkt und knapp. (Testvorlage)', text_en: 'Direct and brief. (test preset)'},
+  {id: 'frech', label: 'Frech und verspielt', text: 'Frech und verspielt. (Testvorlage)', text_en: 'Cheeky and playful. (test preset)'},
+  {id: 'ruhig', label: 'Ruhig und sachlich', text: 'Ruhig und sachlich. (Testvorlage)', text_en: 'Calm and matter-of-fact. (test preset)'},
+];
 let madeTcis = 0;
 function readyTci() {
   madeTcis++;
   return {id: 'tci_' + String(madeTcis).padStart(24, '0'), name: 'TCI', role: '', instructions: '', status: 'active', paused: false,
-    home_screen: false, read_account_memories: false, avatar_url: null, pet: PETS.nova, pet_choice: 'nova'};
+    home_screen: false, read_account_memories: false, avatar_url: null, pet: PETS.nova, pet_choice: 'nova', personality: ''};
 }
 
 function server(opts) {
@@ -60,7 +72,7 @@ function server(opts) {
     {id: 42, fact: 'Arbeitet an einem Testprojekt', updated_at: '2026-12-27T09:00:00Z'},
   ], admin: {schema_ready: true, enabled: true, saved: false, tci_count: 3}};
   const state = () => ({ok: true, available: !o.reason, reason: o.reason, tci: st.tci,
-    limits: {name_chars: 48, role_chars: 160, instructions_chars: 4000, picture_mb: 4}});
+    limits: {name_chars: 48, role_chars: 160, instructions_chars: 4000, picture_mb: 4, personality_chars: 2000}, personality_presets: PRESETS});
   const fail = (error, status) => ({status, body: {ok: false, error}});
   function handle(method, url, body, headers, raw) {
     const file = url.pathname;
@@ -112,6 +124,14 @@ function server(opts) {
         return state();
       }
       if (!st.tci) return fail('tci_not_found', 404);
+      if (a === 'personality') {
+        // Like the server: a text, at most 2000 characters; the preselected one (either language) is kept as nothing.
+        if (typeof body.text !== 'string') return fail('invalid_input', 422);
+        const own = body.text.replace(/\r\n?/g, '\n').trim();
+        if ([...own].length > 2000) return fail('too_long', 422);
+        st.tci = Object.assign({}, st.tci, {personality: own === PRESETS[0].text || own === PRESETS[0].text_en ? '' : own});
+        return state();
+      }
       if (a === 'pause' || a === 'resume') { st.tci = Object.assign({}, st.tci, {status: a === 'pause' ? 'paused' : 'active', paused: a === 'pause'}); return state(); }
       if (a === 'home_screen') {
         if (typeof body.on !== 'boolean') return fail('invalid_input', 422);
@@ -123,6 +143,9 @@ function server(opts) {
         if (String(body.confirm_name || '').trim().toLowerCase() !== st.tci.name.toLowerCase()) return fail('confirm_name_mismatch', 422);
         st.tci = null;
         st.sessions = [];
+        // Its memories go with it; the next count of the new TCI's memories fails once on purpose.
+        st.memories = [];
+        st.memHold = true;
         return {deleted: {sessions: 1}};
       }
       return fail('unknown_action', 404);
@@ -147,6 +170,7 @@ function server(opts) {
     if (file === '/api/console_messages.php') return {ok: true, session_id: url.searchParams.get('session_id'), messages: [], last_id: 0, oldest_id: 0, has_more_before: false};
     if (file === '/api/chat.php' && method === 'POST') return {ok: false, error: 'tci_paused', session_id: body && body.session_id};
     if (file === '/api/memories.php') {
+      if (method === 'GET' && st.memHold) return fail('unavailable', 503);
       if (method === 'GET') return url.searchParams.get('area') === 'tci' ? {ok: true, items: st.memories} : {ok: true, items: []};
       if (body && body.action === 'delete') { st.memories = st.memories.filter(m => m.id !== body.id); return {ok: true, deleted: true}; }
     }
@@ -311,15 +335,36 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
     eq(await tab.getAttribute('#tciOverviewFigure .coreai-pet', 'data-pet'), 'nova', 'overview: the pet, bigger');
     ok(await shown(tab, '#tciOverviewEmpty') && await tab.$$eval('#tciOverviewList li', l => l.length) === 0, 'overview: no conversations yet');
     eq(await text(tab, '#tciOverviewChatsTitle'), 'Unterhaltungen', 'overview: the list heading');
+    // 0.9.66: the profile page: its real state, the bar with two areas, Unterhaltungen first.
+    eq([await text(tab, '#tciOverviewState'), await tab.getAttribute('#tciOverviewState', 'data-state')], ['Bereit', 'ready'], 'profile: ready');
+    eq(await tab.$$eval('#tciOverview [role="tab"]', l => l.map(n => [n.textContent.trim(), n.getAttribute('aria-selected')])),
+      [['Unterhaltungen', 'true'], ['Identität', 'false']], 'profile: two areas, Unterhaltungen first');
+    ok(await shown(tab, '#tciPanelChats') && !(await shown(tab, '#tciPanelIdentity')), 'profile: the conversations are shown');
     if (shots) await tab.screenshot({path: path.join(shots, 'personal-tci-overview.png')});
     await tab.keyboard.press('Escape');
     ok(!(await shown(tab, '#tciOverview')), 'overview: Escape closes it');
     eq(await tab.evaluate(() => document.activeElement && document.activeElement.id), 'tciPetBtn', 'overview: the focus goes back');
     await tab.click('#tciPetFigure');
     ok(await shown(tab, '#tciOverview'), 'overview: the pet opens it too');
-    // The pencil: the edit dialog above the overview, with the pet choice.
+    // 0.9.66: the pencil opens a small menu (picture and pet, or the name); Escape closes the menu only.
     await tab.click('#tciOverviewEdit');
-    ok(await shown(tab, '#tciEditDialog'), 'edit: the pencil opens it');
+    ok(await shown(tab, '#tciEditMenu') && !(await shown(tab, '#tciEditDialog')), 'pencil: a small menu first');
+    eq(await tab.getAttribute('#tciOverviewEdit', 'aria-expanded'), 'true', 'pencil: the badge says so');
+    eq(await tab.$$eval('#tciEditMenu [data-tci-edit]', l => l.map(n => n.textContent.trim())), ['Bild und Pet ändern', 'Namen bearbeiten'], 'pencil: its two items');
+    ok(await tab.evaluate(() => { const b = document.querySelector('#tciEditMenu [data-tci-edit="name"]').getBoundingClientRect();
+      const n = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !!(n && n.closest('#tciEditMenu')); }), 'pencil: the menu above the overview');
+    eq(await tab.evaluate(() => document.activeElement && document.activeElement.getAttribute('data-tci-edit')), 'picture', 'pencil: the focus on its first item');
+    await tab.keyboard.press('ArrowDown');
+    eq(await tab.evaluate(() => document.activeElement && document.activeElement.getAttribute('data-tci-edit')), 'name', 'pencil: the arrow keys move through it');
+    await tab.keyboard.press('Escape');
+    ok(!(await shown(tab, '#tciEditMenu')) && await shown(tab, '#tciOverview'), 'pencil: Escape closes the menu only');
+    eq(await tab.evaluate(() => document.activeElement && document.activeElement.id), 'tciOverviewEdit', 'pencil: the focus goes back to it');
+    // The edit dialog above the overview, with the pet choice.
+    await tab.click('#tciOverviewEdit');
+    await tab.click('#tciEditMenu [data-tci-edit="name"]');
+    ok(await shown(tab, '#tciEditDialog') && !(await shown(tab, '#tciEditMenu')), 'edit: Namen bearbeiten opens it');
+    await tab.waitForFunction(id => document.activeElement && document.activeElement.id === id, 'tciName');
+    ok(true, 'edit: at the name');
     ok(await tab.evaluate(() => { const b = document.querySelector('#tciEditDialog .chat-dialog-box').getBoundingClientRect();
       const n = document.elementFromPoint(b.left + b.width / 2, b.top + 20); return !!(n && n.closest('#tciEditDialog')); }), 'edit: above the overview');
     eq(await text(tab, '#tciEditTitle'), 'Namen, Bild und Pet bearbeiten', 'edit: its title');
@@ -369,6 +414,69 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
     eq(await text(tab, '#tciOverviewName'), 'Nova <b>Test</b>', 'edit: the overview has the new name');
     eq(await text(tab, '#tciOverviewRole'), 'Assistenz für Termine', 'edit: and the role');
     eq(await tab.getAttribute('#tciOverviewFigure .coreai-pet', 'data-pet'), 'komet', 'edit: and the new pet');
+    await tab.click('#tciOverviewEdit');
+    await tab.click('#tciEditMenu [data-tci-edit="picture"]');
+    ok(await shown(tab, '#tciEditDialog'), 'edit: Bild und Pet ändern opens it');
+    await tab.waitForFunction(id => document.activeElement && document.activeElement.id === id, 'tciPictureFile');
+    ok(true, 'edit: at the picture');
+    await tab.keyboard.press('Escape');
+    ok(!(await shown(tab, '#tciEditDialog')) && await shown(tab, '#tciOverview'), 'edit: Escape closes the dialog only');
+
+    // 4b. 0.9.66: Identität: two cards in its own voice; Persönlichkeit with presets and own words, Gedächtnis.
+    await tab.click('#tciTabIdentity');
+    ok(await shown(tab, '#tciPanelIdentity') && !(await shown(tab, '#tciPanelChats')), 'identity: the area is shown');
+    eq(await tab.getAttribute('#tciTabIdentity', 'aria-selected'), 'true', 'identity: its tab is selected');
+    eq([await text(tab, '#tciCardPersonality .tci-id-card-title'), await text(tab, '#tciCardPersonality .tci-id-card-sub'),
+      await text(tab, '#tciCardMemories .tci-id-card-title'), await text(tab, '#tciCardMemories .tci-id-card-sub')],
+      ['Persönlichkeit', 'Wie ich mit dir spreche', 'Gedächtnis', 'Was ich mir über dich merke'], 'identity: the cards in its own voice');
+    eq(await text(tab, '#tciCardPersonalityMeta'), 'Herzlich und locker', 'identity: the preselected personality');
+    await tab.waitForFunction(() => document.getElementById('tciCardMemoriesMeta').textContent === '2 Erinnerungen');
+    ok(srv.st.calls.includes('GET /api/memories.php?area=tci&limit=250'), 'identity: its own memories counted');
+    eq(await text(tab, '#tciIdentityNote'), 'Ich darf auch lesen, was Mara über dich weiß. Das änderst du über den Stift.', 'identity: says what it may read');
+    eq(await tab.getAttribute('#tciCardPersonality', 'aria-label'), 'Persönlichkeit von Nova <b>Test</b> öffnen', 'identity: the card names it');
+    if (shots) await tab.screenshot({path: path.join(shots, 'personal-tci-identity.png')});
+    await tab.click('#tciCardPersonality');
+    ok(await shown(tab, '#tciPersonalityDialog'), 'personality: the card opens it');
+    ok(await tab.evaluate(() => { const b = document.querySelector('#tciPersonalityDialog .chat-dialog-box').getBoundingClientRect();
+      const n = document.elementFromPoint(b.left + b.width / 2, b.top + 20); return !!(n && n.closest('#tciPersonalityDialog')); }), 'personality: above the overview');
+    eq(await text(tab, '#tciPersonalityLead'), 'Beschreibe in eigenen Worten, wie Nova <b>Test</b> mit dir spricht. Eine Vorlage füllt das Feld, danach kannst du es anpassen.', 'personality: the lead names it');
+    eq(await tab.$$eval('#tciPersonalityPresets button', l => l.map(n => [n.textContent, n.getAttribute('aria-pressed')])),
+      [['Herzlich und locker', 'true'], ['Direkt und knapp', 'false'], ['Frech und verspielt', 'false'], ['Ruhig und sachlich', 'false']], 'personality: four presets, the preselected one marked');
+    eq(await tab.inputValue('#tciPersonalityText'), PRESETS[0].text, 'personality: the preselected text');
+    eq(await text(tab, '#tciPersonalityCount'), PRESETS[0].text.length + ' / 2000', 'personality: the count');
+    eq(await tab.getAttribute('#tciPersonalityText', 'maxlength'), '2000', 'personality: at most 2000 characters');
+    if (shots) await tab.screenshot({path: path.join(shots, 'personal-tci-personality.png')});
+    await tab.click('#tciPersonalityPresets button:nth-child(3)');
+    eq(await tab.inputValue('#tciPersonalityText'), PRESETS[2].text, 'personality: a preset fills the field');
+    eq(await tab.$$eval('#tciPersonalityPresets button[aria-pressed="true"]', l => l.map(n => n.textContent)), ['Frech und verspielt'], 'personality: and is marked');
+    await tab.fill('#tciPersonalityText', 'Sei geduldig <b>und</b> ehrlich.');
+    eq(await tab.$$eval('#tciPersonalityPresets button[aria-pressed="true"]', l => l.length), 0, 'personality: own words mark no preset');
+    await tab.click('#tciPersonalitySave');
+    await tab.waitForSelector('#tciPersonalityDialog[hidden]', {state: 'attached'});
+    const pers = posts(srv, 'personality').slice(-1)[0];
+    eq([pers.body, pers.csrf], [{action: 'personality', text: 'Sei geduldig <b>und</b> ehrlich.'}, 'tok-tci'], 'personality: what is sent, with the token');
+    eq(await text(tab, '#tciToast'), 'Persönlichkeit gespeichert.', 'personality: the toast');
+    eq(await text(tab, '#tciCardPersonalityMeta'), 'In deinen Worten', 'identity: the card says own words');
+    eq(await tab.evaluate(() => document.activeElement && document.activeElement.id), 'tciCardPersonality', 'personality: the focus goes back to the card');
+    await tab.click('#tciCardPersonality');
+    eq(await tab.inputValue('#tciPersonalityText'), 'Sei geduldig <b>und</b> ehrlich.', 'personality: its own words come back');
+    eq(await tab.$$eval('#tciPersonalityDialog b, #tciPanelIdentity b', l => l.length), 0, 'personality: text, never HTML');
+    await tab.click('#tciPersonalityPresets button:first-child');
+    await tab.click('#tciPersonalitySave');
+    await tab.waitForSelector('#tciPersonalityDialog[hidden]', {state: 'attached'});
+    eq(srv.st.tci.personality, '', 'personality: the preselected one again is kept as nothing');
+    eq(await text(tab, '#tciCardPersonalityMeta'), 'Herzlich und locker', 'identity: the card names it again');
+    // Gedächtnis opens its memories.
+    await tab.click('#tciCardMemories');
+    await tab.waitForFunction(() => document.querySelectorAll('#tciMemoriesList li').length === 2);
+    ok(await shown(tab, '#tciMemoriesDialog'), 'memory: the card opens its memories');
+    await tab.keyboard.press('Escape');
+    ok(!(await shown(tab, '#tciMemoriesDialog')) && await shown(tab, '#tciPanelIdentity'), 'memory: Escape goes back to Identität');
+    // The arrow keys switch between the two areas.
+    await tab.focus('#tciTabIdentity');
+    await tab.keyboard.press('ArrowLeft');
+    eq([await tab.getAttribute('#tciTabChats', 'aria-selected'), await tab.evaluate(() => document.activeElement.id)], ['true', 'tciTabChats'], 'profile: the arrow keys switch the area');
+    ok(await shown(tab, '#tciPanelChats') && !(await shown(tab, '#tciPanelIdentity')), 'profile: the conversations again');
     await tab.click('#tciOverviewClose');
     ok(!(await shown(tab, '#tciOverview')), 'overview: X closes it');
     eq(await text(tab, '#tciPetName'), 'Nova <b>Test</b>', 'page: the name below the pet');
@@ -399,6 +507,14 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
     eq(await text(tab, '#tciOverviewList li strong'), srv.st.sessions[0].title, 'overview: its conversation by title');
     ok(/^Zuletzt aktiv: \d{2}\.\d{2}\.\d{4}, \d{2}:\d{2}$/.test(await text(tab, '#tciOverviewList li small')), 'overview: with its last activity');
     ok(!(await shown(tab, '#tciOverviewEmpty')), 'overview: no empty text with a conversation');
+    // 0.9.66: while one of its conversations works, the profile says so.
+    await tab.evaluate(() => { const a = window.CoreAIChatApp; a.__list = a.tciSessions;
+      a.tciSessions = function () { return a.__list().map(x => Object.assign({}, x, {busy: true})); };
+      window.dispatchEvent(new Event('coreai:sessions-rendered')); });
+    eq([await text(tab, '#tciOverviewState'), await tab.getAttribute('#tciOverviewState', 'data-state')], ['Arbeitet gerade', 'working'], 'profile: working');
+    await tab.evaluate(() => { const a = window.CoreAIChatApp; a.tciSessions = a.__list; delete a.__list;
+      window.dispatchEvent(new Event('coreai:sessions-rendered')); });
+    eq(await text(tab, '#tciOverviewState'), 'Bereit', 'profile: ready again');
     await tab.click('#tciOverviewList li button');
     ok(!(await shown(tab, '#tciOverview')), 'overview: a conversation closes it');
     await tab.waitForFunction(() => !document.getElementById('tciHome') || document.getElementById('tciHome').hidden);
@@ -415,7 +531,7 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
     ok(await tab.evaluate(() => { const b = document.querySelector('#tciMenu [data-tci-action="edit"]').getBoundingClientRect();
       const n = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !!(n && n.closest('#tciMenu')); }), 'menu: above the overview');
     eq(await tab.$$eval('#tciMenu [data-tci-action]', l => l.filter(n => !n.hidden).map(n => n.textContent.trim().replace(/✓$/, ''))),
-      ['Namen, Bild und Pet bearbeiten', 'Als Startbildschirm festlegen', 'Erinnerungen', 'Pausieren', 'Löschen'], 'menu: its items');
+      ['Namen, Bild und Pet bearbeiten', 'Als Startbildschirm festlegen', 'Persönlichkeit', 'Erinnerungen', 'Pausieren', 'Löschen'], 'menu: its items');
     eq(await tab.getAttribute('#tciMenuHome', 'aria-checked'), 'false', 'menu: not the home screen yet');
     await tab.click('#tciMenu [data-tci-action="home"]');
     await tab.waitForFunction(() => document.getElementById('tciMenuHome').getAttribute('aria-checked') === 'true');
@@ -424,7 +540,8 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
     await tab.click('#tciMenuBtn');
     await tab.click('#tciMenu [data-tci-action="pause"]');
     await tab.waitForSelector('#tciPausedBar:not([hidden])', {state: 'attached'});
-    ok(await shown(tab, '#tciOverviewState') && await text(tab, '#tciOverviewState') === 'Pausiert', 'pause: the overview says so');
+    ok(await shown(tab, '#tciOverviewState') && await text(tab, '#tciOverviewState') === 'Pausiert'
+      && await tab.getAttribute('#tciOverviewState', 'data-state') === 'paused', 'pause: the overview says so');
     await tab.click('#tciMenuBtn');
     eq(await text(tab, '#tciMenuPauseLabel'), 'Fortsetzen', 'pause: the menu offers to resume');
     await tab.keyboard.press('Escape');
@@ -471,6 +588,13 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
     eq([memDel.body, memDel.csrf], [{action: 'delete', id: 41}, 'tok-tci'], 'memories: delete sends the id with the token');
     await tab.keyboard.press('Escape');
     ok(!(await shown(tab, '#tciMemoriesDialog')) && await shown(tab, '#tciOverview'), 'memories: Escape closes the dialog only');
+    // 0.9.66: the chat menu opens the same personality dialog.
+    await tab.click('#tciMenuBtn');
+    await tab.click('#tciMenu [data-tci-action="personality"]');
+    ok(await shown(tab, '#tciPersonalityDialog'), 'menu: Persönlichkeit opens the dialog');
+    eq(await text(tab, '#tciPersonalityLead'), 'Beschreibe in eigenen Worten, wie Nova mit dir spricht. Eine Vorlage füllt das Feld, danach kannst du es anpassen.', 'menu: the dialog names it');
+    await tab.keyboard.press('Escape');
+    ok(!(await shown(tab, '#tciPersonalityDialog')) && await shown(tab, '#tciOverview'), 'menu: Escape closes the personality dialog only');
 
     // 7. Delete: only with the name; afterwards a new, empty TCI named TCI is there.
     await tab.click('#tciMenuBtn');
@@ -493,6 +617,19 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
     eq(await tab.getAttribute('#tciPetFigure .coreai-pet', 'data-pet'), 'nova', 'delete: the new TCI has the preselected pet');
     await tab.click('#tciPetBtn');
     ok(await shown(tab, '#tciOverviewEmpty'), 'delete: no conversations of the old one');
+    // The memory card of the new TCI never shows the old one's count, not even when its own count fails.
+    const memCalls = srv.st.calls.filter(c => c === 'GET /api/memories.php?area=tci&limit=250').length;
+    await tab.click('#tciTabIdentity');
+    for (let i = 0; i < 50 && srv.st.calls.filter(c => c === 'GET /api/memories.php?area=tci&limit=250').length <= memCalls; i++) await tab.waitForTimeout(40);
+    await tab.waitForTimeout(150);
+    ok(srv.st.calls.filter(c => c === 'GET /api/memories.php?area=tci&limit=250').length > memCalls, 'delete: the new TCI\'s memories counted again');
+    eq(await text(tab, '#tciCardMemoriesMeta'), 'Öffnen', 'delete: never the old count');
+    srv.st.memHold = false;
+    await tab.click('#tciTabChats');
+    await tab.click('#tciTabIdentity');
+    await tab.waitForFunction(() => document.getElementById('tciCardMemoriesMeta').textContent === 'Noch nichts gemerkt');
+    ok(true, 'delete: the new TCI has nothing remembered');
+    await tab.click('#tciTabChats');
     await tab.click('#tciOverviewClose');
     ok(!errors.length, 'tci: no page error ' + errors.join(' '));
     await ctx.close();
@@ -565,6 +702,9 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       ok(await shown(o.tab, '#tciPetBtn') && !(await shown(o.tab, '#inputMessage')), 'off with a TCI: its pet and name, no input row');
       await o.tab.click('#tciPetBtn');
       ok(!(await shown(o.tab, '#tciOverviewEdit')), 'off with a TCI: no pencil');
+      await o.tab.click('#tciTabIdentity');
+      eq(await o.tab.$$eval('#tciPanelIdentity .tci-id-card', l => l.map(n => n.disabled)), [true, true], 'off with a TCI: the cards cannot be opened');
+      ok(!o.srv.st.calls.some(c => /memories\.php/.test(c)), 'off with a TCI: its memories are not read');
       await o.tab.click('#tciMenuBtn');
       eq(await o.tab.$$eval('#tciMenu [data-tci-action]', l => l.filter(n => !n.hidden).map(n => n.getAttribute('data-tci-action'))), ['delete'], 'off with a TCI: only delete');
       ok(!o.srv.st.calls.some(c => /console_sessions\.php\?action=list/.test(c)), 'off with a TCI: no list');
@@ -577,7 +717,7 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       ok(!(await o.tab.evaluate(() => !document.querySelector('[data-coreui-tci-link].coreui-side-link-row').hidden)), 'guest: no TCI row in the sidebar');
       await o.ctx.close();
       o = await open(browser, 'app.html?area=tci', {server: {reason: 'migration_required'}});
-      ok(/Migration 075 oder 076/.test(await text(o.tab, '#tciUnavailable')), 'migration: says what is missing');
+      ok(/fehlt ein Datenbank-Update\. Bitte den Inhaber, das Update auszuführen\./.test(await text(o.tab, '#tciUnavailable')), 'migration: says what is missing');
       ok(!o.errors.length, 'not available: no page error ' + o.errors.join(' '));
       await o.ctx.close();
       // Switched on, but no TCI came back: the page says so and offers nothing to write to.
@@ -607,6 +747,13 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
         ok(sheet && sheet.x <= 0.5 && sheet.y <= 0.5 && sheet.width >= 389 && sheet.height >= 843, 'phone tci: the overview fills the screen ' + scheme);
         ok(await sideways(o.tab) <= 0, 'phone tci: the overview without sideways scrolling ' + scheme);
         if (shots) await o.tab.screenshot({path: path.join(shots, 'personal-tci-overview-phone-' + scheme + '.png')});
+        eq((await o.tab.$$eval('#tciOverview [role="tab"]', l => l.map(n => n.getBoundingClientRect().height))).every(h => h >= 44), true, 'phone tci: the tabs big enough to tap ' + scheme);
+        await o.tab.click('#tciTabIdentity');
+        await o.tab.waitForFunction(() => document.getElementById('tciCardMemoriesMeta').textContent === '2 Erinnerungen');
+        const cards = await o.tab.$$eval('#tciPanelIdentity .tci-id-card', l => l.map(n => { const r = n.getBoundingClientRect(); return [r.left, r.right, r.height, n.scrollWidth <= n.clientWidth]; }));
+        ok(cards.length === 2 && cards.every(c => c[0] >= 0 && c[1] <= 390 && c[2] >= 140 && c[3]) && cards[0][1] <= cards[1][0], 'phone tci: two cards side by side ' + scheme + ' ' + JSON.stringify(cards));
+        ok(await sideways(o.tab) <= 0, 'phone tci: Identität without sideways scrolling ' + scheme);
+        if (shots) await o.tab.screenshot({path: path.join(shots, 'personal-tci-identity-phone-' + scheme + '.png')});
         await o.tab.click('#tciOverviewClose');
         await o.tab.click('#appTabAreas');
         ok(await shown(o.tab, '#appAreas'), 'phone tci: the areas ' + scheme);
@@ -653,7 +800,11 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       eq(await text(o.tab, '#tciOverviewEmpty'), 'No conversations yet. What you write to it in the chat appears here.', 'en: the empty list');
       eq(await text(o.tab, '#tciOverviewNew'), 'New conversation', 'en: a new conversation');
       eq(await o.tab.getAttribute('#tciOverviewClose', 'aria-label'), 'Close the overview', 'en: close');
+      eq(await o.tab.$$eval('#tciOverview [role="tab"]', l => l.map(n => n.textContent.trim())), ['Conversations', 'Identity'], 'en: the two areas');
+      eq(await text(o.tab, '#tciOverviewState'), 'Ready', 'en: ready');
       await o.tab.click('#tciOverviewEdit');
+      eq(await o.tab.$$eval('#tciEditMenu [data-tci-edit]', l => l.map(n => n.textContent.trim())), ['Change picture and pet', 'Edit name'], 'en: the pencil menu');
+      await o.tab.click('#tciEditMenu [data-tci-edit="name"]');
       await o.tab.waitForFunction(() => document.querySelectorAll('#tciPetOptions input').length > 0);
       eq(await text(o.tab, '#tciEditTitle'), 'Edit name, picture and pet', 'en: the dialog title');
       eq(await text(o.tab, '#tciPetOptions label:first-child .tci-pet-option-name'), 'No pet', 'en: no pet');
@@ -665,9 +816,31 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       await o.tab.waitForFunction(() => /^I am Nova, your personal TCI\./.test(document.getElementById('tciHomeLead').textContent));
       eq(await o.tab.getAttribute('#inputMessage', 'placeholder'), 'Write a message to Nova…', 'en: the placeholder');
       await o.tab.click('#tciPetBtn');
+      await o.tab.click('#tciTabIdentity');
+      eq([await text(o.tab, '#tciCardPersonality .tci-id-card-title'), await text(o.tab, '#tciCardPersonality .tci-id-card-sub'),
+        await text(o.tab, '#tciCardMemories .tci-id-card-title'), await text(o.tab, '#tciCardMemories .tci-id-card-sub')],
+        ['Personality', 'How I talk with you', 'Memory', 'What I remember about you'], 'en: the cards');
+      eq(await text(o.tab, '#tciCardPersonalityMeta'), 'Warm and relaxed', 'en: the preselected personality');
+      await o.tab.waitForFunction(() => document.getElementById('tciCardMemoriesMeta').textContent === '2 memories');
+      ok(true, 'en: its memories counted');
+      eq(await text(o.tab, '#tciIdentityNote'), 'I only know what you tell me yourself. I do not read what Mara knows about you.', 'en: what it reads');
+      eq(await o.tab.getAttribute('#tciCardPersonality', 'aria-label'), 'Open the personality of Nova', 'en: the card names it');
+      await o.tab.click('#tciCardPersonality');
+      eq(await text(o.tab, '#tciPersonalityTitle'), 'Personality', 'en: the dialog');
+      eq(await text(o.tab, '#tciPersonalityLead'), 'Describe in your own words how Nova talks with you. A preset fills the field; you can change it afterwards.', 'en: the lead');
+      eq(await o.tab.$$eval('#tciPersonalityPresets button', l => l.map(n => n.textContent)), ['Warm and relaxed', 'Direct and brief', 'Cheeky and playful', 'Calm and matter-of-fact'], 'en: the presets');
+      eq(await o.tab.inputValue('#tciPersonalityText'), PRESETS[0].text_en, 'en: the preselected text in English');
+      eq(await o.tab.$$eval('#tciPersonalityPresets button[aria-pressed="true"]', l => l.length), 1, 'en: the preselected one marked');
+      eq(await text(o.tab, '#tciPersonalityDialog label[for="tciPersonalityText"] > span'), 'How your TCI talks with you', 'en: the field');
+      eq(await text(o.tab, '#tciPersonalityDialog .tci-personality-note'), 'Your TCI always writes like a person in a chat. Here you choose its tone.', 'en: the note');
+      await o.tab.click('#tciPersonalitySave');
+      await o.tab.waitForSelector('#tciPersonalityDialog[hidden]', {state: 'attached'});
+      eq(await text(o.tab, '#tciToast'), 'Personality saved.', 'en: saved');
+      eq(posts(o.srv, 'personality').slice(-1)[0].body, {action: 'personality', text: PRESETS[0].text_en}, 'en: the English preset is sent');
+      eq(o.srv.st.tci.personality, '', 'en: and kept as the preselected one');
       await o.tab.click('#tciMenuBtn');
       eq(await o.tab.$$eval('#tciMenu [data-tci-action]', l => l.map(n => n.textContent.trim().replace(/✓$/, ''))),
-        ['Edit name, picture and pet', 'Set as home screen', 'Memories', 'Pause', 'Delete'], 'en: the menu');
+        ['Edit name, picture and pet', 'Set as home screen', 'Personality', 'Memories', 'Pause', 'Delete'], 'en: the menu');
       ok(!o.errors.length, 'en: no page error ' + o.errors.join(' '));
       await o.ctx.close();
     }

@@ -13,6 +13,10 @@ declare(strict_types=1);
 // is off, only from the TCI's page), its pet (never Mara's, an own pet only while it exists, the
 // preselected one when nothing or a gone pet is stored, kept when a request names none), migration 076
 // (additive) and, on the database, the ready TCI, its pet in the export and a new one after a deletion.
+// 0.9.66: how it talks (like a person in a chat: short, no headings by default, mood, own opinion, honest that
+// it is a TCI), its personality in the person's words with four presets (stored only for its own account,
+// the preselected one as NULL, never without migration 077), the order in its system text, the answer style
+// block of a TCI turn (Mara's unchanged), migration 077 (additive) and, on the database, its personality.
 // With a database (api/config.local.php, or COREUI_SELFTEST_DB=1 with COREUI_DB_* set): migration 075,
 // creating and changing the TCI, one per account, the name rules, its conversations apart from Mara's
 // chats, every request on them bound to the TCI, another account out of reach, its memories, pause and
@@ -77,7 +81,7 @@ final class TciLitePdo extends PDO {
   }
 }
 
-function tci_lite(bool $schema = true, bool $pet = false): TciLitePdo {
+function tci_lite(bool $schema = true, bool $pet = false, bool $personality = false): TciLitePdo {
   // Every one is kept: the store caches what a connection holds by its object id, and a freed one's id comes back.
   static $keep = [];
   $pdo = $keep[] = new TciLitePdo();
@@ -93,6 +97,8 @@ function tci_lite(bool $schema = true, bool $pet = false): TciLitePdo {
       updated_at TEXT NOT NULL DEFAULT '2026-12-29 10:00:00')");
     // 0.9.65: migration 076, and the account's own pets (migration 034) for the pet choice.
     if ($pet) $pdo->exec('ALTER TABLE stu_personal_tcis ADD COLUMN pet TEXT NULL');
+    // 0.9.66: migration 077.
+    if ($personality) $pdo->exec('ALTER TABLE stu_personal_tcis ADD COLUMN personality TEXT NULL');
     $pdo->exec('CREATE TABLE stu_user_pets (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT \'\',
       stored_name TEXT NOT NULL, mime_type TEXT NOT NULL, frames INTEGER NOT NULL, frame_px INTEGER NOT NULL, file_size INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT \'2026-12-29 10:00:00\')');
@@ -271,6 +277,53 @@ foreach (['' => 'nova', 'mara' => 'nova', 'none' => null, 'komet' => 'komet', 'u
   tci_test(($v === null ? null : $v['id']) === $shown, 'a stored pet as shown: ' . json_encode($stored));
 }
 
+// --- 4c. 0.9.66: its personality in the person's words. ---
+$presets = coreui_tci_personality_presets();
+tci_test(array_column($presets, 'id') === ['herzlich', 'direkt', 'frech', 'ruhig']
+  && array_column($presets, 'label') === ['Herzlich und locker', 'Direkt und knapp', 'Frech und verspielt', 'Ruhig und sachlich'],
+  'four presets, warm and relaxed first');
+foreach ($presets as $preset) {
+  tci_test($preset['text'] !== '' && $preset['text_en'] !== '' && $preset['text'] !== $preset['text_en']
+    && mb_strlen($preset['text'], 'UTF-8') <= COREUI_TCI_PERSONALITY_MAX && mb_strlen($preset['text_en'], 'UTF-8') <= COREUI_TCI_PERSONALITY_MAX
+    && !str_contains($preset['text'] . $preset['text_en'], $forbiddenWord) && preg_match($longDash, $preset['text'] . $preset['text_en']) !== 1,
+    'a preset in both interface languages, within the limit: ' . $preset['id']);
+}
+tci_test(coreui_tci_personality(['personality' => ''] + $tciA) === $presets[0]['text'] && coreui_tci_personality($tciA) === $presets[0]['text'],
+  'without its own personality it is warm and relaxed');
+tci_test(coreui_tci_personality(['personality' => " Sei direkt.\n"] + $tciA) === 'Sei direkt.', 'its own personality, trimmed');
+tci_test(coreui_tci_personality_input($presets[0]['text']) === '' && coreui_tci_personality_input($presets[0]['text_en']) === ''
+  && coreui_tci_personality_input('  ' . $presets[0]['text'] . "\n") === '' && coreui_tci_personality_input('') === '',
+  'the preselected text in either language, or nothing: kept as the preselected one');
+tci_test(coreui_tci_personality_input($presets[1]['text']) === $presets[1]['text']
+  && coreui_tci_personality_input("Sei frech.\r\nAber lieb.") === "Sei frech.\nAber lieb.", 'another preset or the person\'s own words, with line breaks');
+foreach ([null, 5, true, ['x']] as $bad) {
+  tci_refused(static fn() => coreui_tci_personality_input($bad), 'invalid_input', 422, 'not a text: ' . json_encode($bad));
+}
+tci_refused(static fn() => coreui_tci_personality_input("Sei\x07 frech"), 'invalid_input', 422, 'no control characters');
+tci_refused(static fn() => coreui_tci_personality_input(str_repeat('ä', COREUI_TCI_PERSONALITY_MAX + 1)), 'too_long', 422, 'at most 2000 characters');
+tci_test(coreui_tci_personality_input(str_repeat('ä', COREUI_TCI_PERSONALITY_MAX)) === str_repeat('ä', COREUI_TCI_PERSONALITY_MAX), '2000 characters are fine');
+$plain = tci_lite(true, true);
+coreui_tci_ensure($plain, 7);
+tci_test(!coreui_tci_personality_ready($plain), 'without migration 077 there is no personality column');
+tci_test(coreui_tci_for_user($plain, 7)['personality'] === '' && coreui_tci_public($plain, coreui_tci_for_user($plain, 7))['personality'] === '',
+  'without migration 077 it keeps working with the preselected personality');
+tci_refused(static fn() => coreui_tci_set_personality($plain, 7, 'Sei direkt.'), 'migration_required', 503, 'a personality of its own needs migration 077');
+$souls = tci_lite(true, true, true);
+tci_test(coreui_tci_personality_ready($souls), 'migration 077: the personality column');
+tci_refused(static fn() => coreui_tci_set_personality($souls, 7, 'Sei direkt.'), 'tci_not_found', 404, 'no TCI yet: nothing to change');
+coreui_tci_ensure($souls, 7);
+coreui_tci_ensure($souls, 8);
+$set = coreui_tci_set_personality($souls, 7, $presets[2]['text']);
+tci_test($set['personality'] === $presets[2]['text'] && coreui_tci_public($souls, $set)['personality'] === $presets[2]['text']
+  && coreui_tci_for_user($souls, 8)['personality'] === '', 'stored for this account\'s TCI only');
+tci_test(coreui_tci_save($souls, 7, ['name' => 'Nova', 'role' => 'Planerin'])['personality'] === $presets[2]['text'], 'saving name and role keeps it');
+coreui_tci_set_personality($souls, 7, $presets[0]['text_en']);
+tci_test($souls->query('SELECT personality FROM stu_personal_tcis WHERE user_id = 7')->fetchColumn() === null,
+  'the preselected text again: NULL, so it follows later wording');
+tci_refused(static fn() => coreui_tci_set_personality($souls, 9, 'Sei direkt.'), 'guest_not_allowed', 403, 'a guest has none');
+coreui_tci_settings_save($souls, false);
+tci_refused(static fn() => coreui_tci_set_personality($souls, 7, 'Sei direkt.'), 'personal_tci_disabled', 403, 'switched off: no change');
+
 // --- 5. When a request of the TCI is refused. ---
 tci_test(coreui_tci_turn_refusal($lite, null) === '', 'Mara is never refused here');
 tci_test(coreui_tci_turn_refusal($lite, $tciA) === '', 'an active TCI answers');
@@ -341,6 +394,47 @@ tci_test($at !== false && strpos($sys, "Antworte knapp.\nNenne Quellen.") > $at
 tci_test(!str_contains(coreui_tci_system_text(['instructions' => '', 'role' => ''] + $tciA), 'Arbeitsanweisung der Person')
   && !str_contains(coreui_tci_system_text(['role' => ''] + $tciA), 'Deine Rolle'), 'no empty instructions or role block');
 tci_test(str_contains(coreui_tci_system_text($tciA), 'dieser Person im Quantum'), 'without the person\'s name it still knows whose it is');
+// 0.9.66: how it talks, then its personality, before the tool protocol and the person's instructions.
+$rules = coreui_tci_talk_rules();
+foreach (['Du schreibst wie ein Mensch im Chat, nicht wie ein Handbuch', 'meist ein paar Sätze', 'Im Gespräch keine Überschriften, Aufzählungen oder Tabellen',
+    'Keine Floskeln', 'Geht es ihr nicht gut, reagierst du zuerst menschlich und mitfühlend', 'Freut sie sich, freust du dich mit.',
+    'Du hast eine eigene Meinung', 'widersprichst du freundlich, statt nur zuzustimmen', 'aber nicht nach jeder Antwort',
+    'wie jemand, der zugehört hat', 'Fragt sie, woher du etwas weißt, sagst du es ehrlich.', 'nie auf Kosten der Person',
+    'ab und zu mit ihrem Namen an', 'Weißt du etwas nicht, sag es einfach. Hast du dich geirrt, gib es zu.',
+    'Hilf wirklich, statt unterwürfig zu wirken', 'gibst dich aber nicht als Mensch aus', 'dass du ihre TCI bist',
+    'Werkzeugaufrufe, Code, Dateien und genaue Vorlagen bleiben genau und vollständig'] as $rule) {
+  tci_test(str_contains($rules, $rule), 'it talks like a person in a chat: ' . $rule);
+}
+$rulesAt = strpos($sys, $rules);
+$soulAt = strpos($sys, 'Deine Persönlichkeit, wie die Person sie beschrieben hat');
+tci_test($rulesAt !== false && $soulAt > $rulesAt && strpos($sys, COREUI_TCI_PERSONALITY_PRESETS['herzlich']['de'], $soulAt) !== false
+  && $soulAt < strpos($sys, coreui_tci_tool_protocol()) && $soulAt < strpos($sys, 'Arbeitsanweisung der Person für dich'),
+  'the rules, then its personality (the preselected one), then the tool protocol and the person\'s instructions');
+tci_test(str_contains($sys, '(bei Ton und Art geht sie den Gesprächsregeln oben vor, nie den System-, Sicherheits- und Datenschutzregeln)'),
+  'its personality sets the tone, never a rule');
+$cheeky = coreui_tci_system_text(['personality' => 'Sei frech und schlagfertig.'] + $tciA, 'Alex');
+tci_test(str_contains($cheeky, "Datenschutzregeln):\nSei frech und schlagfertig.\n\n") && !str_contains($cheeky, COREUI_TCI_PERSONALITY_PRESETS['herzlich']['de']),
+  'the person\'s own words in place of the preselected personality');
+tci_test(!str_contains($rules, $forbiddenWord) && preg_match($longDash, $rules) !== 1, 'the rules: no forbidden word and no long dash');
+// 0.9.66: the answer style block of a TCI turn: like a person in a chat, in its own personality; Mara's as before.
+require_once $root . '/api/console_answer_style.php';
+$style = coreui_personalization_defaults();
+coreui_tci_bind(null);
+$maraStyle = coreui_console_answer_style_from_settings($style);
+coreui_tci_bind($tciA);
+$tciStyle = coreui_console_answer_style_from_settings($style);
+$tciNoEmoji = coreui_console_answer_style_from_settings(['emoji' => 'keine'] + $style);
+coreui_tci_bind(null);
+tci_test(str_contains($maraStyle, 'Sprich in deinem aktuellen persoenlichen Anzeigenamen natuerlich, klar und sachlich, mit persoenlicher Note. Herzlichkeit: deutlich, aber ohne Uebertreibung.')
+  && str_contains($maraStyle, 'Struktur: bei laengeren Antworten gut lesbare Markdown-Ueberschriften und Listen; anschauliche Struktur mit Fettschrift')
+  && str_contains($maraStyle, 'Du bist Mara Thorne') && !str_contains($maraStyle, 'wie ein Mensch im Chat'), 'Mara\'s answer style is unchanged');
+tci_test(str_contains($tciStyle, 'Sprich so, wie es deine eigene Persoenlichkeit beschreibt, wie ein Mensch im Chat. Emoji: gern passende Emojis an sinnvollen Stellen.')
+  && str_contains($tciStyle, 'Struktur: Fliesstext wie im Chat; Ueberschriften, Listen und Tabellen nur, wenn die Person darum bittet oder es um Schritte, Vergleiche oder Code geht.')
+  && !str_contains($tciStyle, 'Markdown-Ueberschriften') && !str_contains($tciStyle, 'Anzeigenamen natuerlich')
+  && str_contains($tciStyle, 'Du bist Nova, die persoenliche TCI dieser Person') && str_contains($tciStyle, 'Du schreibst wie ein Mensch im Chat, in der Persoenlichkeit, die dir die Person gegeben hat.'),
+  'a TCI turn: plain chat text in its own personality, not Mara\'s base style');
+tci_test(str_contains($tciNoEmoji, 'Emoji: keine Emojis.') && str_contains($tciStyle, 'Werkzeugaufrufe bleiben alleinstehend.'),
+  'the person\'s emoji choice and the tool rules apply to the TCI too');
 tci_test(!str_contains($sys, $forbiddenWord) && preg_match($longDash, $sys) !== 1, 'no forbidden word and no long dash');
 $modelText = (string)file_get_contents($modelfile);
 tci_test(preg_match('~^SYSTEM[ \t]+"""(.*?)^"""~ms', $modelText, $m) === 1
@@ -374,6 +468,12 @@ tci_test(count($statements76) === 3 && str_starts_with($statements76[0], 'SET NA
   && preg_replace('~\s+~', ' ', $statements76[1]) === 'ALTER TABLE stu_personal_tcis ADD COLUMN IF NOT EXISTS pet VARCHAR(40) NULL AFTER read_account_memories'
   && str_contains($statements76[2], "VALUES ('076_personal_tci_pet')"), 'migration 076: one new column, nothing else');
 tci_test(!preg_match('~\b(DROP|TRUNCATE|RENAME|DELETE FROM|MODIFY)\b~i', implode("\n", $statements76)), 'migration 076 removes and changes nothing');
+$migration77 = (string)file_get_contents($root . '/database/migrations/077_personal_tci_personality.sql');
+$statements77 = array_values(array_filter(array_map('trim', explode(';', (string)preg_replace('~--[^\n]*~', '', $migration77))), 'strlen'));
+tci_test(count($statements77) === 3 && str_starts_with($statements77[0], 'SET NAMES utf8mb4')
+  && preg_replace('~\s+~', ' ', $statements77[1]) === 'ALTER TABLE stu_personal_tcis ADD COLUMN IF NOT EXISTS personality TEXT NULL AFTER instructions'
+  && str_contains($statements77[2], "VALUES ('077_personal_tci_personality')"), 'migration 077: one new column, nothing else');
+tci_test(!preg_match('~\b(DROP|TRUNCATE|RENAME|DELETE FROM|MODIFY)\b~i', implode("\n", $statements77)), 'migration 077 removes and changes nothing');
 
 // --- 10. The wiring: every endpoint binds, refuses and keeps the two apart. ---
 $src = static fn(string $file): string => (string)file_get_contents($root . '/' . $file);
@@ -424,7 +524,7 @@ tci_test(str_contains($src('api/account_delete.php'), "OR (scope = 'character' A
 tci_test(str_contains($src('api/account_export_store.php'), "'personal_tci' => coreui_export_rows(\$pdo,"), 'the export holds the TCI');
 // 0.9.65: the ready TCI only from its own page (ensure=1), and in every answer to a change there.
 tci_test(str_contains($api, "stu_json(coreui_tci_state(\$pdo, \$uid, (string)(\$_GET['ensure'] ?? '') === '1'));")
-  && substr_count($api, 'coreui_tci_state($pdo, $uid, true)') === 6 && !str_contains($api, 'coreui_tci_state($pdo, $uid, false)'),
+  && substr_count($api, 'coreui_tci_state($pdo, $uid, true)') === 7 && !str_contains($api, 'coreui_tci_state($pdo, $uid, false)'),
   'the endpoint makes the ready TCI on a GET with ensure=1 and after every change');
 tci_test(str_contains($api, "\$tci = \$ready && !\$guest ? (\$ensure && \$enabled ? coreui_tci_ensure(\$pdo, \$uid) : coreui_tci_for_user(\$pdo, \$uid)) : null;"),
   'never for a guest, never while the area is off');
@@ -434,11 +534,19 @@ tci_test(str_contains($appJs, "return loadTci(true).then(applyTciState, function
   'only the TCI\'s page asks for it; the home screen look from Mara\'s page does not');
 tci_test(str_contains($src('api/account_export_store.php'), "\$tciPetColumn = \$pdo->query('SELECT pet FROM stu_personal_tcis LIMIT 0') !== false ? 'pet,' : '';"),
   'the export holds the TCI\'s pet when the column is there');
+// 0.9.66: its personality: the endpoint action, the presets in every answer, the export.
+tci_test(str_contains($api, "if (\$action === 'personality') {\n    coreui_tci_set_personality(\$pdo, \$uid, \$body['text'] ?? null);")
+  && str_contains($api, "'personality_presets' => coreui_tci_personality_presets(),") && str_contains($api, "'personality_chars' => COREUI_TCI_PERSONALITY_MAX"),
+  'the endpoint changes its personality and sends the presets with every answer');
+tci_test(str_contains($src('api/account_export_store.php'), "\$tciPersonalityColumn = \$pdo->query('SELECT personality FROM stu_personal_tcis LIMIT 0') !== false ? 'personality,' : '';")
+  && str_contains($src('api/account_export_store.php'), ". \$tciPetColumn . \$tciPersonalityColumn . 'created_at,updated_at '"),
+  'the export holds the TCI\'s personality when the column is there');
 
 $dbWanted = is_file($root . '/api/config.local.php') || getenv('COREUI_SELFTEST_DB') === '1';
 if (!$dbWanted) {
   echo "CoreAI personal TCI: owner switch fails closed, input rules, no guest, refusals, speaker and identity, memories kept apart, "
-    . "own system text with the Modelfile only read, a conversation whose TCI is gone, additive migration and wiring OK (no database here)\n";
+    . "own system text with the Modelfile only read, how it talks like a person and its own personality, its answer style apart from Mara's, "
+    . "a conversation whose TCI is gone, additive migrations and wiring OK (no database here)\n";
   exit(0);
 }
 
@@ -530,6 +638,17 @@ try {
   tci_test(coreui_tci_save($pdo, $d, ['name' => 'Sira', 'role' => 'Begleiterin'])['pet'] === 'komet', 'a save without a pet keeps it');
   $exportD = coreui_account_export_build($pdo, $d);
   tci_test(($exportD['personal_tci'][0]['pet'] ?? null) === 'komet', 'the export holds its pet');
+  // 0.9.66: its personality (migration 077).
+  tci_test((bool)$pdo->query("SELECT version FROM stu_schema_migrations WHERE version='077_personal_tci_personality'")->fetchColumn()
+    && coreui_tci_personality_ready($pdo), 'migration 077 applied: the personality column');
+  tci_test(array_key_exists('personality', $exportD['personal_tci'][0] ?? []) && $exportD['personal_tci'][0]['personality'] === null
+    && $readyTci['personality'] === '', 'the ready TCI: the preselected personality (NULL)');
+  $souled = coreui_tci_set_personality($pdo, $d, "Ruhig und geduldig.\nMit wenigen Emojis.");
+  tci_test($souled['personality'] === "Ruhig und geduldig.\nMit wenigen Emojis." && coreui_tci_save($pdo, $d, ['name' => 'Sira'])['personality'] === $souled['personality'],
+    'its own personality is stored and kept by a save');
+  tci_test((coreui_account_export_build($pdo, $d)['personal_tci'][0]['personality'] ?? null) === "Ruhig und geduldig.\nMit wenigen Emojis.", 'the export holds its personality');
+  tci_test(coreui_tci_set_personality($pdo, $d, COREUI_TCI_PERSONALITY_PRESETS['herzlich']['de'])['personality'] === ''
+    && $count('SELECT COUNT(*) FROM stu_personal_tcis WHERE user_id = ? AND personality IS NULL', [$d]) === 1, 'back to the preselected one: NULL');
   tci_test(coreui_tci_public($pdo, coreui_tci_save($pdo, $d, ['name' => 'Sira', 'pet' => 'none']))['pet'] === null, 'no pet on MariaDB');
 
   // Its conversations are apart from Mara's chats; every request on them is bound to it.
@@ -673,5 +792,5 @@ if (preg_match('/_(test|selftest)$/', $dbName) === 1) {
 }
 
 echo "CoreAI personal TCI: owner switch, input rules, no guest, one per account, conversations apart from Mara's chats and bound to the TCI, "
-  . "another account out of reach, memories, pause and switch, picture slot, export, deletion and account deletion, the ready TCI and its pet OK "
+  . "another account out of reach, memories, pause and switch, picture slot, export, deletion and account deletion, the ready TCI, its pet and its personality OK "
   . "(database, rolled back; deletion with conversations: {$deleteDone})\n";

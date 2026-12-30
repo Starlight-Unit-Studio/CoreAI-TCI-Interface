@@ -7,7 +7,11 @@
    0.9.65: a ready TCI named TCI is there when the page opens (the server makes it); the person changes it
    afterwards. Its own pet stands fixed at the top of the chat with its name below (it cannot be moved,
    unlike Mara's pet, which stays away from this page). Figure and name open its overview: close, the menu,
-   the figure with a pencil to edit it, its name and role, and its conversations. */
+   the figure with a pencil to edit it, its name and role, and its conversations.
+   0.9.66: the overview is its profile page: its real state below the name (Bereit, Arbeitet gerade, Pausiert),
+   the pencil opens a small menu (Bild und Pet ändern, Namen bearbeiten), and a bar switches between two areas:
+   Unterhaltungen and Identität. Identität holds two cards in its own voice: Persönlichkeit (Wie ich mit dir
+   spreche, opens the personality dialog) and Gedächtnis (Was ich mir über dich merke, opens its memories). */
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
@@ -23,8 +27,11 @@
     unavailable: $('tciUnavailable'), homeItem: $('tciMenuHome'), pauseLabel: $('tciMenuPauseLabel'),
     petbar: $('tciPetbar'), petBtn: $('tciPetBtn'), petFigure: $('tciPetFigure'), petName: $('tciPetName'),
     ov: $('tciOverview'), ovClose: $('tciOverviewClose'), ovFigure: $('tciOverviewFigure'), ovEdit: $('tciOverviewEdit'),
-    ovName: $('tciOverviewName'), ovRole: $('tciOverviewRole'), ovState: $('tciOverviewState'),
+    ovName: $('tciOverviewName'), ovRole: $('tciOverviewRole'), ovState: $('tciOverviewState'), ovStateText: $('tciOverviewStateText'),
     ovList: $('tciOverviewList'), ovEmpty: $('tciOverviewEmpty'), ovNew: $('tciOverviewNew'),
+    tabChats: $('tciTabChats'), tabIdentity: $('tciTabIdentity'), panelChats: $('tciPanelChats'), panelIdentity: $('tciPanelIdentity'),
+    cardPers: $('tciCardPersonality'), cardPersMeta: $('tciCardPersonalityMeta'), cardMem: $('tciCardMemories'),
+    cardMemMeta: $('tciCardMemoriesMeta'), idNote: $('tciIdentityNote'), editMenu: $('tciEditMenu'),
     petOptions: $('tciPetOptions'), petNote: $('tciPetNote'),
     paused: $('tciPausedBar'), pausedText: $('tciPausedText'), resume: $('tciResumeBtn'),
     edit: $('tciEditDialog'), editTitle: $('tciEditTitle'), form: $('tciEditForm'), editAvatar: $('tciEditAvatar'),
@@ -32,6 +39,9 @@
     fName: $('tciName'), fRole: $('tciRole'), fInstructions: $('tciInstructions'), fCount: $('tciInstructionsCount'),
     fMemories: $('tciReadMemories'), editError: $('tciEditError'), editSave: $('tciEditSave'),
     del: $('tciDeleteDialog'), delText: $('tciDeleteText'), delName: $('tciDeleteName'), delError: $('tciDeleteError'), delOk: $('tciDeleteOk'),
+    pers: $('tciPersonalityDialog'), persForm: $('tciPersonalityForm'), persLead: $('tciPersonalityLead'),
+    persPresets: $('tciPersonalityPresets'), persText: $('tciPersonalityText'), persCount: $('tciPersonalityCount'),
+    persError: $('tciPersonalityError'), persSave: $('tciPersonalitySave'),
     mem: $('tciMemoriesDialog'), memLead: $('tciMemoriesLead'), memList: $('tciMemoriesList'), memEmpty: $('tciMemoriesEmpty'), memError: $('tciMemoriesError'),
     toast: $('tciToast')
   };
@@ -47,7 +57,7 @@
   var REASONS = {
     personal_tci_disabled: 'Die persönliche TCI ist auf diesem Server ausgeschaltet. Der Inhaber kann sie in Admin Core einschalten.',
     guest_not_allowed: 'Gastzugänge haben keine persönliche TCI.',
-    migration_required: 'Für die persönliche TCI fehlt ein Datenbank-Update (Migration 075 oder 076). Bitte den Inhaber, das Update auszuführen.',
+    migration_required: 'Für die persönliche TCI fehlt ein Datenbank-Update. Bitte den Inhaber, das Update auszuführen.',
     load_failed: 'Die persönliche TCI konnte nicht geladen werden. Bitte lade die Seite neu.'
   };
   var ERRORS = {
@@ -194,6 +204,7 @@
         item.hidden = !usable() && item.getAttribute('data-tci-action') !== 'delete';
       });
       el.ovEdit.hidden = !usable();
+      el.cardPers.disabled = el.cardMem.disabled = !usable();
       if (!el.ov.hidden) renderOverview();
     } else {
       paintFigure(el.petFigure, null, 'bar');
@@ -222,8 +233,17 @@
     paintFigure(el.ovFigure, t, 'overview');
     el.ovName.textContent = t.name;
     el.ovRole.textContent = t.role || 'Persönliche TCI';
-    el.ovState.hidden = !t.paused;
     renderOverviewList();
+    renderIdentity();
+  }
+  // 0.9.66: what it is doing right now, as the server and the chat know it.
+  function renderOverviewState(list) {
+    var t = tci();
+    if (!t) return;
+    var working = list.some(function (s) { return !!s.busy; });
+    var state = t.paused ? 'paused' : working ? 'working' : 'ready';
+    el.ovState.setAttribute('data-state', state);
+    el.ovStateText.textContent = state === 'paused' ? 'Pausiert' : state === 'working' ? 'Arbeitet gerade' : 'Bereit';
   }
   function renderOverviewList() {
     var list = typeof app.tciSessions === 'function' ? app.tciSessions() : [];
@@ -268,11 +288,107 @@
       el.ovList.appendChild(li);
     });
     el.ovEmpty.hidden = list.length > 0;
+    renderOverviewState(list);
   }
+
+  // --- 0.9.66: the two areas of the profile page ----------------------------------------------------
+  var overviewTab = 'chats';
+  var memoryCount = null;    // loaded when Identität opens; null while unknown
+  var memoryCountOf = null;  // the TCI the count belongs to (a new TCI after a deletion starts unknown)
+  function selectTab(name, focus) {
+    overviewTab = name === 'identity' ? 'identity' : 'chats';
+    [[el.tabChats, el.panelChats, 'chats'], [el.tabIdentity, el.panelIdentity, 'identity']].forEach(function (row) {
+      var on = row[2] === overviewTab;
+      row[0].setAttribute('aria-selected', on ? 'true' : 'false');
+      row[0].tabIndex = on ? 0 : -1;
+      row[1].hidden = !on;
+      if (on && focus) row[0].focus();
+    });
+    if (overviewTab === 'identity') { renderIdentity(); loadMemoryCount(); }
+  }
+  [el.tabChats, el.tabIdentity].forEach(function (tab) {
+    tab.addEventListener('click', function () { selectTab(tab.getAttribute('data-tci-tab'), false); });
+    tab.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
+        e.preventDefault();
+        var next = e.key === 'Home' ? 'chats' : e.key === 'End' ? 'identity' : overviewTab === 'chats' ? 'identity' : 'chats';
+        selectTab(next, true);
+      }
+    });
+  });
+  function presetFor(text) {
+    var list = personalityPresets();
+    if (!text) return list[0] || null;
+    var clean = String(text).trim();
+    for (var i = 0; i < list.length; i++) {
+      if (clean === String(list[i].text || '').trim() || clean === String(list[i].text_en || '').trim()) return list[i];
+    }
+    return null;
+  }
+  function renderIdentity() {
+    var t = tci();
+    if (!t) return;
+    if (memoryCountOf !== t.id) { memoryCount = null; memoryCountOf = t.id; }
+    var preset = presetFor(t.personality || '');
+    el.cardPersMeta.textContent = preset ? String(preset.label || '') : 'In deinen Worten';
+    el.cardPers.setAttribute('aria-label', 'Persönlichkeit von ' + t.name + ' öffnen');
+    el.cardMem.setAttribute('aria-label', 'Gedächtnis von ' + t.name + ' öffnen');
+    el.cardMemMeta.textContent = memoryCount === null ? 'Öffnen' : memoryCount === 0 ? 'Noch nichts gemerkt'
+      : memoryCount === 1 ? '1 Erinnerung' : memoryCount >= 250 ? '250 oder mehr Erinnerungen' : memoryCount + ' Erinnerungen';
+    el.idNote.textContent = t.read_account_memories
+      ? 'Ich darf auch lesen, was Mara über dich weiß. Das änderst du über den Stift.'
+      : 'Ich kenne nur, was du mir selbst erzählst. Was Mara über dich weiß, lese ich nicht.';
+  }
+  function loadMemoryCount() {
+    if (!usable()) return;
+    var forId = tci().id;
+    fetch(MEMORIES + '?area=tci&limit=250', {credentials: 'include', cache: 'no-store'}).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) {
+        if (!tci() || tci().id !== forId) return;
+        if (r.ok && d && d.ok && Array.isArray(d.items)) { memoryCount = d.items.length; memoryCountOf = forId; renderIdentity(); }
+      });
+    }).catch(function () {});
+  }
+  el.cardPers.addEventListener('click', function () { if (usable()) openPersonality(); });
+  el.cardMem.addEventListener('click', function () { if (usable()) openMemories(); });
+
+  // --- 0.9.66: the pencil: picture and pet, or the name ---------------------------------------------
+  function closeEditMenu(focusBadge) {
+    if (el.editMenu.hidden) return;
+    el.editMenu.hidden = true;
+    el.ovEdit.setAttribute('aria-expanded', 'false');
+    if (focusBadge) el.ovEdit.focus();
+  }
+  function openEditMenu() {
+    var box = el.ovEdit.getBoundingClientRect();
+    el.editMenu.hidden = false;
+    el.editMenu.style.top = Math.round(box.bottom + 6) + 'px';
+    el.editMenu.style.left = Math.max(8, Math.min(Math.round(box.left), window.innerWidth - 8 - el.editMenu.offsetWidth)) + 'px';
+    el.ovEdit.setAttribute('aria-expanded', 'true');
+    var first = el.editMenu.querySelector('[data-tci-edit]');
+    if (first) first.focus();
+  }
+  el.editMenu.addEventListener('keydown', function (e) {
+    var items = Array.prototype.slice.call(el.editMenu.querySelectorAll('[data-tci-edit]'));
+    var i = items.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length].focus(); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+  });
+  el.editMenu.addEventListener('click', function (e) {
+    var item = e.target.closest ? e.target.closest('[data-tci-edit]') : null;
+    if (!item || busy) return;
+    closeEditMenu(false);
+    openEdit(item.getAttribute('data-tci-edit'));
+  });
+  document.addEventListener('click', function (e) {
+    if (!el.editMenu.hidden && !el.editMenu.contains(e.target) && !el.ovEdit.contains(e.target)) closeEditMenu(false);
+  });
+  window.addEventListener('resize', function () { closeEditMenu(false); });
   function openOverview() {
     if (!tci() || !el.ov.hidden) return;
     overviewFocus = document.activeElement;
     renderOverview();
+    selectTab(overviewTab, false);
     el.ov.hidden = false;
     document.documentElement.classList.add('coreui-tci-overview-open');
     el.petBtn.setAttribute('aria-expanded', 'true');
@@ -283,6 +399,7 @@
   function closeOverview(focusBack) {
     if (el.ov.hidden) return;
     closeMenu(false);
+    closeEditMenu(false);
     el.ov.hidden = true;
     document.documentElement.classList.remove('coreui-tci-overview-open');
     el.petBtn.setAttribute('aria-expanded', 'false');
@@ -295,7 +412,11 @@
   el.petBtn.addEventListener('click', function () { openOverview(); });
   el.ovClose.addEventListener('click', function () { closeOverview(true); });
   el.ov.addEventListener('click', function (e) { if (e.target === el.ov) closeOverview(true); });
-  el.ovEdit.addEventListener('click', function () { if (usable()) openEdit(); });
+  el.ovEdit.addEventListener('click', function (e) {
+    e.stopPropagation();
+    if (!usable()) return;
+    if (el.editMenu.hidden) openEditMenu(); else closeEditMenu(true);
+  });
   el.ovNew.addEventListener('click', function () { closeOverview(false); app.newChat(); });
   window.addEventListener('coreai:sessions-rendered', function () { if (!el.ov.hidden) renderOverviewList(); });
 
@@ -352,6 +473,7 @@
     closeMenu(false);
     if (action === 'edit') openEdit();
     else if (action === 'home') toggleHome();
+    else if (action === 'personality') openPersonality();
     else if (action === 'memories') openMemories();
     else if (action === 'pause') togglePause();
     else if (action === 'delete') openDelete();
@@ -398,9 +520,10 @@
     if (e.key !== 'Escape') return;
     var crop = $('profileCropDialog');
     if (crop && !crop.hidden) return; // the cropper closes itself first
-    // One step back at a time: the dialog, then the menu, then the overview.
+    // One step back at a time: the dialog, then a menu, then the overview.
     if (openDialog) { e.preventDefault(); hide(); }
     else if (!el.menu.hidden) closeMenu(true);
+    else if (!el.editMenu.hidden) { e.preventDefault(); closeEditMenu(true); }
     else if (!el.ov.hidden) { e.preventDefault(); closeOverview(true); }
   });
 
@@ -409,7 +532,8 @@
     var max = current && current.limits ? Number(current.limits.instructions_chars) || 4000 : 4000;
     el.fCount.textContent = el.fInstructions.value.length + ' / ' + max;
   }
-  function openEdit() {
+  // 0.9.66: from the pencil, 'picture' starts at the picture and pet, 'name' at the name.
+  function openEdit(start) {
     var t = tci();
     if (!t) return;
     el.fName.value = t.name;
@@ -422,7 +546,8 @@
     paintAvatar(el.editAvatar, t.avatar_url, t.name);
     countInstructions();
     showPets(t.pet_choice || 'none');
-    show(el.edit, el.fName);
+    show(el.edit, start === 'picture' ? el.file : el.fName);
+    if (start === 'picture') setTimeout(function () { el.edit.querySelector('.tci-edit-picture').scrollIntoView({block: 'nearest'}); }, 0);
   }
   el.fInstructions.addEventListener('input', countInstructions);
 
@@ -557,6 +682,71 @@
       .then(function () { busy = false; el.editSave.disabled = false; });
   });
 
+  // --- 0.9.66: Persönlichkeit: how the TCI talks with the person, in their own words -----------------
+  function personalityPresets() {
+    return current && Array.isArray(current.personality_presets) ? current.personality_presets : [];
+  }
+  function presetText(preset) {
+    return document.documentElement.lang === 'en' && preset.text_en ? String(preset.text_en) : String(preset.text || '');
+  }
+  function countPersonality() {
+    var max = current && current.limits ? Number(current.limits.personality_chars) || 2000 : 2000;
+    el.persCount.textContent = el.persText.value.length + ' / ' + max;
+  }
+  function markPreset() {
+    var value = el.persText.value.trim();
+    var presets = personalityPresets();
+    Array.prototype.forEach.call(el.persPresets.children, function (button, i) {
+      button.setAttribute('aria-pressed', presets[i] && presetText(presets[i]) === value ? 'true' : 'false');
+    });
+  }
+  function openPersonality() {
+    var t = tci();
+    if (!t) return;
+    var presets = personalityPresets();
+    el.persLead.textContent = 'Beschreibe in eigenen Worten, wie ' + t.name + ' mit dir spricht. '
+      + 'Eine Vorlage füllt das Feld, danach kannst du es anpassen.';
+    el.persPresets.replaceChildren();
+    presets.forEach(function (preset) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'tci-personality-preset';
+      button.textContent = String(preset.label || '');
+      button.setAttribute('aria-pressed', 'false');
+      button.addEventListener('click', function () {
+        el.persText.value = presetText(preset);
+        el.persError.textContent = '';
+        countPersonality();
+        markPreset();
+        el.persText.focus();
+      });
+      el.persPresets.appendChild(button);
+    });
+    // '' from the server: it keeps the preselected personality, shown in the interface's language.
+    el.persText.value = t.personality || (presets[0] ? presetText(presets[0]) : '');
+    el.persError.textContent = '';
+    countPersonality();
+    markPreset();
+    show(el.pers, el.persText);
+  }
+  el.persText.addEventListener('input', function () { countPersonality(); markPreset(); });
+  el.persForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (busy || !tci()) return;
+    busy = true;
+    el.persSave.disabled = true;
+    el.persError.textContent = '';
+    post({action: 'personality', text: el.persText.value})
+      .then(changed)
+      .then(function () {
+        busy = false;
+        hide();
+        say('Persönlichkeit gespeichert.');
+      })
+      .catch(function (err) { el.persError.textContent = err.message; })
+      .then(function () { busy = false; el.persSave.disabled = false; });
+  });
+
   // --- Delete ---------------------------------------------------------------------------------------
   function openDelete() {
     var t = tci();
@@ -635,6 +825,7 @@
         if (!r.ok || !d || !d.ok) throw new Error(errorText(d && d.error));
         row.remove();
         el.memEmpty.hidden = el.memList.children.length > 0;
+        if (memoryCount !== null) { memoryCount = Math.max(0, memoryCount - 1); renderIdentity(); }
       }); })
       .catch(function (err) { button.disabled = false; el.memError.textContent = err.message; });
   }

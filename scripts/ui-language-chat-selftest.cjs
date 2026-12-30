@@ -191,6 +191,12 @@ const PARTS = {
   'Zuletzt aktiv:': ['Zuletzt aktiv: 30.12.2026, 14:05'],
   'Das hat sich': ['Das hat sich Nova über dich gemerkt. Maras Erinnerungen findest du unter Einstellungen > Memory.'],
   'über dich gemerkt. Maras Erinnerungen findest du unter Einstellungen > Memory.': 'Das hat sich',
+  // 0.9.66: the profile page's cards and the personality dialog name the TCI.
+  'Persönlichkeit von': ['Persönlichkeit von Nova öffnen'],
+  'Gedächtnis von': ['Gedächtnis von Nova öffnen'],
+  'Beschreibe in eigenen Worten, wie': ['Beschreibe in eigenen Worten, wie Nova mit dir spricht. Eine Vorlage füllt das Feld, danach kannst du es anpassen.'],
+  'mit dir spricht.': 'Beschreibe in eigenen Worten, wie',
+  'Eine Vorlage füllt das Feld, danach kannst du es anpassen.': 'Beschreibe in eigenen Worten, wie',
   // Words several files put together with a name or a number.
   'von': ['Dein Speicher ist voll (1,2 GB von 2 GB). Unter Einstellungen > Speicher kannst du Dateien oder Bilder löschen.',
     'web-recherche · gemeinsam von anna', 'Quelle 1 von 3 wird verarbeitet: notizen.pdf', '2 von 5 Projekten', '2 von 3 gewählt',

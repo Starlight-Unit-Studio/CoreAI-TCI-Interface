@@ -4856,7 +4856,7 @@
     'Schreibe eine Nachricht an deine TCI': 'Write a message to your TCI',
     'Die persönliche TCI ist auf diesem Server ausgeschaltet. Der Inhaber kann sie in Admin Core einschalten.': 'The personal TCI is switched off on this server. The owner can switch it on in Admin Core.',
     'Gastzugänge haben keine persönliche TCI.': 'Guest access has no personal TCI.',
-    'Für die persönliche TCI fehlt ein Datenbank-Update (Migration 075 oder 076). Bitte den Inhaber, das Update auszuführen.': 'The personal TCI needs a database update (migration 075 or 076). Ask the owner to run the update.',
+    'Für die persönliche TCI fehlt ein Datenbank-Update. Bitte den Inhaber, das Update auszuführen.': 'The personal TCI needs a database update. Ask the owner to run the update.',
     'Die persönliche TCI konnte nicht geladen werden. Bitte lade die Seite neu.': 'The personal TCI could not be loaded. Please reload the page.',
     'Bitte gib einen Namen ein.': 'Please enter a name.',
     'Diesen Namen trägt schon Mara. Bitte wähle einen anderen.': 'Mara already has this name. Please choose another one.',
@@ -4910,6 +4910,30 @@
     'Dieses Pet gibt es nicht mehr. Bitte wähle ein anderes.': 'This pet no longer exists. Please choose another one.',
     'Ich bin deine persönliche TCI. Schreib mir, womit ich dir helfen kann. Tippe oben auf meinen Namen, um mir einen eigenen Namen, ein Bild und ein Pet zu geben.':
       'I am your personal TCI. Tell me how I can help you. Tap my name at the top to give me a name of my own, a picture and a pet.',
+    // 0.9.66: its personality.
+    'Persönlichkeit': 'Personality',
+    'Vorlagen': 'Presets',
+    'So spricht deine TCI mit dir': 'How your TCI talks with you',
+    'Deine TCI schreibt immer wie ein Mensch im Chat. Hier legst du fest, in welchem Ton.': 'Your TCI always writes like a person in a chat. Here you choose its tone.',
+    'Herzlich und locker': 'Warm and relaxed',
+    'Direkt und knapp': 'Direct and brief',
+    'Frech und verspielt': 'Cheeky and playful',
+    'Ruhig und sachlich': 'Calm and matter-of-fact',
+    'Persönlichkeit gespeichert.': 'Personality saved.',
+    // 0.9.66: the profile page of the personal TCI.
+    'Bereit': 'Ready',
+    'Identität': 'Identity',
+    'Bereiche der persönlichen TCI': 'Areas of the personal TCI',
+    'Wie ich mit dir spreche': 'How I talk with you',
+    'Gedächtnis': 'Memory',
+    'Was ich mir über dich merke': 'What I remember about you',
+    'In deinen Worten': 'In your words',
+    'Noch nichts gemerkt': 'Nothing remembered yet',
+    '1 Erinnerung': '1 memory',
+    '250 oder mehr Erinnerungen': '250 or more memories',
+    'Ich darf auch lesen, was Mara über dich weiß. Das änderst du über den Stift.': 'I may also read what Mara knows about you. You change this with the pencil.',
+    'Ich kenne nur, was du mir selbst erzählst. Was Mara über dich weiß, lese ich nicht.': 'I only know what you tell me yourself. I do not read what Mara knows about you.',
+    'Bild und Pet ändern': 'Change picture and pet',
 // @texts-end
   };
 
@@ -6098,6 +6122,12 @@
     [/^Übersicht von (.+) öffnen$/, 'Open the overview of $1'],
     [/^Das hat sich (.+) über dich gemerkt\. Maras Erinnerungen findest du unter Einstellungen > Memory\.$/,
       'This is what $1 has noted about you. Mara\u2019s memories are under Settings > Memory.'],
+    // 0.9.66: the profile page of the personal TCI.
+    [/^(\d+) Erinnerungen$/, function (m) { return enDigits(m[1]) + ' memories'; }],
+    [/^Persönlichkeit von (.+) öffnen$/, 'Open the personality of $1'],
+    [/^Gedächtnis von (.+) öffnen$/, 'Open the memory of $1'],
+    [/^Beschreibe in eigenen Worten, wie (.+) mit dir spricht\. Eine Vorlage füllt das Feld, danach kannst du es anpassen\.$/,
+      'Describe in your own words how $1 talks with you. A preset fills the field; you can change it afterwards.'],
     [/^Das hat nicht geklappt \(([^)]*)\)\.$/, 'That did not work ($1).'],
     [/^(\d+) Konten haben eine persönliche TCI$/, function (m) { return enDigits(m[1]) + ' accounts have a personal TCI'; }],
     [/^Persönliche TCI: ([\s\S]+)$/, function (m, t) { return 'Personal TCI: ' + t(m[1]); }],
