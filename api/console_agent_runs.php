@@ -729,7 +729,7 @@ function coreui_agent_run_reconcile_waiting_tool(
        ORDER BY id ASC LIMIT 1"
     );
     $reply->execute([$uid,$sessionId,(int)$run['turn_id'],
-      function_exists('ember_character_id') ? ember_character_id() : 'ember',
+      coreui_task_jobs_speaker_id($pdo,$uid,$sessionId),
       (string)$run['created_at']]);
     $responseId = (int)($reply->fetchColumn() ?: 0);
   }

@@ -137,14 +137,18 @@ function coreui_memory_summary_view(array $row): array {
     'created_at' => $ts ? date('c', $ts) : null];
 }
 
-/** "Erinnerung loeschen und ausschalten": the account's memories and the overview; returns how many memories. */
+/**
+ * "Erinnerung loeschen und ausschalten": the account's memories and the overview; returns how many memories.
+ * 0.9.64: those of the account's personal TCI too (one memory switch for both).
+ */
 function coreui_memory_summary_wipe(PDO $pdo, int $uid): int {
   if ($uid <= 0) throw new InvalidArgumentException('invalid_user');
   $st = $pdo->prepare(
     "DELETE FROM ember_memories WHERE (scope = 'user' AND user_id = ?)
-        OR (scope = 'character' AND character_id IN (SELECT id FROM stu_characters WHERE user_id = ?))"
+        OR (scope = 'character' AND character_id IN (SELECT id FROM stu_characters WHERE user_id = ?))
+        OR (scope = 'character' AND user_id = ? AND character_id LIKE 'tci!_%' ESCAPE '!')"
   );
-  $st->execute([$uid, $uid]);
+  $st->execute([$uid, $uid, $uid]);
   if (coreui_memory_summary_ready($pdo)) $pdo->prepare('DELETE FROM stu_memory_summaries WHERE user_id = ?')->execute([$uid]);
   return $st->rowCount();
 }

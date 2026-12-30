@@ -30,6 +30,9 @@ const COREUI_ACCOUNT_DATA_MAP = [
   'stu_usernames' => ['link' => ['user_id'], 'export' => 'account_page', 'delete' => 'cascade'],
   'stu_coreui_profiles' => ['link' => ['user_id'], 'export' => 'profile', 'delete' => 'cascade'],
   'stu_coreui_profile_media' => ['link' => ['user_id'], 'export' => 'profile_media', 'delete' => 'cascade', 'note' => 'Files removed after the commit.'],
+  // 0.9.64: the personal TCI. Its conversations are chats (stu_console_sessions.personal_tci_id), its picture
+  // profile media (slot tci), its memories ember_memories (scope character, its id, this account).
+  'stu_personal_tcis' => ['link' => ['user_id'], 'export' => 'personal_tci', 'delete' => 'cascade'],
   'stu_user_ai_settings' => ['link' => ['user_id'], 'export' => 'ai_settings', 'delete' => 'cascade'],
   'stu_user_core_contexts' => ['link' => ['user_id'], 'export' => 'core_context_preferences', 'delete' => 'cascade'],
   'stu_user_personalization' => ['link' => ['user_id'], 'export' => 'personalization', 'delete' => 'cascade'],
@@ -91,7 +94,7 @@ const COREUI_ACCOUNT_DATA_MAP = [
 
   // Memory and knowledge.
   'ember_memories' => ['link' => ['user_id'], 'export' => 'memories', 'delete' => 'explicit',
-    'note' => 'Facts about the account and its characters are deleted; a global fact it once added stays for everyone without the link.'],
+    'note' => 'Facts about the account, its characters and its personal TCI are deleted; a global fact it once added stays for everyone without the link.'],
   'stu_memory_summaries' => ['link' => ['user_id'], 'export' => 'memory_summary', 'delete' => 'cascade'],
   'stu_user_knowledge_sources' => ['link' => ['user_id'], 'export' => 'knowledge_sources', 'delete' => 'explicit', 'note' => 'Files removed after the commit.'],
   'stu_user_knowledge_chunks' => ['link' => ['user_id'], 'export' => 'knowledge_chunks', 'delete' => 'explicit'],

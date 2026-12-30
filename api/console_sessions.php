@@ -61,7 +61,9 @@ try {
 
   if ($action === 'list') {
     $includeArchived = !empty($_GET['include_archived']);
-    $rows = coreui_console_session_list($pdo, (int)$uid, $includeArchived);
+    // 0.9.64: app.html?area=tci lists the conversations of the person's TCI, every other page Mara's chats.
+    $tciId = ($_GET['area'] ?? '') === 'tci' ? coreui_tci_require($pdo, (int)$uid)['id'] : '';
+    $rows = coreui_console_session_list($pdo, (int)$uid, $includeArchived, $tciId);
     // 0.6.19: a spinner in the list while Mara works in a chat (also from another tab or device).
     try {
       $working = coreui_agent_run_working_sessions($pdo, (int)$uid);
@@ -181,7 +183,15 @@ try {
   }
 
   if ($action === 'create') {
-    $session = coreui_console_session_create($pdo, (int)$uid, (string)($body['title'] ?? ''), (string)($body['project_id'] ?? ''));
+    // 0.9.64: a new conversation of the person's TCI; refused while it is paused or the area is off.
+    $tciId = '';
+    if (($body['area'] ?? '') === 'tci') {
+      $tci = coreui_tci_require($pdo, (int)$uid);
+      $refusal = coreui_tci_turn_refusal($pdo, $tci);
+      if ($refusal !== '') throw new RuntimeException($refusal);
+      $tciId = $tci['id'];
+    }
+    $session = coreui_console_session_create($pdo, (int)$uid, (string)($body['title'] ?? ''), (string)($body['project_id'] ?? ''), $tciId);
     stu_json(['ok'=>true, 'session'=>$session] + $session, 201);
   }
 
@@ -248,7 +258,7 @@ try {
 } catch (RuntimeException $e) {
   $code = $e->getMessage();
   $status = (in_array($code,['session_not_found','project_not_found'],true)) ? 404
-    : (in_array($code, ['session_limit_reached', 'session_must_be_archived', 'session_busy', 'session_delete_conflict','account_busy'], true) ? 409
+    : (in_array($code, ['session_limit_reached', 'session_must_be_archived', 'session_busy', 'session_delete_conflict','account_busy','tci_paused'], true) ? 409
       : (in_array($code,['missing_schema_032','project_migration_required','chat_lock_migration_required','account_file_erasure_migration_required',
           'erasure_ledger_unavailable','erasure_ledger_invalid','erasure_ledger_full'],true) ? 503
         : ($code==='chat_pin_temporarily_blocked' ? 429 : (in_array($code,['invalid_current_password','protected_account','password_required'],true) ? 403 : 400))));

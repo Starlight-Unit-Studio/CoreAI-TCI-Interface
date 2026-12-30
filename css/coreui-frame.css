@@ -6,7 +6,9 @@
    the areas). There is always one of the two, never both. The look is the STU theme of the chat: the light
    header bar with its blue and amber line, cut corners with amber and blue brackets, the Terran mono labels.
    Colours come from the theme (css/console.css, css/coreui-theme.css), so light, dark and the optional skin
-   apply as everywhere. Loaded after the page's own stylesheets. */
+   apply as everywhere. Loaded after the page's own stylesheets.
+   0.9.64: the middle tab is the personal TCI (app.html?area=tci, js/coreui-personal-tci.js); the team bridge
+   moved into the areas tiles. */
 
 /* --- The cut corner with its two brackets, shared by buttons, the chip, tabs and tiles. --- */
 .coreui-frame-cut,
@@ -159,7 +161,9 @@
 }
 .coreui-tile-icon.chat, .team-tile-icon.chat { background: var(--cx); }
 .coreui-tile-icon.projects { background: var(--violet); }
-.coreui-tile-icon.team, .team-tile-icon.threads { background: var(--violet); }
+.coreui-tile-icon.team, .team-tile-icon.threads, .team-tile-icon.bridge { background: var(--violet); }
+/* 0.9.64: a tab that does not apply (the personal TCI for a guest) goes away entirely. */
+.coreui-tab[hidden], .team-tab[hidden] { display: none; }
 .team-tile-icon.people { background: var(--green); }
 .coreui-tile-icon.logs, .team-tile-icon.logs { background: var(--amb); }
 .coreui-tile-icon.settings, .team-tile-icon.settings { background: var(--muted-soft); }

@@ -58,7 +58,9 @@ if ($mode === '--database') {
   require_once $root . '/api/console_session_store.php';
   function ember_memory_enabled(): bool { return true; }
   function ember_tz(): string { return 'Europe/Berlin'; }
-  origin_load($root, array_merge(ORIGIN_STORE_FUNCTIONS, ['ember_mem_fetch', 'ember_mem_fetch_relevant', 'ember_lore_query_terms', 'ember_msg_lower']));
+  // 0.9.64: the fetches read their scope from ember_mem_scope (Mara here: no personal TCI is bound).
+  origin_load($root, array_merge(ORIGIN_STORE_FUNCTIONS, ['ember_mem_fetch', 'ember_mem_fetch_relevant', 'ember_lore_query_terms', 'ember_msg_lower',
+    'ember_mem_scope', 'ember_mem_bind_scope']));
   $pdo = stu_pdo();
   origin_test(coreui_memory_origin_ready($pdo), 'migration 060 is applied (source_kind, source_session_id)');
   $row = static function (int $id) use ($pdo): array {
@@ -397,14 +399,16 @@ $pdo->log = [];
 $pdo->countResult = 3;
 origin_test(coreui_memory_origin_chat_count($pdo, 7, 'cs_here0001') === 3, 'the chat\'s memories are counted');
 $count = $pdo->last('SELECT COUNT(*) FROM ember_memories');
-$own = "((scope = 'user' AND user_id = ?) OR (scope = 'character' AND character_id IN (SELECT id FROM stu_characters WHERE user_id = ?)))";
+// 0.9.64: the account's own memories include those of its personal TCI (scope character, id tci_..., this account).
+$own = "((scope = 'user' AND user_id = ?) OR (scope = 'character' AND character_id IN (SELECT id FROM stu_characters WHERE user_id = ?))"
+  . " OR (scope = 'character' AND user_id = ? AND character_id LIKE 'tci!_%' ESCAPE '!'))";
 origin_test($count['sql'] === "SELECT COUNT(*) FROM ember_memories WHERE source_kind = 'chat' AND source_session_id = ? AND " . $own
-  && $count['params'] === ['cs_here0001', 7, 7], 'counted: own memories noted in that chat');
+  && $count['params'] === ['cs_here0001', 7, 7, 7], 'counted: own memories noted in that chat');
 $pdo->deleteResult = 2;
 origin_test(coreui_memory_origin_delete_chat($pdo, 7, 'cs_here0001') === 2, 'the chat\'s memories are deleted');
 $delete = $pdo->last('DELETE FROM ember_memories');
 origin_test($delete['sql'] === "DELETE FROM ember_memories WHERE source_kind = 'chat' AND source_session_id = ? AND " . $own
-  && $delete['params'] === ['cs_here0001', 7, 7], 'deleted: own memories noted in that chat, never global or another account\'s');
+  && $delete['params'] === ['cs_here0001', 7, 7, 7], 'deleted: own memories noted in that chat, never global or another account\'s');
 $pdo->log = [];
 origin_test(coreui_memory_origin_delete_chat($pdo, 0, 'cs_here0001') === 0 && coreui_memory_origin_delete_chat($pdo, 7, '') === 0
   && $pdo->log === [], 'no account or no chat: nothing is touched');
@@ -453,11 +457,19 @@ $before = static function (string $source, string $first, string $second): bool 
   return $a !== false && $b !== false;
 };
 $chat = $read('api/chat.php');
+// 0.9.64: between the two, a paused personal TCI refuses the message (api/personal_tci_store.php).
 origin_test($before($chat, "      coreui_console_session_require(\$pdo, (int)\$uid, \$consoleSessionId);\n    } catch (Throwable \$e) {\n      stu_json(['ok'=>false,'error'=>'session_not_found'], 404);\n    }\n"
+  . "    // 0.9.64: a paused personal TCI (or one switched off by the owner) takes no new message.\n"
+  . "    \$tciRefusal = function_exists('coreui_tci_current') ? coreui_tci_turn_refusal(\$pdo, coreui_tci_current()) : '';\n"
+  . "    if (\$tciRefusal !== '') stu_json(['ok'=>false,'error'=>\$tciRefusal], \$tciRefusal === 'tci_not_found' ? 404 : 409);\n"
   . "    // 0.8.52: memories noted in this turn record this chat; the memory block marks its own entries.\n    ember_mem_chat_session_set(\$consoleSessionId);\n",
   'ember_after_insert_tasks($pdo, $char, $message, $reply);'), 'a chat message records its chat before the answer is reflected');
 $stream = $read('api/console_stream.php');
-origin_test($before($stream, "  coreui_console_session_require(\$pdo, (int)\$uid, \$sessionId, true);\n  // 0.8.52: memories noted in this turn record this chat; the memory block marks its own entries.\n  ember_mem_chat_session_set(\$sessionId);\n",
+origin_test($before($stream, "  coreui_console_session_require(\$pdo, (int)\$uid, \$sessionId, true);\n"
+  . "  // 0.9.64: a paused personal TCI (or one switched off by the owner) does not answer.\n"
+  . "  \$tciRefusal = function_exists('coreui_tci_current') ? coreui_tci_turn_refusal(\$pdo, coreui_tci_current()) : '';\n"
+  . "  if (\$tciRefusal !== '') {\n    sse_send('error', ['error' => \$tciRefusal]);\n    exit;\n  }\n"
+  . "  // 0.8.52: memories noted in this turn record this chat; the memory block marks its own entries.\n  ember_mem_chat_session_set(\$sessionId);\n",
   'ember_after_insert_tasks($pdo, $char, $message, $replyFinal);'), 'the stream records its chat before the answer is reflected');
 $live = $read('api/voice_live.php');
 origin_test($before($live, "// 0.8.52: memories from this call record this chat; the memory block marks its own entries.\nember_mem_chat_session_set(\$sessionId);\n",

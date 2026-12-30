@@ -145,7 +145,8 @@ function coreui_profile_stats(PDO $pdo, int $uid, string $assistantId, ?string $
   $from = date('Y-m-d', strtotime($today . ' -' . (COREUI_USAGE_RASTER_DAYS - 1) . ' days'));
 
   // Own messages per day (the whole history for streaks, the raster for the last 53 weeks).
-  $own = "channel = 'console' AND user_id = ? AND character_id <> ? AND deleted_at IS NULL";
+  // 0.9.64: the replies of the person's own TCI (ids 'tci_...') are not the person's messages either.
+  $own = "channel = 'console' AND user_id = ? AND character_id <> ? AND character_id NOT LIKE 'tci!_%' ESCAPE '!' AND deleted_at IS NULL";
   $perDay = [];
   foreach (coreui_usage_rows($pdo, "SELECT DATE(created_at) AS d, COUNT(*) AS n FROM stu_chat_messages WHERE $own GROUP BY DATE(created_at)",
     [$uid, $assistantId]) as $row) {

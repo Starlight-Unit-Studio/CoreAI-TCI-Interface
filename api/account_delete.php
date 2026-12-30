@@ -241,9 +241,11 @@ function coreui_account_delete_contents_tx(PDO $pdo, int $uid): array {
 
   // Mara's memories about the account and its characters; global facts it
   // once added stay for everyone, only without the link to the account.
+  // 0.9.64: and those of its personal TCI (scope 'character', the TCI's id, this account).
   $counts['memories_deleted'] = coreui_account_delete_rows($pdo,
     "DELETE FROM ember_memories WHERE (scope = 'user' AND user_id = ?) "
-    . "OR (scope = 'character' AND character_id IN (SELECT id FROM stu_characters WHERE user_id = ?))", [$uid, $uid]);
+    . "OR (scope = 'character' AND character_id IN (SELECT id FROM stu_characters WHERE user_id = ?)) "
+    . "OR (scope = 'character' AND user_id = ? AND character_id LIKE 'tci!_%' ESCAPE '!')", [$uid, $uid, $uid]);
   coreui_account_delete_rows($pdo, "UPDATE ember_memories SET user_id = NULL WHERE user_id = ?", [$uid]);
   // 0.9.0 (#453): what the chats did not take and what only pointed at this account.
   coreui_account_delete_sweep($pdo, $uid);

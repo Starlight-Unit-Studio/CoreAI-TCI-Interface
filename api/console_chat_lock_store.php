@@ -105,6 +105,8 @@ function coreui_chat_lock_set(PDO $pdo, int $uid, string $id): void {
   if (!coreui_chat_lock_has_pin($pdo,$uid)) throw new RuntimeException('chat_pin_not_set');
   // The existing owner-scoped session guard excludes archived and locked rows.
   coreui_console_session_require($pdo,$uid,$id);
+  // 0.9.64: the locked chats are listed with Mara's; a conversation of the person's own TCI stays with it.
+  if (function_exists('coreui_tci_current') && coreui_tci_current()!==null) throw new RuntimeException('not_available_for_tci');
   if (function_exists('coreui_agent_run_working_sessions')) {
     $working=coreui_agent_run_working_sessions($pdo,$uid);
     if (isset($working[$id])) throw new RuntimeException('session_busy');

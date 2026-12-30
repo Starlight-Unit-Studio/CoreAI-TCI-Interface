@@ -166,6 +166,27 @@ const PARTS = {
   'GAST · NOCH': ['GAST · NOCH 3 VON 10 NACHRICHTEN'],
   'VON': 'GAST · NOCH',
   '⚠ Charakter-Load fehlgeschlagen:': ['⚠ Charakter-Load fehlgeschlagen: HTTP 500', '⚠ Charakter-Load fehlgeschlagen: storage.php Fehler'],
+  // 0.9.64: the personal TCI (js/console-app.js, js/coreui-personal-tci.js); its name stays as written.
+  'Schreibe eine Nachricht an': ['Schreibe eine Nachricht an Nova…', 'Schreibe eine Nachricht an deine TCI…'],
+  'deine TCI': 'Schreibe eine Nachricht an',
+  'ist pausiert. Setze sie fort, um ihr wieder zu schreiben.': ['\u26a0 Nova ist pausiert. Setze sie fort, um ihr wieder zu schreiben.',
+    '\u26a0 Deine TCI ist pausiert. Setze sie fort, um ihr wieder zu schreiben.'],
+  'ist pausiert und nimmt keine neuen Nachrichten an. Über das Menü setzt du sie fort.':
+    ['Nova ist pausiert und nimmt keine neuen Nachrichten an. Über das Menü setzt du sie fort.'],
+  'Ich bin': ['Ich bin Nova, deine persönliche TCI. Schreib mir, womit ich dir helfen kann.'],
+  ', deine persönliche TCI. Schreib mir, womit ich dir helfen kann.': 'Ich bin',
+  'Menü von': ['Menü von Nova'],
+  'Deine TCI': ['Deine TCI Nova ist pausiert.', 'Deine TCI Nova arbeitet wieder.', 'Deine TCI Nova wurde gelöscht.'],
+  'ist pausiert.': 'Deine TCI',
+  'arbeitet wieder.': 'Deine TCI',
+  'wurde gelöscht.': 'Deine TCI',
+  'ist jetzt dein Startbildschirm.': ['Nova ist jetzt dein Startbildschirm.'],
+  'ist erstellt.': ['Deine persönliche TCI Nova ist erstellt.'],
+  'wird mit allen Unterhaltungen, Erinnerungen und dem Bild endgültig gelöscht.':
+    ['Nova wird mit allen Unterhaltungen, Erinnerungen und dem Bild endgültig gelöscht. Das lässt sich nicht rückgängig machen. Maras Chats bleiben, wie sie sind.'],
+  'Das lässt sich nicht rückgängig machen. Maras Chats bleiben, wie sie sind.': 'wird mit allen Unterhaltungen, Erinnerungen und dem Bild endgültig gelöscht.',
+  'Das hat sich': ['Das hat sich Nova über dich gemerkt. Maras Erinnerungen findest du unter Einstellungen > Memory.'],
+  'über dich gemerkt. Maras Erinnerungen findest du unter Einstellungen > Memory.': 'Das hat sich',
   // Words several files put together with a name or a number.
   'von': ['Dein Speicher ist voll (1,2 GB von 2 GB). Unter Einstellungen > Speicher kannst du Dateien oder Bilder löschen.',
     'web-recherche · gemeinsam von anna', 'Quelle 1 von 3 wird verarbeitet: notizen.pdf', '2 von 5 Projekten', '2 von 3 gewählt',
@@ -379,7 +400,9 @@ const FILES = ['js/console-app.js', 'js/coreui-shell.js', 'js/coreui-markdown.js
   'js/coreui-time.js', 'js/coreui-core-mode.js', 'js/coreui-reasoning-effort.js', 'js/coreui-artifacts.js',
   'js/coreui-chat-skills.js', 'js/coreui-project-files.js', 'js/coreui-chat-dev.js', 'js/coreui-projects.js',
   'js/coreui-sidebar-fold.js', 'js/coreui-chat-menu.js', 'js/coreui-chat-lock.js', 'js/coreui-shortcuts-app.js',
-  'js/coreui-preferences.js', 'js/coreui-composer-phone.js'];
+  'js/coreui-preferences.js', 'js/coreui-composer-phone.js',
+  // 0.9.64: the personal TCI's page.
+  'js/coreui-personal-tci.js'];
 
 const usedParts = new Set();
 const usedNotShown = new Set();

@@ -20,6 +20,11 @@ if ($method === 'GET') {
   $limit = max(1, min(250, (int)($_GET['limit'] ?? 100)));
   $params = [$uid, $uid];
   $where = "(scope = 'global' OR (scope = 'user' AND user_id = ?) OR (scope = 'character' AND character_id IN (SELECT id FROM stu_characters WHERE user_id = ?)))";
+  // 0.9.64: ?area=tci lists what the account's personal TCI noted about it, and only that.
+  if (($_GET['area'] ?? '') === 'tci') {
+    $params = [$uid];
+    $where = coreui_memory_tci_own_sql();
+  }
   if ($q !== '') {
     $where .= ' AND fact LIKE ?';
     $params[] = '%' . $q . '%';
@@ -59,10 +64,11 @@ if ($action === 'delete') {
     "DELETE FROM ember_memories WHERE id = ? AND (
       (scope = 'user' AND user_id = ?)
       OR (scope = 'character' AND character_id IN (SELECT id FROM stu_characters WHERE user_id = ?))
+      OR " . coreui_memory_tci_own_sql() . "
       OR (scope = 'global' AND ? <= 1)
     )"
   );
-  $st->execute([$id, $uid, $uid, stu_get_permission_level($pdo)]);
+  $st->execute([$id, $uid, $uid, $uid, stu_get_permission_level($pdo)]);
   stu_json(['ok' => true, 'deleted' => $st->rowCount() > 0]);
 }
 

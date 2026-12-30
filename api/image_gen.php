@@ -80,6 +80,8 @@ function coreui_image_extract_marker(string $reply, ?int $limit = null): ?string
 
 /** Deterministic safety net for the chat's image button; never infer identity from a random character. */
 function coreui_image_is_self_request(string $message, string $assistantName = 'Mara'): bool {
+  // 0.9.64: the person's own TCI has no reference pictures of its own (stage 1) and never borrows Mara's.
+  if (function_exists('coreui_tci_current') && coreui_tci_current() !== null) return false;
   $text = trim((string)preg_replace('~\\s+~u', ' ', $message));
   if ($text === '') return false;
   $assistantName = trim($assistantName);

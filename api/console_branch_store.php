@@ -165,6 +165,8 @@ function coreui_branch_create(PDO $pdo, int $uid, string $sessionId, int $messag
   try {
     // Not archived, not locked, this account only (the same guard as every chat read).
     $source = coreui_console_session_require($pdo, $uid, $sessionId);
+    // 0.9.64: a branch would become a chat with Mara holding the TCI's conversation (stage 1: no branches).
+    if (function_exists('coreui_tci_current') && coreui_tci_current() !== null) throw new RuntimeException('not_available_for_tci');
     if ($mysql) {
       $pdo->prepare('SELECT id FROM stu_console_sessions WHERE id=? AND user_id=? FOR UPDATE')->execute([$sessionId, $uid]);
     }

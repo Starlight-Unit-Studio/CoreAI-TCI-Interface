@@ -47,7 +47,8 @@
     code: $('teamCode'), codeValue: $('teamCodeValue'), codeCopy: $('teamCodeCopy'), codeClose: $('teamCodeClose'), codeHint: $('teamCodeHint'),
     access: $('teamAccess'), accessState: $('teamAccessState'), accessAddress: $('teamAccessAddress'), accessMissing: $('teamAccessMissing'), accessEndpoint: $('teamAccessEndpoint'),
     areas: $('teamAreas'), tileThreads: $('teamTileThreads'), tilePeople: $('teamTilePeople'), tileAdmin: $('teamTileAdmin'),
-    tabChat: $('teamTabChat'), tabAreas: $('teamTabAreas'),
+    // 0.9.64: the middle tab is the personal TCI (a link); the team bridge lives in the areas, its tile leads back.
+    tileChat: $('teamTileChat'), tabAreas: $('teamTabAreas'),
     // 0.9.60: the sidebar on the PC (the same as in Mara's chat) with the conversations in place of the chat list.
     sideList: $('teamSideThreadList'), sideEmpty: $('teamSideThreadsEmpty'), sideNewThread: $('teamSideNewThread'),
     sideSettings: $('btnSettings'), sideLogout: $('btnLogout')
@@ -147,10 +148,7 @@
     el.areas.hidden = view !== 'areas';
     el.threadsButton.setAttribute('aria-expanded', view === 'threads' ? 'true' : 'false');
     el.peopleButton.setAttribute('aria-expanded', view === 'people' ? 'true' : 'false');
-    el.tabChat.classList.toggle('active', view !== 'areas');
-    el.tabAreas.classList.toggle('active', view === 'areas');
-    if (view !== 'areas') el.tabChat.setAttribute('aria-current', 'page'); else el.tabChat.removeAttribute('aria-current');
-    if (view === 'areas') el.tabAreas.setAttribute('aria-current', 'page'); else el.tabAreas.removeAttribute('aria-current');
+    el.tabAreas.setAttribute('aria-expanded', view === 'areas' ? 'true' : 'false');
     if (view === 'people') renderPeople();
     if (view === 'threads') {
       renderThreads();
@@ -316,6 +314,8 @@
       if (!d || !d.ok) { location.replace('login.html'); throw fail('not_authenticated'); }
       s.csrf = d.csrf_token || s.csrf;
       el.tileAdmin.hidden = !!d.is_guest || !(Number(d.permission_level) <= 1);
+      // Guests have no personal TCI (api/personal_tci.php refuses them anyway).
+      if (d.is_guest) Array.prototype.forEach.call(document.querySelectorAll('[data-coreui-tci-link]'), function (n) { n.hidden = true; });
     });
   }
 
@@ -866,8 +866,8 @@
 
   el.threadsButton.addEventListener('click', function () { show(s.view === 'threads' ? 'chat' : 'threads'); });
   el.peopleButton.addEventListener('click', function () { show(s.view === 'people' ? 'chat' : 'people'); });
-  el.tabChat.addEventListener('click', function () { show('chat'); });
-  el.tabAreas.addEventListener('click', function () { show('areas'); });
+  el.tabAreas.addEventListener('click', function () { show(s.view === 'areas' ? 'chat' : 'areas'); });
+  el.tileChat.addEventListener('click', function () { show('chat'); });
   el.tileThreads.addEventListener('click', function () { show('threads'); });
   el.tilePeople.addEventListener('click', function () { show('people'); });
   el.emptyNewThread.addEventListener('click', openNewThread);

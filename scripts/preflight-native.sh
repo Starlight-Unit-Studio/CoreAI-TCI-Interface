@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.63: on the phone the input is one box (the text on top; plus, the Core with its thinking level, microphone and send below it), a tap on the Core opens the thinking bar above the box and from there the Core list from the bottom edge (check mark, folded external Cores, legend, Done), and compressing the chat moves into the chat menu; tablet and PC keep their layout.
+# CoreAI: TCI Interface 0.9.64: every signed-in person can make a personal TCI of their own in the middle tab (name, picture, role and instructions), with its own chat and its own memories apart from Mara's chats, a menu to edit, set as home screen, pause or delete it, and an owner switch in Admin Core; the team bridge moves into the areas tiles.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -487,6 +487,7 @@ UI_FILES=(
   database/migrations/072_team_bridge.sql
   database/migrations/073_team_bridge_tokens.sql
   database/migrations/074_team_bridge_oauth.sql
+  database/migrations/075_personal_tci.sql
   api/console_task_journal.php
   scripts/task-journal-selftest.php
   scripts/task-goals-selftest.php
@@ -817,6 +818,13 @@ UI_FILES=(
   scripts/coreui-frame-ui-selftest.cjs
   js/coreui-app-tabs.js
   css/coreui-frame.css
+  api/personal_tci_store.php
+  api/personal_tci.php
+  scripts/personal-tci-selftest.php
+  js/coreui-personal-tci.js
+  js/coreui-admin-personal-tci.js
+  css/coreui-personal-tci.css
+  scripts/personal-tci-ui-selftest.cjs
   scripts/failed-turn-history-ui-selftest.cjs
   tools/ember_browse_worker.py
   tools/coreai_worker_provider.py
@@ -1768,6 +1776,16 @@ if command -v php >/dev/null 2>&1; then
     ok 'Account data map: every table mapped; data copy complete without secrets; deletion complete (with rollback) verified.'
   else
     fail "Account data map self-test: ${data_map_test:-Unknown error}"
+  fi
+
+  # 0.9.64: the personal TCI: the owner's switch fails closed, no guest, one per account, its conversations
+  # apart from Mara's chats and bound to it, other accounts out of reach, its memories, pause, the picture slot,
+  # the export and the deletion (on the database, rolled back; no real TCI, no network, no Core).
+  personal_tci_test=''
+  if personal_tci_test="$(runuser -u www-data -- php "$PROJECT_ROOT/scripts/personal-tci-selftest.php" 2>&1)"; then
+    ok 'Personal TCI: owner switch, input rules, no guest, one per account, conversations apart from Mara’s chats and bound to the TCI, account isolation, memories, pause, picture slot, export, deletion and account deletion verified (with rollback).'
+  else
+    fail "Personal TCI self-test: ${personal_tci_test:-Unknown error}"
   fi
 
   # 0.9.52: the team bridge's message service: rights, one message per key, receipts forward only, reading
@@ -3167,6 +3185,17 @@ if command -v php >/dev/null 2>&1; then
       fi
     else
       warn 'Phone input box: UI test skipped (Playwright for Node.js is not installed).'
+    fi
+    # 0.9.64: the personal TCI's page (app.html?area=tci): made with a name, a picture and a role, its own
+    # chat, the menu (edit, home screen, pause, delete with the name), Mara's chat unchanged; needs Playwright.
+    if node -e "require('playwright')" >/dev/null 2>&1; then
+      if node "$PROJECT_ROOT/scripts/personal-tci-ui-selftest.cjs" >/dev/null 2>&1; then
+        ok 'Personal TCI page: creating it with name, picture and role, its own chat, menu, home screen, pause, deletion with the name, phone layout and English texts verified in browser; Mara’s chat unchanged.'
+      else
+        fail 'Personal TCI page: UI test failed.'
+      fi
+    else
+      warn 'Personal TCI page: UI test skipped (Playwright for Node.js is not installed).'
     fi
     # 0.6.87: chat menu (⋮) and Settings > Archivierte Chats; needs Playwright for Node.
     # 0.8.58: the chat menu test also checks that the floating notice is readable (day and night theme).

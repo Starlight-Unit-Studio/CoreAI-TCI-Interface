@@ -17,8 +17,9 @@ require_once __DIR__ . '/profile_store.php';
 
 const COREUI_CHAT_GENERATED_PREFIX = 'var/console_media/images/';
 
-/** The CoreAI's own character id (Mara's messages). */
+/** The CoreAI's own character id (Mara's messages; 0.9.64: the TCI's in its own conversation). */
 function coreui_chat_assistant_id(): string {
+  if (function_exists('coreui_tci_current') && ($tci = coreui_tci_current()) !== null) return strtolower((string)$tci['id']);
   if (function_exists('ember_character_id')) return strtolower(ember_character_id());
   $cid = defined('STU_EMBER_CHARACTER_ID') ? trim((string)STU_EMBER_CHARACTER_ID) : '';
   return strtolower($cid !== '' ? $cid : 'ember');
@@ -83,6 +84,8 @@ function coreui_chat_archived(PDO $pdo, int $uid, string $query = '', string $ty
                  $cloud AS has_cloud
             FROM stu_console_sessions s
            WHERE s.user_id = ? AND s.archived_at IS NOT NULL";
+  // 0.9.64: the archived conversations of the person's TCI stay with the TCI (migration 075).
+  if (function_exists('coreui_tci_schema_ready') && coreui_tci_schema_ready($pdo)) $sql .= ' AND s.personal_tci_id IS NULL';
   $params = [$uid];
   $query = trim($query);
   if ($query !== '') {
@@ -199,6 +202,8 @@ function coreui_chat_export(PDO $pdo, int $uid, string $sessionId): array {
   $session = coreui_console_session_require($pdo, $uid, $sessionId, true);
   $title = trim((string)($session['title'] ?? '')) !== '' ? trim((string)$session['title']) : 'Chat';
   $assistant = function_exists('coreui_profile_assistant_name') ? coreui_profile_assistant_name($pdo, $uid) : 'Mara';
+  // 0.9.64: a conversation of the person's own TCI carries the TCI's name.
+  if (function_exists('coreui_tci_current') && coreui_tci_current() !== null) $assistant = coreui_tci_speaker();
   $rows = coreui_compact_messages($pdo, $uid, $sessionId, 0);
   $markdown = '# ' . $title . "\n\n" . 'Aus CoreAI: TCI Interface, ' . date('d.m.Y H:i') . ', ' . count($rows)
     . (count($rows) === 1 ? ' Nachricht' : ' Nachrichten') . ".\n\n" . coreui_compact_markdown($rows, $assistant);

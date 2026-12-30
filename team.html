@@ -7,24 +7,24 @@
   <meta http-equiv="Accept-Language" content="de-DE, de;q=0.9, en;q=0.8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="application-name" content="CoreAI: TCI Interface" />
-  <meta name="application-version" content="0.9.63" />
+  <meta name="application-version" content="0.9.64" />
   <meta name="robots" content="noindex,nofollow" />
   <title>CoreAI: TCI Interface - Team-Brücke</title>
   <link rel="stylesheet" href="./css/console.css?v=0472044054714652786572970" />
   <link rel="stylesheet" href="./css/coreui-theme.css?v=0811414017836201231739959" />
-  <script src="./js/console-gate.js?v=0094784167654153049051597"></script>
+  <script src="./js/console-gate.js?v=0955654953749849957115645"></script>
   <script src="./js/coreui-preferences.js?v=0640482205043228853645977"></script>
-  <script src="./js/coreui-ui-lang-en.js?v=1039880623597817460236501"></script>
+  <script src="./js/coreui-ui-lang-en.js?v=0564237360873764368165577"></script>
   <script src="./js/coreui-ui-language.js?v=1205950517467291490836145"></script>
   <link rel="stylesheet" href="./css/coreui-sidebar-refresh.css?v=0292948598283365312900864" />
   <link rel="stylesheet" href="./css/coreui-project-theme.css?v=0877636461675649301581903" />
   <link rel="stylesheet" href="./css/coreui-softglass.css?v=0153004357286450490722998" />
   <link rel="stylesheet" href="./css/coreui-shell.css?v=0509962867709226412469373" />
   <link rel="stylesheet" href="./css/coreui-team.css?v=0764424041764509701869193" />
-  <link rel="stylesheet" href="./css/coreui-frame.css?v=0084624549905028717087243" />
+  <link rel="stylesheet" href="./css/coreui-frame.css?v=0960535988596417731079667" />
   <script src="./js/coreui-shell.js?v=0808257179647433334213551" defer></script>
   <script src="./js/coreui-team-bridge-texts.js?v=0438174322526260079795528" defer></script>
-  <script src="./js/coreui-team-bridge.js?v=0191222936433378306947106" defer></script>
+  <script src="./js/coreui-team-bridge.js?v=1134410243058016035841055" defer></script>
 </head>
 <body class="team-page">
   <!-- 0.9.60: on the PC the same sidebar as Mara's chat (logo, ticker, the areas of CoreAI), with the
@@ -139,7 +139,7 @@
         <div class="brand-copy">
           <div class="brand-kicker">QUANTUM SOFTWARE</div>
           <div class="brand-title">COREAI:<span class="brand-product-part">TCI INTERFACE</span></div>
-          <div class="brand-signature">TERRA-NET MATRIX // N-73 // v0.9.63</div>
+          <div class="brand-signature">TERRA-NET MATRIX // N-73 // v0.9.64</div>
         </div>
       </div>
 
@@ -162,6 +162,7 @@
 
       <section class="coreui-side-nav" aria-label="Bereiche">
         <a class="sidebar-projects-link" id="teamSideProjects" href="app.html?projects=1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h6"/></svg><span>Projekte</span></a>
+        <a class="sidebar-projects-link" id="teamSideTci" href="app.html?area=tci" data-coreui-tci-link><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/><path d="M18.5 3.5v3M17 5h3"/></svg><span>Persönliche TCI</span></a>
         <a class="sidebar-projects-link current" id="teamSideBridge" href="team.html" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6.5h14v9H10l-4 3.5v-3.5H5z"/><path d="M9 11h.01M12 11h.01M15 11h.01"/></svg><span>Team-Brücke</span></a>
         <a class="sidebar-projects-link" id="teamSideProtocols" href="protocols.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.5h7l4 4V20.5H7z"/><path d="M14 3.5v4h4M10 12h5M10 16h5"/></svg><span>Protokolle</span></a>
       </section>
@@ -189,7 +190,7 @@
       </button>
       <div class="team-chip" id="teamChip">
         <strong id="teamTitle">Team-Brücke</strong>
-        <small id="teamSubtitle">COREAI: TCI INTERFACE // N-73 // v0.9.63</small>
+        <small id="teamSubtitle">COREAI: TCI INTERFACE // N-73 // v0.9.64</small>
       </div>
       <button class="team-round" id="teamPeopleButton" type="button" aria-label="Teilnehmer und Schlüssel" title="Teilnehmer und Schlüssel" aria-controls="teamPeople" aria-expanded="false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="9" r="3.2" /><path d="M3.5 19c.8-3 3-4.6 5.5-4.6s4.7 1.6 5.5 4.6" /><circle cx="17" cy="8" r="2.4" /><path d="M16 13.6c2.2 0 3.9 1.3 4.5 3.6" /></svg>
@@ -296,6 +297,7 @@
       <section class="team-view team-sheet" id="teamAreas" aria-labelledby="teamAreasTitle" hidden>
         <h2 id="teamAreasTitle">Bereiche</h2>
         <div class="team-tiles">
+          <button class="team-tile" id="teamTileChat" type="button"><strong>Team-Brücke</strong><span class="team-tile-icon bridge" aria-hidden="true"></span></button>
           <a class="team-tile" href="app.html"><strong>Chat</strong><span class="team-tile-icon chat" aria-hidden="true"></span></a>
           <button class="team-tile" id="teamTileThreads" type="button"><strong>Unterhaltungen</strong><span class="team-tile-icon threads" aria-hidden="true"></span></button>
           <button class="team-tile" id="teamTilePeople" type="button"><strong>Teilnehmer</strong><span class="team-tile-icon people" aria-hidden="true"></span></button>
@@ -311,10 +313,12 @@
       <a class="team-tab" href="app.html" aria-label="Start" title="Start">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z" /></svg>
       </a>
-      <button class="team-tab active" id="teamTabChat" type="button" aria-label="Team-Brücke" title="Team-Brücke" aria-current="page">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6.5h14v9H10l-4 3.5v-3.5H5z" /><path d="M9 11h.01M12 11h.01M15 11h.01" /></svg>
-      </button>
-      <button class="team-tab" id="teamTabAreas" type="button" aria-label="Bereiche" title="Bereiche">
+      <!-- 0.9.64: the middle tab is the personal TCI; the team bridge is one of the areas, so the tab on the right
+           is the current one here and opens the areas (the tile Team-Brücke leads back to the conversation). -->
+      <a class="team-tab" id="teamTabTci" href="app.html?area=tci" aria-label="Persönliche TCI" title="Persönliche TCI" data-coreui-tci-link>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" /><path d="M18.5 3.5v3M17 5h3" /></svg>
+      </a>
+      <button class="team-tab active" id="teamTabAreas" type="button" aria-label="Bereiche" title="Bereiche" aria-current="page" aria-controls="teamAreas" aria-expanded="false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.5" cy="7.5" r="2.8" /><circle cx="16.5" cy="7.5" r="2.8" /><circle cx="7.5" cy="16.5" r="2.8" /><circle cx="16.5" cy="16.5" r="2.8" /></svg>
       </button>
     </nav>

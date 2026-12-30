@@ -124,6 +124,8 @@ function coreui_compact_markdown(array $rows, string $assistant = 'Mara', ?strin
 
 /** Instruction for the summary (pure apart from the zone). Long messages are shortened in the middle. */
 function coreui_compact_prompt(string $previous, array $rows, int $budget, ?string $tz = null): string {
+  // 0.9.64: in a conversation of the person's own TCI the TCI summarises for its own memory.
+  $speaker = function_exists('coreui_tci_speaker') ? coreui_tci_speaker() : 'Mara';
   $lines = [];
   $per = max(300, intdiv($budget, max(1, count($rows))));
   foreach ($rows as $row) {
@@ -132,9 +134,9 @@ function coreui_compact_prompt(string $previous, array $rows, int $budget, ?stri
     // 0.8.53: each message with its fixed day and time, so the summary can date what was decided.
     $when = coreui_compact_row_ts($row);
     $lines[] = ($when !== null ? '[' . coreui_context_moment($when, $tz) . '] ' : '')
-      . (!empty($row['mara']) ? 'Mara' : 'Nutzer') . ': ' . $text;
+      . (!empty($row['mara']) ? $speaker : 'Nutzer') . ': ' . $text;
   }
-  return "Du bist Mara. Fasse den bisherigen Verlauf dieses Chats fuer dein eigenes Gedaechtnis zusammen.\n"
+  return "Du bist " . $speaker . ". Fasse den bisherigen Verlauf dieses Chats fuer dein eigenes Gedaechtnis zusammen.\n"
     . "Behalte: Ziele und Wuensche der Person, Entscheidungen, wichtige Fakten, Namen, Zahlen, Datei- und "
     . "Codenamen, offene Aufgaben und Zusagen. Lass Smalltalk und Wiederholungen weg. Erfinde nichts.\n"
     . "Jede Nachricht beginnt mit Tag und Uhrzeit. Schreibe bei Entscheidungen, Zusagen und offenen Aufgaben "
@@ -207,7 +209,8 @@ function coreui_compact_run(PDO $pdo, int $uid, string $sessionId, callable $sum
     $head = is_file($path) ? '' : "# Chat-Archiv\n\nSitzung " . $sessionId . ", angelegt am "
       . (new DateTimeImmutable('@' . time()))->setTimezone(coreui_context_zone())->format('d.m.Y H:i')
       . ". Woertliche Mitschrift der zusammengefassten Nachrichten; bleibt, bis der Chat geloescht wird.\n\n";
-    if (@file_put_contents($path, $head . coreui_compact_markdown($fresh), FILE_APPEND | LOCK_EX) === false) {
+    $speaker = function_exists('coreui_tci_speaker') ? coreui_tci_speaker() : 'Mara';
+    if (@file_put_contents($path, $head . coreui_compact_markdown($fresh, $speaker), FILE_APPEND | LOCK_EX) === false) {
       return ['status'=>'failed', 'reason'=>'archive_unwritable', 'folded'=>0, 'total'=>(int)$state['folded']];
     }
     $state['archived_upto'] = end($fresh)['id'];

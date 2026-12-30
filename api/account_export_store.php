@@ -139,10 +139,16 @@ function coreui_account_export_build(PDO $pdo, int $uid): array {
     $accountRows[0]['guest_last_active_ts'] = (int)$st->fetchColumn();
   }
 
+  // 0.9.64 (migration 075): which conversations belong to the account's personal TCI.
+  try {
+    $tciColumn = $pdo->query('SELECT personal_tci_id FROM stu_console_sessions LIMIT 0') !== false ? ',personal_tci_id' : '';
+  } catch (Throwable) {
+    $tciColumn = '';
+  }
   $sessions = coreui_export_rows(
     $pdo,
-    'SELECT id,title,project_id,branch_source_id,since_id,last_message_id,last_read_message_id,created_at,updated_at,archived_at,pinned_at,locked_at '
-      . 'FROM stu_console_sessions WHERE user_id=? ORDER BY created_at,id',
+    'SELECT id,title,project_id,branch_source_id,since_id,last_message_id,last_read_message_id,created_at,updated_at,archived_at,pinned_at,locked_at'
+      . $tciColumn . ' FROM stu_console_sessions WHERE user_id=? ORDER BY created_at,id',
     [$uid]
   );
   $messages = coreui_export_rows(
@@ -172,6 +178,10 @@ function coreui_account_export_build(PDO $pdo, int $uid): array {
       'SELECT id,requested_at,attempts,next_attempt_ts,last_error FROM stu_account_file_erasures WHERE subject_id=? ORDER BY requested_at,id',[$uid]),
     'profile' => coreui_profile_load($pdo, $uid),
     'profile_media' => coreui_export_profile_media($pdo, $uid),
+    // 0.9.64: the account's personal TCI (its picture is in profile_media, slot 'tci'; its memories in memories).
+    'personal_tci' => coreui_export_rows($pdo,
+      'SELECT id,name,role,instructions,status,home_screen,read_account_memories,created_at,updated_at '
+        . 'FROM stu_personal_tcis WHERE user_id=? ORDER BY id', [$uid]),
     'ai_settings' => coreui_ai_settings_load($pdo, $uid),
     'core_context_preferences' => coreui_export_rows($pdo,
       'SELECT core_name,num_ctx,updated_at FROM stu_user_core_contexts WHERE user_id=? ORDER BY core_name', [$uid]),
@@ -203,8 +213,8 @@ function coreui_account_export_build(PDO $pdo, int $uid): array {
       "SELECT id,fact,relevance,scope,character_id,created_at,updated_at,last_used_at"
         . (coreui_memory_origin_ready($pdo) ? ',source_kind,source_session_id' : '') . ' FROM ember_memories '
         . "WHERE (scope='user' AND user_id=?) OR (scope='character' AND character_id IN "
-        . '(SELECT id FROM stu_characters WHERE user_id=?)) ORDER BY id',
-      [$uid, $uid]
+        . "(SELECT id FROM stu_characters WHERE user_id=?)) OR (scope='character' AND user_id=? AND character_id LIKE 'tci!_%' ESCAPE '!') ORDER BY id",
+      [$uid, $uid, $uid]
     ),
     'knowledge_sources' => coreui_export_rows(
       $pdo,

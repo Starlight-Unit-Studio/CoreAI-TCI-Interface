@@ -200,6 +200,17 @@ function coreui_console_assert_idle_for_edit(
   if ($stBrowse->fetchColumn()) throw new RuntimeException('session_busy');
 }
 
+/**
+ * 0.9.64: [id, name] in lower case of the one who answers in this conversation: Mara, or the person's
+ * own TCI. Read from the conversation, not from what this request is bound to (expiry looks at many).
+ */
+function coreui_console_action_speaker(PDO $pdo, int $uid, string $sessionId): array {
+  $maraId = function_exists('ember_mara_character_id') ? ember_mara_character_id() : ember_character_id();
+  $maraName = function_exists('ember_mara_character_name') ? ember_mara_character_name() : ember_character_name();
+  if (!function_exists('coreui_tci_session_speaker_lower')) return [strtolower($maraId), strtolower($maraName)];
+  return coreui_tci_session_speaker_lower($pdo, $uid, $sessionId, $maraId, $maraName);
+}
+
 function coreui_console_edit_prepare(
   PDO $pdo,
   int $uid,
@@ -245,12 +256,12 @@ function coreui_console_edit_prepare(
           AND (LOWER(character_id)=? OR LOWER(character_name)=?)
         ORDER BY id DESC LIMIT 1 FOR UPDATE"
     );
+    // 0.9.64: the speaker of this conversation (Mara, or the person's own TCI).
     $stSource->execute([
       $uid,
       $sessionId,
       $messageId,
-      strtolower(ember_character_id()),
-      strtolower(ember_character_name()),
+      ...coreui_console_action_speaker($pdo, $uid, $sessionId),
     ]);
     $sourceResponseId = (int)($stSource->fetchColumn() ?: 0);
 
@@ -529,8 +540,7 @@ function coreui_console_generation_reconcile(
     (string)$request['session_id'],
     (int)$request['trigger_message_id'],
     (int)($request['response_floor_id'] ?? 0),
-    strtolower(ember_character_id()),
-    strtolower(ember_character_name()),
+    ...coreui_console_action_speaker($pdo, $uid, (string)$request['session_id']),
   ]);
   $responseId = (int)($stResponse->fetchColumn() ?: 0);
   if ($responseId <= 0) {

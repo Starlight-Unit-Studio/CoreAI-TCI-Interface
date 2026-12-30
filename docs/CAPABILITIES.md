@@ -126,6 +126,7 @@ Mara can list, search and read persisted PDF text layers, DOCX body text and sup
 ### 7. Chats, interface and personalization
 
 - Navigate recent, pinned, archived and project chats in a collapsible **mobile/desktop sidebar**, with quick search and switching.
+- **Personal TCI (first stage, built-in):** each signed-in person makes one TCI of their own (name, square picture, optional role and instructions) with its own page, its own conversations apart from Mara's chats and its own memories. It speaks with its own identity on the chosen Core without changing Mara or her Modelfile, reads Mara's memories about the person only when allowed, and can be edited, set as home screen, paused and deleted with everything that belongs to it. The owner can switch the area off for every account.
 - Pin/unpin a chat; search its messages; list its uploaded files; export its complete conversation as **Markdown**.
 - Archive, restore, delete, or add a chat to a project; use account data controls for eligible bulk archive/delete/export actions.
 - Branch a chat at one of Mara's replies into a new chat: it keeps the messages up to that reply with their attachments, the project and the summary of older messages when it ends before that reply; downloads stay in the original. The original chat stays unchanged and the branch links back to it.
@@ -161,6 +162,7 @@ Mara can list, search and read persisted PDF text layers, DOCX body text and sup
 - Direct Hugging Face Hub catalog browsing and one-click model installation in **Manage Cores** (in preparation). Compatible Hugging Face language models **already installed in Ollama** are usable as regular authorized chat models.
 - An unrestricted Codex/Claude-Code-equivalent coding IDE, general host terminal or unlimited self-executing agent.
 - Unsolicited scheduled conversations and broad background automations outside explicitly implemented events.
+- For the personal TCI: activities, approvals and rights per tool, background tasks, planned runs, a voice call, the team bridge as its plugin and several TCIs per person (planned).
 - Fully translated English/German UI, public creator profile, public chat-link sharing, and settings explicitly labeled **In preparation**.
 - Guaranteed vision/audio/image support on every model, browser access to every site, or equal performance on every CPU server.
 

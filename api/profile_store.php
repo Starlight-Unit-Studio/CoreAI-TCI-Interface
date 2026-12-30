@@ -9,7 +9,12 @@ function coreui_profile_reference_slots(): array {
 }
 
 function coreui_profile_media_slot(string $slot): bool {
-  return in_array($slot, ['user', 'assistant', ...coreui_profile_reference_slots()], true);
+  return in_array($slot, ['user', 'assistant', ...coreui_profile_reference_slots(), 'tci'], true);
+}
+
+/** 0.9.64: square pictures: the account's own and its personal TCI's (migration 075, slot 'tci'). */
+function coreui_profile_square_slot(string $slot): bool {
+  return $slot === 'user' || $slot === 'tci';
 }
 
 function coreui_profile_schema_ready(PDO $pdo): bool {
@@ -184,7 +189,7 @@ function coreui_profile_crop_pixels(mixed $value, int $width, int $height, strin
   $w = min($width - $x, (int)round($n['w'] * $width));
   $h = min($height - $y, (int)round($n['h'] * $height));
   if ($w < 32 || $h < 32) throw new InvalidArgumentException('avatar_crop_too_small');
-  if ($slot === 'user') {
+  if (coreui_profile_square_slot($slot)) {
     // Canvas dimensions are rounded for display; tolerate <1% rounding drift,
     // then always produce an exactly square server-side crop.
     if (abs($w - $h) > max(2, (int)round(max($w, $h) * 0.01))) {
@@ -290,7 +295,7 @@ function coreui_profile_render_avatar(GdImage $src, string $slot, ?array $crop =
     $srcY = (int)$crop['y'];
     $sourceWidth = (int)$crop['w'];
     $sourceHeight = (int)$crop['h'];
-  } elseif ($slot !== 'user') {
+  } elseif (!coreui_profile_square_slot($slot)) {
     $srcX = $srcY = 0;
     $sourceWidth = $width;
     $sourceHeight = $height;
@@ -299,7 +304,7 @@ function coreui_profile_render_avatar(GdImage $src, string $slot, ?array $crop =
     $srcX = (int)floor(($width - $sourceWidth) / 2);
     $srcY = (int)floor(($height - $sourceHeight) / 2);
   }
-  if ($slot !== 'user') {
+  if (!coreui_profile_square_slot($slot)) {
     // The existing image worker accepts a private PNG reference up to 4 MB.
     // Keep the current safe 1024px limit while retaining original source bytes.
     $scale = min(1, 1024 / max($sourceWidth, $sourceHeight));
@@ -465,6 +470,12 @@ function coreui_profile_prompt_block(PDO $pdo, int $uid): string {
     $profile = coreui_profile_load($pdo, $uid);
     $assistantName = coreui_profile_name((string)($profile['assistant_name'] ?? ''), 'Mara');
     $displayName = coreui_profile_name((string)($profile['display_name'] ?? ''), 'Operator');
+    // 0.9.64: the person's own TCI gets only who the person is; Mara's name, picture and identity are hers.
+    if (function_exists('coreui_tci_current') && coreui_tci_current() !== null) {
+      return "\n\n--- COREAI-PROFIL DER PERSON ---\n"
+        . 'Die Person, fuer die du arbeitest, wird in dieser privaten Oberflaeche als "' . $displayName . '" angezeigt.' . "\n"
+        . "--- ENDE COREAI-PROFIL DER PERSON ---";
+    }
     $personalPortrait = coreui_profile_image_reference($pdo, $uid) !== 'default';
     return "\n\n--- MARA COREAI-PROFIL ---\n"
       . 'Der aktuelle Benutzer wird in dieser privaten Oberfläche als "' . $displayName . '" angezeigt. ' 

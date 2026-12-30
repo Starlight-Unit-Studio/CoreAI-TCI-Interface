@@ -5,6 +5,8 @@
   'use strict';
 
   function clamp(value, min, max) { return Math.max(min, Math.min(max, value)); }
+  // 0.9.64: the personal TCI's picture is square like the account's own (slot 'tci', api/personal_tci.php).
+  function squareSlot(slot) { return slot === 'user' || slot === 'tci'; }
   function normalize(rect, width, height) {
     if (!rect || !(width > 0) || !(height > 0)) throw new Error('crop_dimensions');
     return {
@@ -85,7 +87,7 @@
       if (heightSlider) heightSlider.value = String(Math.round(100 * rect.h/canvas.height));
     }
     function refreshControls() {
-      var square = current && current.slot === 'user';
+      var square = current && squareSlot(current.slot);
       if (sizeFields) sizeFields.hidden = aspect === 'free';
       if (freeFields) freeFields.hidden = aspect !== 'free';
       ratios.forEach(function (button) {
@@ -99,7 +101,7 @@
       draw();
     }
     function setAspect(next) {
-      if (current && current.slot === 'user' && next !== '1:1') return;
+      if (current && squareSlot(current.slot) && next !== '1:1') return;
       aspect = next;
       if (next !== 'free') {
         var ratio = next === '2:3' ? 2/3 : next === '3:4' ? 3/4 : 1;
@@ -111,7 +113,7 @@
     }
     function resetCrop() {
       if (!source) return;
-      aspect = current.slot === 'user' ? '1:1' : 'free';
+      aspect = squareSlot(current.slot) ? '1:1' : 'free';
       rect = aspect === 'free'
         ? {x:0, y:0, w:canvas.width, h:canvas.height}
         : centered(canvas.width, canvas.height, 1, 0.9);
@@ -155,7 +157,7 @@
     function open(options) {
       options = options || {};
       if (!options.file && !options.url) return false;
-      if (options.slot !== 'user' && options.slot !== 'assistant' && !/^assistant_ref_[1-4]$/.test(options.slot)) return false;
+      if (!squareSlot(options.slot) && options.slot !== 'assistant' && !/^assistant_ref_[1-4]$/.test(options.slot)) return false;
       if (busy) return false;
       if (!modal.hidden) close();
       generation++;
@@ -166,12 +168,13 @@
       drag = null;
       pinch = null;
       pointers.clear();
-      aspect = options.slot === 'user' ? '1:1' : 'free';
+      aspect = squareSlot(options.slot) ? '1:1' : 'free';
       previousFocus = doc.activeElement;
       previousOverflow = doc.body.style.overflow;
       doc.body.style.overflow = 'hidden';
-      if (title) title.textContent = options.slot === 'user' ? 'Benutzerbild zuschneiden' : 'CoreAI-Referenzbild zuschneiden';
-      if (note) note.textContent = options.slot === 'user'
+      if (title) title.textContent = options.slot === 'user' ? 'Benutzerbild zuschneiden'
+        : (options.slot === 'tci' ? 'Bild der persönlichen TCI zuschneiden' : 'CoreAI-Referenzbild zuschneiden');
+      if (note) note.textContent = squareSlot(options.slot)
         ? 'Verschiebe den quadratischen Ausschnitt mit dem Finger. Das Original bleibt erhalten.'
         : 'Wähle Gesicht und Oberkörper oder behalte das ganze Bild. Das Original bleibt erhalten.';
       modal.hidden = false;

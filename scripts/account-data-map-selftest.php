@@ -245,6 +245,14 @@ try {
     $put('stu_coreui_profiles', ['user_id' => $u, 'display_name' => "{$tag}-profile"], 'user_id = ?', [$u]);
     $put('stu_coreui_profile_media', ['uuid' => $id32("pm{$u}"), 'user_id' => $u, 'slot' => 'user', 'original_name' => "{$tag}-avatar.png",
       'stored_name' => "pm{$u}.png", 'mime_type' => 'image/png', 'file_size' => 1], 'user_id = ?', [$u]);
+    // 0.9.64: the personal TCI with its picture and what it noted about the account (migration 075).
+    $tciId = 'tci_' . substr($id32("tci{$u}"), 0, 24);
+    $put('stu_personal_tcis', ['id' => $tciId, 'user_id' => $u, 'name' => "{$tag}-mytci", 'role' => "{$tag}-tcirole",
+      'instructions' => "{$tag}-tciwork"], 'user_id = ?', [$u]);
+    $put('stu_coreui_profile_media', ['uuid' => $id32("pt{$u}"), 'user_id' => $u, 'slot' => 'tci', 'original_name' => "{$tag}-tcipic.png",
+      'stored_name' => "pt{$u}.png", 'mime_type' => 'image/png', 'file_size' => 1], 'user_id = ? AND slot = ?', [$u, 'tci']);
+    $put('ember_memories', ['fact' => "{$tag}-tcifact", 'relevance' => 5, 'scope' => 'character', 'character_id' => $tciId, 'user_id' => $u,
+      'fact_hash' => md5("tf{$u}{$s}")], 'character_id = ?', [$tciId]);
     $put('stu_user_ai_settings', ['user_id' => $u, 'system_prompt' => "{$tag}-prompt"], 'user_id = ?', [$u]);
     $put('stu_user_core_contexts', ['user_id' => $u, 'core_name' => "{$tag}-context:latest", 'num_ctx' => 32768], 'user_id = ?', [$u]);
     $put('stu_user_personalization', ['user_id' => $u, 'preferences_json' => '{"tone":"standard"}'], 'user_id = ?', [$u]);
@@ -481,6 +489,7 @@ try {
   $expect = [
     'stu_account_file_erasures' => $previousErasure,
     'stu_users' => "mine-{$s}@", 'stu_usernames' => "mn{$s}", 'stu_coreui_profiles' => "{$M}-profile", 'stu_coreui_profile_media' => "{$M}-avatar",
+    'stu_personal_tcis' => "{$M}-tciwork",
     'stu_user_ai_settings' => "{$M}-prompt", 'stu_user_voice_settings' => "{$M}-vocab", 'stu_user_policies' => 'pro', 'stu_user_model_access' => "{$M}-core",
     'stu_user_core_contexts' => "{$M}-context:latest",
     'stu_user_skills' => "{$M}-skill", 'stu_user_pets' => "{$M}-pet", 'stu_push_subscriptions' => "{$M}-push", 'stu_usage_daily' => "{$M}-model",

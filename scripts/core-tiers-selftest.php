@@ -74,8 +74,11 @@ $chat = (string)file_get_contents($root . '/api/chat.php');
 // ember_persona_system_for(ember_model()), an external Core (no Modelfile) gets Mara's SYSTEM text.
 tier_test(substr_count($chat, '= ember_turn_persona_system();') === 2
   && substr_count($chat, 'ember_persona_system_for(ember_model())') === 1
-  && str_contains($chat, "function ember_turn_persona_system(): string {\n  if (function_exists('coreui_provider_active') && coreui_provider_active() !== null) return ember_mara_system_text();\n  return ember_persona_system_for(ember_model());\n}"),
-  'both prompt builders give other Cores the persona');
+  && str_contains($chat, "function ember_turn_persona_system(): string {\n"
+    . "  \$tciSystem = function_exists('coreui_tci_current') && coreui_tci_current() !== null ? coreui_tci_turn_system() : '';\n"
+    . "  if (\$tciSystem !== '') return \$tciSystem;\n"
+    . "  if (function_exists('coreui_provider_active') && coreui_provider_active() !== null) return ember_mara_system_text();\n  return ember_persona_system_for(ember_model());\n}"),
+  'both prompt builders give other Cores the persona (0.9.64: the person\'s own TCI its own text first)');
 tier_test(str_contains($chat, "if (is_array(\$show) && trim((string)(\$show['system'] ?? '')) !== '') return \$memo[\$model] = '';"),
   'a Core with a SYSTEM text of its own keeps it');
 

@@ -68,13 +68,20 @@ if ($method === 'GET') {
 if ($method !== 'POST') stu_json(['ok' => false, 'error' => 'method_not_allowed'], 405);
 stu_require_csrf();
 
+/** 0.9.64: the personal TCI's picture (slot 'tci') is changed on its own page (api/personal_tci.php) only. */
+function coreui_profile_page_slot(mixed $raw): string {
+  $slot = strtolower(trim((string)$raw));
+  if ($slot === 'tci') throw new InvalidArgumentException('invalid_slot');
+  return $slot;
+}
+
 $contentType = strtolower((string)($_SERVER['CONTENT_TYPE'] ?? ''));
 try {
   if (str_contains($contentType, 'multipart/form-data')) {
     if (empty($_FILES['file'])) stu_json(['ok' => false, 'error' => 'no_file_uploaded'], 400);
     $uploadError = (int)($_FILES['file']['error'] ?? UPLOAD_ERR_NO_FILE);
     if ($uploadError !== UPLOAD_ERR_OK) stu_json(['ok' => false, 'error' => 'upload_failed', 'code' => $uploadError], 400);
-    $slot = strtolower(trim((string)($_POST['slot'] ?? '')));
+    $slot = coreui_profile_page_slot($_POST['slot'] ?? '');
     $profile = coreui_profile_store_avatar($pdo, $uid, $slot, $_FILES['file'], $_POST['crop'] ?? null);
     stu_json(['ok' => true, 'profile' => $profile]);
   }
@@ -118,14 +125,14 @@ try {
     stu_json(['ok' => true, 'account' => coreui_profile_account_view($pdo, $uid)]);
   }
   if ($action === 'avatar_crop') {
-    $slot = strtolower(trim((string)($body['slot'] ?? '')));
+    $slot = coreui_profile_page_slot($body['slot'] ?? '');
     $crop = $body['crop'] ?? null;
     $uuid = strtolower(trim((string)($body['source_uuid'] ?? '')));
     $profile = coreui_profile_store_avatar($pdo, $uid, $slot, null, $crop, $uuid);
     stu_json(['ok' => true, 'profile' => $profile]);
   }
   if ($action === 'avatar_delete') {
-    $slot = strtolower(trim((string)($body['slot'] ?? '')));
+    $slot = coreui_profile_page_slot($body['slot'] ?? '');
     $deleted = coreui_profile_delete_avatar($pdo, $uid, $slot);
     stu_json(['ok' => true, 'deleted' => $deleted, 'profile' => coreui_profile_load($pdo, $uid)]);
   }

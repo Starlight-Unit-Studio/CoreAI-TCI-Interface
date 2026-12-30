@@ -8,6 +8,7 @@ require_once __DIR__ . '/console_artifact_store.php';
 require_once __DIR__ . '/console_agent_runs.php';
 require_once __DIR__ . '/console_project_store.php';
 require_once __DIR__ . '/memory_origin.php';
+require_once __DIR__ . '/personal_tci_store.php';
 
 /**
  * Persistente CoreAI: TCI Interface-Sitzungslogik.
@@ -71,8 +72,9 @@ function coreui_console_session_require(
   if ($uid <= 0 || $sessionId === '') {
     throw new InvalidArgumentException('invalid_session');
   }
+  $tciReady = coreui_tci_schema_ready($pdo);
   $sql = 'SELECT id, user_id, title, since_id, last_message_id, last_read_message_id, '
-    . 'created_at, updated_at, archived_at FROM stu_console_sessions '
+    . 'created_at, updated_at, archived_at' . ($tciReady ? ', personal_tci_id' : '') . ' FROM stu_console_sessions '
     . 'WHERE id = ? AND user_id = ?';
   if (!$allowArchived) $sql .= ' AND archived_at IS NULL';
   // All ordinary chat read/write APIs go through this owner-scoped guard.
@@ -83,10 +85,20 @@ function coreui_console_session_require(
   $st->execute([$sessionId, $uid]);
   $row = $st->fetch(PDO::FETCH_ASSOC);
   if (!$row) throw new RuntimeException('session_not_found');
+  // 0.9.64: every request on a conversation speaks as its speaker: Mara, or the person's TCI
+  // (migration 075). Names, persona and memories of the request follow (api/personal_tci_store.php).
+  if ($tciReady) {
+    coreui_tci_bind(($row['personal_tci_id'] ?? null) !== null ? coreui_tci_for_session($pdo, $uid, $sessionId) : null);
+  }
+  unset($row['personal_tci_id']);
   return $row;
 }
 
-function coreui_console_session_list(PDO $pdo, int $uid, bool $includeArchived = false): array {
+/**
+ * 0.9.64: $tciId '' lists the chats with Mara only; a TCI id lists that TCI's conversations only
+ * (migration 075). The two never mix.
+ */
+function coreui_console_session_list(PDO $pdo, int $uid, bool $includeArchived = false, string $tciId = ''): array {
   // 0.6.87: pinned chats first (migration 032), newest pin on top.
   $projectsReady = coreui_project_schema_ready($pdo);
   $pinReady = coreui_console_session_pin_ready($pdo);
@@ -107,11 +119,22 @@ function coreui_console_session_list(PDO $pdo, int $uid, bool $includeArchived =
                      AND m.id > COALESCE(s.last_read_message_id, 0)) AS unread_count
             FROM stu_console_sessions s
            WHERE s.user_id = ?";
+  $params = [$uid];
+  if (coreui_tci_schema_ready($pdo)) {
+    if ($tciId === '') {
+      $sql .= ' AND s.personal_tci_id IS NULL';
+    } else {
+      $sql .= ' AND s.personal_tci_id = ?';
+      $params[] = $tciId;
+    }
+  } elseif ($tciId !== '') {
+    return [];
+  }
   if (!$includeArchived) $sql .= ' AND s.archived_at IS NULL';
   if (coreui_console_chat_lock_ready($pdo)) $sql .= ' AND s.locked_at IS NULL';
   $sql .= ' ORDER BY ' . ($pinReady ? '(s.pinned_at IS NULL), s.pinned_at DESC, ' : '') . 's.updated_at DESC, s.created_at DESC LIMIT 100';
   $st = $pdo->prepare($sql);
-  $st->execute([$uid]);
+  $st->execute($params);
   $rows = $st->fetchAll(PDO::FETCH_ASSOC) ?: [];
   foreach ($rows as &$row) {
     $row['since_id'] = (int)($row['since_id'] ?? 0);
@@ -143,7 +166,9 @@ function coreui_db_time_iso($ts, $fallback = null): ?string {
   return $fallback === null ? null : (string)$fallback;
 }
 
-function coreui_console_session_create(PDO $pdo, int $uid, string $title = '', string $projectId = ''): array {
+/** 0.9.64: $tciId makes it a conversation of the person's TCI (never in a project). */
+function coreui_console_session_create(PDO $pdo, int $uid, string $title = '', string $projectId = '', string $tciId = ''): array {
+  if ($tciId !== '' && ($projectId !== '' || !coreui_tci_schema_ready($pdo))) throw new InvalidArgumentException('invalid_session');
   $stCount = $pdo->prepare('SELECT COUNT(*) FROM stu_console_sessions WHERE user_id=? AND archived_at IS NULL');
   $stCount->execute([$uid]);
   $count = (int)$stCount->fetchColumn();
@@ -165,6 +190,9 @@ function coreui_console_session_create(PDO $pdo, int $uid, string $title = '', s
       . 'VALUES (?, ?, ?, 0, NULL, NULL, NOW(), NOW(), NULL)'
     );
     $st->execute([$id, $uid, $title]);
+    if ($tciId !== '') {
+      $pdo->prepare('UPDATE stu_console_sessions SET personal_tci_id=? WHERE id=? AND user_id=?')->execute([$tciId, $id, $uid]);
+    }
     if ($project !== null) {
       $stProject = $pdo->prepare('UPDATE stu_console_sessions SET project_id=? WHERE id=? AND user_id=?');
       $stProject->execute([$project['id'],$id,$uid]);

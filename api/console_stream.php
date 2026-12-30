@@ -169,6 +169,12 @@ if ($afterId <= 0 || trim($character_id) === '' || $sessionId === '') {
 }
 try {
   coreui_console_session_require($pdo, (int)$uid, $sessionId, true);
+  // 0.9.64: a paused personal TCI (or one switched off by the owner) does not answer.
+  $tciRefusal = function_exists('coreui_tci_current') ? coreui_tci_turn_refusal($pdo, coreui_tci_current()) : '';
+  if ($tciRefusal !== '') {
+    sse_send('error', ['error' => $tciRefusal]);
+    exit;
+  }
   // 0.8.52: memories noted in this turn record this chat; the memory block marks its own entries.
   ember_mem_chat_session_set($sessionId);
   $projectScope = coreui_project_session_scope($pdo,(int)$uid,$sessionId);

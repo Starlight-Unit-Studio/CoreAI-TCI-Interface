@@ -267,6 +267,8 @@ Historische Übergabe vom 20.10.2026: P02 war der nächste Schritt. Download-Bug
 
 **Aufgenommen am 27.12.2026. Status: geplant, eigenständiger Produktbereich zusätzlich zum Globalchat.** Referenz: vom Betreiber bereitgestellter Bericht „ChatGPT dots – ausführlicher Bericht“ (Stand 27.12.2026). Die Referenz beschreibt ein Produktmuster, keine bereits implementierte CoreAI-Funktion und keine Vorgabe, fremde Software zu kopieren.
 
+**Stand 29.12.2026 (0.9.64):** Der Plan in sechs Versionen ist vom Betreiber freigegeben. Geliefert ist der erste Teil der Etappe 1: Der mittlere Tab ist die persönliche TCI der Person (eine je Konto, keine für Gäste) mit Name, Bild, Rolle und Anweisung, eigener Seite, eigenen Gesprächen getrennt vom Globalchat und eigenen Erinnerungen; das Menü bietet Bearbeiten, Startbildschirm, Erinnerungen, Pausieren und Löschen; Export und Löschung laufen über den bestehenden Datenschutz-Ablauf; der Inhaber kann den Bereich in Admin Core für alle abschalten. Die Team-Brücke steht in den Bereiche-Kacheln. Noch offen und weiter nur Roadmap: 0.9.65 Aktivitäten, 0.9.66 Freigaben und Rechte, 0.9.67 Hintergrundaufgaben, 0.9.68 geplante Abläufe, 0.9.69 Anruf, danach die späteren Etappen (Team-Brücke als Plugin, eigene Plugins, selbstständige Recherche, Delegation, Benachrichtigungen, Datenschutz-Übersicht je TCI, mehrere TCIs je Person, Kostenübersicht).
+
 ### Produktziel und Abgrenzung
 
 CoreAI erhält einen eigenen, mobil vollständig bedienbaren Navigations- und Arbeitsbereich für **persönliche, persistente TCI-Agenten**. Der bestehende **Globalchat bleibt unverändert als eigenständiger Kommunikationsbereich** erhalten. Persönliche Agenten sind keine umbenannten Globalchat-Sitzungen und kein bloßer neuer Chat-Modus. Jeder Agent besitzt eine eigene Identität, dauerhaft verwaltete Aufgaben, agentbezogenen Kontext, Berechtigungen und eine nachvollziehbare Aktivitätsansicht. Die vorhandenen Cores, Werkzeuge, Konten, Entwicklungsumgebungen, Chat- und Projektfunktionen werden kontrolliert wiederverwendet, statt parallel dupliziert.
@@ -302,3 +304,5 @@ CoreAI erhält einen eigenen, mobil vollständig bedienbaren Navigations- und Ar
 5. Mehragenten-, Restart-, Abbruch-, Rechte-, Mobil- und CPU-only-Tests; Prüfung der globalen seriellen Modellwarteschlange unter Last.
 
 **Dokumentationsregel:** Bis zur nachgewiesenen Implementierung ist dieser Bereich ausschließlich Roadmap. README und Capabilities dürfen ihn nicht als bereits verfügbar darstellen; Changelog-Einträge erst bei tatsächlicher Lieferung.
+
+Seit 0.9.64 beschreiben README und Capabilities nur den gelieferten ersten Teil als aktuellen Stand; alle weiteren Teile stehen dort ausdrücklich als noch nicht verfügbar.

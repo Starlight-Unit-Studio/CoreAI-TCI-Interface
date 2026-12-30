@@ -59,7 +59,9 @@ function coreui_usage_page_share(int $part, int $whole): float {
 /** SQL for the account's own console messages (not Mara's). */
 function coreui_usage_page_own(string $alias = ''): string {
   $p = $alias !== '' ? $alias . '.' : '';
-  return "{$p}channel = 'console' AND {$p}user_id = ? AND {$p}character_id <> ? AND {$p}deleted_at IS NULL";
+  // 0.9.64: the replies of the person's own TCI (ids 'tci_...') are not the person's messages either.
+  return "{$p}channel = 'console' AND {$p}user_id = ? AND {$p}character_id <> ? AND {$p}character_id NOT LIKE 'tci!_%' ESCAPE '!' "
+    . "AND {$p}deleted_at IS NULL";
 }
 
 /** CASE for the kind of an own message: voice, attach or text. */
