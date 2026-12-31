@@ -25,7 +25,7 @@
     owner_only: 'Nur der Inhaber kann das einstellen.',
     migration_required: 'Migration 075 fehlt. Bitte das Update oder den Preflight ausführen.',
     invalid_input: 'Die Eingabe ist ungültig.',
-    invalid_core: 'Dieser Core ist auf dem Server nicht installiert. Bitte wähle einen aus der Liste.',
+    invalid_core: 'Dieser Core ist nicht installiert oder nicht freigegeben. Bitte wähle einen aus der Liste.',
     core_list_unavailable: 'Die Liste der Cores ist gerade nicht erreichbar. Bitte versuche es gleich noch einmal.',
     csrf_failed: 'Die Sitzung wurde geändert. Bitte lade die Seite neu.',
     personal_tci_failed: 'Das hat nicht geklappt. Bitte versuche es noch einmal.'
@@ -75,11 +75,11 @@
     cores.forEach(function (core) {
       if (!core || !core.name) return;
       var label = core.label && core.label !== core.name ? core.label + ' (' + core.name + ')' : core.name;
-      option(core.name, core.cloud ? label + ' · Cloud' : label);
+      option(core.name, core.external ? (core.label || core.name) + ' · API' : (core.cloud ? label + ' · Cloud' : label));
     });
     var saved = p.core || '';
     var known = Array.prototype.some.call(coreSelect.options, function (o) { return o.value === saved; });
-    if (saved && !known) option(saved, saved + (cores.length ? ' (nicht installiert)' : ''));
+    if (saved && !known) option(saved, saved + (saved.indexOf('extern:') === 0 ? ' (nicht verfügbar)' : (cores.length ? ' (nicht installiert)' : '')));
     coreSelect.value = saved;
     coreSelect.disabled = !p.schema_ready;
   }

@@ -147,7 +147,7 @@ function server(opts) {
     {id: 41, fact: 'Mag kurze Antworten <b>ohne</b> Umschweife', updated_at: '2026-12-28T09:00:00Z'},
     {id: 42, fact: 'Arbeitet an einem Testprojekt', updated_at: '2026-12-27T09:00:00Z'},
   ], admin: {schema_ready: true, enabled: true, saved: false, tci_count: 3, core: '', standard_core: 'ember-coreui:latest',
-    cores: [{name: 'ember-coreui:latest', label: 'ember-coreui:latest', cloud: false}, {name: 'gemma4:26b-cloud', label: 'Gemma 4', cloud: true}]}};
+    cores: [{name: 'ember-coreui:latest', label: 'ember-coreui:latest', cloud: false}, {name: 'gemma4:26b-cloud', label: 'Gemma 4', cloud: true}, {name:'extern:api/model', label:'api/model', external:true, cloud:false, provider:'API Test'}]}};
   // 0.9.67: like the server, the state carries the TCI's one chat ('' before its first message).
   const state = () => ({ok: true, available: !o.reason, reason: o.reason, tci: st.tci,
     chat: st.tci && !o.reason ? {id: st.sessions[0] ? st.sessions[0].id : '', pending: o.pending} : null,
@@ -955,6 +955,15 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       await o.ctx.close();
     }
 
+    // 0.9.73: API status in the private chat, including a denied account.
+    for (const available of [true,false]) {
+      const o=await open(browser,'app.html?area=tci',{server:{tci:{...readyTci(),external_core:{name:'api/model',available}}},viewport:{width:390,height:844},mobile:true});
+      await o.tab.locator('#tciExternalNote').waitFor({state:'visible'});
+      eq(await text(o.tab,'#tciExternalCore'),'API: api/model','external Core name');
+      eq(await text(o.tab,'#tciExternalText'),available?'Nachrichten und ausdrücklich erteilte Aufgaben können an den API-Anbieter übertragen werden.':'Externer Core nicht verfügbar. Im Chat antwortet der Standard-Core.','external Core disclosure and fallback');
+      await o.ctx.close();
+    }
+
     // 0.9.72: the personal TCI's background controls on a phone.
     {
       const o = await open(browser,'app.html?area=tci',{server:{tci:readyTci(),background:true},viewport:{width:390,height:844},mobile:true});
@@ -1413,7 +1422,7 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       eq(await o.tab.isChecked('#personalTciEnabled'), true, 'admin: on');
       // 0.9.67: the Core every TCI answers with: the standard Core or one installed on this server.
       eq(await o.tab.$$eval('#personalTciCore option', l => l.map(n => [n.value, n.textContent])),
-        [['', 'Standard-Core (ember-coreui:latest)'], ['ember-coreui:latest', 'ember-coreui:latest'], ['gemma4:26b-cloud', 'Gemma 4 (gemma4:26b-cloud) · Cloud']],
+        [['', 'Standard-Core (ember-coreui:latest)'], ['ember-coreui:latest', 'ember-coreui:latest'], ['gemma4:26b-cloud', 'Gemma 4 (gemma4:26b-cloud) · Cloud'], ['extern:api/model','api/model · API']],
         'admin: the standard Core and the installed Cores');
       eq(await o.tab.inputValue('#personalTciCore'), '', 'admin: the standard Core chosen');
       eq(await text(o.tab, 'label[for="personalTciCore"] strong'), 'CORE DER TCIS', 'admin: the field');
@@ -1434,8 +1443,13 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
         x.value = 'weg:latest'; x.textContent = 'weg:latest'; s.appendChild(x); s.value = 'weg:latest'; });
       await o.tab.evaluate(() => document.getElementById('personalTciForm').requestSubmit());
       await o.tab.waitForFunction(() => /nicht installiert/.test(document.getElementById('personalTciHint').textContent));
-      eq(await text(o.tab, '#personalTciHint'), 'Dieser Core ist auf dem Server nicht installiert. Bitte wähle einen aus der Liste.', 'admin: a Core that is not installed is refused');
+      eq(await text(o.tab, '#personalTciHint'), 'Dieser Core ist nicht installiert oder nicht freigegeben. Bitte wähle einen aus der Liste.', 'admin: a Core that is not installed is refused');
       eq(o.srv.st.admin.core, 'gemma4:26b-cloud', 'admin: nothing changed');
+      await o.tab.selectOption('#personalTciCore','extern:api/model');
+      await o.tab.evaluate(() => document.getElementById('personalTciForm').requestSubmit());
+      await o.tab.waitForFunction(() => /Core: extern:api\/model/.test(document.getElementById('personalTciStatus').textContent));
+      const apiPost=o.srv.st.posts.filter(x=>x.file==='/api/admin.php').slice(-1)[0];
+      eq([apiPost.body,apiPost.csrf],[{enabled:true,core:'extern:api/model'},'tok-admin'],'admin: API choice saved via CSRF-protected endpoint');
       ok(!(await o.tab.evaluate(() => /Nova|Test Person/.test(document.getElementById('personalTciCard').textContent))), 'admin: no names');
       await o.ctx.close();
       const a = await open(browser, 'admin/index.html#admin-betrieb', {server: {level: 1}});

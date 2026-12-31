@@ -534,6 +534,19 @@ ext_test(coreui_ai_external_cores($db, 4) === [] && coreui_ai_external_cores($db
 ext_test(coreui_ai_external_usable($db, 1, 'stub-model') && coreui_ai_external_usable($db, 3, 'other-model') && !coreui_ai_external_usable($db, 3, 'stub-model')
   && !coreui_ai_external_usable($db, 2, 'stub-model') && !coreui_ai_external_usable($db, 4, 'stub-model') && !coreui_ai_external_usable($db, 1, 'gone-model'),
   'who may chat with which external Core');
+// Personal TCIs reuse exactly the same adapter grants, independently of Mara's choice.
+require_once $root . '/api/personal_tci_store.php';
+$ownerTci = coreui_tci_external_binding($db, 1, 'extern:stub-model');
+ext_test(($ownerTci['turn_external']['model'] ?? '')==='stub-model' && $ownerTci['turn_external_unavailable']==='', 'owner TCI can use the configured API');
+ext_test(coreui_tci_external_binding($db, 3, 'extern:other-model')['turn_external']['model']==='other-model', 'released TCI can use its API');
+foreach ([2,3,4,99] as $uid) {
+  $denied=coreui_tci_external_binding($db,$uid,'extern:stub-model');
+  ext_test($denied['turn_external']===null, 'no TCI API access without a release: '.$uid);
+}
+ext_test(coreui_tci_external_binding($db,1,'extern:gone-model')['turn_external_unavailable']==='core_not_offered', 'an unoffered TCI Core is refused');
+coreui_tci_bind(['turn_core'=>'extern:stub-model','turn_local_core'=>'ember-coreui:latest']+$ownerTci);
+ext_test((coreui_provider_active()['model']??'')==='stub-model', 'the actual adapter sees the TCI binding');
+coreui_tci_bind(null);
 // An external Core named like a TCI tier is still no Core of CoreAI: it needs the release too.
 stu_app_setting_set($db, 'external_api_models', '["stub-model","other-model","google/gemma-4-e4b-it"]');
 ext_test(coreui_ai_external_cores($db, 5) === [] && !coreui_ai_external_usable($db, 5, 'google/gemma-4-e4b-it')

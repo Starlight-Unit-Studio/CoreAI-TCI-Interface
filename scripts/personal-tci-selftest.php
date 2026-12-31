@@ -181,10 +181,10 @@ tci_test(coreui_tci_settings_save($lite, true)['enabled'] === true, 'switched on
 tci_test(coreui_tci_settings(new TciLitePdo())['enabled'] === true, 'no settings table yet: on (Admin Core creates it)');
 
 // --- 2b. 0.9.67: the Core every TCI answers with, chosen by the owner (never by the accounts). ---
-foreach (['ember-coreui:latest', 'gemma4:26b-cloud', 'library/qwen3:8b', 'a.b_c-d:e'] as $core) {
+foreach (['ember-coreui:latest', 'gemma4:26b-cloud', 'library/qwen3:8b', 'a.b_c-d:e', 'extern:anbieter/core', 'extern:core@2025+v1'] as $core) {
   tci_test(coreui_tci_core_valid($core), 'a Core name of this server is valid: ' . $core);
 }
-foreach (['', 'extern:anbieter/core', 'EXTERN:x', 'core mit leerzeichen', "core\n", str_repeat('a', 161), 'ü-core'] as $core) {
+foreach (['', 'extern:', 'extern: core', 'extern:bad name', 'EXTERN:x', 'core mit leerzeichen', "core\n", str_repeat('a', 161), 'ü-core'] as $core) {
   tci_test(!coreui_tci_core_valid($core), 'not a Core for the TCIs: ' . json_encode($core));
 }
 $saved = coreui_tci_settings_save($lite, true, 'gemma4:26b-cloud');
@@ -196,10 +196,13 @@ tci_test(coreui_tci_settings_save($lite, false)['core'] === 'gemma4:26b-cloud', 
 tci_test(coreui_tci_settings_save($lite, true, '')['core'] === '' && !array_key_exists('core',
   json_decode((string)$lite->query("SELECT value FROM stu_app_settings WHERE k = 'personal_tci'")->fetchColumn(), true)),
   'the standard Core again: no Core stored');
+tci_test(coreui_tci_settings_save($lite, true, 'extern:anbieter/core')['core'] === 'extern:anbieter/core'
+  && coreui_tci_turn_core($lite) === 'extern:anbieter/core', 'an external Core choice persists');
+coreui_tci_settings_save($lite, true, '');
 $threw = '';
-try { coreui_tci_settings_save($lite, true, 'extern:anbieter/core'); } catch (InvalidArgumentException $e) { $threw = $e->getMessage(); }
-tci_test($threw === 'invalid_core' && coreui_tci_settings($lite)['core'] === '', 'an external Core is refused and nothing changes');
-$lite->prepare('INSERT OR REPLACE INTO stu_app_settings (k, value) VALUES (?, ?)')->execute([COREUI_TCI_SETTING, '{"version":1,"enabled":true,"core":"extern:x"}']);
+try { coreui_tci_settings_save($lite, true, 'extern:bad name'); } catch (InvalidArgumentException $e) { $threw = $e->getMessage(); }
+tci_test($threw === 'invalid_core' && coreui_tci_settings($lite)['core'] === '', 'an invalid external Core is refused and nothing changes');
+$lite->prepare('INSERT OR REPLACE INTO stu_app_settings (k, value) VALUES (?, ?)')->execute([COREUI_TCI_SETTING, '{"version":1,"enabled":true,"core":"extern:bad name"}']);
 tci_test(coreui_tci_settings($lite) === ['enabled' => true, 'saved' => true, 'core' => ''], 'a stored value that is no Core of this server: the standard Core');
 $admin = coreui_tci_admin_state($lite);
 tci_test($admin['core'] === '' && $admin['standard_core'] === coreui_tci_standard_core() && $admin['standard_core'] !== '',
@@ -218,6 +221,18 @@ $turn = coreui_tci_runtime_settings($person);
 tci_test($turn['model_override'] === 'gemma4:26b-cloud' && $turn['context_model'] === 'gemma4:26b-cloud' && $turn['num_ctx'] === null
   && $turn['provider'] === 'local' && $turn['external'] === null && $turn['external_unavailable'] === '' && $turn['thinking_enabled'] === false,
   'a TCI turn: the owner\'s Core with its own window, no external Core, the person\'s other settings kept');
+$apiCore = ['model'=>'anbieter/core','base_url'=>'https://example.test/v1','label'=>'test','context_tokens'=>32768];
+$apiBinding = ['turn_core'=>'extern:anbieter/core','turn_local_core'=>'ember-coreui:latest'];
+coreui_tci_bind($tciA + $apiBinding + ['turn_external'=>$apiCore]);
+$turn = coreui_tci_runtime_settings($person);
+tci_test($turn['provider']==='external' && $turn['external']===$apiCore && $turn['num_ctx']===null
+  && $turn['external_unavailable']==='' && $turn['thinking_enabled']===false, 'the TCI selects its granted API Core, not the Mara choice');
+coreui_tci_bind($tciA + $apiBinding + ['turn_external'=>null,'turn_external_unavailable'=>'core_not_released']);
+$turn = coreui_tci_runtime_settings($person);
+tci_test($turn['provider']==='local' && $turn['external']===null && $turn['model_override']==='ember-coreui:latest'
+  && $turn['external_unavailable']==='core_not_released', 'a denied TCI API choice falls back to local');
+coreui_tci_bind($tciA + $apiBinding + ['turn_external'=>['model'=>'other-model']+$apiCore]);
+tci_test(coreui_tci_runtime_settings($person)['external']===null, 'a mismatched API descriptor is refused');
 coreui_tci_bind($tciA);
 tci_test(coreui_tci_runtime_settings($person)['model_override'] === coreui_tci_standard_core(), 'a TCI without a known Core: the standard Core');
 coreui_tci_bind(null);
@@ -800,11 +815,12 @@ tci_test(str_contains($chatSrc, "|| (\$maraCid !== '' && \$cid === \$maraCid);")
   && str_contains($src('api/console_action_store.php'), "&& strtolower((string)(\$row['character_id'] ?? '')) === strtolower(ember_mara_character_id()));"),
   'in a TCI conversation a line stored under Mara\'s id stands on the assistant\'s side (history, list, actions)');
 $adminSrc = $src('api/admin.php');
-tci_test(str_contains($adminSrc, "if (\$name === '' || coreui_core_is_generator(\$name) || !coreui_tci_core_valid(\$name)) continue;")
+tci_test(str_contains($adminSrc, "if (\$name === '' || coreui_core_is_generator(\$name) || coreui_provider_is_choice(\$name) || !coreui_tci_core_valid(\$name)) continue;")
+  && str_contains($adminSrc, "foreach (coreui_ai_external_cores(\$pdo,\$uid) as \$external)")
   && str_contains($adminSrc, "if (!coreui_tci_core_valid(\$core) || !in_array(\$core, \$names, true)) {")
   && str_contains($adminSrc, "'error' => \$names === [] ? 'core_list_unavailable' : 'invalid_core'")
   && str_contains($adminSrc, "['enabled' => \$enabled, 'core' => \$saved['core'] !== '' ? \$saved['core'] : 'standard']"),
-  'Admin Core: only an installed chat Core of this server, the choice in the audit');
+  'Admin Core: only an installed chat Core or offered external Core, the choice in the audit');
 $worker = $src('tools/ember_browse_worker.py');
 tci_test(str_contains($worker, 'def conversation_speaker(') && str_contains($worker, 'def speaker_system(')
   && str_contains($worker, 'raise RuntimeError("tci_not_found")'), 'the browser worker writes in the TCI\'s name and voice');

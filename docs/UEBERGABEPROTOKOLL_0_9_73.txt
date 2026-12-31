@@ -1,0 +1,9 @@
+CoreAI: TCI Interface 0.9.73 - Optional external API Cores for personal TCIs
+
+Operator request: add optional external API Cores to the personal TCI Core selector. Use the existing configured OpenAI-compatible adapter and per-account releases, not a second provider configuration. No API connection is enabled by this release.
+
+Implementation: the owner chooses in Admin Core > Operation > Personal TCI. The selected extern:<model> is stored in the existing setting. Resolve the provider binding for the actual TCI account and keep its identity and own Core context. A missing grant, missing key, disabled adapter or removed Core falls back to the standard Core in ordinary chat; explicitly assigned background jobs instead fail if the chosen API Core is unavailable. Recheck authorization before subsequent API calls and reporting. Unattended initiative and team bridge replies use a local Core only. The client sees the chosen model and availability, never endpoint or credentials. Existing stored local choices remain valid.
+
+Verification: expanded offline personal TCI and external provider selftests and real browser fixtures covering owner selection, account permissions, unavailable status and mobile disclosure. Production provider connectivity and live host preflight must be confirmed by the operator.
+
+Rollback: restore previous matching code and assets. No schema change. If an external TCI Core was selected, choose the standard or an installed local Core before rollback.
