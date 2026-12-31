@@ -457,7 +457,9 @@
     var valid = background && tci() && background.tci_id === tci().id && background.available === true;
     el.background.hidden = !valid;
     if (!valid) { el.bgList.replaceChildren(); return; }
-    el.bgEnabled.checked = background.enabled === true;
+    // Keep the user's choice while the POST is pending; restore the authoritative
+    // server state when it succeeds or fails. Do not bounce the checkbox on tap.
+    if (!bgWriting) el.bgEnabled.checked = background.enabled === true;
     el.bgEnabled.disabled = bgWriting;
     el.bgGoal.disabled = el.bgAdd.disabled = bgWriting || background.paused === true;
     var items = Array.isArray(background.items) ? background.items : [];
