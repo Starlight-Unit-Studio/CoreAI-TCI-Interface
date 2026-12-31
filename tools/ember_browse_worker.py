@@ -5178,6 +5178,18 @@ def team_bridge_dot_loop():
         time.sleep(4)
 
 
+def personal_tci_background_loop():
+    """Durable read-only TCI tasks, independent of the browser and research queues."""
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "personal-tci-background-worker.php")
+    while _RUNNING:
+        try:
+            subprocess.run(["php", script], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=3500, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        time.sleep(5)
+
+
 def main():
     ap = argparse.ArgumentParser(description="E.M.B.E.R. CoreUI Browse-Worker")
     here = os.path.dirname(os.path.abspath(__file__))
@@ -5253,6 +5265,7 @@ def main():
 
     if not args.once:
         threading.Thread(target=team_bridge_dot_loop, daemon=True, name="team-bridge-dot").start()
+        threading.Thread(target=personal_tci_background_loop, daemon=True, name="personal-tci-background").start()
 
     try:
         while _RUNNING:

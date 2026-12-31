@@ -1,0 +1,8 @@
+CoreAI: TCI Interface 0.9.72 - Personal TCI background tasks
+
+- Add a persistent, private one-off background-task queue with real task state, pause, resume, priority and cancel in the personal TCI's Activities area.
+- Optional forward-looking initiative reviews new private chat replies for useful local follow-up work. It defaults off, reviews at most once per 15 minutes and eight times per 24 hours, and never starts tasks from background results.
+- The existing browse worker launches a CLI-only runner. Every inference uses the existing serial local Core queue. Explicit tasks may use the authorized read-only web search. Tasks have fenced leases, durable checkpoints and one atomic chat result receipt.
+- Prepare an account-scoped, authorized read-only tool adapter boundary for future connectors/plugins. No new external service connections, write permissions, schedules or recurring jobs.
+- Migration 081 is additive; background preferences and tasks are included in account export and deletion.
+- Extend the existing PHP, account-data and personal TCI browser selftests, and register the migration and worker in both preflight variants and the CI gate.

@@ -37,6 +37,7 @@ require_once __DIR__ . '/console_work_store.php';
 require_once __DIR__ . '/pets_store.php';
 require_once __DIR__ . '/personal_tci_store.php';
 require_once __DIR__ . '/personal_tci_activities.php';
+require_once __DIR__ . '/personal_tci_background.php';
 // 0.9.69: the decisions in an activity (a research plan, a browser question) and the website permissions.
 require_once __DIR__ . '/deep_research_store.php';
 require_once __DIR__ . '/browse_write.php';
@@ -107,6 +108,7 @@ try {
   if ($method === 'GET') {
     $action = strtolower(trim((string)($_GET['action'] ?? 'get')));
     if ($action === 'activities') stu_json(coreui_tci_activities_state($pdo, $uid));
+    if ($action === 'background') stu_json(coreui_tci_bg_state($pdo,$uid));
     if ($action === 'activity') {
       $tci = coreui_tci_require($pdo, $uid);
       $turn = (string)($_GET['id'] ?? '');
@@ -135,6 +137,19 @@ try {
 
   $body = stu_read_json_body();
   $action = strtolower(trim((string)($body['action'] ?? '')));
+  if ($action === 'background_enable') {
+    if (!is_bool($body['on'] ?? null)) coreui_tci_fail('invalid_input',422);
+    coreui_tci_bg_set_enabled($pdo,$uid,$body['on']);
+    stu_json(coreui_tci_bg_state($pdo,$uid));
+  }
+  if ($action === 'background_create') {
+    coreui_tci_bg_create($pdo,$uid,$body['goal']??null);
+    stu_json(coreui_tci_bg_state($pdo,$uid));
+  }
+  if ($action === 'background_update') {
+    coreui_tci_bg_update($pdo,$uid,(int)($body['id']??0),(string)($body['operation']??''));
+    stu_json(coreui_tci_bg_state($pdo,$uid));
+  }
   if ($action === 'save') {
     coreui_tci_save($pdo, $uid, $body);
     stu_json(coreui_tci_state($pdo, $uid, true));

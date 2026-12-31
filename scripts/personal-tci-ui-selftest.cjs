@@ -173,6 +173,22 @@ function server(opts) {
     if (file === '/api/personal_tci.php') {
       // Like the server: only its page asks for the ready TCI (ensure=1), and every answer to a POST has one.
       const ensure = () => { if (!st.tci && !o.reason && o.ensure) st.tci = readyTci(); };
+      if (method === 'GET' && url.searchParams.get('action') === 'background') {
+        return {ok:true, tci_id:st.tci.id, available:!!o.background, enabled:!!st.bgEnabled, items:st.bgItems||[], paused:false};
+      }
+      if (method === 'POST' && body && String(body.action).startsWith('background_')) {
+        st.bgItems = st.bgItems || [];
+        if (body.action === 'background_enable') st.bgEnabled = body.on;
+        if (body.action === 'background_create') st.bgItems.push({id:900,goal:body.goal,status:'queued',origin:'manual',priority:1,result_message_id:0});
+        if (body.action === 'background_update') {
+          const item = st.bgItems.find(x=>x.id===body.id);
+          if (!item) return fail('activity_not_found',404);
+          const ops = {pause:'paused',resume:'queued',cancel:'cancelled'};
+          if (ops[body.operation]) item.status=ops[body.operation];
+          else item.priority=body.operation==='high'?2:1;
+        }
+        return {ok:true,tci_id:st.tci.id,available:!!o.background,enabled:!!st.bgEnabled,items:st.bgItems,paused:false};
+      }
       // 0.9.68: its activities, and one with its history; the list never carries the history.
       if (method === 'GET' && url.searchParams.get('action') === 'activities') {
         if (o.reason) return fail(o.reason, 403);
@@ -936,6 +952,34 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       await tab.waitForTimeout(5600);
       eq(srv.st.calls.filter(c => /action=activit/.test(c)).length, before, 'activities: nothing read while the overview is closed');
       ok(!o.errors.length, 'activities: no page error ' + o.errors.join(' '));
+      await o.ctx.close();
+    }
+
+    // 0.9.72: the personal TCI's background controls on a phone.
+    {
+      const o = await open(browser,'app.html?area=tci',{server:{tci:readyTci(),background:true},viewport:{width:390,height:844},mobile:true});
+      const {tab,srv}=o;
+      await tab.click('#tciPetBtn');
+      await tab.locator('#tciBackground').waitFor({state:'visible'});
+      ok(!(await tab.locator('#tciBackgroundEnabled').isChecked()),'background: opt-in is off initially');
+      await tab.locator('#tciBackgroundEnabled').check();
+      await tab.waitForFunction(()=>document.querySelector('#tciBackgroundEnabled').checked && !document.querySelector('#tciBackgroundEnabled').disabled);
+      await tab.fill('#tciBackgroundGoal','<b>Private task</b>');
+      await tab.click('#tciBackgroundAdd');
+      const card=tab.locator('[data-background-id="900"]');
+      await card.waitFor({state:'visible'});
+      eq(await card.locator('strong').textContent(),'<b>Private task</b>','background: title is text, not HTML');
+      await card.getByRole('button',{name:'Hohe Priorität',exact:true}).click();
+      await card.getByRole('button',{name:'Normale Priorität',exact:true}).waitFor();
+      await card.getByRole('button',{name:'Pausieren',exact:true}).click();
+      await card.getByRole('button',{name:'Fortsetzen',exact:true}).click();
+      await card.getByRole('button',{name:'Abbrechen',exact:true}).click();
+      await card.getByText('Abgebrochen',{exact:true}).waitFor();
+      eq(srv.st.posts.filter(p=>String(p.body?.action).startsWith('background_')).map(p=>[p.body.action,p.body.operation||'',p.csrf]),
+        [['background_enable','','tok-tci'],['background_create','','tok-tci'],['background_update','high','tok-tci'],
+        ['background_update','pause','tok-tci'],['background_update','resume','tok-tci'],['background_update','cancel','tok-tci']],
+        'background: controls use authenticated POST with CSRF');
+      ok(!o.errors.length,'background: no page errors '+o.errors.join(' '));
       await o.ctx.close();
     }
 

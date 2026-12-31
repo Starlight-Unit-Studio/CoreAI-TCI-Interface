@@ -250,6 +250,8 @@ try {
     $put('stu_personal_tcis', ['id' => $tciId, 'user_id' => $u, 'name' => "{$tag}-mytci", 'role' => "{$tag}-tcirole",
       'instructions' => "{$tag}-tciwork"], 'user_id = ?', [$u]);
     // 0.9.69: a right the person set for it and their decision in its history (migration 079).
+    $put('stu_personal_tci_background_prefs', ['tci_id'=>$tciId,'user_id'=>$u,'enabled'=>1,'cursor_message_id'=>77], 'user_id = ?', [$u]);
+    $put('stu_personal_tci_background_tasks', ['tci_id'=>$tciId,'user_id'=>$u,'session_id'=>$sess,'origin'=>'manual','goal'=>"{$tag}-background",'plan_json'=>json_encode(['internal'=>"{$X}-background-plan"]),'evidence_json'=>json_encode(['internal'=>"{$X}-background-evidence"])], 'user_id = ?', [$u]);
     $put('stu_personal_tci_rights', ['tci_id' => $tciId, 'user_id' => $u, 'tool' => $isMe ? 'web' : 'python', 'level' => 'deny'], 'user_id = ?', [$u]);
     $put('stu_personal_tci_approvals', ['user_id' => $u, 'tci_id' => $tciId, 'kind' => 'right', 'subject' => 'web', 'decision' => 'deny',
       'detail' => "{$tag}-tciappr"], 'user_id = ?', [$u]);
@@ -493,7 +495,7 @@ try {
   $expect = [
     'stu_account_file_erasures' => $previousErasure,
     'stu_users' => "mine-{$s}@", 'stu_usernames' => "mn{$s}", 'stu_coreui_profiles' => "{$M}-profile", 'stu_coreui_profile_media' => "{$M}-avatar",
-    'stu_personal_tcis' => "{$M}-tciwork", 'stu_personal_tci_rights' => '"tool":"web"', 'stu_personal_tci_approvals' => "{$M}-tciappr",
+    'stu_personal_tcis' => "{$M}-tciwork", 'stu_personal_tci_background_prefs'=>'"cursor_message_id"', 'stu_personal_tci_background_tasks'=>"{$M}-background", 'stu_personal_tci_rights' => '"tool":"web"', 'stu_personal_tci_approvals' => "{$M}-tciappr",
     'stu_user_ai_settings' => "{$M}-prompt", 'stu_user_voice_settings' => "{$M}-vocab", 'stu_user_policies' => 'pro', 'stu_user_model_access' => "{$M}-core",
     'stu_user_core_contexts' => "{$M}-context:latest",
     'stu_user_skills' => "{$M}-skill", 'stu_user_pets' => "{$M}-pet", 'stu_push_subscriptions' => "{$M}-push", 'stu_usage_daily' => "{$M}-model",
