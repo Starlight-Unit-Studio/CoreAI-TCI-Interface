@@ -4986,6 +4986,8 @@
     'Mein Rechercheplan wartet auf deinen Start.': 'My research plan is waiting for you to start it.',
     'Für die Aktivitäten fehlt ein Datenbank-Update. Bitte den Inhaber, das Update auszuführen.': 'The activities need a database update. Ask the owner to run the update.',
     'Noch keine Aktivitäten. Wenn du mir etwas aufträgst, erscheint es hier.': 'No activities yet. When you give me something to do, it appears here.',
+    'Deine TCI ist pausiert.': 'Your TCI is paused.',
+    'Dein Tageslimit ist erreicht.': 'You have reached your daily limit.',
     'Hintergrundaufgaben': 'Background tasks',
     'Eigeninitiative erlauben': 'Allow initiative',
     'Meine TCI darf aus neuen Gesprächen sinnvolle Folgeaufgaben ableiten. Ich kann die Eigeninitiative jederzeit ausschalten. Eigeninitiative bleibt lokal. Ausdrücklich erteilte Hintergrundaufträge dürfen die freigegebene Websuche nutzen, auch wenn ich CoreAI schließe.': 'My TCI may identify useful follow-up tasks from new conversations. I can turn initiative off at any time. Initiative stays local. Explicit background tasks may use authorized web search, even when I close CoreAI.',
