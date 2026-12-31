@@ -7,7 +7,8 @@
 // synthetic test data). Checks the rule of 0.9.60: from 900 pixels on the sidebar is the way around CoreAI on
 // both pages and no tab is shown; below 900 pixels the sidebar folds away and the tabs at the bottom do that
 // work; there is never both. The chat sidebar names Protokolle. 0.9.64: both sidebars lead to the personal TCI's page
-// (app.html?area=tci); the team bridge stays a row of its own.
+// (app.html?area=tci); the team bridge stays a row of its own. 0.9.71: these three area rows are desktop-only;
+// the opened phone drawer keeps the chat/project navigation without duplicates.
 // The team page shows the chat's sidebar with its conversations (the open one marked, a click opens it, the
 // plus opens a new conversation; the button at the top stays for the full list), its settings and sign-out buttons, and its Projekte entry opens the project
 // overview of the chat. The areas sheet of the chat closes when the window grows past 900 pixels. English, the
@@ -156,6 +157,7 @@ const bar = ([barSel, tabSel]) => {
       ok(await tab.evaluate(() => document.querySelector('#teamDrawer .brand-signature').textContent === 'TERRA-NET MATRIX // N-73 // v' + document.querySelector('meta[name="application-version"]').content), 'team PC: the signature with the version of the page');
       ok(await tab.getAttribute('#teamSideNewChat', 'href') === 'app.html', 'team PC: Neuer Chat goes to the chat');
       ok(await tab.getAttribute('#teamSideProjects', 'href') === 'app.html?projects=1', 'team PC: Projekte opens the project overview of the chat');
+      for (const id of ['#teamSideTci', '#teamSideBridge', '#teamSideProtocols']) ok(await shown(tab, id), 'team PC: ' + id + ' is visible in the sidebar');
       ok(await tab.getAttribute('#teamSideBridge', 'aria-current') === 'page', 'team PC: the team bridge is the current entry');
       ok(await tab.getAttribute('#teamSideProtocols', 'href') === 'protocols.html', 'team PC: Protokolle');
       ok(await tab.getAttribute('#teamSideTci', 'href') === 'app.html?area=tci', 'team PC: the personal TCI (0.9.64)');
@@ -200,10 +202,27 @@ const bar = ([barSel, tabSel]) => {
       const ab = await a.tab.evaluate(bar, ['#appTabs', '.coreui-tab']);
       ok(ab.bar <= 48 && ab.tab >= 36 && ab.icon === 24, `chat ${width}: a low tab bar ` + JSON.stringify(ab));
       ok(!(await shown(a.tab, '#drawer')), `chat ${width}: the sidebar is folded away`);
+      // Open the real mobile drawer: just being off-screen would not test removal of the duplicate links.
+      await a.tab.click('#btnDrawer');
+      await a.tab.waitForSelector('#drawer.open');
+      await a.tab.waitForFunction(() => document.getElementById('drawer').getBoundingClientRect().left >= -1);
+      ok(await shown(a.tab, '#btnNewSession') && await shown(a.tab, '#sidebarProjectsToggle'), `chat ${width}: New chat and Projects remain in the open drawer`);
+      ok(await shown(a.tab, '#sidebarPinnedToggle') && await shown(a.tab, '#sidebarRecentToggle'), `chat ${width}: the chat list sections remain`);
+      for (const id of ['#sidebarPersonalTci', '#sidebarTeamBridge', '#sidebarProtocols']) {
+        ok(await a.tab.evaluate(sel => {
+          const link = document.querySelector(sel);
+          const row = link && link.closest('.coreui-desktop-area');
+          return !!row && getComputedStyle(row).display === 'none' && row.getClientRects().length === 0 && !link.checkVisibility();
+        }, id), `chat ${width}: ${id} is absent from the opened drawer without an empty row`);
+      }
+      await a.tab.click('#drawerClose');
+      await a.tab.waitForFunction(() => !document.getElementById('drawer').classList.contains('open'));
+      ok(await shown(a.tab, '#appTabTci'), `chat ${width}: the personal TCI bottom tab remains`);
       await a.tab.click('#appTabAreas');
       await a.tab.waitForTimeout(150);
       ok(await shown(a.tab, '#appAreas') && await shown(a.tab, '#appTileAdmin'), `chat ${width}: the areas with Admin Core for the Inhaber`);
       ok(!(await shown(a.tab, '#messagesArea')), `chat ${width}: the areas take the place of the chat`);
+      ok(await shown(a.tab, '#appAreas a[href="team.html"]') && await shown(a.tab, '#appAreas a[href="protocols.html"]'), `chat ${width}: the Team bridge and Logs tiles remain accessible`);
       ok(await sideways(a.tab) <= 0, `chat ${width}: no sideways scrolling`);
       await a.ctx.close();
       const t = await open(browser, 'team.html', {width, height: 844}, {level: 0, mobile});
@@ -211,6 +230,9 @@ const bar = ([barSel, tabSel]) => {
       const tb = await t.tab.evaluate(bar, ['.team-tabs', '.team-tab']);
       ok(tb.bar <= 48 && tb.tab >= 36 && tb.icon === 24, `team ${width}: a low tab bar ` + JSON.stringify(tb));
       ok(!(await shown(t.tab, '#teamDrawer')), `team ${width}: no sidebar`);
+      for (const id of ['#teamSideTci', '#teamSideBridge', '#teamSideProtocols']) {
+        ok(await t.tab.evaluate(sel => getComputedStyle(document.querySelector(sel)).display === 'none', id), `team ${width}: ${id} is desktop-only`);
+      }
       // Pushed out of the picture is not enough: its links must not be reached with the keyboard either.
       ok(await t.tab.evaluate(() => [...document.querySelectorAll('#teamDrawer a, #teamDrawer button')]
         .every(n => !n.checkVisibility({visibilityProperty: true}))), `team ${width}: the sidebar's links are not reached with the keyboard`);
@@ -228,6 +250,7 @@ const bar = ([barSel, tabSel]) => {
       await tab.waitForTimeout(250);
       ok(await tab.evaluate(() => document.getElementById('appAreas').hidden && !document.querySelector('.app-shell').classList.contains('coreui-areas-open')), 'chat: grown past 900 pixels, the areas close');
       ok(await shown(tab, '#messagesArea') && !(await shown(tab, '#appTabs')), 'chat: grown past 900 pixels, the chat and the sidebar, no tabs');
+      for (const id of ['#sidebarPersonalTci', '#sidebarTeamBridge', '#sidebarProtocols']) ok(await shown(tab, id), 'chat: resized to desktop, ' + id + ' restored');
       await ctx.close();
     }
 

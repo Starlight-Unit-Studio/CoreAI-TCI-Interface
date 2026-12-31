@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.70: team bridge group chat, four membership modes, editable conversations and the personal Dot participant (migration 080).
+# CoreAI: TCI Interface 0.9.71: mobile sidebar navigation without duplicate area links.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -3524,10 +3524,10 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
     else
       warn 'Team bridge page: UI test skipped (Playwright for Node.js is not installed).'
     fi
-    # 0.9.60: one layout for the chat and the team bridge (sidebar from 900 pixels, tabs below); 0.9.61: no Admin Core row in the sidebar, a lower tab bar. Needs Playwright for Node.
+    # 0.9.60: one layout for the chat and the team bridge (sidebar from 900 pixels, tabs below); 0.9.61: no Admin Core row in the sidebar, a lower tab bar. 0.9.71: mobile drawer without duplicate area rows. Needs Playwright for Node.
     if node -e "require('playwright')" >/dev/null 2>&1; then
       if node "$PROJECT_ROOT/scripts/coreui-frame-ui-selftest.cjs" >/dev/null 2>&1; then
-        ok 'Layout of chat and team bridge: sidebar from 900 pixels with Logs and without Admin Core, the team conversations in the sidebar, a low tab bar below 900 pixels with the Admin Core tile by role, never both, English verified in browser.'
+        ok 'Layout of chat and team bridge: sidebar from 900 pixels with Logs and without Admin Core, the team conversations in the sidebar, a low tab bar below 900 pixels with the Admin Core tile by role, mobile drawer without duplicate area rows, English verified in browser.'
       else
         fail 'Layout of chat and team bridge: UI test failed.'
       fi

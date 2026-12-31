@@ -1,5 +1,11 @@
 # CoreAI: TCI Interface
 
+## 0.9.71 - Mobile sidebar: no duplicate area links
+
+- Below the existing 900-pixel breakpoint, hide the Personal TCI, Team bridge and Logs rows from the opened mobile chat sidebar, including their spacing. New chat, Projects, pinned and recent chats remain unchanged.
+- The mobile Personal TCI tab and the Team bridge and Logs tiles in Areas remain accessible. On desktop all three original sidebar entries remain visible; resizing restores them without reloading.
+- Extend the existing shared-frame browser selftest for opened drawers at 390, 760 and 899 pixels, desktop links and the mobile navigation. No backend, permissions or database migration changes.
+
 ## 0.9.70 - Team bridge: group conversations and personal Dot
 
 - Four explicit membership choices: not included, read only, write only, read and write. Existing `write` means read/write and remains unchanged. `send` grants sending without reading, confirming or guessing replies. Migration 080 extends the bridge constraints and binds each Dot membership to the immutable ID of the account’s personal TCI.

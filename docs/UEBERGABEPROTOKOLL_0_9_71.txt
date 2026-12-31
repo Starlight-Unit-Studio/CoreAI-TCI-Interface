@@ -1,0 +1,7 @@
+CoreAI: TCI Interface 0.9.71 - Mobile sidebar
+
+Operator request: remove the duplicate Personal TCI, Team bridge and Logs links from the opened mobile chat sidebar only. The shared frame CSS hides complete desktop-area rows below 900 pixels. The desktop sidebar, mobile tabs and Areas tiles, chat lists, project navigation and permissions remain unchanged. No database or backend changes.
+
+Verification: existing shared-frame browser test extended to opened drawers at 390, 760 and 899 pixels, desktop links and resize recovery; run by the Compose and Native preflights and GitHub Actions. Local version, cache, syntax and preflight registration checks are required. No live server check or ZIP release is claimed.
+
+Rollback: restore the prior shared frame stylesheet and page markup together, with their matching asset references; no data migration.
