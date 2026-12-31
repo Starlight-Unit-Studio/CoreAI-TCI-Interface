@@ -251,7 +251,7 @@ try {
       'instructions' => "{$tag}-tciwork"], 'user_id = ?', [$u]);
     // 0.9.69: a right the person set for it and their decision in its history (migration 079).
     $put('stu_personal_tci_background_prefs', ['tci_id'=>$tciId,'user_id'=>$u,'enabled'=>1,'cursor_message_id'=>77], 'user_id = ?', [$u]);
-    $put('stu_personal_tci_background_tasks', ['tci_id'=>$tciId,'user_id'=>$u,'session_id'=>$sess,'origin'=>'manual','goal'=>"{$tag}-background"], 'user_id = ?', [$u]);
+    $put('stu_personal_tci_background_tasks', ['tci_id'=>$tciId,'user_id'=>$u,'session_id'=>$sess,'origin'=>'manual','goal'=>"{$tag}-background",'plan_json'=>json_encode(['internal'=>"{$X}-background-plan"]),'evidence_json'=>json_encode(['internal'=>"{$X}-background-evidence"])], 'user_id = ?', [$u]);
     $put('stu_personal_tci_rights', ['tci_id' => $tciId, 'user_id' => $u, 'tool' => $isMe ? 'web' : 'python', 'level' => 'deny'], 'user_id = ?', [$u]);
     $put('stu_personal_tci_approvals', ['user_id' => $u, 'tci_id' => $tciId, 'kind' => 'right', 'subject' => 'web', 'decision' => 'deny',
       'detail' => "{$tag}-tciappr"], 'user_id = ?', [$u]);

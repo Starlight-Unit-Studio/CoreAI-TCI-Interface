@@ -146,7 +146,7 @@ function coreui_tci_bg_scope(PDO $pdo,array $job): bool {
 /** One bounded review after a new conversation reply, at most once per 15
  * minutes per TCI. No review of automated messages (they have no reply_to_id).
  * No perpetual self-triggered chain and no periodic inference while idle. */
-function coreui_tci_bg_offer(PDO $pdo): void {
+function coreui_tci_bg_offer(PDO $pdo,?int $onlyUid=null): void {
   if (!coreui_tci_settings($pdo)['enabled'] || !empty(stu_maintenance_status($pdo)['enabled'])) return;
   $q=$pdo->query("SELECT p.user_id,p.tci_id,t.chat_session_id AS session_id FROM stu_personal_tci_background_prefs p "
     ."JOIN stu_personal_tcis t ON t.id=p.tci_id AND t.user_id=p.user_id AND t.status='active' "
@@ -158,7 +158,7 @@ function coreui_tci_bg_offer(PDO $pdo): void {
     ."AND m.character_id=t.id AND m.channel='console' AND m.deleted_at IS NULL AND m.reply_to_id IS NOT NULL AND m.id>p.cursor_message_id) "
     ."AND (SELECT COUNT(*) FROM stu_personal_tci_background_tasks x WHERE x.tci_id=t.id AND x.origin='initiative' AND x.created_at>=DATE_SUB(NOW(),INTERVAL 1 DAY))<8 "
     ."AND NOT EXISTS (SELECT 1 FROM stu_personal_tci_background_tasks b WHERE b.tci_id=t.id AND b.status IN ('queued','running','paused') AND b.origin='initiative') "
-    ."ORDER BY COALESCE(p.last_review_at,'1970-01-01'),p.tci_id LIMIT 20");
+    ."AND (".($onlyUid===null?"1=1":"p.user_id=".(int)$onlyUid).") ORDER BY COALESCE(p.last_review_at,'1970-01-01'),p.tci_id LIMIT 20");
   foreach ($q->fetchAll(PDO::FETCH_ASSOC) ?: [] as $scope) {
     $scope['origin']='initiative';
     if (!coreui_tci_bg_scope($pdo,$scope)) continue;
@@ -191,10 +191,10 @@ function coreui_tci_bg_offer(PDO $pdo): void {
 
 /** Reclaim only a read-only task, preserving its verified checkpoints. No
  * automatic replay is permitted for future adapters with side effects. */
-function coreui_tci_bg_claim(PDO $pdo): ?array {
+function coreui_tci_bg_claim(PDO $pdo,?int $onlyUid=null): ?array {
   if (!coreui_tci_bg_ready($pdo) || !coreui_tci_settings($pdo)['enabled'] || !empty(stu_maintenance_status($pdo)['enabled'])) return null;
   $pdo->exec("UPDATE stu_personal_tci_background_tasks SET status=CASE WHEN attempts>=3 THEN 'failed' ELSE 'queued' END,"
-    ."error_code=CASE WHEN attempts>=3 THEN 'worker_lost' ELSE NULL END,lease_token=NULL,lease_until=NULL WHERE status='running' AND lease_until<NOW()");
+    ."error_code=CASE WHEN attempts>=3 THEN 'worker_lost' ELSE NULL END,lease_token=NULL,lease_until=NULL WHERE status='running' AND lease_until<NOW()".($onlyUid===null?'':' AND user_id='.(int)$onlyUid));
   $q=$pdo->query("SELECT b.* FROM stu_personal_tci_background_tasks b JOIN stu_personal_tcis t ON t.id=b.tci_id AND t.user_id=b.user_id "
     ."JOIN stu_users u ON u.id=b.user_id AND u.is_guest=0 AND (u.banned_until IS NULL OR u.banned_until<=NOW()) "
     ."JOIN stu_console_sessions s ON s.id=b.session_id AND s.id=t.chat_session_id AND s.user_id=b.user_id AND s.personal_tci_id=t.id AND s.archived_at IS NULL AND s.locked_at IS NULL "
@@ -202,7 +202,7 @@ function coreui_tci_bg_claim(PDO $pdo): ?array {
     ."LEFT JOIN stu_personal_tci_background_prefs p ON p.tci_id=t.id AND p.user_id=t.user_id "
     ."WHERE COALESCE(sec.lockdown,0)=0 AND (b.origin='manual' OR p.enabled=1) AND b.status='queued' AND t.status='active' AND NOT EXISTS (SELECT 1 FROM stu_console_agent_runs r "
     ."WHERE r.user_id=b.user_id AND r.session_id=b.session_id AND ((r.status='queued' AND r.updated_at>DATE_SUB(NOW(),INTERVAL 10 MINUTE)) OR (r.status='running' AND r.updated_at>DATE_SUB(NOW(),INTERVAL 3 MINUTE)))) "
-    ."ORDER BY b.priority DESC,b.id LIMIT 40");
+    ."AND (".($onlyUid===null?"1=1":"b.user_id=".(int)$onlyUid).") ORDER BY b.priority DESC,b.id LIMIT 40");
   foreach ($q->fetchAll(PDO::FETCH_ASSOC) ?: [] as $job) {
     if (!coreui_tci_bg_scope($pdo,$job)) continue;
     $token=bin2hex(random_bytes(16));

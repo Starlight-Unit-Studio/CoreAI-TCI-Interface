@@ -1056,13 +1056,12 @@ try {
   $bgState=coreui_tci_bg_state($pdo,$bgUid);
   tci_test($bgState['items'][0]['status']==='paused' && $bgState['items'][0]['priority']===2, 'background: pause and priority');
   coreui_tci_bg_update($pdo,$bgUid,$bgId,'resume');
-  $bgToken=str_repeat('a',32);
-  $pdo->prepare("UPDATE stu_personal_tci_background_tasks SET status='running',lease_token=?,lease_until=DATE_ADD(NOW(),INTERVAL 1 HOUR) WHERE id=?")->execute([$bgToken,$bgId]);
-  $bgJob=['id'=>$bgId,'user_id'=>$bgUid,'tci_id'=>$bgTci['id'],'session_id'=>$bgSession['id'],'origin'=>'manual','goal'=>'Synthetic task','claim_token'=>$bgToken];
-  $bgHash=hash('sha256',json_encode(coreui_tci_bg_source($pdo,$bgJob),JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE));
-  // This setting and the synthetic tasks remain within the rolled-back test transaction.
-  $pdo->exec('SAVEPOINT background_maintenance');
+  // The actual claim and offer paths are scoped to this synthetic account.
   stu_app_setting_set($pdo,'maintenance_enabled','0');
+  $bgJob=coreui_tci_bg_claim($pdo,$bgUid);
+  tci_test(is_array($bgJob) && (int)$bgJob['id']===$bgId && $bgJob['tci_id']===$bgTci['id'],
+    'background: actual worker claims the private queued task');
+  $bgHash=hash('sha256',json_encode(coreui_tci_bg_source($pdo,$bgJob),JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE));
   tci_test(coreui_tci_bg_current($pdo,$bgJob), 'background: exact lease and scope');
   tci_test(coreui_tci_bg_complete($pdo,array_replace($bgJob,['claim_token'=>str_repeat('b',32)]),'Wrong',static fn()=>true,$bgHash)===0
     && coreui_tci_bg_complete($pdo,$bgJob,'Wrong',static fn()=>false,$bgHash)===0
@@ -1071,12 +1070,27 @@ try {
   tci_test($bgResult>0 && coreui_tci_bg_complete($pdo,$bgJob,'Duplicate',static fn()=>true,$bgHash)===0
     && $count('SELECT COUNT(*) FROM stu_chat_messages WHERE id=? AND user_id=? AND session_id=? AND character_id=? AND reply_to_id IS NULL',[$bgResult,$bgUid,$bgSession['id'],$bgTci['id']])===1,
     'background: atomic result receipt, real speaker, no duplicate');
-  $pdo->exec('RELEASE SAVEPOINT background_maintenance');
+  coreui_tci_bg_offer($pdo,$bgUid);
+  tci_test(count(coreui_tci_bg_state($pdo,$bgUid)['items'])===1,'background: no initiative from a background result');
+  $pdo->prepare("INSERT INTO stu_chat_messages (channel,session_id,user_id,character_id,character_name,message) VALUES ('console',?,?,?,?,?)")
+    ->execute([$bgSession['id'],$bgUid,'operator_'.$bgUid,'Operator','New synthetic request']);
+  $bgRequest=(int)$pdo->lastInsertId();
+  $pdo->prepare("INSERT INTO stu_chat_messages (channel,session_id,user_id,character_id,character_name,message,reply_to_id) VALUES ('console',?,?,?,?,?,?)")
+    ->execute([$bgSession['id'],$bgUid,$bgTci['id'],$bgTci['name'],'Synthetic reply',$bgRequest]);
+  coreui_tci_bg_offer($pdo,$bgUid);
+  coreui_tci_bg_offer($pdo,$bgUid);
+  $bgState=coreui_tci_bg_state($pdo,$bgUid);
+  tci_test(count($bgState['items'])===2 && $bgState['items'][0]['origin']==='initiative'
+    && $bgState['items'][0]['status']==='queued','background: one candidate after a new real chat reply');
+  $initJob=coreui_tci_bg_claim($pdo,$bgUid);
+  tci_test(is_array($initJob) && $initJob['origin']==='initiative','background: claim initiative');
   coreui_tci_bg_set_enabled($pdo,$bgUid,false);
-  tci_test(!coreui_tci_bg_state($pdo,$bgUid)['enabled'] && coreui_tci_bg_state($pdo,$bgUid)['items'][0]['result_message_id']===$bgResult,
-    'background: disabling initiative keeps completed result');
+  tci_test(!coreui_tci_bg_state($pdo,$bgUid)['enabled'] && !coreui_tci_bg_current($pdo,$initJob)
+    && $count("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE id=? AND status='cancelled' AND lease_token IS NULL",[$initJob['id']])===1
+    && $count("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE id=? AND result_message_id=?",[$bgId,$bgResult])===1,
+    'background: disabling initiative revokes the active lease and keeps completed result');
   $bgCopy=coreui_account_export_build($pdo,$bgUid);
-  tci_test(count($bgCopy['personal_tci_background_tasks'])===1 && count($bgCopy['personal_tci_background_prefs'])===1,
+  tci_test(count($bgCopy['personal_tci_background_tasks'])===2 && count($bgCopy['personal_tci_background_prefs'])===1,
     'background: account export includes work and preferences');
 
   // 0.9.65: the ready TCI and its pet.

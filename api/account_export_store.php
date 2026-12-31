@@ -203,8 +203,9 @@ function coreui_account_export_build(PDO $pdo, int $uid): array {
       'SELECT id,tci_id,kind,subject,decision,detail,turn_id,created_at FROM stu_personal_tci_approvals WHERE user_id=? ORDER BY id', [$uid]),
     'personal_tci_background_prefs' => coreui_export_rows($pdo,
       'SELECT tci_id,enabled,cursor_message_id,last_review_at,updated_at FROM stu_personal_tci_background_prefs WHERE user_id=? ORDER BY tci_id', [$uid]),
+    // Internal tool plans, evidence and fencing tokens are not part of the export.
     'personal_tci_background_tasks' => coreui_export_rows($pdo,
-      'SELECT id,tci_id,session_id,origin,source_message_id,goal,status,priority,attempts,plan_json,evidence_json,result_message_id,error_code,created_at,updated_at FROM stu_personal_tci_background_tasks WHERE user_id=? ORDER BY id', [$uid]),
+      'SELECT id,tci_id,session_id,origin,source_message_id,goal,status,priority,attempts,result_message_id,error_code,created_at,updated_at FROM stu_personal_tci_background_tasks WHERE user_id=? ORDER BY id', [$uid]),
     'ai_settings' => coreui_ai_settings_load($pdo, $uid),
     'core_context_preferences' => coreui_export_rows($pdo,
       'SELECT core_name,num_ctx,updated_at FROM stu_user_core_contexts WHERE user_id=? ORDER BY core_name', [$uid]),
