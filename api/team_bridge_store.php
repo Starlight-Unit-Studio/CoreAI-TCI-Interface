@@ -21,7 +21,7 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . '/security_store.php'; // lockdown mode and sign-in methods of the opened account
-require_once __DIR__ . '/personal_tci_store.php'; // identity and active state of the account's own Dot
+require_once __DIR__ . '/personal_tci_store.php'; // identity and active state of the account's personal TCI
 require_once __DIR__ . '/abuse_guard.php'; // the proxies CoreAI trusts, for the HTTPS hint of the check
 
 /** A refused action: a short code for the caller and the HTTP status a transport answers with. */
@@ -644,7 +644,7 @@ function coreui_team_bridge_agent_set_enabled(PDO $pdo, int $uid, int $actorId, 
 
 // --- Threads ----------------------------------------------------------------------------------------------
 
-/** Resolve only this account's current Dot, on explicit inclusion by its owner. */
+/** Resolve only this account's current personal TCI, on explicit inclusion by its owner. */
 function coreui_team_bridge_builtin(PDO $pdo, int $uid, int $owner): int {
   $dot = coreui_tci_for_user($pdo, $uid);
   if ($dot === null || coreui_tci_turn_refusal($pdo, $dot) !== '') coreui_team_bridge_fail('participant_disabled', 403);

@@ -4,8 +4,8 @@ SET NAMES utf8mb4;
 ALTER TABLE stu_team_bridge_members DROP CONSTRAINT IF EXISTS chk_team_bridge_member_permission;
 ALTER TABLE stu_team_bridge_members ADD CONSTRAINT chk_team_bridge_member_permission CHECK (permission IN ('read', 'send', 'write'));
 
--- A Dot is bound to the immutable ID of this account's personal TCI, not a shared identity.
--- Keep the binding after deletion so a newly created Dot never inherits a former Dot's membership.
+-- The participant is bound to the immutable ID of this account's personal TCI, not a shared identity.
+-- Keep the binding after deletion so a replacement personal TCI never inherits a predecessor's membership.
 ALTER TABLE stu_team_bridge_agents ADD COLUMN IF NOT EXISTS personal_tci_id VARCHAR(40) NULL;
 ALTER TABLE stu_team_bridge_agents ADD COLUMN IF NOT EXISTS dot_name VARCHAR(48) NULL;
 ALTER TABLE stu_team_bridge_agents DROP CONSTRAINT IF EXISTS chk_team_bridge_agent_kind;

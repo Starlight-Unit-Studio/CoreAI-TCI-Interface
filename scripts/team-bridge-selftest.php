@@ -153,9 +153,17 @@ $fixedNames = [
 ];
 // The reserved Dot transport cannot be externally provisioned. No fixed names in the bridge.
 bridge_test(!in_array('dot', COREUI_TEAM_BRIDGE_TCI_TRANSPORTS, true), 'the personal identity cannot be externally provisioned');
-preg_match_all('~\b\p{L}+\b~u', $store . $migration, $words);
-foreach (array_unique($words[0]) as $word) {
-  bridge_test(!in_array(hash('sha256', $word), $fixedNames, true), 'a fixed TCI or person name in the service or the tables');
+// Check the new group-chat worker and migration too; keep the original strict name check.
+foreach (['api/team_bridge_store.php', 'api/team_bridge_dot.php', 'tools/team-bridge-dot-worker.php',
+    'database/migrations/072_team_bridge.sql', 'database/migrations/080_team_bridge_group_chat.sql'] as $nameSource) {
+  $source = (string)file_get_contents($root . '/' . $nameSource);
+  bridge_test($source !== '', 'name guard source exists: ' . $nameSource);
+  preg_match_all('~\b\p{L}+\b~u', $source, $words, PREG_OFFSET_CAPTURE);
+  foreach ($words[0] as [$word, $offset]) {
+    if (in_array(hash('sha256', $word), $fixedNames, true)) {
+      bridge_test(false, 'a fixed TCI or person name in ' . $nameSource . ':' . (substr_count(substr($source, 0, $offset), "\n") + 1));
+    }
+  }
 }
 bridge_test(in_array(hash('sha256', 'Mara'), $fixedNames, true) && count($fixedNames) === 6, 'the list of names to look for is complete');
 bridge_test(preg_match('~CHECK \(OCTET_LENGTH\(body\) BETWEEN 1 AND 32768~', $migration) === 1
