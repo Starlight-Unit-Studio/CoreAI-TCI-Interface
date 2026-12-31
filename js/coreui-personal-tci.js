@@ -55,6 +55,8 @@
     persPresets: $('tciPersonalityPresets'), persText: $('tciPersonalityText'), persCount: $('tciPersonalityCount'),
     persError: $('tciPersonalityError'), persSave: $('tciPersonalitySave'),
     mem: $('tciMemoriesDialog'), memLead: $('tciMemoriesLead'), memList: $('tciMemoriesList'), memEmpty: $('tciMemoriesEmpty'), memError: $('tciMemoriesError'),
+    background: $('tciBackground'), bgEnabled: $('tciBackgroundEnabled'), bgForm: $('tciBackgroundForm'),
+    bgGoal: $('tciBackgroundGoal'), bgAdd: $('tciBackgroundAdd'), bgList: $('tciBackgroundList'), bgNote: $('tciBackgroundNote'),
     toast: $('tciToast')
   };
   var cropper = window.CoreUIProfileCrop ? window.CoreUIProfileCrop.create() : null;
@@ -95,6 +97,9 @@
     pet_not_allowed: 'Maras Pet bleibt bei Mara. Bitte wähle ein anderes.',
     pet_not_found: 'Dieses Pet gibt es nicht mehr. Bitte wähle ein anderes.',
     activity_not_found: 'Diese Aktivität gibt es nicht mehr.',
+    background_limit: 'Es sind bereits zu viele Hintergrundaufgaben offen.',
+    tci_paused: 'Deine TCI ist pausiert.',
+    daily_message_limit: 'Dein Tageslimit ist erreicht.',
     tci_right_denied: 'Das darf ich gerade nicht. Du kannst es unter Freigaben ändern.',
     browse_not_allowed: 'Der Browser ist für dein Konto gerade nicht freigegeben.',
     browse_write_not_waiting: 'Diese Anfrage ist schon vorbei.',
@@ -200,6 +205,7 @@
   }
   function render() {
     var t = tci();
+    if (background && (!t || background.tci_id !== t.id)) { background=null; bgEpoch++; renderBackground(); }
     var reason = !current ? 'load_failed' : (!current.available ? String(current.reason || '') : (t ? '' : 'load_failed'));
     el.unavailable.hidden = !reason;
     el.unavailable.textContent = reason ? (REASONS[reason] || REASONS.load_failed) : '';
@@ -433,10 +439,93 @@
       });
     });
   }
+  // Persistent background tasks have their own receipts, not invented chat turns.
+  var background = null, bgLoading = false, bgWriting = false, bgEpoch = 0;
+  var BG_STATES = {queued:'Wartet', running:'Läuft', paused:'Pausiert', done:'Erledigt', failed:'Fehlgeschlagen', cancelled:'Abgebrochen'};
+  function bgNote(text) {
+    el.bgNote.textContent = text || '';
+    el.bgNote.hidden = !text;
+  }
+  function bgButton(label, fn) {
+    var button = document.createElement('button');
+    button.type = 'button'; button.textContent = label;
+    button.disabled = bgWriting;
+    button.addEventListener('click', fn);
+    return button;
+  }
+  function renderBackground() {
+    var valid = background && tci() && background.tci_id === tci().id && background.available === true;
+    el.background.hidden = !valid;
+    if (!valid) { el.bgList.replaceChildren(); return; }
+    el.bgEnabled.checked = background.enabled === true;
+    el.bgEnabled.disabled = bgWriting;
+    el.bgGoal.disabled = el.bgAdd.disabled = bgWriting || background.paused === true;
+    var items = Array.isArray(background.items) ? background.items : [];
+    el.bgList.replaceChildren();
+    items.forEach(function (item) {
+      var card = document.createElement('li');
+      card.className = 'tci-background-card'; card.setAttribute('data-background-id', String(item.id));
+      var title = document.createElement('strong');
+      title.setAttribute('data-no-translate', '');
+      title.textContent = String(item.goal || '');
+      card.appendChild(title);
+      var status = document.createElement('span');
+      status.appendChild(node('span', '', BG_STATES[item.status] || BG_STATES.failed));
+      if (item.origin === 'initiative') { status.appendChild(document.createTextNode(' · ')); status.appendChild(node('span','','Eigeninitiative')); }
+      if (Number(item.priority) === 2) { status.appendChild(document.createTextNode(' · ')); status.appendChild(node('span','','Hohe Priorität')); }
+      card.appendChild(status);
+      var actions = document.createElement('div'); actions.className = 'tci-background-actions';
+      function op(name, label) { actions.appendChild(bgButton(label, function () { mutateBackground({action:'background_update',id:item.id,operation:name}); })); }
+      if (item.status === 'queued' || item.status === 'running') op('pause','Pausieren');
+      if (item.status === 'paused') op('resume','Fortsetzen');
+      if (item.status === 'queued' || item.status === 'paused') op(Number(item.priority) === 2 ? 'normal' : 'high', Number(item.priority) === 2 ? 'Normale Priorität' : 'Hohe Priorität');
+      if (['queued','running','paused'].indexOf(item.status) >= 0) op('cancel','Abbrechen');
+      if (Number(item.result_message_id) > 0) actions.appendChild(bgButton('Im Chat ansehen', function () {
+        closeOverview(false);
+        app.revealMessage(Number(item.result_message_id));
+      }));
+      if (item.status === 'failed') {
+        var hint = document.createElement('p'); hint.className = 'tci-activities-note';
+        hint.textContent = item.error === 'capability_unavailable' ? 'Ein benötigtes Werkzeug ist nicht verfügbar oder nicht erlaubt.'
+          : 'Der Auftrag konnte nicht abgeschlossen werden.';
+        card.appendChild(hint);
+      }
+      card.appendChild(actions); el.bgList.appendChild(card);
+    });
+  }
+  function loadBackground() {
+    if (!activitiesShown() || bgLoading || bgWriting) return;
+    var id = tci().id, epoch = bgEpoch;
+    bgLoading = true;
+    getJson(API + '?action=background').then(function (d) {
+      if (!tci() || tci().id !== id || epoch !== bgEpoch || d.tci_id !== id) return;
+      background = d; renderBackground();
+    }).catch(function () {}).then(function () { bgLoading = false; });
+  }
+  function mutateBackground(body) {
+    if (!usable() || bgWriting) return;
+    var id = tci().id;
+    bgWriting = true; bgEpoch++; renderBackground(); bgNote('');
+    post(body).then(function (d) {
+      if (!tci() || tci().id !== id || d.tci_id !== id) return;
+      background = d;
+      if (body.action === 'background_create') el.bgGoal.value = '';
+      if (body.action === 'background_create' && app.refresh) app.refresh();
+    }).catch(function (err) {
+      if (tci() && tci().id === id) bgNote(err.message);
+    }).then(function () { bgWriting = false; renderBackground(); scheduleActivities(); });
+  }
+  el.bgEnabled.addEventListener('change', function () { mutateBackground({action:'background_enable',on:el.bgEnabled.checked}); });
+  el.bgForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var goal = el.bgGoal.value.trim();
+    if (goal) mutateBackground({action:'background_create',goal:goal});
+  });
+
   function activitiesShown() { return !el.ov.hidden && overviewTab === 'activities' && usable(); }
   function refreshActivities() {
     if (!activitiesShown()) { scheduleActivities(); return; }
-    if (activityOpen) loadActivity(activityOpen); else loadActivities();
+    if (activityOpen) loadActivity(activityOpen); else { loadActivities(); loadBackground(); }
   }
   function loadActivities() {
     if (!activitiesShown() || activityLoading) return;
@@ -459,7 +548,8 @@
     if (activityTimer) { clearTimeout(activityTimer); activityTimer = null; }
     if (!activitiesShown()) return;
     var items = activityOpen && activityDetail ? [activityDetail] : (activities && activities.items) || [];
-    var open = items.some(function (a) { return ACTIVITY_OPEN[a.state] === 1; });
+    var open = items.some(function (a) { return ACTIVITY_OPEN[a.state] === 1; })
+      || !!(background && background.items && background.items.some(function(a) { return a.status === 'queued' || a.status === 'running'; }));
     activityTimer = setTimeout(function () { activityTimer = null; refreshActivities(); }, open ? 5000 : 30000);
   }
   el.actSort.addEventListener('change', function () {

@@ -936,6 +936,29 @@ $gate = $src('tools/coreai_browse_write.py');
 tci_test(str_contains($gate, 'cur.execute("SELECT write_scope FROM stu_ember_browse_jobs WHERE id=%s", (self.job_id,))'),
   'rights: the browser worker reads the task\'s write scope again, so writing stops when the right is taken back');
 
+// 0.9.72: the bounded read-only capability boundary, independent of the installed plugins.
+require_once $root . '/api/personal_tci_background.php';
+$adapter = ['read_only'=>true,'authorize'=>static fn(array $job):bool=>$job['user_id']===7,
+  'read'=>static fn(string $query,array $job):array=>[]];
+$registry = ['future_connector'=>$adapter,'write'=>array_replace($adapter,['read_only'=>false]),
+  'none'=>$adapter,'local'=>$adapter,'denied'=>array_replace($adapter,['authorize'=>static fn()=>false]),
+  'bad-name'=>$adapter,'absent'=>[]];
+tci_test(array_keys(coreui_tci_bg_tools($registry,['user_id'=>7]))===['future_connector']
+  && coreui_tci_bg_tools($registry,['user_id'=>8])===[], 'background: only authorized read-only account adapters');
+tci_test(coreui_tci_bg_parse_plan('{"tool":"local","goal":"Draft","query":""}',[],false)===['tool'=>'local','goal'=>'Draft','query'=>''],
+  'background: explicit local work');
+tci_test(coreui_tci_bg_parse_plan('{"tool":"none"}',[],true)['tool']==='none'
+  && coreui_tci_bg_parse_plan('{"tool":"none"}',[],false)===null
+  && coreui_tci_bg_parse_plan('{"tool":"future_connector","goal":"Read","query":"Test"}',[],false)===null
+  && coreui_tci_bg_parse_plan('{"tool":"future_connector","goal":"Read","query":"Test"}',['future_connector'],false)['query']==='Test',
+  'background: skip only initiative and no invented tools');
+tci_test(coreui_tci_bg_goal(str_repeat('x',2001))==='' && coreui_tci_bg_goal(' ')==='',
+  'background: bounded nonempty goals');
+tci_test(str_contains($src('tools/personal-tci-background-worker.php'), "PHP_SAPI !== 'cli'")
+  && str_contains($src('tools/ember_browse_worker.py'), 'personal-tci-background-worker.php')
+  && str_contains($src('api/personal_tci.php'), "action === 'background_create'"),
+  'background: CLI-only worker and authenticated API wiring');
+
 $dbWanted = is_file($root . '/api/config.local.php') || getenv('COREUI_SELFTEST_DB') === '1';
 if (!$dbWanted) {
   echo "CoreAI personal TCI: owner switch fails closed, input rules, no guest, refusals, speaker and identity, memories kept apart, "
@@ -1013,6 +1036,48 @@ try {
   $public = coreui_tci_public($pdo, coreui_tci_for_user($pdo, $a));
   tci_test($public['avatar_url'] === null && !array_key_exists('user_id', $public) && $public['paused'] === false
     && preg_match('/^\d{4}-\d\d-\d\dT/', (string)$public['created_at']) === 1, 'what the browser sees: no account id, no path');
+
+  // 0.9.72: persistent controls and fenced result publication. All data is synthetic and rolled back.
+  tci_test(coreui_tci_bg_ready($pdo), 'background: migration 081 available');
+  $bgUid=$mkUser("tci-bg-{$tag}@coreui.invalid");
+  $bgTci=coreui_tci_save($pdo,$bgUid,['name'=>'Background Tester']);
+  $bgSession=coreui_console_session_create($pdo,$bgUid,'Background','',$bgTci['id']);
+  $pdo->prepare('UPDATE stu_personal_tcis SET chat_session_id=? WHERE id=?')->execute([$bgSession['id'],$bgTci['id']]);
+  tci_test(!coreui_tci_bg_state($pdo,$bgUid)['enabled'], 'background: initiative off by default');
+  coreui_tci_bg_set_enabled($pdo,$bgUid,true);
+  tci_test(coreui_tci_bg_state($pdo,$bgUid)['enabled'], 'background: opt in');
+  $bgId=coreui_tci_bg_create($pdo,$bgUid,'Synthetic task');
+  $bgState=coreui_tci_bg_state($pdo,$bgUid);
+  tci_test(count($bgState['items'])===1 && $bgState['items'][0]['status']==='queued'
+    && coreui_tci_bg_state($pdo,$a)['items']===[], 'background: durable private queue');
+  tci_refused(static fn()=>coreui_tci_bg_update($pdo,$a,$bgId,'cancel'),'activity_not_found',404,'background: other account cannot cancel');
+  coreui_tci_bg_update($pdo,$bgUid,$bgId,'high');
+  coreui_tci_bg_update($pdo,$bgUid,$bgId,'pause');
+  $bgState=coreui_tci_bg_state($pdo,$bgUid);
+  tci_test($bgState['items'][0]['status']==='paused' && $bgState['items'][0]['priority']===2, 'background: pause and priority');
+  coreui_tci_bg_update($pdo,$bgUid,$bgId,'resume');
+  $bgToken=str_repeat('a',32);
+  $pdo->prepare("UPDATE stu_personal_tci_background_tasks SET status='running',lease_token=?,lease_until=DATE_ADD(NOW(),INTERVAL 1 HOUR) WHERE id=?")->execute([$bgToken,$bgId]);
+  $bgJob=['id'=>$bgId,'user_id'=>$bgUid,'tci_id'=>$bgTci['id'],'session_id'=>$bgSession['id'],'origin'=>'manual','goal'=>'Synthetic task','claim_token'=>$bgToken];
+  $bgHash=hash('sha256',json_encode(coreui_tci_bg_source($pdo,$bgJob),JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE));
+  // This setting and the synthetic tasks remain within the rolled-back test transaction.
+  $pdo->exec('SAVEPOINT background_maintenance');
+  stu_app_setting_set($pdo,'maintenance_enabled','0');
+  tci_test(coreui_tci_bg_current($pdo,$bgJob), 'background: exact lease and scope');
+  tci_test(coreui_tci_bg_complete($pdo,array_replace($bgJob,['claim_token'=>str_repeat('b',32)]),'Wrong',static fn()=>true,$bgHash)===0
+    && coreui_tci_bg_complete($pdo,$bgJob,'Wrong',static fn()=>false,$bgHash)===0
+    && coreui_tci_bg_complete($pdo,$bgJob,'Wrong',static fn()=>true,str_repeat('0',64))===0, 'background: stale lease, revoked capability and changed source cannot publish');
+  $bgResult=coreui_tci_bg_complete($pdo,$bgJob,'Synthetic result',static fn()=>true,$bgHash);
+  tci_test($bgResult>0 && coreui_tci_bg_complete($pdo,$bgJob,'Duplicate',static fn()=>true,$bgHash)===0
+    && $count('SELECT COUNT(*) FROM stu_chat_messages WHERE id=? AND user_id=? AND session_id=? AND character_id=? AND reply_to_id IS NULL',[$bgResult,$bgUid,$bgSession['id'],$bgTci['id']])===1,
+    'background: atomic result receipt, real speaker, no duplicate');
+  $pdo->exec('RELEASE SAVEPOINT background_maintenance');
+  coreui_tci_bg_set_enabled($pdo,$bgUid,false);
+  tci_test(!coreui_tci_bg_state($pdo,$bgUid)['enabled'] && coreui_tci_bg_state($pdo,$bgUid)['items'][0]['result_message_id']===$bgResult,
+    'background: disabling initiative keeps completed result');
+  $bgCopy=coreui_account_export_build($pdo,$bgUid);
+  tci_test(count($bgCopy['personal_tci_background_tasks'])===1 && count($bgCopy['personal_tci_background_prefs'])===1,
+    'background: account export includes work and preferences');
 
   // 0.9.65: the ready TCI and its pet.
   $d = $mkUser("tci-d-{$tag}@coreui.invalid");

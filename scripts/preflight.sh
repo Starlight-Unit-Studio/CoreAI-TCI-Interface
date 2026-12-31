@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.71: mobile sidebar navigation without duplicate area links.
+# CoreAI: TCI Interface 0.9.72: personal TCI background work.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -550,6 +550,7 @@ UI_FILES=(
   database/migrations/078_personal_tci_chat.sql
   database/migrations/079_personal_tci_rights.sql
   database/migrations/080_team_bridge_group_chat.sql
+  database/migrations/081_personal_tci_background.sql
   api/console_task_journal.php
   scripts/task-journal-selftest.php
   scripts/task-goals-selftest.php
@@ -627,6 +628,7 @@ UI_FILES=(
   api/team_bridge_store.php
   api/team_bridge_dot.php
   tools/team-bridge-dot-worker.php
+  tools/personal-tci-background-worker.php
   scripts/team-bridge-selftest.php
   api/team_bridge.php
   api/team_bridge_api.php
@@ -886,6 +888,7 @@ UI_FILES=(
   api/personal_tci.php
   api/personal_tci_activities.php
   api/personal_tci_rights.php
+  api/personal_tci_background.php
   scripts/personal-tci-selftest.php
   scripts/tci-orchestration-selftest.php
   js/coreui-personal-tci.js
