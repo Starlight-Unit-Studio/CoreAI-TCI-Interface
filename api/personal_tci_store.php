@@ -30,7 +30,6 @@ declare(strict_types=1);
  *   choice in Mara's chat.
  */
 
-require_once __DIR__ . '/model_provider.php';
 
 const COREUI_TCI_SETTING = 'personal_tci';
 const COREUI_TCI_NAME_MAX = 48;
@@ -174,8 +173,13 @@ function coreui_tci_settings(PDO $pdo): array {
  * 0.9.67: a Core name the owner may give the TCIs: a Core of this server's Ollama, local or cloud, the same
  * shape as the Core choice in the chat. 0.9.73: configured external adapter choices are also accepted.
  */
+function coreui_tci_is_external(string $core): bool {
+  return stripos(trim($core),'extern:')===0;
+}
+
 function coreui_tci_core_valid(string $core): bool {
-  if (coreui_provider_is_choice($core)) {
+  if (coreui_tci_is_external($core)) {
+    require_once __DIR__ . '/model_provider.php';
     $model=coreui_provider_choice($core);
     return $model!=='' && $core===COREUI_PROVIDER_PREFIX.$model;
   }
@@ -633,10 +637,10 @@ function coreui_tci_public(PDO $pdo, array $tci): array {
   }
   $pet = coreui_tci_pet_view($pdo, (int)$tci['user_id'], (string)($tci['pet'] ?? ''));
   $core=coreui_tci_settings($pdo)['core'];
-  $external=coreui_provider_is_choice($core)?coreui_tci_external_binding($pdo,(int)$tci['user_id'],$core)['turn_external']:null;
+  $external=coreui_tci_is_external($core)?coreui_tci_external_binding($pdo,(int)$tci['user_id'],$core)['turn_external']:null;
   return [
     'id' => $tci['id'],
-    'external_core' => coreui_provider_is_choice($core) ? ['name'=>coreui_provider_choice($core),'available'=>$external!==null] : null,
+    'external_core' => coreui_tci_is_external($core) ? ['name'=>coreui_provider_choice($core),'available'=>$external!==null] : null,
     'name' => $tci['name'],
     'role' => $tci['role'],
     'instructions' => $tci['instructions'],
@@ -684,10 +688,10 @@ function coreui_tci_local_core(PDO $pdo): string {
 /** Resolve only the account's existing adapter grant, never Mara's per-account Core choice.
  * No external address or credentials are accepted from the TCI or its client. */
 function coreui_tci_external_binding(PDO $pdo,int $uid,string $core): array {
-  if (!coreui_provider_is_choice($core)) return ['turn_external'=>null,'turn_external_unavailable'=>''];
-  $model=coreui_provider_choice($core);
+  if (!coreui_tci_is_external($core)) return ['turn_external'=>null,'turn_external_unavailable'=>''];
   try {
     require_once __DIR__.'/ai_settings.php';
+    $model=coreui_provider_choice($core);
     $cap=coreui_ai_external_capability($pdo);
     $usable=coreui_ai_external_usable($pdo,$uid,$model,$cap);
     $external=coreui_provider_account_external($cap,$model,$usable);
@@ -707,7 +711,8 @@ function coreui_tci_runtime_settings(array $settings): array {
   if ($tci === null) return $settings;
   $core = (string)($tci['turn_core'] ?? '');
   if ($core === '') $core = coreui_tci_standard_core();
-  $externalChoice=coreui_provider_is_choice($core);
+  $externalChoice=coreui_tci_is_external($core);
+  if ($externalChoice) require_once __DIR__.'/model_provider.php';
   $external=$externalChoice && is_array($tci['turn_external']??null)
     && ($tci['turn_external']['model']??'')===coreui_provider_choice($core) ? $tci['turn_external'] : null;
   $local=$externalChoice ? (string)($tci['turn_local_core']??coreui_tci_standard_core()) : $core;
