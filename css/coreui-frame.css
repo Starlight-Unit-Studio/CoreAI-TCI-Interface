@@ -306,6 +306,9 @@ html.pref-reduced-motion .team-tile { transition: none; }
   }
   .team-page .team-top { margin-left: calc(-1 * var(--team-pad)); margin-right: calc(-1 * var(--team-pad)); padding-left: var(--team-pad); padding-right: var(--team-pad); }
 }
-@media (max-width: 899px) {
+@media (width < 900px) {
   .team-drawer { display: none !important; }
+  /* 0.9.71: the phone already has the personal TCI tab and the areas tiles.
+     Hide the complete duplicate rows even when the chat's drawer is open. */
+  .coreui-desktop-area { display: none !important; }
 }
