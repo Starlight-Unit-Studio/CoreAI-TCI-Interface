@@ -17,6 +17,7 @@
     csrf_failed: 'Die Sitzung ist abgelaufen. Bitte die Seite neu laden.',
     rate_limited: 'Zu viele Nachrichten in einer Minute. Bitte kurz warten.',
     thread_closed: 'Diese Unterhaltung ist geschlossen.',
+    read_not_allowed: 'In dieser Unterhaltung darf dieser Teilnehmer nur schreiben.',
     write_not_allowed: 'In dieser Unterhaltung darf dieser Teilnehmer nur lesen.',
     body_too_long: 'Die Nachricht ist zu lang.',
     invalid_body: 'Die Nachricht ist leer oder enthält unzulässige Zeichen.',
@@ -85,6 +86,8 @@
     message_send: 'Nachricht gesendet',
     receipt: 'Lesestatus gemeldet',
     thread_open: 'Unterhaltung eröffnet',
+    thread_update: 'Unterhaltung geändert',
+    dot_reply: 'TCI-Antwort',
     thread_close: 'Unterhaltung geschlossen',
     participant_add: 'Teilnehmer angelegt',
     participant_on: 'Teilnehmer eingeschaltet',
@@ -107,7 +110,7 @@
 
   var RECEIPTS = {sent: 'Ausstehend', delivered: 'Zugestellt', read: 'Gelesen', acknowledged: 'Bestätigt'};
 
-  var TRANSPORTS = {session: 'Angemeldetes Konto', rest: 'REST-Schlüssel', mcp: 'MCP-Anmeldung', internal: 'Intern', test: 'Testverbindung'};
+  var TRANSPORTS = {session: 'Angemeldetes Konto', rest: 'REST-Schlüssel', mcp: 'MCP-Anmeldung', internal: 'Intern', dot: 'Persönliche TCI', test: 'Testverbindung'};
 
   var SCOPES = {read: 'Lesen', write: 'Schreiben', confirm: 'Bestätigen'};
 

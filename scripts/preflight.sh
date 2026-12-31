@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.69: the personal TCI has a right per tool (web search, browser, acting on web pages, thorough research, images, Python) with an approvals history and its decisions in its activities (migration 079); a right taken back stops what depends on it at once; it follows a request until every part has a verified result and marks a partial one; it starts thorough research and browser tasks itself within its rights, talks like a helpful personal assistant, and its chat's plus menu holds attachments only.
+# CoreAI: TCI Interface 0.9.70: team bridge group chat, four membership modes, editable conversations and the personal Dot participant (migration 080).
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -549,6 +549,7 @@ UI_FILES=(
   database/migrations/077_personal_tci_personality.sql
   database/migrations/078_personal_tci_chat.sql
   database/migrations/079_personal_tci_rights.sql
+  database/migrations/080_team_bridge_group_chat.sql
   api/console_task_journal.php
   scripts/task-journal-selftest.php
   scripts/task-goals-selftest.php
@@ -624,6 +625,8 @@ UI_FILES=(
   scripts/account-erasure-ledger-selftest.php
   scripts/lib/erasure-ledger-test-dir.php
   api/team_bridge_store.php
+  api/team_bridge_dot.php
+  tools/team-bridge-dot-worker.php
   scripts/team-bridge-selftest.php
   api/team_bridge.php
   api/team_bridge_api.php
@@ -2252,7 +2255,7 @@ if (( ${#COMPOSE_CMD[@]} > 0 )); then
   # deletion (on the database, rolled back; no real TCI, no network).
   team_bridge_test=''
   if team_bridge_test="$(compose exec -T php php scripts/team-bridge-selftest.php 2>&1)"; then
-    ok 'Team bridge: rights, idempotent sending, forward-only receipts, paging, limits, kill switch, account isolation, text-free log, owner view and form in Admin Core, copy and deletion verified (with rollback).'
+    ok 'Team bridge: four membership modes, group settings, personal Dot with a synthetic Core, idempotent sending, forward-only receipts, paging, limits, kill switch, account isolation, text-free log, owner view and form in Admin Core, copy and deletion verified (with rollback).'
   else
     fail "Team bridge self-test: ${team_bridge_test:-Unknown error}"
   fi

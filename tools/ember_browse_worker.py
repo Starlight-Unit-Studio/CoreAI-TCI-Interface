@@ -55,6 +55,7 @@ import hashlib
 import argparse
 import ipaddress
 import threading
+import subprocess
 import traceback
 from types import SimpleNamespace
 from datetime import datetime
@@ -5165,6 +5166,18 @@ def _stop(*_):
     _RUNNING = False
 
 
+def team_bridge_dot_loop():
+    """Independent local text participant; the PHP service claims durable receipts and serializes model calls."""
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "team-bridge-dot-worker.php")
+    while _RUNNING:
+        try:
+            subprocess.run(["php", script], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=1100, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        time.sleep(4)
+
+
 def main():
     ap = argparse.ArgumentParser(description="E.M.B.E.R. CoreUI Browse-Worker")
     here = os.path.dirname(os.path.abspath(__file__))
@@ -5237,6 +5250,9 @@ def main():
         browse_write.recover(conn, WRITE_RUN_KEY, log)
     except Exception as exc:
         log(f"Write requests of an earlier run: {type(exc).__name__}")
+
+    if not args.once:
+        threading.Thread(target=team_bridge_dot_loop, daemon=True, name="team-bridge-dot").start()
 
     try:
         while _RUNNING:

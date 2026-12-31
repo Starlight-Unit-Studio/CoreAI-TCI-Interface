@@ -113,7 +113,7 @@ $expect(coreui_team_bridge_api($none, ['via' => 'token', 'user_id' => 0, 'agent_
   'not_authenticated', 401, 'a key without an account');
 $expect(coreui_team_bridge_api($none, $key1, 'POST', ['action' => 'send', 'thread_id' => '1'], ['body' => 'x', 'request_id' => 'k']), 'scope_missing', 403,
   'a key without the write scope');
-foreach (['thread_open', 'thread_close', 'participant_add', 'participant_state', 'token_issue', 'token_rotate', 'token_revoke', 'connect_code',
+foreach (['thread_open', 'thread_update', 'thread_close', 'participant_add', 'participant_state', 'token_issue', 'token_rotate', 'token_revoke', 'connect_code',
     'connect_code_revoke', 'disconnect'] as $manage) {
   $expect(coreui_team_bridge_api($none, $key1 + [], 'POST', ['action' => $manage], []), 'manage_not_allowed', 403, "a key never manages: {$manage}");
 }

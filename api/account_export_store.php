@@ -413,7 +413,7 @@ function coreui_account_export_build(PDO $pdo, int $uid): array {
     // 0.9.52: the account's team bridge: its participants, threads, messages, confirmations and log.
     'team_bridge' => [
       'participants' => coreui_export_rows($pdo,
-        'SELECT id,alias,kind,transport,role,is_test,enabled,created_at,disabled_at FROM stu_team_bridge_agents WHERE user_id=? ORDER BY id', [$uid]),
+        'SELECT id,COALESCE(dot_name,alias) AS alias,kind,transport,role,is_test,enabled,created_at,disabled_at,personal_tci_id FROM stu_team_bridge_agents WHERE user_id=? ORDER BY id', [$uid]),
       'threads' => coreui_export_rows($pdo,
         'SELECT id,subject,state,created_by_agent,created_at,updated_at,closed_at FROM stu_team_bridge_threads WHERE user_id=? ORDER BY id', [$uid]),
       'members' => coreui_export_rows($pdo,

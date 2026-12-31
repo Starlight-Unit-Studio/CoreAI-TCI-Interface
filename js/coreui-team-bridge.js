@@ -29,7 +29,7 @@
 
   var $ = function (id) { return document.getElementById(id); };
   var el = {
-    banner: $('teamBanner'), title: $('teamTitle'), subtitle: $('teamSubtitle'),
+    banner: $('teamBanner'), title: $('teamTitle'), subtitle: $('teamSubtitle'), chip: $('teamChip'), threadFormTitle: $('teamThreadFormTitle'),
     threadsButton: $('teamThreadsButton'), peopleButton: $('teamPeopleButton'),
     chat: $('teamChat'), chatEmpty: $('teamChatEmpty'), chatEmptyText: $('teamChatEmptyText'),
     emptyNewThread: $('teamEmptyNewThread'), emptyPeople: $('teamEmptyPeople'),
@@ -55,8 +55,8 @@
   };
 
   var s = {
-    csrf: '', bridge: null, me: null, participants: [], threads: [], thread: null, messages: [], cursor: null,
-    view: 'chat', pending: null, reading: false, keys: {}, conns: {}, pollTimer: 0, statusTimer: 0, loadingThread: 0, state: 'loading'
+    csrf: '', bridge: null, me: null, participants: [], personalTci: null, threads: [], thread: null, messages: [], cursor: null,
+    view: 'chat', editingThread: null, pending: null, reading: false, keys: {}, conns: {}, pollTimer: 0, statusTimer: 0, loadingThread: 0, state: 'loading'
   };
 
   // --- Server ------------------------------------------------------------------------------------
@@ -190,6 +190,7 @@
 
   function renderHeader() {
     var thread = s.thread;
+    el.chip.disabled = !(thread && thread.state === 'open' && s.state === 'open' && s.me && s.me.role === 'owner');
     if (!thread) {
       el.title.textContent = 'Team-Brücke';
       el.title.removeAttribute('data-no-translate');
@@ -213,6 +214,7 @@
       var notes = [];
       if (m.is_test) notes.push('Test');
       if (m.permission === 'read') notes.push('Lesen');
+      if (m.permission === 'send') notes.push('Nur schreiben');
       if (!m.enabled) notes.push('Abgeschaltet');
       if (notes.length) chip.appendChild(node('small', '', notes.join(' · ')));
       el.members.appendChild(chip);
@@ -295,12 +297,11 @@
     else if (open && !s.thread) {
       var tcis = s.participants.filter(function (p) { return p.kind !== 'person'; });
       if (s.threads.length) empty = 'Wähle links eine Unterhaltung.';
-      else if (!tcis.length) empty = 'Noch keine Unterhaltung. Lege zuerst einen Teilnehmer an und eröffne dann eine Unterhaltung.';
       else empty = 'Noch keine Unterhaltung. Eröffne eine, um mit deinen Teilnehmern zu schreiben.';
     }
     el.chatEmpty.hidden = !empty;
     el.chatEmptyText.textContent = empty;
-    el.emptyNewThread.hidden = !(open && !s.thread && s.state === 'open' && s.participants.some(function (p) { return p.kind !== 'person' && p.enabled; }));
+    el.emptyNewThread.hidden = !(open && !s.thread && s.state === 'open');
     el.emptyPeople.hidden = !(open && !s.thread && !s.threads.length);
     renderMembers();
     renderMessages();
@@ -324,6 +325,7 @@
       s.bridge = d.bridge;
       s.me = d.me;
       s.participants = d.participants || [];
+      s.personalTci = d.personal_tci || null;
       setState(d.bridge && d.bridge.paused ? 'paused' : 'open');
       if (s.view === 'people') renderPeople();
       return true;
@@ -515,39 +517,58 @@
     });
   }
 
-  function renderNewMembers() {
+  function renderNewMembers(thread) {
     el.newMembers.textContent = '';
     var tcis = s.participants.filter(function (p) { return p.kind !== 'person'; });
-    if (!tcis.length) { el.newMembers.appendChild(node('p', 'team-note', 'Noch keine Teilnehmer. Lege zuerst einen an.')); return; }
+    // Choose only the current personal TCI, not a global identity. Keep stale members removable.
+    var current = s.personalTci;
+    tcis = tcis.filter(function (p) {
+      return p.transport !== 'dot' || (current && current.agent_id === p.agent_id)
+        || (thread && (thread.members || []).some(function (m) { return m.agent_id === p.agent_id; }));
+    });
+    if (current && current.agent_id === null) {
+      tcis.unshift({agent_id: 'dot', alias: current.name, transport: 'dot', enabled: current.available});
+    }
+    if (!current) el.newMembers.appendChild(node('p', 'team-note', 'Öffne zuerst deine persönliche TCI, um sie hier hinzuzufügen.'));
     tcis.forEach(function (p) {
+      var existing = thread && (thread.members || []).filter(function (m) { return m.agent_id === p.agent_id; })[0];
       var row = node('label', 'team-pick');
       var name = node('span', '');
       name.appendChild(node('strong', '', p.alias, true));
+      if (p.transport === 'dot') name.appendChild(node('small', '', 'Persönliche TCI'));
       if (p.is_test) name.appendChild(node('small', '', 'Test'));
       if (!p.enabled) name.appendChild(node('small', '', 'Abgeschaltet'));
       row.appendChild(name);
       var select = document.createElement('select');
-      select.setAttribute('data-agent', String(p.agent_id));
-      [['', 'Nicht dabei'], ['write', 'Schreiben'], ['read', 'Lesen']].forEach(function (o) {
+      select.setAttribute(p.agent_id === 'dot' ? 'data-dot' : 'data-agent', String(p.agent_id));
+      [['', 'Nicht dabei'], ['read', 'Nur lesen'], ['send', 'Nur schreiben'], ['write', 'Lesen und schreiben']].forEach(function (o) {
         var option = node('option', '', o[1]);
         option.value = o[0];
+        if (!p.enabled && o[0] && (!existing || o[0] !== existing.permission)) option.disabled = true;
         select.appendChild(option);
       });
-      select.disabled = !p.enabled;
+      select.disabled = !p.enabled && !existing;
+      select.value = existing ? existing.permission : '';
       row.appendChild(select);
       el.newMembers.appendChild(row);
     });
   }
 
-  function openNewThread() {
+  function openThreadForm(thread) {
     if (s.state !== 'open') return;
+    s.editingThread = thread ? thread.thread_id : null;
     show('threads');
     el.newThread.hidden = false;
-    el.newSubject.value = '';
+    el.threadFormTitle.textContent = thread ? 'Unterhaltungseinstellungen' : 'Neue Unterhaltung';
+    el.newThreadSave.textContent = thread ? 'SPEICHERN' : 'ERÖFFNEN';
+    el.newSubject.value = thread ? thread.subject : '';
     hint(el.newThreadHint, '');
-    renderNewMembers();
+    renderNewMembers(thread);
     el.newSubject.focus();
+    if (el.newThread.scrollIntoView) el.newThread.scrollIntoView({block: 'nearest'});
   }
+
+  function openNewThread() { openThreadForm(null); }
 
   function closeThread() {
     var thread = s.thread;
@@ -599,7 +620,7 @@
       if (p.kind !== 'person') {
         var actions = node('div', 'team-row-actions');
         if (p.enabled) actions.appendChild(button('ABSCHALTEN', 'team-action quiet small', function () { setEnabled(p, false); }));
-        else if (s.state === 'open') actions.appendChild(button('EINSCHALTEN', 'team-action quiet small', function () { setEnabled(p, true); }));
+        else if (s.state === 'open' && (p.transport !== 'dot' || (s.personalTci && s.personalTci.agent_id === p.agent_id && s.personalTci.active))) actions.appendChild(button('EINSCHALTEN', 'team-action quiet small', function () { setEnabled(p, true); }));
         if (p.transport === 'rest' || p.transport === 'test') {
           actions.appendChild(button(s.keys[p.agent_id] ? 'SCHLÜSSEL AUSBLENDEN' : 'SCHLÜSSEL', 'team-action quiet small', function () { toggleKeys(p); }));
         }
@@ -878,20 +899,26 @@
   if (el.sideLogout) el.sideLogout.addEventListener('click', function () {
     fetch(AUTH + '?action=logout', {method: 'POST', credentials: 'include'}).finally(function () { location.replace('login.html'); });
   });
-  el.newThreadCancel.addEventListener('click', function () { el.newThread.hidden = true; });
+  el.chip.addEventListener('click', function () { if (!el.chip.disabled) openThreadForm(s.thread); });
+  el.newThreadCancel.addEventListener('click', function () { el.newThread.hidden = true; if (s.editingThread !== null) show('chat'); s.editingThread = null; });
 
   el.newThread.addEventListener('submit', function (event) {
     event.preventDefault();
     var members = Array.prototype.map.call(el.newMembers.querySelectorAll('select[data-agent]'), function (sel) {
       return sel.value ? {agent_id: Number(sel.getAttribute('data-agent')), permission: sel.value} : null;
     }).filter(Boolean);
-    if (!members.length) { hint(el.newThreadHint, T.reason('invalid_members'), 'error'); return; }
+    var dot = el.newMembers.querySelector('select[data-dot]');
+    var body = {subject: el.newSubject.value, members: members};
+    if (dot && dot.value) body.dot_permission = dot.value;
+    if (!members.length && !body.dot_permission && s.editingThread === null) { hint(el.newThreadHint, T.reason('invalid_members'), 'error'); return; }
     el.newThreadSave.disabled = true;
-    hint(el.newThreadHint, 'Wird eröffnet …');
-    api('thread_open', null, {subject: el.newSubject.value, members: members}).then(function (d) {
+    var editing = s.editingThread;
+    hint(el.newThreadHint, editing !== null ? 'Wird gespeichert …' : 'Wird eröffnet …');
+    api(editing !== null ? 'thread_update' : 'thread_open', editing !== null ? {thread_id: editing} : null, body).then(function (d) {
+      s.editingThread = null;
       el.newThread.hidden = true;
       hint(el.newThreadHint, '');
-      return loadThreads().then(function () { return openThread(d.thread); });
+      return loadStatus().then(loadThreads).then(function () { return openThread(d.thread); });
     }).catch(function (error) { hint(el.newThreadHint, reason(error), 'error'); })
       .then(function () { el.newThreadSave.disabled = false; });
   });

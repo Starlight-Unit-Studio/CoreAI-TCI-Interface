@@ -1,5 +1,12 @@
 # CoreAI: TCI Interface
 
+## 0.9.70 - Team bridge: group conversations and personal Dot
+
+- Four explicit membership choices: not included, read only, write only, read and write. Existing `write` means read/write and remains unchanged. `send` grants sending without reading, confirming or guessing replies. Migration 080 extends the bridge constraints and binds each Dot membership to the immutable ID of the account’s personal TCI.
+- Tap the conversation title to rename it and manage membership and rights, including adding or removing the personal TCI in an existing conversation. The account stays included; new read access includes history. Settings require the account session and CSRF, never an external token.
+- Optional personal Dot participation uses the existing local background worker and serial Core queue. Its configured name, role and personality are used with only the group history, not private instructions, memories, other chats or tools. A paused or deleted Dot cannot participate; a replacement must be explicitly added. It can decline to reply and is capped at three automatic replies without a new human turn. Write-only does not read or trigger incoming replies; read-only does not generate replies. No external provider is used. Receipts and a deterministic request key prevent duplicate replies.
+- Tests added to the existing Team bridge service, REST and UI selftests. Full PHP, database and browser checks are pending; no deployment or release package is claimed.
+
 ## 0.9.69 - Personal TCI: approvals and rights per tool, its decisions in its activities, and its tool use until every part has a result
 
 - Following the plan the operator approved, the operator's test on the real server and the operator's work order of 30.12.2026: the person decides per tool what their TCI may do, sees and takes back what it may do right now, and decides on its open questions in its activities; the TCI follows a request with the tools it may use until every part has a verified result, and says what is still missing. Mara, her chats, her pet, her Modelfile, her Core choice, the serial Core queue and Globalchat stay unchanged; the work loop keeps its six steps.
