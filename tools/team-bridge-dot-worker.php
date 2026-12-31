@@ -12,7 +12,10 @@ try {
     require_once dirname(__DIR__) . '/api/chat.php';
     if (!ember_enabled()) return null;
     // Bind this turn to the account-specific TCI and its operator-selected Core.
-    coreui_tci_bind($dot + ['person_name'=>'', 'turn_core'=>coreui_tci_turn_core($pdo)]);
+    $core=coreui_tci_turn_core($pdo);
+    // Group participants have not consented to sending their conversation to an API.
+    if (coreui_provider_is_choice($core)) $core=coreui_tci_local_core($pdo);
+    coreui_tci_bind($dot + ['person_name'=>'', 'turn_core'=>$core]);
     try {
       $runtime = coreui_tci_runtime_settings(coreui_ai_runtime_apply($pdo, $uid));
       $GLOBALS['COREUI_AI_RUNTIME_SETTINGS'] = $runtime;

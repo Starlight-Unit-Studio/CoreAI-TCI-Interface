@@ -30,6 +30,7 @@
   var el = {
     state: $('tciHomeState'), lead: $('tciHomeLead'), menuBtn: $('tciMenuBtn'), menu: $('tciMenu'),
     unavailable: $('tciUnavailable'), homeItem: $('tciMenuHome'), pauseLabel: $('tciMenuPauseLabel'),
+    externalNote: $('tciExternalNote'), externalCore: $('tciExternalCore'), externalText: $('tciExternalText'),
     petbar: $('tciPetbar'), petBtn: $('tciPetBtn'), petFigure: $('tciPetFigure'), petName: $('tciPetName'),
     ov: $('tciOverview'), ovClose: $('tciOverviewClose'), ovFigure: $('tciOverviewFigure'), ovEdit: $('tciOverviewEdit'),
     ovName: $('tciOverviewName'), ovRole: $('tciOverviewRole'), ovState: $('tciOverviewState'), ovStateText: $('tciOverviewStateText'),
@@ -210,6 +211,12 @@
     el.unavailable.hidden = !reason;
     el.unavailable.textContent = reason ? (REASONS[reason] || REASONS.load_failed) : '';
     el.petbar.hidden = !t;
+    var external = t && usable() && t.external_core;
+    el.externalNote.hidden = !external;
+    el.externalCore.textContent = external ? 'API: ' + external.name : '';
+    el.externalText.textContent = external ? (external.available
+      ? 'Nachrichten und ausdrücklich erteilte Aufgaben können an den API-Anbieter übertragen werden.'
+      : 'Externer Core nicht verfügbar. Im Chat antwortet der Standard-Core.') : '';
     el.state.hidden = !(t && t.paused);
     el.state.textContent = t && t.paused ? 'Pausiert' : '';
     el.lead.hidden = !(t && usable());

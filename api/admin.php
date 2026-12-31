@@ -37,21 +37,25 @@ require_once __DIR__ . '/personal_tci_store.php';
 
 /**
  * 0.9.67: the Cores of this server the owner can give the personal TCIs: installed in Ollama, chat Cores only
- * (never the image generator, never an external provider). [] while Ollama cannot be reached.
+ * (never the image generator). Configured API Cores are independent of Ollama availability.
  */
-function coreui_admin_tci_cores(): array {
+function coreui_admin_tci_cores(PDO $pdo,int $uid): array {
   require_once __DIR__ . '/model_catalog.php';
   try {
     $models = coreui_ollama_models();
   } catch (Throwable) {
-    return [];
+    $models=[];
   }
   $cores = [];
   foreach ($models as $model) {
     $name = (string)($model['name'] ?? '');
-    if ($name === '' || coreui_core_is_generator($name) || !coreui_tci_core_valid($name)) continue;
+    if ($name === '' || coreui_core_is_generator($name) || coreui_provider_is_choice($name) || !coreui_tci_core_valid($name)) continue;
     $cores[] = ['name' => $name, 'label' => coreui_core_label($name),
       'cloud' => preg_match('~(?:^|[:._-])cloud(?:$|[:._-])~i', $name) === 1];
+  }
+  foreach (coreui_ai_external_cores($pdo,$uid) as $external) {
+    $cores[]=['name'=>$external['name'],'label'=>$external['label'],'cloud'=>false,'external'=>true,
+      'provider'=>$external['provider']];
   }
   return $cores;
 }
@@ -315,7 +319,7 @@ if ($method === 'GET') {
     $csrf = stu_csrf_token();
     if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
     // 0.9.67: the Cores the owner can give the TCIs (installed on this server; never the image generator).
-    stu_json(['ok' => true, 'personal_tci' => coreui_tci_admin_state($pdo) + ['cores' => coreui_admin_tci_cores()], 'csrf_token' => $csrf]);
+    stu_json(['ok' => true, 'personal_tci' => coreui_tci_admin_state($pdo) + ['cores' => coreui_admin_tci_cores($pdo,(int)$actorId)], 'csrf_token' => $csrf]);
   }
 
   // 0.5.94: voice test results (P20.0), Inhaber only. The runs come from
@@ -1104,9 +1108,9 @@ if ($action === 'personal_tci_save') {
   try {
     if (!coreui_tci_schema_ready($pdo)) stu_json(['ok' => false, 'error' => 'migration_required', 'csrf_token' => $csrf], 503);
     $core = $core !== null ? trim($core) : null;
-    // A new Core must be installed on this server; the saved one stays allowed while Ollama is away.
+    // A new Core must be installed or offered by the configured API; saved choices survive temporary outages.
     if ($core !== null && $core !== '' && $core !== coreui_tci_settings($pdo)['core']) {
-      $names = array_column(coreui_admin_tci_cores(), 'name');
+      $names = array_column(coreui_admin_tci_cores($pdo,(int)$actorId), 'name');
       if (!coreui_tci_core_valid($core) || !in_array($core, $names, true)) {
         stu_json(['ok' => false, 'error' => $names === [] ? 'core_list_unavailable' : 'invalid_core', 'csrf_token' => $csrf], 400);
       }
@@ -1115,7 +1119,7 @@ if ($action === 'personal_tci_save') {
     $saved = coreui_tci_settings($pdo);
     coreui_admin_audit($pdo, (int)$actorId, 'personal_tci_settings', 'app_settings', COREUI_TCI_SETTING,
       ['enabled' => $enabled, 'core' => $saved['core'] !== '' ? $saved['core'] : 'standard']);
-    stu_json(['ok' => true, 'personal_tci' => coreui_tci_admin_state($pdo) + ['cores' => coreui_admin_tci_cores()], 'csrf_token' => $csrf]);
+    stu_json(['ok' => true, 'personal_tci' => coreui_tci_admin_state($pdo) + ['cores' => coreui_admin_tci_cores($pdo,(int)$actorId)], 'csrf_token' => $csrf]);
   } catch (InvalidArgumentException $e) {
     stu_json(['ok' => false, 'error' => 'invalid_core', 'csrf_token' => $csrf], 400);
   } catch (Throwable $e) {

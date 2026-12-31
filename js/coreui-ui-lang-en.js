@@ -4924,8 +4924,10 @@
     'Gespeichert. Persönliche TCIs sind ab sofort ausgeschaltet.': 'Saved. Personal TCIs are switched off from now on.',
     // 0.9.67: the Core of the personal TCIs, chosen by the owner.
     'CORE DER TCIS': 'CORE OF THE TCIS',
-    'Mit diesem Core antworten alle persönlichen TCIs. Im Chat der TCI gibt es keine eigene Core-Auswahl. Nur Cores, die in Ollama auf diesem Server installiert sind.': 'Every personal TCI answers with this Core. The TCI\u2019s chat has no Core choice of its own. Only Cores installed in Ollama on this server.',
-    'Dieser Core ist auf dem Server nicht installiert. Bitte wähle einen aus der Liste.': 'This Core is not installed on the server. Please choose one from the list.',
+    'Mit diesem Core antworten persönliche TCIs. Installierte Cores und freigegebene externe API-Cores stehen zur Auswahl. Ohne API-Kontenfreigabe bleibt der Standard-Core aktiv. Eigeninitiative und Team-Brücke bleiben lokal.': 'Personal TCIs use this Core. Choose an installed Core or an authorized external API Core. Without account access to the API, the standard Core remains active. Initiative and the team bridge stay local.',
+    'Dieser Core ist nicht installiert oder nicht freigegeben. Bitte wähle einen aus der Liste.': 'This Core is not installed or authorized. Please choose one from the list.',
+    'Nachrichten und ausdrücklich erteilte Aufgaben können an den API-Anbieter übertragen werden.': 'Messages and explicitly assigned tasks may be sent to the API provider.',
+    'Externer Core nicht verfügbar. Im Chat antwortet der Standard-Core.': 'External Core unavailable. The standard Core answers in chat.',
     'Die Liste der Cores ist gerade nicht erreichbar. Bitte versuche es gleich noch einmal.': 'The list of Cores cannot be reached right now. Please try again in a moment.',
     'Maras Chat': 'Mara\u2019s chat',
     // 0.9.65: the ready TCI, its fixed pet with its name, its overview and its pet choice.
@@ -6279,6 +6281,8 @@
     [/^Standard-Core \(([^()]+)\)$/, 'Default Core ($1)'],
     [/^Core: Standard-Core$/, 'Core: default Core'],
     [/^(.+) \(nicht installiert\)$/, '$1 (not installed)'],
+    [/^(.+) \(nicht verfügbar\)$/, '$1 (not available)'],
+    [/^\(nicht verfügbar\)$/, '(not available)'],
     [/^Persönliche TCI: ([\s\S]+)$/, function (m, t) { return 'Personal TCI: ' + t(m[1]); }],
     // 0.9.68: the activities of the personal TCI: how many of them the list shows.
     [/^Hier stehen die (\d+) zuletzt aktualisierten von (\d+) Aktivitäten\.$/,

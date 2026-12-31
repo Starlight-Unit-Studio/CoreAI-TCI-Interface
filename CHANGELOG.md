@@ -1,5 +1,12 @@
 # CoreAI: TCI Interface
 
+## 0.9.73 - Optional external API Cores for personal TCIs
+
+- Extend the owner-only personal TCI Core selector with the configured, offered external OpenAI-compatible API Cores, in addition to the standard and installed Ollama Cores. Existing per-account grants apply; no new API connection or credentials are required by the feature.
+- Personal chat uses its own identity with the chosen external Core when available; a denied or unavailable external Core falls back to the standard Core. Show the external choice and availability in the private chat without exposing endpoint addresses or credentials.
+- Explicit background tasks may use the selected external Core with existing grants and serial queue; if unavailable, fail rather than silently switching. Check the binding and grants again before subsequent steps. Automatic initiative and Team bridge replies stay local.
+- Extend personal TCI and external provider PHP tests and the mobile browser selftest. No database migration or changes to Mara's Core menu.
+
 ## 0.9.72 - Personal TCI background tasks
 
 - Add a persistent, private one-off background-task queue with real task state, pause, resume, priority and cancel in the personal TCI's Activities area.
