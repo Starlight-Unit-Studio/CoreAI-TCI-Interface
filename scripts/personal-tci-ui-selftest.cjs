@@ -112,8 +112,9 @@ function sampleActivities() {
 const LEVELS = {web: ['allow', 'deny'], browse: ['allow', 'deny'], browse_write: ['allow', 'ask', 'deny'], research: ['auto', 'ask', 'deny'],
   image: ['allow', 'deny'], python: ['allow', 'deny']};
 function sampleApprovals() {
-  return {ok: true, available: true, reason: '', rights: Object.keys(LEVELS).map(tool => ({tool, level: LEVELS[tool][0], levels: LEVELS[tool],
-    default: LEVELS[tool][0], server: tool !== 'image'})),
+  const defaults = {web: 'allow', browse: 'allow', browse_write: 'ask', research: 'auto', image: 'allow', python: 'allow'};
+  return {ok: true, available: true, reason: '', rights: Object.keys(LEVELS).map(tool => ({tool, level: defaults[tool], levels: LEVELS[tool],
+    default: defaults[tool], server: tool !== 'image'})),
     grants: [{job_id: 77, session_id: 'cs_tcitest1', origin: 'https://shop.example', host: 'shop.example', seconds_left: 1500,
       granted_at: ago(5 * MIN), activity: 101}],
     history: [{source: 'browser', event: 'site_granted', subject: '', host: 'shop.example', detail: '', time: ago(5 * MIN)},
