@@ -1613,8 +1613,9 @@ try {
 
   // Export and deletion: its rights and history are in the copy and go with the TCI.
   $exportP = coreui_account_export_build($pdo, $p);
-  // Four stored rights (research set back to auto keeps its row) and seven decisions: six changes of a right, one research stopped.
-  tci_test(count($exportP['personal_tci_rights']) === 4 && count($exportP['personal_tci_approvals']) === 7
+  // Four stored rights (research set back to auto keeps its row) and ten decisions: nine changes of a right, one research stopped.
+  // Three extra changes are the opt-in, its downgrade, and the return to deny.
+  tci_test(count($exportP['personal_tci_rights']) === 4 && count($exportP['personal_tci_approvals']) === 10
     && !str_contains((string)json_encode($exportP['personal_tci_approvals']), 'other.example'), 'rights: in the account\'s copy, its own only: '
     . count($exportP['personal_tci_rights'] ?? []) . '/' . count($exportP['personal_tci_approvals'] ?? []));
   $r = $mkUser("tci-r-{$tag}@coreui.invalid");
