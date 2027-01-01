@@ -174,11 +174,11 @@ function server(opts) {
     if (file === '/api/personal_tci.php') {
       // Like the server: only its page asks for the ready TCI (ensure=1), and every answer to a POST has one.
       const ensure = () => { if (!st.tci && !o.reason && o.ensure) st.tci = readyTci(); };
-      const workspaceState=()=>({ok:true,tci_id:st.tci.id,feed:o.feed||[],ideas:o.ideas||[],goal_suggestions:o.goalSuggestions||[],goals:st.goals||[],paused:false,auto_feed_enabled:!!st.autoFeed,auto_feed_repeat_minutes:st.autoFeedRepeat||60,initiative_enabled:!!st.bgEnabled,proactive:st.proactive||{on:false,start:'00:00',end:'00:00',timezone:'UTC',taboos:''},auto_feed_status:st.autoFeed?'queued':''});
+      const workspaceState=()=>({ok:true,tci_id:st.tci.id,feed:o.feed||[],ideas:o.ideas||[],goal_suggestions:o.goalSuggestions||[],goals:st.goals||[],paused:false,auto_feed_enabled:!!st.autoFeed,auto_feed_repeat_minutes:st.autoFeedRepeat||60,initiative_enabled:!!st.bgEnabled,proactive:st.proactive||{on:false,public_web:false,start:'00:00',end:'00:00',timezone:'UTC',taboos:''},auto_feed_status:st.autoFeed?'queued':''});
       if (method === 'GET' && url.searchParams.get('action') === 'workspace') return workspaceState();
       if (method === 'POST' && body?.action === 'workspace_feed_auto') { st.autoFeed=body.on; if (body.on && body.repeat_minutes) st.autoFeedRepeat=body.repeat_minutes; return workspaceState(); }
       if (method === 'POST' && body?.action === 'workspace_initiative') { st.bgEnabled=body.on; return workspaceState(); }
-      if (method === 'POST' && body?.action === 'workspace_proactive') { st.proactive={on:body.on,start:body.start,end:body.end,timezone:body.timezone,taboos:body.taboos}; return workspaceState(); }
+      if (method === 'POST' && body?.action === 'workspace_proactive') { st.proactive={on:body.on,public_web:body.public_web,start:body.start,end:body.end,timezone:body.timezone,taboos:body.taboos}; return workspaceState(); }
       if (method === 'POST' && body?.action === 'workspace_goal') {
         st.goals=st.goals||[];
         if (body.operation==='save') {
@@ -1075,13 +1075,14 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       await tab.check('#tciIdeasAuto');
       await tab.getByText('Einstellung gespeichert.',{exact:true}).waitFor();
       await tab.check('#tciProactiveOn');
+      await tab.check('#tciProactiveWeb');
       await tab.fill('#tciProactiveStart','09:00');
       await tab.fill('#tciProactiveEnd','20:00');
       await tab.fill('#tciProactiveZone','Europe/Berlin');
       await tab.fill('#tciProactiveTaboos','A private taboo');
       await tab.click('#tciProactiveSave');
       await tab.getByText('Einstellung gespeichert.',{exact:true}).waitFor();
-      ok(srv.st.proactive.on && srv.st.proactive.start==='09:00' && srv.st.proactive.end==='20:00' && srv.st.proactive.timezone==='Europe/Berlin' && srv.st.proactive.taboos==='A private taboo','workspace: separate companion opt-in, time window and taboos');
+      ok(srv.st.proactive.on && srv.st.proactive.public_web && srv.st.proactive.start==='09:00' && srv.st.proactive.end==='20:00' && srv.st.proactive.timezone==='Europe/Berlin' && srv.st.proactive.taboos==='A private taboo','workspace: separate companion opt-in, time window and taboos');
 
       await tab.click('#tciWorkspaceClose'); await tab.click('#btnDrawer'); await tab.click('#sidebarTciGoals');
       await tab.getByText('Noch keine Ziele.',{exact:true}).waitFor();

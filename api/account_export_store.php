@@ -202,7 +202,7 @@ function coreui_account_export_build(PDO $pdo, int $uid): array {
     'personal_tci_approvals' => coreui_export_rows($pdo,
       'SELECT id,tci_id,kind,subject,decision,detail,turn_id,created_at FROM stu_personal_tci_approvals WHERE user_id=? ORDER BY id', [$uid]),
     'personal_tci_background_prefs' => coreui_export_rows($pdo,
-      'SELECT tci_id,enabled,auto_feed_enabled,cursor_message_id,last_review_at,proactive_enabled,proactive_start,proactive_end,proactive_timezone,proactive_taboos,last_proactive_at,initiative_threads_json,updated_at FROM stu_personal_tci_background_prefs WHERE user_id=? ORDER BY tci_id', [$uid]),
+      'SELECT tci_id,enabled,auto_feed_enabled,cursor_message_id,last_review_at,proactive_enabled,proactive_public_web,proactive_start,proactive_end,proactive_timezone,proactive_taboos,last_proactive_at,initiative_threads_json,updated_at FROM stu_personal_tci_background_prefs WHERE user_id=? ORDER BY tci_id', [$uid]),
     // Internal tool plans, evidence and fencing tokens are not part of the export.
     'personal_tci_goals' => coreui_export_rows($pdo,
       'SELECT id,tci_id,title,note,category,completed,created_at,updated_at FROM stu_personal_tci_goals WHERE user_id=? ORDER BY id', [$uid]),

@@ -19,7 +19,7 @@ const COREUI_TCI_BG_SEEN_MAX = 200;
 
 function coreui_tci_bg_ready(PDO $pdo): bool {
   try {
-    $pdo->query('SELECT tci_id,user_id,enabled,auto_feed_enabled,proactive_enabled,proactive_start,proactive_end,proactive_timezone,proactive_taboos,last_proactive_at,initiative_threads_json,cursor_message_id,last_review_at FROM stu_personal_tci_background_prefs LIMIT 0');
+    $pdo->query('SELECT tci_id,user_id,enabled,auto_feed_enabled,proactive_enabled,proactive_public_web,proactive_start,proactive_end,proactive_timezone,proactive_taboos,last_proactive_at,initiative_threads_json,cursor_message_id,last_review_at FROM stu_personal_tci_background_prefs LIMIT 0');
     $pdo->query('SELECT id,tci_id,user_id,session_id,origin,status,lease_token,plan_json,evidence_json,repeat_minutes,next_run_at,seen_sources_json FROM stu_personal_tci_background_tasks LIMIT 0');
     return true;
   } catch (Throwable) { return false; }
@@ -85,7 +85,7 @@ function coreui_tci_bg_set_enabled(PDO $pdo,int $uid,bool $on): void {
     $q->execute([$uid,(string)($tci['chat_session_id']??'')]);
     $cursor=(int)$q->fetchColumn();
     $q=$pdo->prepare('INSERT INTO stu_personal_tci_background_prefs (tci_id,user_id,enabled,cursor_message_id,last_review_at) '
-      .'VALUES (?,?,?,?,NULL) ON DUPLICATE KEY UPDATE enabled=VALUES(enabled),cursor_message_id=VALUES(cursor_message_id),last_review_at=NULL,proactive_enabled=IF(VALUES(enabled)=0,0,proactive_enabled)');
+      .'VALUES (?,?,?,?,NULL) ON DUPLICATE KEY UPDATE enabled=VALUES(enabled),cursor_message_id=VALUES(cursor_message_id),last_review_at=NULL,proactive_enabled=IF(VALUES(enabled)=0,0,proactive_enabled),proactive_public_web=IF(VALUES(enabled)=0,0,proactive_public_web)');
     $q->execute([$tci['id'],$uid,$on?1:0,$cursor]);
     if (!$on) {
       $q=$pdo->prepare("UPDATE stu_personal_tci_background_tasks SET status='cancelled',lease_token=NULL,lease_until=NULL,error_code='initiative_disabled' "
@@ -98,20 +98,20 @@ function coreui_tci_bg_set_enabled(PDO $pdo,int $uid,bool $on): void {
 /** Separate permission for unsolicited local reviews while the chat is idle. */
 function coreui_tci_bg_proactive_set(PDO $pdo,int $uid,array $body): void {
   $tci=coreui_tci_bg_require($pdo,$uid);
-  $on=$body['on']??null; $start=$body['start']??null; $end=$body['end']??null; $zone=$body['timezone']??null; $taboos=$body['taboos']??null;
-  if (!is_bool($on) || !is_string($start) || !is_string($end) || !is_string($zone) || !is_string($taboos)
+  $on=$body['on']??null; $start=$body['start']??null; $end=$body['end']??null; $zone=$body['timezone']??null; $taboos=$body['taboos']??null; $web=$body['public_web']??false;
+  if (!is_bool($on) || !is_bool($web) || !is_string($start) || !is_string($end) || !is_string($zone) || !is_string($taboos)
       || mb_strlen($taboos,'UTF-8')>2000 || strlen($zone)>64
       || !in_array($zone,DateTimeZone::listIdentifiers(DateTimeZone::ALL_WITH_BC),true)
       || !preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/D',$start) || !preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/D',$end)) coreui_tci_fail('invalid_input',422);
   if ($on && $tci['status']!=='active') coreui_tci_fail('tci_paused',409);
   if ($on) coreui_tci_chat_open($pdo,$uid,$tci);
-  coreui_task_jobs_atomic($pdo,static function()use($pdo,$uid,$tci,$on,$start,$end,$zone,$taboos):void {
+  coreui_task_jobs_atomic($pdo,static function()use($pdo,$uid,$tci,$on,$start,$end,$zone,$taboos,$web):void {
     $tid=$tci['id']; coreui_tci_bg_lock_tci($pdo,$uid,$tid);
     $q=$pdo->prepare('SELECT enabled,proactive_enabled FROM stu_personal_tci_background_prefs WHERE user_id=? AND tci_id=? FOR UPDATE');
     $q->execute([$uid,$tid]); $old=$q->fetch(PDO::FETCH_ASSOC)?:[];
     if ($on && (int)($old['enabled']??0)!==1) coreui_tci_fail('invalid_input',422);
-    $q=$pdo->prepare('INSERT INTO stu_personal_tci_background_prefs (tci_id,user_id,proactive_enabled,proactive_start,proactive_end,proactive_timezone,proactive_taboos) VALUES (?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE last_proactive_at=IF(proactive_enabled<>VALUES(proactive_enabled),NULL,last_proactive_at),proactive_enabled=VALUES(proactive_enabled),proactive_start=VALUES(proactive_start),proactive_end=VALUES(proactive_end),proactive_timezone=VALUES(proactive_timezone),proactive_taboos=VALUES(proactive_taboos)');
-    $q->execute([$tid,$uid,$on?1:0,$start,$end,$zone,trim($taboos)]);
+    $q=$pdo->prepare('INSERT INTO stu_personal_tci_background_prefs (tci_id,user_id,proactive_enabled,proactive_public_web,proactive_start,proactive_end,proactive_timezone,proactive_taboos) VALUES (?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE last_proactive_at=IF(proactive_enabled<>VALUES(proactive_enabled),NULL,last_proactive_at),proactive_enabled=VALUES(proactive_enabled),proactive_public_web=VALUES(proactive_public_web),proactive_start=VALUES(proactive_start),proactive_end=VALUES(proactive_end),proactive_timezone=VALUES(proactive_timezone),proactive_taboos=VALUES(proactive_taboos)');
+    $q->execute([$tid,$uid,$on?1:0,$on&&$web?1:0,$start,$end,$zone,trim($taboos)]);
     if (!$on) {
       $q=$pdo->prepare("UPDATE stu_personal_tci_background_tasks SET status='cancelled',lease_token=NULL,lease_until=NULL,error_code='initiative_disabled' WHERE user_id=? AND tci_id=? AND origin='initiative' AND source_message_id IS NULL AND status IN ('queued','running','paused')");
       $q->execute([$uid,$tid]);
@@ -420,6 +420,7 @@ function coreui_tci_bg_source(PDO $pdo,array $job,bool $lock=false): ?array {
       $companion=coreui_tci_proactive_context($pdo,$job,$prefs,$lock);
       $context['dialogue']=$companion['dialogue']; $context['threads']=$companion['threads'];
       $context['tracked_goals']=$companion['tracked_goals'];
+      if ($prefs['public_web']) $context+=$companion;
     }
     return $context;
   }
@@ -435,7 +436,7 @@ function coreui_tci_bg_source(PDO $pdo,array $job,bool $lock=false): ?array {
   $row=$q->fetch(PDO::FETCH_ASSOC);
   if (!$row) return null;
   $context=array_map('strval',$row)+['active_goals'=>coreui_tci_workspace_ready($pdo)?coreui_tci_discovery_goals($pdo,(int)$job['user_id'],(string)$job['tci_id'],$lock):'','taboos'=>$prefs['taboos']];
-  if ($prefs['on']) {
+  {
     $discovery=coreui_tci_discovery_context($pdo,$job,$lock);
     if ($discovery===null) return null;
     $context+=coreui_tci_proactive_context($pdo,$job,$prefs,$lock)+$discovery;
@@ -518,38 +519,39 @@ function coreui_tci_bg_complete(PDO $pdo,array $job,string $text,callable $allow
 /** Persist a local review and its optional real chat receipt atomically. The
  * current source and consent are rechecked under lock. A silent review still
  * learns, but does not create an empty message or send a notification. */
-function coreui_tci_bg_companion_finish(PDO $pdo,array $job,array $review,callable $allow,string $hash): ?int {
-  return coreui_task_jobs_atomic($pdo,static function()use($pdo,$job,$review,$allow,$hash):?int {
+function coreui_tci_bg_companion_finish(PDO $pdo,array $job,array $review,callable $allow,string $hash,array $urls=[],array $seen=[]): ?int {
+  return coreui_task_jobs_atomic($pdo,static function()use($pdo,$job,$review,$allow,$hash,$urls,$seen):?int {
     $uid=(int)$job['user_id']; $tid=(string)$job['tci_id']; coreui_tci_bg_lock_tci($pdo,$uid,$tid);
     if (!coreui_tci_bg_current($pdo,$job) || !$allow()) return null;
     $source=coreui_tci_bg_source($pdo,$job,true);
     if ($source===null || !hash_equals($hash,hash('sha256',json_encode($source,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE)))) return null;
     $prefs=coreui_tci_proactive_settings($pdo,$uid,$tid,true);
-    if (!$prefs['on']) return null;
+    if ((coreui_tci_bg_periodic($job) && !$prefs['on']) || ($urls && !$prefs['public_web'])) return null;
     $message=$review['message']; $id=0;
     $today=(new DateTimeImmutable('now',new DateTimeZone($prefs['timezone'])))->format('Y-m-d');
     if ($message!==null && coreui_tci_bg_delivery_open($pdo,$job)) {
-      // One good unsolicited local result per rolling day; allow a second
-      // only for a user-evidenced date that expires today or tomorrow.
-      $q=$pdo->prepare("SELECT i.title,i.initiative_evidence_json FROM stu_personal_tci_updates i JOIN stu_chat_messages m ON m.id=i.message_id AND m.user_id=i.user_id AND m.session_id=i.session_id AND m.deleted_at IS NULL WHERE i.user_id=? AND i.tci_id=? AND i.initiative_evidence_json IS NOT NULL AND m.created_at>=DATE_SUB(NOW(),INTERVAL 7 DAY) ORDER BY i.message_id DESC LIMIT 100");
-      $q->execute([$uid,$tid]); $duplicate=false;
+      // No one-message-per-day quota: the existing review cadence and budget
+      // decide opportunities, and actual receipts suppress repeated content.
+      $q=$pdo->prepare("SELECT i.title,i.initiative_evidence_json,m.message FROM stu_personal_tci_updates i JOIN stu_chat_messages m ON m.id=i.message_id AND m.user_id=i.user_id AND m.session_id=i.session_id AND m.deleted_at IS NULL WHERE i.user_id=? AND i.tci_id=? AND i.session_id=? AND m.created_at>=DATE_SUB(NOW(),INTERVAL 7 DAY) ORDER BY i.message_id DESC LIMIT 100");
+      $q->execute([$uid,$tid,$job['session_id']]); $duplicate=false;
+      $publishedText=$message['title']."\n\n".$message['text'];
       foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
-        $old=json_decode($r['initiative_evidence_json'],true);
-        if (is_array($old) && (int)($old['source']??0)===$message['source'] && mb_strtolower($r['title'],'UTF-8')===mb_strtolower($message['title'],'UTF-8')) $duplicate=true;
+        if (trim($r['message'])===trim($publishedText)) $duplicate=true;
       }
-      $q=$pdo->prepare("SELECT COUNT(*) FROM stu_personal_tci_updates i JOIN stu_chat_messages m ON m.id=i.message_id AND m.user_id=i.user_id AND m.session_id=i.session_id AND m.deleted_at IS NULL WHERE i.user_id=? AND i.tci_id=? AND i.initiative_evidence_json IS NOT NULL AND m.created_at>=DATE_SUB(NOW(),INTERVAL 1 DAY)");
-      $q->execute([$uid,$tid]); $sent=(int)$q->fetchColumn();
-      $tomorrow=(new DateTimeImmutable('tomorrow',new DateTimeZone($prefs['timezone'])))->format('Y-m-d');
-      $expiry=$message['expires']; $urgent=$expiry!=='' && $expiry>=$today && $expiry<=$tomorrow;
-      if (!$duplicate && ($expiry==='' || $expiry>=$today) && ($sent===0 || ($sent===1 && $urgent))
+      $expiry=$message['expires'];
+      if (!$duplicate && ($expiry==='' || $expiry>=$today)
           && !coreui_tci_proactive_taboo($message['title'].' '.$message['text'],$prefs['taboos'])) {
         $meta=['source'=>$message['source'],'kind'=>$message['kind'],'title'=>$message['title'],'expires'=>$expiry];
-        $id=coreui_tci_bg_complete($pdo,$job,$message['title']."\n\n".$message['text'],$allow,$hash,[],'local',[],$message['kind'],$meta);
+        $id=coreui_tci_bg_complete($pdo,$job,$publishedText,$allow,$hash,$seen,$urls?'web':'local',$urls,$message['kind'],$meta);
         if ($id===0) return null;
       }
     }
-    if ($id===0) coreui_tci_bg_settle($pdo,$job,'skipped');
-    $q=$pdo->prepare('UPDATE stu_personal_tci_background_prefs SET initiative_threads_json=? WHERE user_id=? AND tci_id=? AND proactive_enabled=1');
+    if ($id===0) {
+      if (coreui_tci_bg_repeating($job)) {
+        if (!coreui_tci_bg_no_update($pdo,$job,$allow,$hash,'no_relevant_sources',$seen?:null)) return null;
+      } else coreui_tci_bg_settle($pdo,$job,'skipped');
+    }
+    $q=$pdo->prepare('UPDATE stu_personal_tci_background_prefs SET initiative_threads_json=? WHERE user_id=? AND tci_id=? AND enabled=1');
     $q->execute([json_encode($review['threads'],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$uid,$tid]);
     return $id;
   });

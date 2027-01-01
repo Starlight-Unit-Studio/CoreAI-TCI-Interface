@@ -5042,6 +5042,8 @@
     'Setze diese Idee um:': 'Put this idea into action:',
     'Hintergrundaufgaben': 'Background tasks',
     'Eigeninitiative erlauben': 'Allow initiative',
+    'Eigene öffentliche Suchanfragen erlauben': 'Allow self-chosen public search queries',
+    'Meine TCI darf mit erlaubter Websuche selbst öffentliche Suchbegriffe wählen. Private Informationen dürfen nicht gesendet werden.': 'When web search is allowed, my TCI may choose its own public search terms. Private information must not be sent.',
     'Auch ohne neue Nachricht eigenständig werden': 'Take initiative even without a new message',
     'Meine TCI prüft regelmäßig private Gespräche, erlaubte Erinnerungen und offene Fäden. Sie bereitet sinnvolle Ergebnisse lokal vor und bleibt still, wenn nichts Neues ansteht.': 'My TCI regularly reviews private conversations, permitted memories and open threads. It prepares useful results locally and stays silent when nothing new is needed.',
     'Unaufgeforderte Nachrichten von': 'Unsolicited messages from',

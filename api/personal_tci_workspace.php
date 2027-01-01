@@ -10,7 +10,7 @@ const COREUI_TCI_GOAL_CATEGORIES = ['health','relationships','finance','career',
 
 function coreui_tci_workspace_ready(PDO $pdo): bool {
   try {
-    $pdo->query('SELECT auto_feed_enabled,proactive_enabled,proactive_start,proactive_end,proactive_timezone,proactive_taboos FROM stu_personal_tci_background_prefs LIMIT 0');
+    $pdo->query('SELECT auto_feed_enabled,proactive_enabled,proactive_public_web,proactive_start,proactive_end,proactive_timezone,proactive_taboos FROM stu_personal_tci_background_prefs LIMIT 0');
     $pdo->query('SELECT message_id,user_id,tci_id,session_id,kind,title,sources_json,initiative_evidence_json FROM stu_personal_tci_updates LIMIT 0');
     $pdo->query('SELECT id,user_id,tci_id,title,note,category,completed FROM stu_personal_tci_goals LIMIT 0');
     return true;
@@ -23,7 +23,7 @@ function coreui_tci_workspace_index(PDO $pdo,array $job,int $message,string $too
   if (!coreui_tci_workspace_ready($pdo)) return;
   $urls=array_slice(array_values(array_unique(array_filter($urls,static fn($url)=>is_string($url)
     && strlen($url)<=4096 && preg_match('~^https?://[^\s]+$~iD',$url) && filter_var($url,FILTER_VALIDATE_URL)!==false))),0,30);
-  $kind=$job['origin']==='initiative' && $tool==='local'?($proposalKind==='goal'?'goal':'idea'):(in_array($job['origin'],['manual','feed'],true) && $tool==='web' && $urls?'feed':'');
+  $kind=$job['origin']==='initiative' && $tool==='local'?($proposalKind==='goal'?'goal':'idea'):(in_array($job['origin'],['manual','feed','initiative'],true) && $tool==='web' && $urls?'feed':'');
   if ($kind==='') return;
   $q=$pdo->prepare('INSERT INTO stu_personal_tci_updates (message_id,user_id,tci_id,session_id,kind,title,sources_json,initiative_evidence_json) VALUES (?,?,?,?,?,?,?,?)');
   $q->execute([$message,$job['user_id'],$job['tci_id'],$job['session_id'],$kind,(string)$job['goal'],json_encode($urls,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES),$initiativeEvidence===null?null:json_encode($initiativeEvidence,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
@@ -46,13 +46,13 @@ function coreui_tci_workspace_state(PDO $pdo,int $uid): array {
   $q=$pdo->prepare('SELECT id,title,note,category,completed,created_at,updated_at FROM stu_personal_tci_goals WHERE user_id=? AND tci_id=? ORDER BY completed ASC,id DESC LIMIT 200');
   $q->execute([$uid,$tci['id']]);
   $goals=array_map(static fn($r)=>array_replace($r,['id'=>(int)$r['id'],'completed'=>(bool)$r['completed']]),$q->fetchAll(PDO::FETCH_ASSOC));
-  $q=$pdo->prepare('SELECT enabled,auto_feed_enabled,proactive_enabled,proactive_start,proactive_end,proactive_timezone,proactive_taboos FROM stu_personal_tci_background_prefs WHERE user_id=? AND tci_id=?');
+  $q=$pdo->prepare('SELECT enabled,auto_feed_enabled,proactive_enabled,proactive_public_web,proactive_start,proactive_end,proactive_timezone,proactive_taboos FROM stu_personal_tci_background_prefs WHERE user_id=? AND tci_id=?');
   $q->execute([$uid,$tci['id']]); $prefs=$q->fetch(PDO::FETCH_ASSOC)?:[];
   $q=$pdo->prepare("SELECT status,error_code,repeat_minutes,UNIX_TIMESTAMP(next_run_at) AS next_run_unix FROM stu_personal_tci_background_tasks WHERE user_id=? AND tci_id=? AND origin='feed' ORDER BY id DESC LIMIT 1");
   $q->execute([$uid,$tci['id']]); $auto=$q->fetch(PDO::FETCH_ASSOC)?:[];
   return ['ok'=>true,'tci_id'=>$tci['id'],'feed'=>$items['feed'],'ideas'=>$items['idea'],'goal_suggestions'=>$items['goal'],'goals'=>$goals,
     'auto_feed_enabled'=>(int)($prefs['auto_feed_enabled']??0)===1,'initiative_enabled'=>(int)($prefs['enabled']??0)===1,
-    'proactive'=>['on'=>(int)($prefs['proactive_enabled']??0)===1,'start'=>$prefs['proactive_start']??'00:00','end'=>$prefs['proactive_end']??'00:00','timezone'=>$prefs['proactive_timezone']??'UTC','taboos'=>$prefs['proactive_taboos']??''],
+    'proactive'=>['public_web'=>(int)($prefs['proactive_public_web']??0)===1,'on'=>(int)($prefs['proactive_enabled']??0)===1,'start'=>$prefs['proactive_start']??'00:00','end'=>$prefs['proactive_end']??'00:00','timezone'=>$prefs['proactive_timezone']??'UTC','taboos'=>$prefs['proactive_taboos']??''],
     'auto_feed_repeat_minutes'=>in_array((int)($auto['repeat_minutes']??0),COREUI_TCI_FEED_MINUTES,true)?(int)$auto['repeat_minutes']:COREUI_TCI_FEED_DEFAULT_MINUTES,
     'auto_feed_status'=>$auto['status']??'','auto_feed_error'=>$auto['error_code']??'',
     'auto_feed_next'=>!empty($auto['next_run_unix'])?gmdate('c',(int)$auto['next_run_unix']):null,'paused'=>$tci['status']==='paused'];

@@ -1,8 +1,8 @@
 <?php
 declare(strict_types=1);
 
-/** Fixed public themes. Only these server-defined strings can ever leave the
- * installation in an automatic search. Private context is classified locally. */
+/** Legacy fixed-query consent. Generated public queries require a separate
+ * opt-in and are evaluated by the scoped initiative dispatcher. */
 const COREUI_TCI_PUBLIC_TOPICS = [
   'ai'=>'AI model releases open source artificial intelligence research news',
   'github'=>'GitHub developer platform API changes release notes news',
@@ -44,11 +44,11 @@ function coreui_tci_discovery_context(PDO $pdo,array $job,bool $lock=false): ?ar
   $suffix=$lock?' FOR UPDATE':'';
   $q=$pdo->prepare("SELECT u.message FROM stu_chat_messages m JOIN stu_chat_messages u ON u.id=m.reply_to_id AND u.user_id=m.user_id AND u.session_id=m.session_id AND u.channel='console' AND u.deleted_at IS NULL AND u.character_id<>m.character_id WHERE m.user_id=? AND m.session_id=? AND m.character_id=? AND m.channel='console' AND m.deleted_at IS NULL ORDER BY m.id DESC LIMIT 12".$suffix);
   $q->execute([$uid,$sid,$tid]); $messages=$q->fetchAll(PDO::FETCH_COLUMN);
-  $q=$pdo->prepare("SELECT fact FROM ember_memories WHERE user_id=? AND ((scope='character' AND character_id=?) OR (scope='user' AND ?=1)) ORDER BY updated_at DESC,id DESC LIMIT 20".$suffix);
+  $q=$pdo->prepare("SELECT fact FROM ember_memories WHERE user_id=? AND ((scope='character' AND character_id=?) OR (scope='user' AND ?=1)) ORDER BY updated_at DESC,id DESC LIMIT 100".$suffix);
   $q->execute([$uid,$tid,$tci['read_account_memories']?1:0]); $memories=$q->fetchAll(PDO::FETCH_COLUMN);
   $goals=coreui_tci_discovery_goals($pdo,$uid,$tid,$lock);
   // Size bounds before the local Core. No global memory, other chat, or other account.
-  $bounded=static fn(array $rows):string=>implode("\n",array_map(static fn($v)=>mb_substr((string)$v,0,500,'UTF-8'),$rows));
+  $bounded=static fn(array $rows):string=>mb_strcut(implode("\n",array_map('strval',$rows)),0,160000,'UTF-8');
   return ['messages'=>$bounded($messages),'memories'=>$bounded($memories),'goals'=>$goals];
 }
 
@@ -73,7 +73,7 @@ function coreui_tci_news_task(array $job): bool {
 
 /** Article-like search evidence, never a portal homepage or navigation page.
  * A search snippet is not the full article. Unknown dates remain unknown. */
-function coreui_tci_news_candidates(array $rows,?string $today=null): array {
+function coreui_tci_news_candidates(array $rows,?string $today=null,bool $recentOnly=true): array {
   $now=strtotime(($today??gmdate('Y-m-d')).'T00:00:00Z');
   $out=[];
   foreach ($rows as $row) {
@@ -85,7 +85,7 @@ function coreui_tci_news_candidates(array $rows,?string $today=null): array {
     $parts=parse_url($url);
     if (!is_array($parts) || isset($parts['user']) || isset($parts['pass'])) continue;
     $host=strtolower((string)($parts['host']??''));
-    if ($host==='wikipedia.org' || str_ends_with($host,'.wikipedia.org')) continue;
+    if ($recentOnly && ($host==='wikipedia.org' || str_ends_with($host,'.wikipedia.org'))) continue;
     $path=trim(rawurldecode((string)($parts['path']??'')),'/');
     $slug=basename($path);
     if ($path==='' || mb_strlen($slug,'UTF-8')<8
@@ -98,7 +98,7 @@ function coreui_tci_news_candidates(array $rows,?string $today=null): array {
     $date=is_string($row['date']??null)?$row['date']:'';
     if ($date!=='') {
       $ts=preg_match('/^\d{4}-\d{2}-\d{2}$/D',$date)?strtotime($date.'T00:00:00Z'):false;
-      if ($ts===false || gmdate('Y-m-d',$ts)!==$date || $ts<$now-30*86400 || $ts>$now+86400) continue;
+      if ($ts===false || gmdate('Y-m-d',$ts)!==$date || ($recentOnly && $ts<$now-30*86400) || $ts>$now+86400) continue;
     }
     $out[]=['title'=>mb_substr($title,0,200,'UTF-8'),'url'=>$url,'content'=>mb_substr($content,0,1200,'UTF-8'),'date'=>$date];
   }
@@ -139,9 +139,9 @@ function coreui_tci_proactive_window(array $prefs,?DateTimeImmutable $now=null):
 }
 
 function coreui_tci_proactive_settings(PDO $pdo,int $uid,string $tid,bool $lock=false): array {
-  $q=$pdo->prepare('SELECT proactive_enabled,proactive_start,proactive_end,proactive_timezone,proactive_taboos,initiative_threads_json FROM stu_personal_tci_background_prefs WHERE user_id=? AND tci_id=?'.($lock?' FOR UPDATE':''));
+  $q=$pdo->prepare('SELECT proactive_enabled,proactive_public_web,proactive_start,proactive_end,proactive_timezone,proactive_taboos,initiative_threads_json FROM stu_personal_tci_background_prefs WHERE user_id=? AND tci_id=?'.($lock?' FOR UPDATE':''));
   $q->execute([$uid,$tid]); $r=$q->fetch(PDO::FETCH_ASSOC)?:[];
-  return ['on'=>(int)($r['proactive_enabled']??0)===1,'start'=>(string)($r['proactive_start']??'00:00'),
+  return ['on'=>(int)($r['proactive_enabled']??0)===1,'public_web'=>(int)($r['proactive_public_web']??0)===1,'start'=>(string)($r['proactive_start']??'00:00'),
     'end'=>(string)($r['proactive_end']??'00:00'),'timezone'=>(string)($r['proactive_timezone']??'UTC'),
     'taboos'=>(string)($r['proactive_taboos']??''),'threads'=>(string)($r['initiative_threads_json']??'[]')];
 }
@@ -175,33 +175,44 @@ function coreui_tci_proactive_due(string $date,string $evidence): string {
 function coreui_tci_proactive_context(PDO $pdo,array $job,array $prefs,bool $lock=false): array {
   $uid=(int)$job['user_id']; $tid=(string)$job['tci_id']; $sid=(string)$job['session_id'];
   $suffix=$lock?' FOR UPDATE':'';
-  $q=$pdo->prepare("SELECT id,character_id,message,created_at FROM stu_chat_messages WHERE user_id=? AND session_id=? AND channel='console' AND deleted_at IS NULL ORDER BY id DESC LIMIT 16".$suffix);
+  $q=$pdo->prepare("SELECT id,character_id,message,created_at FROM stu_chat_messages WHERE user_id=? AND session_id=? AND channel='console' AND deleted_at IS NULL ORDER BY id DESC LIMIT 100".$suffix);
   $q->execute([$uid,$sid]); $recent=array_reverse($q->fetchAll(PDO::FETCH_ASSOC));
-  $dialogue=[]; $evidence=[];
-  foreach ($recent as $r) {
-    $user=$r['character_id']!==$tid; $id=(int)$r['id']; $text=mb_substr((string)$r['message'],0,400,'UTF-8');
+  $dialogue=[]; $evidence=[]; $remaining=500000;
+  foreach (array_reverse($recent) as $r) {
+    if (strtolower((string)$r['character_id'])==='system') continue;
+    $user=$r['character_id']!==$tid && (!function_exists('ember_mara_character_id') || $r['character_id']!==ember_mara_character_id()); $id=(int)$r['id']; $text=(string)$r['message'];
+    if (strlen($text)>$remaining) { if ($dialogue) break; $text=mb_strcut($text,0,$remaining,'UTF-8'); }
+    $remaining-=strlen($text);
     $dialogue[]=['id'=>$id,'speaker'=>$user?'operator':'tci','at'=>$r['created_at'],'text'=>$text];
     if ($user) $evidence[$id]=$text;
   }
+  $dialogue=array_reverse($dialogue);
   $previous=json_decode($prefs['threads']??'[]',true);
-  $threads=[];
-  foreach (array_slice(is_array($previous)?$previous:[],0,20) as $t) {
+  $threads=[]; $olderBudget=1000000;
+  foreach (array_slice(is_array($previous)?$previous:[],0,72) as $t) {
     $id=(int)($t['source']??0);
     if ($id<=0) continue;
     if (!isset($evidence[$id])) {
-      $q=$pdo->prepare("SELECT message FROM stu_chat_messages WHERE id=? AND user_id=? AND session_id=? AND channel='console' AND character_id<>? AND deleted_at IS NULL".$suffix);
+      $q=$pdo->prepare("SELECT message FROM stu_chat_messages WHERE id=? AND user_id=? AND session_id=? AND channel='console' AND character_id<>? AND character_id<>'system' AND deleted_at IS NULL".$suffix);
       $q->execute([$id,$uid,$sid,$tid]); $msg=$q->fetchColumn();
       if ($msg===false) continue;
-      $evidence[$id]=mb_substr((string)$msg,0,400,'UTF-8');
+      if ($olderBudget<=0) continue;
+      $evidence[$id]=mb_strcut((string)$msg,0,min(500000,$olderBudget),'UTF-8');
+      $olderBudget-=strlen($evidence[$id]);
     }
     $threads[]=$t;
   }
   $q=$pdo->prepare('SELECT title,note,completed FROM stu_personal_tci_goals WHERE user_id=? AND tci_id=? ORDER BY updated_at DESC,id DESC LIMIT 12'.$suffix);
   $q->execute([$uid,$tid]); $goals=[];
   foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) $goals[]=['title'=>mb_substr($r['title'],0,200,'UTF-8'),'note'=>mb_substr($r['note'],0,300,'UTF-8'),'completed'=>(bool)$r['completed']];
+  $q=$pdo->prepare("SELECT i.title,i.sources_json,m.message,m.created_at FROM stu_personal_tci_updates i JOIN stu_chat_messages m ON m.id=i.message_id AND m.user_id=i.user_id AND m.session_id=i.session_id AND m.character_id=i.tci_id AND m.deleted_at IS NULL WHERE i.user_id=? AND i.tci_id=? AND i.session_id=? ORDER BY i.message_id DESC LIMIT 30".$suffix);
+  $q->execute([$uid,$tid,$sid]); $research=$q->fetchAll(PDO::FETCH_ASSOC)?:[];
+  // Summary is the existing session compaction state, not another memory store.
+  $summary=null;
+  if (function_exists('coreui_compact_load_with_period')) $summary=coreui_compact_load_with_period($pdo,$uid,$sid);
   unset($prefs['threads']);
   $encode=static fn($v)=>json_encode($v,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE);
-  return ['dialogue'=>$encode($dialogue),'user_evidence'=>$encode($evidence),'threads'=>$encode($threads),'tracked_goals'=>$encode($goals),'companion'=>$encode($prefs)];
+  return ['dialogue'=>$encode($dialogue),'user_evidence'=>$encode($evidence),'threads'=>$encode($threads),'tracked_goals'=>$encode($goals),'companion'=>$encode($prefs),'research_history'=>$encode($research),'summary'=>$encode($summary)];
 }
 
 /** Validate a single local review. A thread or proposed message must point at
@@ -210,7 +221,7 @@ function coreui_tci_proactive_review(string $raw,array $context,string $today): 
   $raw=trim($raw);
   if (preg_match('~^```(?:json)?[ \t]*\R(.*?)\R?```$~isD',$raw,$m)===1) $raw=trim($m[1]);
   $d=json_decode($raw,true);
-  if (!is_array($d) || count($d)!==2 || !array_key_exists('message',$d) || !is_array($d['threads']??null) || !array_is_list($d['threads']) || count($d['threads'])>20) return null;
+  if (!is_array($d) || count($d)!==2 || !array_key_exists('message',$d) || !is_array($d['threads']??null) || !array_is_list($d['threads']) || count($d['threads'])>72) return null;
   $evidence=json_decode($context['user_evidence']??'{}',true);
   $prior=json_decode($context['threads']??'[]',true);
   $prefs=json_decode($context['companion']??'{}',true);
@@ -225,24 +236,81 @@ function coreui_tci_proactive_review(string $raw,array $context,string $today): 
     if (coreui_tci_proactive_taboo($title.' '.$note,$taboos)) continue;
     $key=mb_strtolower($title,'UTF-8'); $old=$threads[$key]??null;
     // Do not infer completion from an old reference or mere silence.
-    if ($old && ($t['source']<$old['source'] || ($t['status']==='resolved' && $old['status']!=='resolved' && $t['source']===$old['source']))) continue;
+    if ($old && ($t['source']<$old['source'] || (in_array($old['status'],['preference','resolved'],true) && $t['source']===$old['source']) || ($t['status']==='resolved' && $old['status']!=='resolved' && $t['source']===$old['source']))) continue;
     $due=$t['status']==='preference'?'':coreui_tci_proactive_due(coreui_tci_proactive_date($t['due']??null),$evidence[$t['source']]);
     $threads[$key]=['source'=>$t['source'],'title'=>$title,'note'=>$note,'status'=>$t['status'],'due'=>$due];
   }
   $threads=array_values($threads);
   usort($threads,static fn($a,$b)=>$b['source']<=>$a['source']);
-  $preferences=array_slice(array_values(array_filter($threads,static fn($t)=>$t['status']==='preference')),0,8);
-  $threads=array_merge($preferences,array_slice(array_values(array_filter($threads,static fn($t)=>$t['status']!=='preference')),0,12));
+  $preferences=array_slice(array_values(array_filter($threads,static fn($t)=>$t['status']==='preference')),0,40);
+  $threads=array_merge($preferences,array_slice(array_values(array_filter($threads,static fn($t)=>$t['status']!=='preference')),0,32));
   $message=$d['message'];
   if ($message===null) return ['threads'=>$threads,'message'=>null];
   if (!is_array($message) || !is_int($message['source']??null) || !isset($evidence[$message['source']])
-      || !in_array($message['kind']??null,['idea','goal','draft','checkin'],true)
+      || !in_array($message['kind']??null,['idea','goal','draft','checkin','research'],true)
       || !is_string($message['title']??null) || !is_string($message['text']??null)) return null;
   $title=trim($message['title']); $text=trim($message['text']);
-  if ($title==='' || mb_strlen($title,'UTF-8')>160 || mb_strlen($text,'UTF-8')<20 || mb_strlen($text,'UTF-8')>6000) return null;
+  if ($title==='' || mb_strlen($title,'UTF-8')>160 || mb_strlen($text,'UTF-8')<($message['kind']==='checkin'?2:20) || mb_strlen($text,'UTF-8')>6000) return null;
   $expires=coreui_tci_proactive_due(coreui_tci_proactive_date($message['expires']??null),$evidence[$message['source']]);
   if ($expires==='' && is_string($message['expires']??null) && trim($message['expires'])!=='') return ['threads'=>$threads,'message'=>null];
   if (($expires!=='' && $expires<$today) || coreui_tci_proactive_taboo($title.' '.$text,$taboos)) return ['threads'=>$threads,'message'=>null];
   foreach ($threads as $thread) if (mb_strtolower($thread['title'],'UTF-8')===mb_strtolower($title,'UTF-8') && ($thread['status']==='resolved' || ($thread['due']!=='' && $thread['due']<$today))) return ['threads'=>$threads,'message'=>null];
   return ['threads'=>$threads,'message'=>['source'=>$message['source'],'kind'=>$message['kind'],'title'=>$title,'text'=>$text,'expires'=>$expires]];
+}
+
+/** Select complete evidence from the owned snapshot for the current model
+ * window. The full digest still fences delivery against changed/deleted data. */
+function coreui_tci_initiative_fit(array $context,int $tokens): array {
+  $budget=max(1000,min(100000,$tokens));
+  $fit=static function(array $rows,int $limit):array {
+    $out=[];
+    foreach ($rows as $id=>$row) {
+      $encoded=json_encode($row,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE);
+      $len=mb_strlen($encoded,'UTF-8')+16;
+      if ($len>$limit) continue;
+      $out[$id]=$row; $limit-=$len;
+    }
+    return $out;
+  };
+  $evidence=json_decode($context['user_evidence']??'{}',true)?:[];
+  $threads=json_decode($context['threads']??'[]',true)?:[];
+  $history=json_decode($context['research_history']??'[]',true)?:[];
+  $goals=json_decode($context['tracked_goals']??'[]',true)?:[];
+  $encode=static fn($v)=>json_encode($v,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE);
+  return [
+    'user_evidence'=>$encode($fit($evidence,(int)($budget*0.55))),
+    'threads'=>$encode(array_values($fit($threads,(int)($budget*0.20)))),
+    'tracked_goals'=>$encode(array_values($fit($goals,(int)($budget*0.10)))),
+    'research_history'=>$encode(array_values($fit($history,(int)($budget*0.15)))),
+    'companion'=>$context['companion']??'{}',
+  ];
+}
+
+/** Generated public search text is not an executable instruction. First
+ * enforce a conservative outbound shape and block identifiers, secrets,
+ * private names and verbatim multi-word excerpts. A separate local review
+ * must subsequently approve the exact query; ambiguous cases stay local. */
+function coreui_tci_public_query(string $query,array $context,array $privateNames=[]): ?string {
+  $query=trim(preg_replace('/\s+/u',' ',$query)??'');
+  if (mb_strlen($query,'UTF-8')<4 || mb_strlen($query,'UTF-8')>160
+      || !preg_match('/^[\p{L}\p{N}][\p{L}\p{N} .+\-]{3,159}$/uD',$query)
+      || preg_match('/(?:\d{6,}|\b[a-f0-9]{16,}\b|\b(?:password|passwort|secret|token|apikey|iban|pin|adresse|anschrift|geburtsdatum|telefonnummer)\b)/iu',$query)
+      || preg_match('/\b(?:https?|www)\b|\b(?:\d{1,3}\.){3}\d{1,3}\b/iu',$query)) return null;
+  $normalized=static fn(string $text):string=>trim(preg_replace('/[^\p{L}\p{N}]+/u',' ',mb_strtolower($text,'UTF-8'))??'');
+  $q=' '.$normalized($query).' ';
+  $prefs=json_decode($context['companion']??'{}',true)?:[];
+  if (coreui_tci_proactive_taboo($query,(string)($prefs['taboos']??''))) return null;
+  foreach ($privateNames as $name) {
+    foreach (explode(' ',$normalized((string)$name)) as $part) if (mb_strlen($part,'UTF-8')>=3 && str_contains($q,' '.$part.' ')) return null;
+  }
+  $private=json_decode($context['user_evidence']??'{}',true)?:[];
+  $private[]=(string)($context['memories']??'');
+  foreach ($private as $line) {
+    $words=explode(' ',$normalized((string)$line));
+    for ($i=0;$i+3<count($words);$i++) {
+      $phrase=implode(' ',array_slice($words,$i,4));
+      if (mb_strlen($phrase,'UTF-8')>=14 && str_contains($q,' '.$phrase.' ')) return null;
+    }
+  }
+  return $query;
 }
