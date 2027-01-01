@@ -493,6 +493,7 @@
     Array.prototype.forEach.call(ws.querySelectorAll('#tciWorkspaceList button, #tciGoalSuggestions button'), function (b) { b.disabled = disabled; });
     var feed = $('tciFeedAuto');
     feed.disabled = disabled || (!!(wsData && wsData.paused) && !wsData.auto_feed_enabled);
+    $('tciFeedAutoRepeat').disabled = disabled || !!(wsData && wsData.paused);
     ['tciIdeasAuto','tciGoalsAuto'].forEach(function (id) { $(id).disabled = disabled || (!!(wsData && wsData.paused) && !wsData.initiative_enabled); });
   }
   function workspaceMutation(body, success, after) {
@@ -530,6 +531,7 @@
     wsList.replaceChildren();
     if (!wsData || ws.hidden) { workspaceControls(); return; }
     $('tciFeedAuto').checked = wsData.auto_feed_enabled === true;
+    $('tciFeedAutoRepeat').value = String(wsData.auto_feed_repeat_minutes || 60);
     $('tciIdeasAuto').checked = $('tciGoalsAuto').checked = wsData.initiative_enabled === true;
     var status = $('tciFeedAutoStatus'); status.replaceChildren();
     if (wsData.auto_feed_enabled) {
@@ -611,7 +613,12 @@
     b.addEventListener('click',function () { closeWorkspace(false); overviewTab='activities'; openOverview(); });
   });
   $('tciFeedAuto').addEventListener('change',function () {
-    workspaceMutation({action:'workspace_feed_auto',on:this.checked},'Einstellung gespeichert.');
+    workspaceMutation({action:'workspace_feed_auto',on:this.checked,repeat_minutes:Number($('tciFeedAutoRepeat').value)},'Einstellung gespeichert.');
+  });
+  $('tciFeedAutoRepeat').addEventListener('change',function () {
+    // When off, choose the interval without enabling web research; it is saved
+    // together with the explicit opt-in when the checkbox is turned on.
+    if (wsData && wsData.auto_feed_enabled) workspaceMutation({action:'workspace_feed_auto',on:true,repeat_minutes:Number(this.value)},'Einstellung gespeichert.');
   });
   ['tciIdeasAuto','tciGoalsAuto'].forEach(function (id) {
     $(id).addEventListener('change',function () { workspaceMutation({action:'workspace_initiative',on:this.checked},'Einstellung gespeichert.'); });
@@ -700,9 +707,10 @@
       if (item.origin === 'initiative') { status.appendChild(document.createTextNode(' · ')); status.appendChild(node('span','','Eigeninitiative')); }
       if (Number(item.priority) === 2) { status.appendChild(document.createTextNode(' · ')); status.appendChild(node('span','','Hohe Priorität')); }
       var repeat = Number(item.repeat_minutes || 0);
-      if (repeat === 60 || repeat === 1440) {
+      var repeatLabels = {60:'Stündlich',180:'Alle 3 Stunden',360:'Alle 6 Stunden',1440:'Täglich'};
+      if (repeatLabels[repeat]) {
         status.appendChild(document.createTextNode(' · '));
-        status.appendChild(node('span', '', repeat === 60 ? 'Stündlich' : 'Täglich'));
+        status.appendChild(node('span', '', repeatLabels[repeat]));
       }
       card.appendChild(status);
       if (item.status === 'queued' && item.next_run_at) {

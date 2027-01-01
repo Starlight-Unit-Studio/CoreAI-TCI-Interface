@@ -174,9 +174,9 @@ function server(opts) {
     if (file === '/api/personal_tci.php') {
       // Like the server: only its page asks for the ready TCI (ensure=1), and every answer to a POST has one.
       const ensure = () => { if (!st.tci && !o.reason && o.ensure) st.tci = readyTci(); };
-      const workspaceState=()=>({ok:true,tci_id:st.tci.id,feed:o.feed||[],ideas:o.ideas||[],goal_suggestions:o.goalSuggestions||[],goals:st.goals||[],paused:false,auto_feed_enabled:!!st.autoFeed,initiative_enabled:!!st.bgEnabled,auto_feed_status:st.autoFeed?'queued':''});
+      const workspaceState=()=>({ok:true,tci_id:st.tci.id,feed:o.feed||[],ideas:o.ideas||[],goal_suggestions:o.goalSuggestions||[],goals:st.goals||[],paused:false,auto_feed_enabled:!!st.autoFeed,auto_feed_repeat_minutes:st.autoFeedRepeat||60,initiative_enabled:!!st.bgEnabled,auto_feed_status:st.autoFeed?'queued':''});
       if (method === 'GET' && url.searchParams.get('action') === 'workspace') return workspaceState();
-      if (method === 'POST' && body?.action === 'workspace_feed_auto') { st.autoFeed=body.on; return workspaceState(); }
+      if (method === 'POST' && body?.action === 'workspace_feed_auto') { st.autoFeed=body.on; if (body.on && body.repeat_minutes) st.autoFeedRepeat=body.repeat_minutes; return workspaceState(); }
       if (method === 'POST' && body?.action === 'workspace_initiative') { st.bgEnabled=body.on; return workspaceState(); }
       if (method === 'POST' && body?.action === 'workspace_goal') {
         st.goals=st.goals||[];
@@ -1043,9 +1043,14 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       await tab.getByText('Synthetic summary',{exact:true}).waitFor();
       eq(await tab.locator('#tciWorkspaceList strong').textContent(),'<b>News</b>','workspace: source title is plain text');
       eq(await tab.locator('#tciWorkspaceList a').count(),1,'workspace: only HTTP(S) links rendered');
+      eq(await tab.locator('#tciFeedAutoRepeat').inputValue(),'60','workspace: hourly automatic feed default');
       await tab.check('#tciFeedAuto');
       await tab.getByText('Einstellung gespeichert.',{exact:true}).waitFor();
-      ok(srv.st.autoFeed && !srv.st.posts.some(p=>p.body?.action==='workspace_feed_create'),'workspace: automatic feed without topic input');
+      ok(srv.st.autoFeed && srv.st.autoFeedRepeat===60 && !srv.st.posts.some(p=>p.body?.action==='workspace_feed_create'),'workspace: automatic hourly feed without topic input');
+      await tab.locator('#tciFeedAutoRepeat').selectOption('180');
+      await tab.getByText('Einstellung gespeichert.',{exact:true}).waitFor();
+      eq(srv.st.autoFeedRepeat,180,'workspace: interval change uses automatic feed action');
+      ok(await tab.locator('#tciFeedAuto').isChecked(),'workspace: changing interval keeps feed enabled');
       await tab.locator('#tciFeedManual summary').click();
       await tab.fill('#tciFeedTopic','Science');
       await tab.locator('#tciFeedForm button[type=submit]').click();
@@ -1075,6 +1080,7 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       await tab.click('#tciWorkspaceClose'); await tab.click('#btnDrawer'); await tab.click('#sidebarTciFeed');
       await tab.getByText('Synthetic summary',{exact:true}).waitFor();
       ok(await tab.locator('#tciFeedAuto').isChecked(),'workspace: automatic feed consent persists');
+      eq(await tab.locator('#tciFeedAutoRepeat').inputValue(),'180','workspace: selected automatic interval persists');
       ok(srv.st.posts.filter(p=>p.body?.action==='workspace_goal').every(p=>p.csrf==='tok-tci'),'workspace: authenticated changes');
       ok(!o.errors.length,'workspace: no page errors '+o.errors.join(' '));
       await o.ctx.close();
