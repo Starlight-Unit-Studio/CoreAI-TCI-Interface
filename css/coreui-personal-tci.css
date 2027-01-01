@@ -510,6 +510,8 @@ html[data-coreui-theme="dark"] .tci-overview { background: rgba(6, 10, 20, 0.7);
 .tci-background h3 { margin: 0; font-size: 1.05rem; }
 .tci-background-toggle { display: flex; align-items: center; gap: 10px; cursor: pointer; }
 .tci-background-toggle input { width: 20px; height: 20px; accent-color: var(--cx); }
+.tci-workspace-form { margin: 16px 0; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.tci-workspace-form input:not([type="checkbox"]) { width: 100%; box-sizing: border-box; }
 .tci-background-form { display: grid; gap: 8px; }
 .tci-background-form select { width: 100%; box-sizing: border-box; }
 .tci-background-form textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; color: inherit; border: 1px solid var(--line); background: var(--panel); padding: 8px; }

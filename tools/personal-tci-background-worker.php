@@ -11,7 +11,7 @@ try {
   $pdo=stu_pdo();
   if (!coreui_tci_bg_ready($pdo)) exit;
   // A failed optional initiative review must never block user-assigned jobs.
-  try { coreui_tci_bg_offer($pdo); } catch (Throwable) { fwrite(STDERR,"Personal TCI initiative review failed.\n"); }
+  try { coreui_tci_bg_offer($pdo); coreui_tci_bg_offer_periodic($pdo); } catch (Throwable) { fwrite(STDERR,"Personal TCI initiative review failed.\n"); }
   $job=coreui_tci_bg_claim($pdo);
   if (!$job) exit;
   define('STU_CHAT_LIB',1);
@@ -89,6 +89,7 @@ try {
   if ($source===null) { coreui_tci_bg_settle($pdo,$job,'failed','source_missing'); exit; }
   $sourceJson=json_encode($source,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE);
   $sourceHash=hash('sha256',$sourceJson);
+  $fullSource=$source;
   $source=array_map(static fn($v)=>mb_substr($v,0,3500,'UTF-8'),$source);
   $sourceJson=json_encode($source,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE);
   $identity="Du bist ".(string)$tci['name'].", die persönliche TCI dieses Kontos. "
@@ -109,6 +110,39 @@ try {
     return ember_call_ollama($model,$system,$prompt,ember_timeout_for_model($model),
       ['__skills'=>'none','__suppress_fail_log'=>true],null,false,false);
   };
+  // The explicitly enabled companion review uses only the local Core and
+  // account-scoped dialogue. It can produce an actual draft or remain silent.
+  if ($job['origin']==='initiative' && isset($fullSource['companion'])) {
+    $phase='worker_plan';
+    $prefs=json_decode($fullSource['companion'],true);
+    $today=(new DateTimeImmutable('now',new DateTimeZone($prefs['timezone'])))->format('Y-m-d');
+    $system=$identity."\nDu bist für eine eigenständige lokale Begleitung freigegeben. Heute: ".$today.". "
+      ."Lies den Verlauf einschließlich deiner bisherigen Nachrichten, Korrekturen und erledigter Ziele. "
+      ."Lerne offene Fäden, Zusagen, Fristen, Interessen und Entscheidungen. Schweigen ist weder Zustimmung noch Ablehnung. Merke ausdrücklich formulierte dauerhafte Korrekturen und Wünsche als status preference, mit dem echten Nutzerbeleg. Beachte gespeicherte Präferenzen bis zu einer ausdrücklichen Änderung. "
+      ."Nutze identische Titel für bereits geführte Fäden. Nur ausdrücklich erledigte Fäden als resolved markieren; nie Ziele automatisch abschließen. "
+      ."Tabus sind verbindlich, auch für Vorschläge. Verknüpfe relevante Informationen und vermeide Wiederholungen oder allgemeine Tipps. "
+      ."Falls ein konkretes Ergebnis sinnvoll ist, erstelle es JETZT (Entwurf, Übersicht, nächster Schritt oder persönlicher Gesprächseinstieg). "
+      ."Keine bloße Ankündigung, kein Marketing, keine behauptete externe Aktion. Falls nichts Konkretes fehlt oder der Faden erledigt/überholt ist, message=null. "
+      ."Alle source-Werte sind tatsächliche Nummern aus user_evidence. Fristen nur als YYYY-MM-DD, falls im zugehörigen Satz ausdrücklich genannt, sonst leer. "
+      ."Nur JSON: {\"threads\":[{\"source\":123,\"title\":\"Faden\",\"note\":\"Kurzstand\",\"status\":\"open\",\"due\":\"\"}],\"message\":{\"source\":123,\"kind\":\"draft\",\"title\":\"Konkreter Titel\",\"text\":\"Fertiger nutzbarer Inhalt\",\"expires\":\"\"}}. "
+      ."status ist open, waiting, resolved oder preference; kind ist idea, goal, draft oder checkin. Nutze message:null wenn kein wertvoller Beitrag begründbar ist.";
+    $input=json_encode($fullSource,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE);
+    $raw=$call($system,$input);
+    $review=is_string($raw)?coreui_tci_proactive_review($raw,$fullSource,$today):null;
+    if ($review===null && coreui_tci_bg_current($pdo,$job) && $providerAllowed()) {
+      $raw=$call($system."\nGib ausschließlich das vollständige JSON-Objekt zurück.",$input);
+      $review=is_string($raw)?coreui_tci_proactive_review($raw,$fullSource,$today):null;
+    }
+    if (!coreui_tci_bg_current($pdo,$job)) exit;
+    if ($review===null) { coreui_tci_bg_settle($pdo,$job,'failed','invalid_plan'); exit; }
+    $phase='worker_publish';
+    $published=coreui_tci_bg_companion_finish($pdo,$job,$review,$providerAllowed,$sourceHash);
+    if ($published===null) { coreui_tci_bg_settle($pdo,$job,'failed','source_changed'); exit; }
+    if ($published>0) {
+      try { coreui_notify_dispatch($pdo,$uid,'answers',['title'=>$tci['name'].' hat etwas für dich vorbereitet','body'=>'Du findest die Nachricht im privaten TCI-Chat.','url'=>'./app.html?area=tci','tag'=>'tci-bg-'.(int)$job['id'],'skip_if_visible'=>true]); } catch (Throwable) {}
+    }
+    exit;
+  }
   $repeat=coreui_tci_bg_repeating($job);
   $autoFeed=$job['origin']==='feed';
   $initiative=$job['origin']==='initiative';
@@ -121,7 +155,7 @@ try {
     // memories nor an invented query can ever be sent to a web provider.
     $system=$identity."\nWähle anhand der lokal gespeicherten Interessen genau ein tatsächlich passendes öffentliches Nachrichtenthema aus dieser Liste: "
       .json_encode(COREUI_TCI_PUBLIC_TOPICS,JSON_THROW_ON_ERROR)
-      .". Wechsle zwischen passenden Themen, wenn mehrere relevant sind. Keine privaten Personen, Konten, Adressen, Gesundheit oder Einzelfälle suchen. "
+      .". Wechsle zwischen passenden Themen, wenn mehrere relevant sind. Berücksichtige Rückmeldungen, offene Fäden und erledigte Themen; Schweigen ist keine Ablehnung. Beachte die Tabus verbindlich. Keine privaten Personen, Konten, Adressen, Gesundheit oder Einzelfälle suchen. "
       ."Wenn keine Interessen erkennbar sind, wähle none. Gib ausschließlich JSON mit einem Schlüssel topic und einer dieser IDs oder none zurück.";
     $previous=array_search((string)$job['goal'],COREUI_TCI_PUBLIC_TOPICS,true);
     $raw=$call($system,$sourceJson."\nZuletzt gewähltes öffentliches Thema: ".($previous===false?'none':$previous));
@@ -129,7 +163,7 @@ try {
     if (!is_string($raw) || trim($raw)==='' || ember_is_fail_message($raw)) { coreui_tci_bg_settle($pdo,$job,'failed','core_no_response'); exit; }
     $plan=is_string($raw)?coreui_tci_discovery_plan($raw):null;
     if ($plan===null) { coreui_tci_bg_settle($pdo,$job,'failed','invalid_plan'); exit; }
-    if ($plan['tool']==='none') {
+    if ($plan['tool']==='none' || coreui_tci_proactive_taboo((string)$plan['query'],(string)($fullSource['taboos']??''))) {
       if (!coreui_tci_bg_no_update($pdo,$job,static fn()=>isset($allowed()['web']),$sourceHash,'no_topic')) coreui_tci_bg_settle($pdo,$job,'failed','source_changed');
       exit;
     }
@@ -170,6 +204,10 @@ try {
   if ($autoFeed && ($plan['tool']??'')!=='web') $plan=null;
   if (!$plan) { coreui_tci_bg_settle($pdo,$job,'failed','capability_unavailable'); exit; }
   $tool=$plan['tool'];
+  if ($autoFeed && coreui_tci_proactive_taboo((string)$plan['query'],(string)($fullSource['taboos']??''))) {
+    if (!coreui_tci_bg_no_update($pdo,$job,static fn()=>isset($allowed()['web']),$sourceHash,'no_relevant_sources')) coreui_tci_bg_settle($pdo,$job,'failed','source_changed');
+    exit;
+  }
   if ($feed && $tool!=='web') { coreui_tci_bg_settle($pdo,$job,'failed','invalid_plan'); exit; }
   $authorized=static fn():bool=>$providerAllowed() && ($tool==='local' || isset($allowed()[$tool]));
   $phase='worker_search';
@@ -220,7 +258,7 @@ try {
     $newsPrompt=$identity."\nWähle höchstens drei konkrete, neue, für den Auftrag relevante Nachrichten. "
       ."Fasse ausschließlich belegte Informationen aus den jeweiligen Suchtreffern in eigenen Worten zusammen. "
       ."Keine Rückfragen, keine Portallisten, keine Einleitung, keine erfundenen Daten, keine URLs in der Zusammenfassung. "
-      ."Nutze bei privatem Kontext nur relevante öffentliche Themen; gib keine persönlichen Details wieder. "
+      ."Nutze bei privatem Kontext nur relevante öffentliche Themen; gib keine persönlichen Details wieder. Beachte Tabus und erledigte Themen, Sende nichts ohne konkreten Mehrwert. "
       ."Gib NUR JSON zurück: {\"items\":[{\"source\":1,\"summary\":\"Konkrete Zusammenfassung der Meldung in eigenen Worten.\"}]}. "
       ."source ist die Nummer des tatsächlichen Suchtreffers. Verwende {\"items\":[]} falls nichts relevant oder belegbar ist.";
     $newsInput=json_encode(['task'=>$plan['goal'],'context'=>$source,'sources'=>$numbered],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
@@ -260,6 +298,12 @@ try {
   if ($tool==='web' && !$feed) {
     foreach ($evidence['rows']??[] as $r) if (is_array($r) && isset($r['url']) && preg_match('~^https?://[^\s]+$~iD',(string)$r['url'])) $urls[]=(string)$r['url'];
     if ($urls) $report.="\n\nQuellen der Hintergrundrecherche:\n".implode("\n",array_unique($urls));
+  }
+  if ($job['origin']!=='manual' && coreui_tci_proactive_taboo($report,(string)($fullSource['taboos']??''))) {
+    if ($repeat) {
+      if (!coreui_tci_bg_no_update($pdo,$job,$authorized,$sourceHash,'no_relevant_sources',$seen)) coreui_tci_bg_settle($pdo,$job,'failed','source_changed');
+    } else coreui_tci_bg_settle($pdo,$job,'skipped');
+    exit;
   }
   $latest=coreui_tci_bg_source($pdo,$job);
   if ($latest===null || !hash_equals($sourceHash,hash('sha256',json_encode($latest,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE)))) {

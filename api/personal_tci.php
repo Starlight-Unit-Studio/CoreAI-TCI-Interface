@@ -144,6 +144,10 @@ try {
     else coreui_tci_bg_set_enabled($pdo,$uid,$body['on']);
     stu_json(coreui_tci_workspace_state($pdo,$uid));
   }
+  if ($action === 'workspace_proactive') {
+    coreui_tci_bg_proactive_set($pdo,$uid,$body);
+    stu_json(coreui_tci_workspace_state($pdo,$uid));
+  }
   if ($action === 'workspace_feed_create') {
     $topic=is_string($body['topic']??null)?trim($body['topic']):'';
     $repeat=$body['repeat_minutes']??null;

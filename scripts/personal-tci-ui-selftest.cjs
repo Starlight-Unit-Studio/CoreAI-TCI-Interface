@@ -174,10 +174,11 @@ function server(opts) {
     if (file === '/api/personal_tci.php') {
       // Like the server: only its page asks for the ready TCI (ensure=1), and every answer to a POST has one.
       const ensure = () => { if (!st.tci && !o.reason && o.ensure) st.tci = readyTci(); };
-      const workspaceState=()=>({ok:true,tci_id:st.tci.id,feed:o.feed||[],ideas:o.ideas||[],goal_suggestions:o.goalSuggestions||[],goals:st.goals||[],paused:false,auto_feed_enabled:!!st.autoFeed,auto_feed_repeat_minutes:st.autoFeedRepeat||60,initiative_enabled:!!st.bgEnabled,auto_feed_status:st.autoFeed?'queued':''});
+      const workspaceState=()=>({ok:true,tci_id:st.tci.id,feed:o.feed||[],ideas:o.ideas||[],goal_suggestions:o.goalSuggestions||[],goals:st.goals||[],paused:false,auto_feed_enabled:!!st.autoFeed,auto_feed_repeat_minutes:st.autoFeedRepeat||60,initiative_enabled:!!st.bgEnabled,proactive:st.proactive||{on:false,start:'00:00',end:'00:00',timezone:'UTC',taboos:''},auto_feed_status:st.autoFeed?'queued':''});
       if (method === 'GET' && url.searchParams.get('action') === 'workspace') return workspaceState();
       if (method === 'POST' && body?.action === 'workspace_feed_auto') { st.autoFeed=body.on; if (body.on && body.repeat_minutes) st.autoFeedRepeat=body.repeat_minutes; return workspaceState(); }
       if (method === 'POST' && body?.action === 'workspace_initiative') { st.bgEnabled=body.on; return workspaceState(); }
+      if (method === 'POST' && body?.action === 'workspace_proactive') { st.proactive={on:body.on,start:body.start,end:body.end,timezone:body.timezone,taboos:body.taboos}; return workspaceState(); }
       if (method === 'POST' && body?.action === 'workspace_goal') {
         st.goals=st.goals||[];
         if (body.operation==='save') {
@@ -880,12 +881,25 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
         created_at: '2026-12-29 10:00:00', updated_at: '2026-12-29 10:00:00', message_count: 2};
       const messages = [
         {id: 101, message: 'Suche Zugverbindungen nach Testhausen', character_name: 'Test Person', is_ember: false, created_at: ago(10 * MIN)},
-        {id: 108, message: 'Ich schaue nach.', character_name: 'ember', is_ember: true, created_at: ago(9 * MIN)},
+        {id: 108, message: 'Ich schaue nach.', character_name: 'ember', is_ember: true, reply_to_id: 101, created_at: ago(9 * MIN)},
+        {id: 109, message: 'Vorbereiteter Entwurf\n\nKonkreter lokaler Vorschlag.', character_name: 'ember', is_ember: true, reply_to_id: null, created_at: ago(8 * MIN)},
       ];
       const o = await open(browser, 'app.html?area=tci', {server: {tci, sessions: [chat], messages, activities: sampleActivities(), activitiesTotal: 64, gone: [104]}});
       const {tab, srv} = o;
       await tab.waitForSelector('[data-message-id="101"]', {state: 'attached'});
       ok(true, 'activities: its one chat is open');
+      const proactive=tab.locator('[data-message-id="109"]');
+      await proactive.getByRole('button',{name:'Besprechen',exact:true}).waitFor();
+      eq(await tab.locator('[data-message-id="108"] .tci-independent-actions').count(),0,'companion: ordinary replies have no independent actions');
+      await tab.fill('#inputMessage','Mein Entwurf');
+      const postsBefore=srv.st.posts.length;
+      await proactive.getByRole('button',{name:'Besprechen',exact:true}).click();
+      eq(await tab.locator('#inputMessage').inputValue(),'Mein Entwurf\n\nLass uns darüber sprechen: Vorbereiteter Entwurf','companion: follow-up preserves composer');
+      eq(srv.st.posts.length,postsBefore,'companion: follow-up does not send');
+      const download=tab.waitForEvent('download');
+      await proactive.getByRole('button',{name:'Als Markdown speichern',exact:true}).click();
+      eq((await download).suggestedFilename(),'Vorbereiteter Entwurf.md','companion: Markdown download');
+      await tab.fill('#inputMessage','');
       await tab.click('#tciPetBtn');
       await tab.waitForSelector('#tciActivitiesList .tci-activity');
       const rows = () => tab.$$eval('#tciActivitiesList .tci-activity', l => l.map(n => [n.getAttribute('data-activity-id'),
@@ -1060,6 +1074,15 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       await tab.getByText('Synthetic idea',{exact:true}).waitFor();
       await tab.check('#tciIdeasAuto');
       await tab.getByText('Einstellung gespeichert.',{exact:true}).waitFor();
+      await tab.check('#tciProactiveOn');
+      await tab.fill('#tciProactiveStart','09:00');
+      await tab.fill('#tciProactiveEnd','20:00');
+      await tab.fill('#tciProactiveZone','Europe/Berlin');
+      await tab.fill('#tciProactiveTaboos','A private taboo');
+      await tab.click('#tciProactiveSave');
+      await tab.getByText('Einstellung gespeichert.',{exact:true}).waitFor();
+      ok(srv.st.proactive.on && srv.st.proactive.start==='09:00' && srv.st.proactive.end==='20:00' && srv.st.proactive.timezone==='Europe/Berlin' && srv.st.proactive.taboos==='A private taboo','workspace: separate companion opt-in, time window and taboos');
+
       await tab.click('#tciWorkspaceClose'); await tab.click('#btnDrawer'); await tab.click('#sidebarTciGoals');
       await tab.getByText('Noch keine Ziele.',{exact:true}).waitFor();
       await tab.fill('#tciGoalTitle','Private goal');

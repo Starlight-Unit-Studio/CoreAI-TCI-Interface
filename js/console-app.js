@@ -2216,6 +2216,36 @@
     return wrapper;
   }
 
+  // Independent TCI results use the existing Terran reply-button styling.
+  // Choosing a follow-up only fills the composer; never sends or changes a goal.
+  function buildTciIndependentActions(text,sessionId) {
+    if (!sessionId || !String(text || '').trim()) return null;
+    var wrapper=document.createElement('div'); wrapper.className='ember-suggested-replies tci-independent-actions';
+    wrapper.setAttribute('role','group'); wrapper.setAttribute('aria-label','Eigenständige TCI-Nachricht');
+    var title=String(text).trim().split(/\r?\n/,1)[0].replace(/^#+\s*/,'').slice(0,160);
+    function button(label,fn) {
+      var b=document.createElement('button'); b.type='button'; b.className='ember-suggested-reply'; b.textContent=label;
+      b.addEventListener('click',function () { var ses=activeSession(); if(ses && String(ses.id)===String(sessionId)) fn(); });
+      wrapper.appendChild(b);
+    }
+    function draft(prefix) {
+      if (!inputEl || inputEl.disabled || state.editingMessage) return;
+      var translated=window.CoreUIUiLanguage ? window.CoreUIUiLanguage.t(prefix) : prefix;
+      setComposerText((inputEl.value?inputEl.value+'\n\n':'')+translated+' '+title);
+      inputEl.focus();
+    }
+    if (showSuggestedPrompts) {
+      button('Besprechen',function(){draft('Lass uns darüber sprechen:');});
+      button('Schon erledigt',function(){draft('Das ist bereits erledigt:');});
+    }
+    button('Als Markdown speichern',function(){
+      var filename=title.replace(/[^\p{L}\p{N}._ -]/gu,'_').slice(0,90).trim() || 'TCI';
+      var url=URL.createObjectURL(new Blob([String(text)],{type:'text/markdown;charset=utf-8'}));
+      var a=document.createElement('a'); a.href=url; a.download=filename+'.md'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){URL.revokeObjectURL(url);},1000);
+    });
+    return wrapper;
+  }
+
   // Same TCI identity in live, saved and browser work messages.
   // The display name remains account-specific, never hardcoded into HTML.
   function buildTciMessageHeading() {
@@ -2362,6 +2392,9 @@
     if (role === 'ember' && !deepCard && messageId > 0 && record && Number(record.reply_to_id) > 0) {
       var suggestionRow = buildSuggestedReplyButtons(text, String(record.session_id || (activeSession() && activeSession().id) || ''));
       if (suggestionRow) content.appendChild(suggestionRow);
+    } else if (TCI_MODE && role==='ember' && !deepCard && !deepNotice && messageId>0 && record && !Number(record.reply_to_id)) {
+      var independent=buildTciIndependentActions(text,String(record.session_id||(activeSession()&&activeSession().id)||''));
+      if (independent) content.appendChild(independent);
     }
 
     // v1.1.1.89: Anhang darstellen. Bilder direkt, alles andere als Karte
