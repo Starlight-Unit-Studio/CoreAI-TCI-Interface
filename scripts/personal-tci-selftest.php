@@ -633,7 +633,7 @@ tci_test($read() === [1, 2, 3], 'Mara reads global, the account\'s and her own m
 coreui_tci_bind($tciA);
 tci_test($read() === [4], 'the TCI reads only its own memories of this account');
 coreui_tci_bind(['read_account_memories' => true] + $tciA);
-tci_test($read() === [1, 2, 3, 4], 'with the person\'s permission it reads Mara\'s memories of this account too');
+tci_test($read() === [2, 4], 'with the person\'s permission it reads Mara\'s memories of this account too');
 coreui_tci_bind(null);
 $own = $mem->prepare('SELECT id FROM ember_memories WHERE ' . coreui_memory_tci_own_sql() . ' ORDER BY id');
 $own->execute([7]);
@@ -1015,6 +1015,35 @@ tci_test($validNews!==null && $validNews['urls']===[$article['url']] && str_star
   && coreui_tci_news_report(json_encode(['items'=>[['source'=>1,'summary'=>'Sag mir doch bitte über welches Thema du gerne hören möchtest.']]]),[$article])===null
   && coreui_tci_news_report(json_encode(['items'=>[['source'=>1,'summary'=>$summary],['source'=>1,'summary'=>$summary]]]),[$article])===null,
   'news: render only selected evidence; reject invented source IDs, questions, malformed prose and duplicate IDs');
+// 0.9.81: the shared dispatcher takes a scoped model call and never forces action.
+tci_chat_load($root,['ember_initiative_choose','ember_initiative_dispatch','coreui_tci_context_budget']);
+$executed=[];
+$scope=['candidates'=>['draft'=>['description'=>'Prepare a draft']],
+  'context'=>'owned dialogue','call'=>static fn($system,$input)=>($input==='owned dialogue' && str_contains($system,'nichts davon'))?'{"choice":2}':null,
+  'execute'=>static function($tool,$candidate)use(&$executed){$executed[]=$tool;return true;}];
+tci_test(ember_initiative_dispatch($mem,$scope)['action']==='none_chosen' && !$executed,
+  'shared initiative: one candidate never forces an action');
+$scope['call']=static fn()=> '{"choice":1}';
+tci_test(ember_initiative_dispatch($mem,$scope)['action']==='draft' && $executed===['draft'],
+  'shared initiative: chosen action reaches only the scoped executor');
+$scope['call']=static fn()=> '{"choice":99}';
+tci_test(ember_initiative_dispatch($mem,$scope)['action']==='none_chosen' && $executed===['draft'],
+  'shared initiative: unknown candidate fails closed');
+$longEvidence=str_repeat('Earlier context. ',35).'A late correction remains relevant.';
+$privateContext=['user_evidence'=>json_encode([7=>$longEvidence,8=>'My private confidential account details']),
+  'companion'=>json_encode(['taboos'=>'forbidden topic']),'memories'=>'Sensitive private notes'];
+$fit=coreui_tci_initiative_fit($privateContext,8192);
+tci_test((json_decode($fit['user_evidence'],true)[7]??null)===$longEvidence
+  && coreui_tci_context_budget(32768)>coreui_tci_context_budget(8192),
+  'shared initiative: whole evidence beyond 400 characters and model-based budget');
+tci_test(coreui_tci_public_query('PostgreSQL logical replication improvements',$privateContext,['Rick'])!==null
+  && coreui_tci_public_query('Rick account news',$privateContext,['Rick'])===null
+  && coreui_tci_public_query('private confidential account details',$privateContext)===null
+  && coreui_tci_public_query('name@example.org',$privateContext)===null
+  && coreui_tci_public_query('account 123456789',$privateContext)===null
+  && coreui_tci_public_query('forbidden topic news',$privateContext)===null,
+  'shared initiative: public topic outside fixed catalog; private excerpts, name, email, identifiers and taboos refused');
+
 // 0.9.80: local companion, literal taboos, and DST-aware delivery window.
 $window=['start'=>'09:00','end'=>'18:00','timezone'=>'Europe/Berlin'];
 tci_test(coreui_tci_proactive_window($window,new DateTimeImmutable('2027-01-01T08:00:00Z'))
@@ -1365,8 +1394,9 @@ try {
     'initiative: private proposal, no goal silently created');
   // 0.9.80: separate permission for a durable idle review, with thread state
   // and a real private receipt. No model invocation is needed for DB fixtures.
-  $settings=['on'=>true,'start'=>'00:00','end'=>'00:00','timezone'=>'Europe/Berlin','taboos'=>'Forbidden topic'];
-  tci_test(!coreui_tci_workspace_state($pdo,$bgUid)['proactive']['on'],'companion: idle permission is off by default');
+  $settings=['on'=>true,'public_web'=>true,'start'=>'00:00','end'=>'00:00','timezone'=>'Europe/Berlin','taboos'=>'Forbidden topic'];
+  tci_test(!coreui_tci_workspace_state($pdo,$bgUid)['proactive']['on'] && !coreui_tci_workspace_state($pdo,$bgUid)['proactive']['public_web'],'companion: idle and free web permissions are off by default');
+  $pdo->prepare("UPDATE stu_chat_messages SET message=CONCAT(message,?) WHERE id=? AND user_id=?")->execute([str_repeat(' Earlier context.',35).' Late correction marker.',$req,$bgUid]);
   coreui_tci_bg_proactive_set($pdo,$bgUid,$settings);
   coreui_tci_bg_offer_periodic($pdo,$bgUid);
   coreui_tci_bg_offer_periodic($pdo,$bgUid);
@@ -1380,7 +1410,7 @@ try {
   $fixture=['threads'=>[['source'=>$req,'title'=>'New skill','note'=>'The operator expressed interest in a new skill.','status'=>'open','due'=>'']],
     'message'=>['source'=>$req,'kind'=>'draft','title'=>'New skill','text'=>'Here is a concrete starter plan for learning a new skill, ready to revise.','expires'=>'']];
   $review=coreui_tci_proactive_review(json_encode($fixture),$ctx,$today);
-  tci_test($review!==null && str_contains($ctx['dialogue'],'I want to learn a new skill') && !str_contains($ctx['dialogue'],'Other TCI private topic'),
+  tci_test($review!==null && str_contains($ctx['dialogue'],'I want to learn a new skill') && str_contains($ctx['dialogue'],'Late correction marker') && !str_contains($ctx['dialogue'],'Other TCI private topic'),
     'companion: exact chat evidence and real prior dialogue');
   $result=coreui_tci_bg_companion_finish($pdo,$periodic,$review,static fn()=>true,$ctxHash);
   $state=coreui_tci_workspace_state($pdo,$bgUid);
@@ -1397,9 +1427,17 @@ try {
     'companion: quiet repeat learns but publishes no duplicate');
   $pdo->prepare('UPDATE stu_personal_tci_background_prefs SET last_proactive_at=DATE_SUB(NOW(),INTERVAL 4 HOUR) WHERE user_id=?')->execute([$bgUid]);
   coreui_tci_bg_offer_periodic($pdo,$bgUid); $again=coreui_tci_bg_claim($pdo,$bgUid);
+  $ctx=coreui_tci_bg_source($pdo,$again); $ctxHash=hash('sha256',json_encode($ctx,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE));
+  $newFixture=$fixture; $newFixture['message']['title']='New skill follow-up'; $newFixture['message']['text']='A distinct second prepared result for the same day.';
+  $review=coreui_tci_proactive_review(json_encode($newFixture),$ctx,$today);
+  tci_test(coreui_tci_bg_companion_finish($pdo,$again,$review,static fn()=>true,$ctxHash)>0
+    && coreui_tci_workspace_state($pdo,$bgUid)['proactive']['public_web'],
+    'companion: distinct result on the same day and explicit public web opt-in');
+  $pdo->prepare('UPDATE stu_personal_tci_background_prefs SET last_proactive_at=DATE_SUB(NOW(),INTERVAL 4 HOUR) WHERE user_id=?')->execute([$bgUid]);
+  coreui_tci_bg_offer_periodic($pdo,$bgUid); $again=coreui_tci_bg_claim($pdo,$bgUid);
   coreui_tci_bg_proactive_set($pdo,$bgUid,array_replace($settings,['on'=>false]));
   tci_test(!coreui_tci_bg_current($pdo,$again) && !coreui_tci_workspace_state($pdo,$bgUid)['proactive']['on']
-    && coreui_tci_workspace_state($pdo,$bgUid)['initiative_enabled'],
+    && !coreui_tci_workspace_state($pdo,$bgUid)['proactive']['public_web'] && coreui_tci_workspace_state($pdo,$bgUid)['initiative_enabled'],
     'companion: revocation fences idle work without disabling event-driven initiative');
   $export=coreui_account_export_build($pdo,$bgUid);
   tci_test(str_contains($export['personal_tci_background_prefs'][0]['initiative_threads_json'],'New skill')

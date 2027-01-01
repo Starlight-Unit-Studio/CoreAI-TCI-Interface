@@ -496,7 +496,7 @@
     $('tciFeedAutoRepeat').disabled = disabled || !!(wsData && wsData.paused);
     ['tciIdeasAuto','tciGoalsAuto'].forEach(function (id) { $(id).disabled = disabled || (!!(wsData && wsData.paused) && !wsData.initiative_enabled); });
     $('tciProactiveOn').disabled = disabled || !wsData || !wsData.initiative_enabled || (!!wsData.paused && !(wsData.proactive && wsData.proactive.on));
-    ['tciProactiveStart','tciProactiveEnd','tciProactiveZone','tciProactiveTaboos','tciProactiveSave'].forEach(function(id) { $(id).disabled=disabled; });
+    ['tciProactiveWeb','tciProactiveStart','tciProactiveEnd','tciProactiveZone','tciProactiveTaboos','tciProactiveSave'].forEach(function(id) { $(id).disabled=disabled; });
   }
   function workspaceMutation(body, success, after) {
     if (!usable() || !wsData || wsWriting) return;
@@ -542,6 +542,7 @@
     $('tciIdeasAuto').checked = $('tciGoalsAuto').checked = wsData.initiative_enabled === true;
     var proactive=wsData.proactive || {};
     $('tciProactiveOn').checked=proactive.on===true;
+    $('tciProactiveWeb').checked=proactive.public_web===true;
     $('tciProactiveStart').value=proactive.start || '00:00';
     $('tciProactiveEnd').value=proactive.end || '00:00';
     $('tciProactiveZone').value=proactive.timezone || (Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
@@ -639,7 +640,7 @@
   });
   $('tciProactiveForm').addEventListener('submit',function (e) {
     e.preventDefault();
-    workspaceMutation({action:'workspace_proactive',on:$('tciProactiveOn').checked,start:$('tciProactiveStart').value,end:$('tciProactiveEnd').value,timezone:$('tciProactiveZone').value.trim(),taboos:$('tciProactiveTaboos').value},'Einstellung gespeichert.');
+    workspaceMutation({action:'workspace_proactive',on:$('tciProactiveOn').checked,public_web:$('tciProactiveWeb').checked,start:$('tciProactiveStart').value,end:$('tciProactiveEnd').value,timezone:$('tciProactiveZone').value.trim(),taboos:$('tciProactiveTaboos').value},'Einstellung gespeichert.');
   });
   $('tciFeedForm').addEventListener('submit',function (e) {
     e.preventDefault(); var topic=$('tciFeedTopic').value.trim();

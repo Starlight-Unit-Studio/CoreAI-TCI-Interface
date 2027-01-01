@@ -1,0 +1,13 @@
+CoreAI: TCI Interface 0.9.81 - Unified Ember personal TCI initiative
+
+## 0.9.81 - Unified Ember personal TCI initiative
+
+- Reuse the E.M.B.E.R. initiative dispatcher with an account- and session-scoped adapter, the normal TCI personality, chat context, permitted memory and serial Core queue. Every automatic action selection can choose silence, even with one candidate.
+- Replace the fixed 400-character dialogue excerpts with bounded whole-message evidence and context sized for the local Core. Carry forward source-linked open threads, corrections, goals and previous activity receipts. Keep automatic activity private; do not include global or other-user memories.
+- Let the TCI choose an opener, follow-up, idea, goal proposal, draft or read-only public research. A separate opt-in permits model-generated public queries after deterministic private-data screening and a second local privacy review. Existing fixed-query Feed consent remains unchanged by default.
+- Keep existing leases, scheduled reviews, account limits, notification windows, source verification and revocation fences. Permit multiple distinct useful results per day without repeating an identical recent message. Persist actual research source receipts in the private Feed and dialogue.
+- Add migration 086, account export and localized preference controls, update the existing PHP/MariaDB and mobile UI regression tests, and synchronize both deployment preflights. No external runtime dependency or autonomous write access.
+
+Reference: Starlight-Unit-The-Game api/ember_initiative_tick.php and api/chat.php; CoreAI retains its existing shared Ember dispatcher and context functions. No game runtime dependency.
+
+Deployment: apply migration 086_tci_initiative_public_web.sql with the existing migration and preflight process. Restart the existing worker. Free public queries are OFF by default, even with existing automatic Feed consent. Existing local initiative and Feed preferences remain. Review the CI and run the complete deployment-specific preflight before production release.

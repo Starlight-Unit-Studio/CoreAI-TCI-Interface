@@ -1,5 +1,13 @@
 # CoreAI: TCI Interface
 
+## 0.9.81 - Unified Ember personal TCI initiative
+
+- Reuse the E.M.B.E.R. initiative dispatcher with an account- and session-scoped adapter, the normal TCI personality, chat context, permitted memory and serial Core queue. Every automatic action selection can choose silence, even with one candidate.
+- Replace the fixed 400-character dialogue excerpts with bounded whole-message evidence and context sized for the local Core. Carry forward source-linked open threads, corrections, goals and previous activity receipts. Keep automatic activity private; do not include global or other-user memories.
+- Let the TCI choose an opener, follow-up, idea, goal proposal, draft or read-only public research. A separate opt-in permits model-generated public queries after deterministic private-data screening and a second local privacy review. Existing fixed-query Feed consent remains unchanged by default.
+- Keep existing leases, scheduled reviews, account limits, notification windows, source verification and revocation fences. Permit multiple distinct useful results per day without repeating an identical recent message. Persist actual research source receipts in the private Feed and dialogue.
+- Add migration 086, account export and localized preference controls, update the existing PHP/MariaDB and mobile UI regression tests, and synchronize both deployment preflights. No external runtime dependency or autonomous write access.
+
 ## 0.9.80 - Proactive personal TCI companion
 
 - Add a separately enabled, private companion review that runs even without new chat messages. The existing serial local Core queue checks at most once per three hours, shares the eight-per-day initiative budget, and may remain silent.
