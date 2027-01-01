@@ -4,6 +4,7 @@ require_once __DIR__ . '/personal_tci_store.php';
 require_once __DIR__ . '/personal_tci_rights.php';
 require_once __DIR__ . '/console_session_store.php';
 require_once __DIR__ . '/console_task_jobs.php';
+require_once __DIR__ . '/personal_tci_workspace.php';
 
 /**
  * Personal TCI background work. This is a durable work queue, not a model
@@ -335,13 +336,14 @@ function coreui_tci_bg_no_update(PDO $pdo,array $job,callable $allow,string $sou
 /** Commit one actual TCI message and its completion receipt together. Never
  * impersonate a human, attach it as a variant to an existing turn, or publish
  * if the identity, chat, source or capability has been revoked. */
-function coreui_tci_bg_complete(PDO $pdo,array $job,string $text,callable $allow,string $sourceHash,array $seen=[]): int {
-  return coreui_task_jobs_atomic($pdo,static function()use($pdo,$job,$text,$allow,$sourceHash,$seen):int {
+function coreui_tci_bg_complete(PDO $pdo,array $job,string $text,callable $allow,string $sourceHash,array $seen=[],string $tool='',array $urls=[]): int {
+  return coreui_task_jobs_atomic($pdo,static function()use($pdo,$job,$text,$allow,$sourceHash,$seen,$tool,$urls):int {
     $uid=(int)$job['user_id']; $tid=(string)$job['tci_id']; $sid=(string)$job['session_id'];
     coreui_tci_bg_lock_tci($pdo,$uid,$tid);
-    $q=$pdo->prepare("SELECT id FROM stu_personal_tci_background_tasks WHERE id=? AND user_id=? AND tci_id=? AND status='running' AND lease_token=? FOR UPDATE");
+    $q=$pdo->prepare("SELECT goal FROM stu_personal_tci_background_tasks WHERE id=? AND user_id=? AND tci_id=? AND status='running' AND lease_token=? FOR UPDATE");
     $q->execute([$job['id'],$uid,$tid,$job['claim_token']]);
-    if (!$q->fetchColumn() || !coreui_tci_bg_current($pdo,$job) || !$allow()) return 0;
+    $indexGoal=$q->fetchColumn();
+    if ($indexGoal===false || !coreui_tci_bg_current($pdo,$job) || !$allow()) return 0;
     $source=coreui_tci_bg_source($pdo,$job,true);
     if ($source===null || !hash_equals($sourceHash,hash('sha256',json_encode($source,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE)))) return 0;
     $tci=coreui_tci_for_user($pdo,$uid);
@@ -351,6 +353,7 @@ function coreui_tci_bg_complete(PDO $pdo,array $job,string $text,callable $allow
     $id=(int)$pdo->lastInsertId();
     if ($id<=0) throw new RuntimeException('background_message_missing');
     coreui_console_session_touch($pdo,$uid,$sid,$id);
+    coreui_tci_workspace_index($pdo,array_replace($job,['goal'=>(string)$indexGoal]),$id,$tool,$urls);
     $repeat=$job['origin']==='manual' && in_array((int)($job['repeat_minutes']??0),[60,1440],true);
     if ($repeat) {
       $seen=array_slice(array_values(array_filter($seen,static fn($h)=>is_string($h)&&preg_match('/^[a-f0-9]{64}$/D',$h))),-COREUI_TCI_BG_SEEN_MAX);

@@ -109,6 +109,7 @@ try {
     $action = strtolower(trim((string)($_GET['action'] ?? 'get')));
     if ($action === 'activities') stu_json(coreui_tci_activities_state($pdo, $uid));
     if ($action === 'background') stu_json(coreui_tci_bg_state($pdo,$uid));
+    if ($action === 'workspace') stu_json(coreui_tci_workspace_state($pdo,$uid));
     if ($action === 'activity') {
       $tci = coreui_tci_require($pdo, $uid);
       $turn = (string)($_GET['id'] ?? '');
@@ -137,6 +138,17 @@ try {
 
   $body = stu_read_json_body();
   $action = strtolower(trim((string)($body['action'] ?? '')));
+  if ($action === 'workspace_feed_create') {
+    $topic=is_string($body['topic']??null)?trim($body['topic']):'';
+    $repeat=$body['repeat_minutes']??null;
+    if ($topic==='' || mb_strlen($topic,'UTF-8')>1600 || !in_array($repeat,[60,1440],true)) coreui_tci_fail('invalid_input',422);
+    coreui_tci_bg_create($pdo,$uid,'Feed-Thema: '.$topic,$repeat);
+    stu_json(coreui_tci_bg_state($pdo,$uid));
+  }
+  if ($action === 'workspace_goal') {
+    coreui_tci_workspace_goal($pdo,$uid,$body);
+    stu_json(coreui_tci_workspace_state($pdo,$uid));
+  }
   if ($action === 'background_enable') {
     if (!is_bool($body['on'] ?? null)) coreui_tci_fail('invalid_input',422);
     coreui_tci_bg_set_enabled($pdo,$uid,$body['on']);

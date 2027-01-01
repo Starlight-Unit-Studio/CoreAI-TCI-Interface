@@ -1125,6 +1125,22 @@ try {
   tci_test(count($bgCopy['personal_tci_background_tasks'])===2 && count($bgCopy['personal_tci_background_prefs'])===1,
     'background: account export includes work and preferences');
 
+  // 0.9.76: manual goals belong only to the exact account and personal TCI.
+  tci_test(coreui_tci_workspace_ready($pdo),'workspace: migration ready');
+  coreui_tci_workspace_goal($pdo,$bgUid,['operation'=>'save','id'=>0,'title'=>'Synthetic goal','note'=>'First note','category'=>'productivity']);
+  $tracked=coreui_tci_workspace_state($pdo,$bgUid)['goals'][0];
+  tci_test($tracked['title']==='Synthetic goal' && !$tracked['completed'],'workspace: persisted goal');
+  tci_refused(static fn()=>coreui_tci_workspace_goal($pdo,$a,['operation'=>'delete','id'=>$tracked['id']]),'activity_not_found',404,'workspace: cross-account goal refused');
+  tci_refused(static fn()=>coreui_tci_workspace_goal($pdo,$bgUid,['operation'=>'save','id'=>0,'title'=>'Invalid','category'=>'unknown']),'invalid_input',422,'workspace: invalid category refused');
+  coreui_tci_workspace_goal($pdo,$bgUid,['operation'=>'save','id'=>$tracked['id'],'title'=>'Synthetic goal','note'=>'Updated progress','category'=>'productivity']);
+  coreui_tci_workspace_goal($pdo,$bgUid,['operation'=>'complete','id'=>$tracked['id']]);
+  $tracked=coreui_tci_workspace_state($pdo,$bgUid)['goals'][0];
+  tci_test($tracked['completed'] && $tracked['note']==='Updated progress','workspace: edit and complete');
+  coreui_tci_workspace_goal($pdo,$bgUid,['operation'=>'reopen','id'=>$tracked['id']]);
+  tci_test(!coreui_tci_workspace_state($pdo,$bgUid)['goals'][0]['completed'],'workspace: reopen');
+  tci_test(count(coreui_account_export_build($pdo,$bgUid)['personal_tci_goals'])===1,'workspace: goal export');
+  coreui_tci_workspace_goal($pdo,$bgUid,['operation'=>'delete','id'=>$tracked['id']]);
+  tci_test(coreui_tci_workspace_state($pdo,$bgUid)['goals']===[],'workspace: delete');
   // 0.9.75: real due-time scheduling, retry, and atomic repeat receipts.
   tci_refused(static fn()=>coreui_tci_bg_create($pdo,$bgUid,'Invalid repeat',15),'invalid_input',422,'background: reject unsupported intervals');
   $schedule=coreui_tci_bg_create($pdo,$bgUid,'Watch synthetic news',60);
@@ -1132,10 +1148,14 @@ try {
   tci_test(is_array($run) && (int)$run['id']===$schedule && (int)$run['repeat_minutes']===60,'background: first recurring execution is due immediately');
   $hash=hash('sha256',json_encode(coreui_tci_bg_source($pdo,$run),JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE));
   $seen=coreui_tci_bg_new_sources([['url'=>'https://news.example/a']],[])['seen'];
-  $msg=coreui_tci_bg_complete($pdo,$run,'First synthetic news summary',static fn()=>true,$hash,$seen);
+  $msg=coreui_tci_bg_complete($pdo,$run,'First synthetic news summary',static fn()=>true,$hash,$seen,'web',['https://news.example/a','javascript:alert(1)']);
   tci_test($msg>0 && $count("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE id=? AND status='queued' AND repeat_minutes=60 AND next_run_at>NOW() AND attempts=0 AND plan_json IS NULL AND evidence_json IS NULL AND result_message_id=?",[$schedule,$msg])===1
     && coreui_tci_bg_claim($pdo,$bgUid)===null && coreui_tci_bg_complete($pdo,$run,'Duplicate',static fn()=>true,$hash,$seen)===0,
     'background: next run is deferred and the original lease cannot publish twice');
+  $feed=coreui_tci_workspace_state($pdo,$bgUid)['feed'];
+  tci_test(count($feed)===1 && $feed[0]['message_id']===$msg && $feed[0]['text']==='First synthetic news summary' && $feed[0]['sources']===['https://news.example/a']
+    && coreui_tci_workspace_state($pdo,$a)['feed']===[], 'workspace: only real indexed private news, safe links');
+  tci_test(count(coreui_account_export_build($pdo,$bgUid)['personal_tci_updates'])===1,'workspace: update export');
   $row=coreui_tci_bg_state($pdo,$bgUid)['items'][0];
   tci_test($row['id']===$schedule && $row['repeat_minutes']===60 && is_string($row['next_run_at']), 'background: schedule visible to owner');
   $pdo->prepare("UPDATE stu_personal_tci_background_tasks SET next_run_at=DATE_SUB(NOW(),INTERVAL 1 MINUTE) WHERE id=?")->execute([$schedule]);
@@ -1154,6 +1174,9 @@ try {
   coreui_tci_bg_update($pdo,$bgUid,$schedule,'pause');
   tci_test(coreui_tci_bg_claim($pdo,$bgUid)===null,'background: paused recurrence never claims');
   coreui_tci_bg_update($pdo,$bgUid,$schedule,'cancel');
+  $pdo->prepare('UPDATE stu_chat_messages SET deleted_at=NOW() WHERE id=?')->execute([$msg]);
+  tci_test(coreui_tci_workspace_state($pdo,$bgUid)['feed']===[],'workspace: deleted message is hidden');
+
   $failed=coreui_tci_bg_create($pdo,$bgUid,'Previous failed news task');
   $run=coreui_tci_bg_claim($pdo,$bgUid);
   coreui_tci_bg_checkpoint($pdo,$run,'plan_json',['tool'=>'local','goal'=>'Old']);

@@ -38,6 +38,8 @@ const COREUI_ACCOUNT_DATA_MAP = [
   'stu_personal_tci_rights' => ['link' => ['user_id'], 'export' => 'personal_tci_rights', 'delete' => 'cascade'],
   'stu_personal_tci_approvals' => ['link' => ['user_id'], 'export' => 'personal_tci_approvals', 'delete' => 'cascade'],
   'stu_personal_tci_background_prefs' => ['link' => ['user_id'], 'export' => 'personal_tci_background_prefs', 'delete' => 'cascade'],
+  'stu_personal_tci_updates' => ['link' => ['user_id'], 'export' => 'personal_tci_updates', 'delete' => 'cascade'],
+  'stu_personal_tci_goals' => ['link' => ['user_id'], 'export' => 'personal_tci_goals', 'delete' => 'cascade'],
   'stu_personal_tci_background_tasks' => ['link' => ['user_id'], 'export' => 'personal_tci_background_tasks', 'delete' => 'cascade'],
   'stu_user_ai_settings' => ['link' => ['user_id'], 'export' => 'ai_settings', 'delete' => 'cascade'],
   'stu_user_core_contexts' => ['link' => ['user_id'], 'export' => 'core_context_preferences', 'delete' => 'cascade'],

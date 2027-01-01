@@ -174,6 +174,21 @@ function server(opts) {
     if (file === '/api/personal_tci.php') {
       // Like the server: only its page asks for the ready TCI (ensure=1), and every answer to a POST has one.
       const ensure = () => { if (!st.tci && !o.reason && o.ensure) st.tci = readyTci(); };
+      if (method === 'GET' && url.searchParams.get('action') === 'workspace') {
+        return {ok:true,tci_id:st.tci.id,feed:o.feed||[],ideas:o.ideas||[],goals:st.goals||[],paused:false};
+      }
+      if (method === 'POST' && body?.action === 'workspace_goal') {
+        st.goals=st.goals||[];
+        if (body.operation==='save') {
+          const goal={id:body.id||10,title:body.title,note:body.note,category:body.category,completed:false};
+          if (body.id) Object.assign(st.goals.find(x=>x.id===body.id),goal); else st.goals.push(goal);
+        } else if (body.operation==='delete') st.goals=st.goals.filter(x=>x.id!==body.id);
+        else st.goals.find(x=>x.id===body.id).completed=body.operation==='complete';
+        return {ok:true,tci_id:st.tci.id,feed:o.feed||[],ideas:o.ideas||[],goals:st.goals,paused:false};
+      }
+      if (method === 'POST' && body?.action === 'workspace_feed_create') {
+        return {ok:true,tci_id:st.tci.id,available:true,items:[],paused:false};
+      }
       if (method === 'GET' && url.searchParams.get('action') === 'background') {
         return {ok:true, tci_id:st.tci.id, available:!!o.background, enabled:!!st.bgEnabled, items:st.bgItems||[], paused:false};
       }
@@ -1013,6 +1028,41 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
         ['background_update','pause','tok-tci'],['background_update','resume','tok-tci'],['background_update','cancel','tok-tci'],['background_update','retry_hourly','tok-tci']],
         'background: controls use authenticated POST with CSRF');
       ok(!o.errors.length,'background: no page errors '+o.errors.join(' '));
+      await o.ctx.close();
+    }
+
+    // Private TCI workspace lives in the drawer and uses the same server scope.
+    {
+      const o=await open(browser,'app.html?area=tci',{server:{tci:readyTci(),feed:[{message_id:501,title:'<b>News</b>',text:'Synthetic summary',sources:['https://news.example/article','javascript:alert(1)']}],ideas:[{message_id:502,title:'Synthetic idea',text:'Local follow-up'}]},viewport:{width:390,height:844},mobile:true});
+      const {tab,srv}=o;
+      await tab.click('#btnDrawer');
+      await tab.locator('#sidebarTciFeed').waitFor();
+      eq(await tab.locator('#sidebarTciTeamBridge').getAttribute('href'),'team.html','workspace: actual team bridge route');
+      await tab.click('#sidebarTciFeed');
+      await tab.getByText('Synthetic summary',{exact:true}).waitFor();
+      eq(await tab.locator('#tciWorkspaceList strong').textContent(),'<b>News</b>','workspace: source title is plain text');
+      eq(await tab.locator('#tciWorkspaceList a').count(),1,'workspace: only HTTP(S) links rendered');
+      await tab.fill('#tciFeedTopic','Science');
+      await tab.locator('#tciFeedForm button[type=submit]').click();
+      await tab.getByText('Feed-Thema hinzugefügt.',{exact:true}).waitFor();
+      eq(srv.st.posts.find(p=>p.body?.action==='workspace_feed_create').body.repeat_minutes,1440,'workspace: explicit daily feed');
+      await tab.click('#tciWorkspaceClose'); await tab.click('#btnDrawer'); await tab.click('#sidebarTciIdeas');
+      await tab.getByText('Synthetic idea',{exact:true}).waitFor();
+      await tab.click('#tciWorkspaceClose'); await tab.click('#btnDrawer'); await tab.click('#sidebarTciGoals');
+      await tab.getByText('Noch keine Ziele.',{exact:true}).waitFor();
+      await tab.fill('#tciGoalTitle','Private goal');
+      await tab.fill('#tciGoalNote','Progress');
+      await tab.click('#tciGoalSave');
+      const goal=tab.locator('[data-workspace-id="10"]');
+      await goal.getByText('Private goal',{exact:true}).waitFor();
+      await goal.getByRole('button',{name:'Abschließen',exact:true}).click();
+      await goal.getByText('Erledigt',{exact:true}).waitFor();
+      await goal.getByRole('button',{name:'Wieder öffnen',exact:true}).click();
+      await goal.getByText('Offen',{exact:true}).waitFor();
+      await tab.reload(); await tab.click('#btnDrawer'); await tab.click('#sidebarTciGoals');
+      await goal.getByText('Progress',{exact:true}).waitFor();
+      ok(srv.st.posts.filter(p=>p.body?.action==='workspace_goal').every(p=>p.csrf==='tok-tci'),'workspace: authenticated changes');
+      ok(!o.errors.length,'workspace: no page errors '+o.errors.join(' '));
       await o.ctx.close();
     }
 

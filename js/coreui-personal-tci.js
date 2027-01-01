@@ -446,6 +446,157 @@
       });
     });
   }
+  // Private workspace: a view of actual worker results and manually tracked goals.
+  var ws = $('tciWorkspace'), wsList = $('tciWorkspaceList'), wsNote = $('tciWorkspaceNote');
+  var wsView = '', wsData = null, wsEpoch = 0, wsWriting = false, wsGoalId = 0;
+  var WS_LABELS = {feed:'Feed', ideas:'Ideen', goals:'Ziele'};
+  var GOAL_CATEGORIES = {health:'Gesundheit',relationships:'Beziehungen',finance:'Finanzen',career:'Karriere',interests:'Interessen',productivity:'Produktivität',other:'Etwas anderes'};
+  function workspaceNote(message) {
+    wsNote.textContent = message || ''; wsNote.hidden = !message;
+  }
+  function workspaceResetGoal() {
+    wsGoalId = 0; $('tciGoalForm').reset(); $('tciGoalCancel').hidden = true;
+  }
+  function closeWorkspace(focus) {
+    if (ws.hidden) return;
+    wsEpoch++; ws.hidden = true; wsData = null; wsWriting = false;
+    wsList.replaceChildren(); workspaceResetGoal(); $('tciFeedForm').reset(); workspaceNote('');
+    document.documentElement.classList.remove('coreui-tci-overview-open');
+    if (focus) $('btnDrawer').focus();
+  }
+  function workspaceOpen(view) {
+    if (!WS_LABELS[view]) return;
+    app.closeDrawer(); closeOverview(false);
+    wsEpoch++; wsView = view; wsData = null; wsWriting = false; workspaceResetGoal();
+    $('tciWorkspaceTitle').textContent = WS_LABELS[view];
+    ['Feed','Ideas','Goals'].forEach(function (name) { $('tciWorkspace'+name).hidden = name.toLowerCase() !== view; });
+    ws.hidden = false; document.documentElement.classList.add('coreui-tci-overview-open');
+    wsList.replaceChildren(); workspaceLoad(); $('tciWorkspaceClose').focus();
+  }
+  function workspaceLoad() {
+    var epoch = wsEpoch, id = tci() && tci().id;
+    workspaceNote('Wird geladen …');
+    if (!usable()) { workspaceNote('Die persönliche TCI ist nicht verfügbar.'); workspaceControls(); return; }
+    getJson(API+'?action=workspace').then(function (d) {
+      if (epoch !== wsEpoch || ws.hidden || !tci() || tci().id !== id || d.tci_id !== id) return;
+      wsData = d; workspaceNote(''); renderWorkspace();
+    }).catch(function (err) {
+      if (epoch === wsEpoch) { workspaceNote(err.message); workspaceControls(); }
+    });
+    workspaceControls();
+  }
+  function workspaceControls() {
+    var disabled = !wsData || wsWriting;
+    Array.prototype.forEach.call(ws.querySelectorAll('form input, form select, form textarea, form button'),function (n) {
+      n.disabled = disabled || (n.closest('#tciFeedForm') && !!(wsData && wsData.paused));
+    });
+    Array.prototype.forEach.call(wsList.querySelectorAll('button'), function (b) { b.disabled = disabled; });
+  }
+  function workspaceMutation(body, success, after) {
+    if (!usable() || !wsData || wsWriting) return;
+    var epoch = wsEpoch, id = tci().id;
+    wsWriting = true; workspaceControls(); workspaceNote('');
+    post(body).then(function (d) {
+      if (epoch !== wsEpoch || !tci() || id !== tci().id || d.tci_id !== id) return;
+      if (body.action === 'workspace_goal') { wsData = d; workspaceResetGoal(); }
+      if (after) after();
+      renderWorkspace(); workspaceNote(success);
+    }).catch(function (err) {
+      if (epoch === wsEpoch) workspaceNote(err.message);
+    }).then(function () {
+      if (epoch === wsEpoch) { wsWriting = false; workspaceControls(); }
+    });
+  }
+  function workspaceButton(parent,label,fn) {
+    var b=node('button','',label); b.type='button'; b.addEventListener('click',fn); parent.appendChild(b);
+  }
+  function workspaceText(text) { return window.CoreUIUiLanguage ? window.CoreUIUiLanguage.t(text) : text; }
+  function workspaceDiscuss(text, messageId) {
+    if (!usable() || !wsData || wsData.paused) return;
+    closeWorkspace(false);
+    Promise.resolve(messageId ? app.revealMessage(messageId) : app.newChat()).then(function () {
+      var input = $('inputMessage');
+      if (!input || input.disabled) return;
+      // Preserve any draft the user had before opening the workspace.
+      input.value = (input.value ? input.value+'\n\n' : '')+text;
+      input.dispatchEvent(new Event('input',{bubbles:true})); input.focus();
+    }).catch(function () { say('Der Chat konnte nicht geöffnet werden.'); });
+  }
+  function renderWorkspace() {
+    wsList.replaceChildren();
+    if (!wsData || ws.hidden) { workspaceControls(); return; }
+    var entries=Array.isArray(wsData[wsView])?wsData[wsView]:[];
+    if (!entries.length) wsList.appendChild(node('li','tci-activities-note',
+      wsView==='feed'?'Noch keine Feed-Ergebnisse.':wsView==='ideas'?'Noch keine Ideen aus der Eigeninitiative.':'Noch keine Ziele.'));
+    entries.forEach(function (item) {
+      var card=node('li','tci-background-card'); card.setAttribute('data-workspace-id',String(item.id || item.message_id));
+      var title=node('strong','',String(item.title || '')); title.setAttribute('data-no-translate',''); card.appendChild(title);
+      var actions=node('div','tci-workspace-actions');
+      if (wsView==='goals') {
+        card.appendChild(node('span','tci-activities-note',GOAL_CATEGORIES[item.category] || GOAL_CATEGORIES.other));
+        card.appendChild(node('strong','',item.completed?'Erledigt':'Offen'));
+        var note=node('p','tci-workspace-text',String(item.note || '')); note.setAttribute('data-no-translate',''); card.appendChild(note);
+        workspaceButton(actions,item.completed?'Wieder öffnen':'Abschließen',function () { workspaceMutation({action:'workspace_goal',operation:item.completed?'reopen':'complete',id:item.id},'Ziel gespeichert.'); });
+        workspaceButton(actions,'Bearbeiten',function () {
+          wsGoalId=item.id; $('tciGoalTitle').value=item.title; $('tciGoalCategory').value=item.category; $('tciGoalNote').value=item.note; $('tciGoalCancel').hidden=false; $('tciGoalTitle').focus();
+        });
+        workspaceButton(actions,'Löschen',function () { if(window.confirm('Dieses Ziel löschen?')) workspaceMutation({action:'workspace_goal',operation:'delete',id:item.id},'Ziel gelöscht.'); });
+        if (!wsData.paused) workspaceButton(actions,'Besprechen',function () { workspaceDiscuss(workspaceText('Ich möchte dieses Ziel mit dir besprechen:')+' '+item.title+'\n'+item.note,0); });
+      } else {
+        card.appendChild(node('span','tci-activities-note',String(item.created_at || '')));
+        // Links are actual read-only evidence. The report remains a plain text view.
+        var body=node('p','tci-workspace-text',String(item.text || '')); body.setAttribute('data-no-translate',''); card.appendChild(body);
+        var sources=node('div','tci-workspace-sources');
+        (Array.isArray(item.sources)?item.sources:[]).forEach(function (url) {
+          try {
+            var parsed=new URL(url);
+            if (parsed.protocol!=='https:' && parsed.protocol!=='http:') return;
+            var a=node('a','',parsed.hostname); a.href=parsed.href; a.target='_blank'; a.rel='noopener noreferrer'; a.title=parsed.href; sources.appendChild(a);
+          } catch (_) {}
+        });
+        if (sources.childElementCount) card.appendChild(sources);
+        workspaceButton(actions,'Im Chat ansehen',function () { closeWorkspace(false); app.revealMessage(item.message_id); });
+        if (!wsData.paused) {
+          workspaceButton(actions,'Diskutieren',function () { workspaceDiscuss(workspaceText('Ich möchte diesen Eintrag mit dir besprechen:')+' '+item.title,item.message_id); });
+          if (wsView==='ideas') workspaceButton(actions,'Als Aufgabe übernehmen',function () {
+            workspaceMutation({action:'background_create',goal:(workspaceText('Setze diese Idee um:')+' '+item.title+'\n'+item.text).slice(0,2000),repeat_minutes:0},'Auftrag hinzugefügt.');
+          });
+        }
+      }
+      card.appendChild(actions); wsList.appendChild(card);
+    });
+    workspaceControls();
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-tci-workspace]'),function (b) {
+    b.addEventListener('click',function () { workspaceOpen(b.getAttribute('data-tci-workspace')); });
+  });
+  $('tciWorkspaceClose').addEventListener('click',function () { closeWorkspace(true); });
+  ws.addEventListener('click',function (e) { if (e.target===ws) closeWorkspace(true); });
+  [$('tciFeedActivities'),$('tciIdeasActivities')].forEach(function (b) {
+    b.addEventListener('click',function () { closeWorkspace(false); overviewTab='activities'; openOverview(); });
+  });
+  $('tciFeedForm').addEventListener('submit',function (e) {
+    e.preventDefault(); var topic=$('tciFeedTopic').value.trim();
+    if (topic) workspaceMutation({action:'workspace_feed_create',topic:topic,repeat_minutes:Number($('tciFeedRepeat').value)},'Feed-Thema hinzugefügt.',function () { $('tciFeedForm').reset(); });
+  });
+  $('tciGoalForm').addEventListener('submit',function (e) {
+    e.preventDefault(); workspaceMutation({action:'workspace_goal',operation:'save',id:wsGoalId,title:$('tciGoalTitle').value,note:$('tciGoalNote').value,category:$('tciGoalCategory').value},'Ziel gespeichert.');
+  });
+  $('tciGoalCancel').addEventListener('click',workspaceResetGoal);
+  window.addEventListener('coreai:personal-tci',function (e) {
+    var next=e && e.detail && e.detail.state;
+    if (!ws.hidden && (!next || !next.available || !next.tci || (wsData && wsData.tci_id!==next.tci.id))) closeWorkspace(false);
+  });
+  document.addEventListener('keydown',function (e) {
+    if (e.key==='Escape' && !ws.hidden) { e.preventDefault(); closeWorkspace(true); }
+    if (e.key==='Tab' && !ws.hidden) {
+      var nodes=Array.prototype.filter.call(ws.querySelectorAll('button,a,input,select,textarea'),function (n) { return !n.disabled && n.getClientRects().length; });
+      if (!nodes.length) return;
+      if (e.shiftKey && document.activeElement===nodes[0]) { e.preventDefault(); nodes[nodes.length-1].focus(); }
+      else if (!e.shiftKey && document.activeElement===nodes[nodes.length-1]) { e.preventDefault(); nodes[0].focus(); }
+    }
+  });
+
   // Persistent background tasks have their own receipts, not invented chat turns.
   var background = null, bgLoading = false, bgWriting = false, bgEpoch = 0;
   var BG_STATES = {queued:'Wartet', running:'Läuft', paused:'Pausiert', done:'Erledigt', failed:'Fehlgeschlagen', cancelled:'Abgebrochen'};
