@@ -57,7 +57,7 @@
     persError: $('tciPersonalityError'), persSave: $('tciPersonalitySave'),
     mem: $('tciMemoriesDialog'), memLead: $('tciMemoriesLead'), memList: $('tciMemoriesList'), memEmpty: $('tciMemoriesEmpty'), memError: $('tciMemoriesError'),
     background: $('tciBackground'), bgEnabled: $('tciBackgroundEnabled'), bgForm: $('tciBackgroundForm'),
-    bgGoal: $('tciBackgroundGoal'), bgAdd: $('tciBackgroundAdd'), bgList: $('tciBackgroundList'), bgNote: $('tciBackgroundNote'),
+    bgGoal: $('tciBackgroundGoal'), bgRepeat: $('tciBackgroundRepeat'), bgAdd: $('tciBackgroundAdd'), bgList: $('tciBackgroundList'), bgNote: $('tciBackgroundNote'),
     toast: $('tciToast')
   };
   var cropper = window.CoreUIProfileCrop ? window.CoreUIProfileCrop.create() : null;
@@ -468,7 +468,7 @@
     // server state when it succeeds or fails. Do not bounce the checkbox on tap.
     if (!bgWriting) el.bgEnabled.checked = background.enabled === true;
     el.bgEnabled.disabled = bgWriting;
-    el.bgGoal.disabled = el.bgAdd.disabled = bgWriting || background.paused === true;
+    el.bgGoal.disabled = el.bgRepeat.disabled = el.bgAdd.disabled = bgWriting || background.paused === true;
     var items = Array.isArray(background.items) ? background.items : [];
     el.bgList.replaceChildren();
     items.forEach(function (item) {
@@ -482,7 +482,22 @@
       status.appendChild(node('span', '', BG_STATES[item.status] || BG_STATES.failed));
       if (item.origin === 'initiative') { status.appendChild(document.createTextNode(' · ')); status.appendChild(node('span','','Eigeninitiative')); }
       if (Number(item.priority) === 2) { status.appendChild(document.createTextNode(' · ')); status.appendChild(node('span','','Hohe Priorität')); }
+      var repeat = Number(item.repeat_minutes || 0);
+      if (repeat === 60 || repeat === 1440) {
+        status.appendChild(document.createTextNode(' · '));
+        status.appendChild(node('span', '', repeat === 60 ? 'Stündlich' : 'Täglich'));
+      }
       card.appendChild(status);
+      if (item.status === 'queued' && item.next_run_at) {
+        var next = new Date(item.next_run_at);
+        if (!isNaN(next.getTime())) {
+          var timing = document.createElement('p'); timing.className = 'tci-activities-note';
+          timing.appendChild(node('span', '', 'Nächster Lauf:'));
+          var stamp = document.createElement('time'); stamp.dateTime = next.toISOString();
+          stamp.textContent = ' ' + next.toLocaleString(document.documentElement.lang === 'en' ? 'en-GB' : 'de-DE', {dateStyle:'short',timeStyle:'short'});
+          timing.appendChild(stamp); card.appendChild(timing);
+        }
+      }
       var actions = document.createElement('div'); actions.className = 'tci-background-actions';
       function op(name, label) { actions.appendChild(bgButton(label, function () { mutateBackground({action:'background_update',id:item.id,operation:name}); })); }
       if (item.status === 'queued' || item.status === 'running') op('pause','Pausieren');
@@ -493,11 +508,37 @@
         closeOverview(false);
         app.revealMessage(Number(item.result_message_id));
       }));
-      if (item.status === 'failed') {
-        var hint = document.createElement('p'); hint.className = 'tci-activities-note';
-        hint.textContent = item.error === 'capability_unavailable' ? 'Ein benötigtes Werkzeug ist nicht verfügbar oder nicht erlaubt.'
-          : 'Der Auftrag konnte nicht abgeschlossen werden.';
+      if (item.status === 'failed' || (item.status === 'queued' && item.error)) {
+        var errors = {
+          capability_unavailable:'Ein benötigtes Werkzeug ist nicht verfügbar oder nicht erlaubt.',
+          core_unavailable:'Der ausgewählte TCI-Core ist nicht verfügbar.',
+          core_no_response:'Der Core hat keine verwertbare Antwort geliefert.',
+          invalid_plan:'Der Core konnte keinen gültigen Arbeitsplan erstellen.',
+          daily_message_limit:'Das tägliche Nachrichtenlimit ist erreicht.',
+          source_missing:'Der ursprüngliche Auftrag oder Gesprächsbezug fehlt.',
+          source_changed:'Der ursprüngliche Auftrag wurde während der Bearbeitung geändert.',
+          empty_result:'Der Core hat kein verwertbares Ergebnis erstellt.',
+          worker_lost:'Die Verarbeitung wurde unterbrochen.',
+          worker_error:'Interner Fehler im Hintergrunddienst.',
+          worker_bootstrap:'Der Hintergrunddienst konnte nicht gestartet werden.',
+          worker_core:'Der Core konnte nicht für den Auftrag vorbereitet werden.',
+          worker_plan:'Fehler bei der Erstellung des Arbeitsplans.',
+          worker_search:'Fehler beim Abrufen der Quellen.',
+          worker_report:'Fehler bei der Erstellung des Berichts.',
+          worker_publish:'Fehler beim Speichern des Ergebnisses im Chat.',
+          web_no_results:'Die Websuche hat keine verwertbaren Quellen gefunden.',
+          no_new_sources:'Keine neuen Quellen seit dem letzten Bericht.',
+          no_relevant_sources:'Keine neuen passenden Ergebnisse gefunden.'
+        };
+        var hint = node('p', 'tci-activities-note', errors[item.error] || 'Der Auftrag konnte nicht abgeschlossen werden.');
         card.appendChild(hint);
+        if (item.status === 'failed' && item.origin === 'manual') {
+          op('retry','Erneut versuchen');
+          if (!repeat) {
+            op('retry_hourly','Stündlich wiederholen');
+            op('retry_daily','Täglich wiederholen');
+          }
+        }
       }
       card.appendChild(actions); el.bgList.appendChild(card);
     });
@@ -518,7 +559,7 @@
     post(body).then(function (d) {
       if (!tci() || tci().id !== id || d.tci_id !== id) return;
       background = d;
-      if (body.action === 'background_create') el.bgGoal.value = '';
+      if (body.action === 'background_create') { el.bgGoal.value = ''; el.bgRepeat.value = '0'; }
       if (body.action === 'background_create' && app.refresh) app.refresh();
     }).catch(function (err) {
       if (tci() && tci().id === id) bgNote(err.message);
@@ -528,7 +569,7 @@
   el.bgForm.addEventListener('submit', function (e) {
     e.preventDefault();
     var goal = el.bgGoal.value.trim();
-    if (goal) mutateBackground({action:'background_create',goal:goal});
+    if (goal) mutateBackground({action:'background_create',goal:goal,repeat_minutes:Number(el.bgRepeat.value)});
   });
 
   function activitiesShown() { return !el.ov.hidden && overviewTab === 'activities' && usable(); }
@@ -558,7 +599,7 @@
     if (!activitiesShown()) return;
     var items = activityOpen && activityDetail ? [activityDetail] : (activities && activities.items) || [];
     var open = items.some(function (a) { return ACTIVITY_OPEN[a.state] === 1; })
-      || !!(background && background.items && background.items.some(function(a) { return a.status === 'queued' || a.status === 'running'; }));
+      || !!(background && background.items && background.items.some(function(a) { return a.status === 'running' || (a.status === 'queued' && (!a.next_run_at || Date.parse(a.next_run_at) <= Date.now())); }));
     activityTimer = setTimeout(function () { activityTimer = null; refreshActivities(); }, open ? 5000 : 30000);
   }
   el.actSort.addEventListener('change', function () {

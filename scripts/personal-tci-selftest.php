@@ -971,6 +971,19 @@ tci_test(coreui_tci_bg_parse_plan('{"tool":"none"}',[],true)['tool']==='none'
   && coreui_tci_bg_parse_plan('{"tool":"future_connector","goal":"Read","query":"Test"}',[],false)===null
   && coreui_tci_bg_parse_plan('{"tool":"future_connector","goal":"Read","query":"Test"}',['future_connector'],false)['query']==='Test',
   'background: skip only initiative and no invented tools');
+// 0.9.75: a single fenced plan is valid, prose and unapproved tools still fail.
+$tciFenced="```json\n".'{"tool":"web","goal":"Read news","query":"Current news"}'."\n```";
+tci_test(coreui_tci_bg_parse_plan($tciFenced,['web'],false)['query']==='Current news'
+  && coreui_tci_bg_parse_plan($tciFenced,[],false)===null
+  && coreui_tci_bg_parse_plan("extra text ".$tciFenced,['web'],false)===null,
+  'background: accept only an exact authorized JSON plan with optional Markdown fence');
+$newsA=['url'=>'https://news.example/a','title'=>'A'];
+$newsB=['url'=>'https://news.example/b','title'=>'B'];
+$firstNews=coreui_tci_bg_new_sources([$newsA,$newsA,['url'=>'not-a-url']],[]);
+$nextNews=coreui_tci_bg_new_sources([$newsA,['url'=>'https://news.example/a#part'],$newsB],$firstNews['seen']);
+tci_test($firstNews['rows']===[$newsA] && $nextNews['rows']===[$newsB] && count($nextNews['seen'])===2
+  && coreui_tci_bg_new_sources([$newsA,$newsB],$nextNews['seen'])['rows']===[],
+  'background: deduplicate source URLs between recurring reports');
 tci_test(coreui_tci_bg_goal(str_repeat('x',2001))==='' && coreui_tci_bg_goal(' ')==='',
   'background: bounded nonempty goals');
 tci_test(str_contains($src('tools/personal-tci-background-worker.php'), "PHP_SAPI !== 'cli'")
@@ -1057,7 +1070,7 @@ try {
     && preg_match('/^\d{4}-\d\d-\d\dT/', (string)$public['created_at']) === 1, 'what the browser sees: no account id, no path');
 
   // 0.9.72: persistent controls and fenced result publication. All data is synthetic and rolled back.
-  tci_test(coreui_tci_bg_ready($pdo), 'background: migration 081 available');
+  tci_test(coreui_tci_bg_ready($pdo) && (bool)$pdo->query("SELECT version FROM stu_schema_migrations WHERE version='082_tci_background_schedule'")->fetchColumn(), 'background: migrations 081 and 082 available');
   $bgUid=$mkUser("tci-bg-{$tag}@coreui.invalid");
   $bgTci=coreui_tci_save($pdo,$bgUid,['name'=>'Background Tester']);
   $bgSession=coreui_console_session_create($pdo,$bgUid,'Background','',$bgTci['id']);
@@ -1111,6 +1124,49 @@ try {
   $bgCopy=coreui_account_export_build($pdo,$bgUid);
   tci_test(count($bgCopy['personal_tci_background_tasks'])===2 && count($bgCopy['personal_tci_background_prefs'])===1,
     'background: account export includes work and preferences');
+
+  // 0.9.75: real due-time scheduling, retry, and atomic repeat receipts.
+  tci_refused(static fn()=>coreui_tci_bg_create($pdo,$bgUid,'Invalid repeat',15),'invalid_input',422,'background: reject unsupported intervals');
+  $schedule=coreui_tci_bg_create($pdo,$bgUid,'Watch synthetic news',60);
+  $run=coreui_tci_bg_claim($pdo,$bgUid);
+  tci_test(is_array($run) && (int)$run['id']===$schedule && (int)$run['repeat_minutes']===60,'background: first recurring execution is due immediately');
+  $hash=hash('sha256',json_encode(coreui_tci_bg_source($pdo,$run),JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE));
+  $seen=coreui_tci_bg_new_sources([['url'=>'https://news.example/a']],[])['seen'];
+  $msg=coreui_tci_bg_complete($pdo,$run,'First synthetic news summary',static fn()=>true,$hash,$seen);
+  tci_test($msg>0 && $count("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE id=? AND status='queued' AND repeat_minutes=60 AND next_run_at>NOW() AND attempts=0 AND plan_json IS NULL AND evidence_json IS NULL AND result_message_id=?",[$schedule,$msg])===1
+    && coreui_tci_bg_claim($pdo,$bgUid)===null && coreui_tci_bg_complete($pdo,$run,'Duplicate',static fn()=>true,$hash,$seen)===0,
+    'background: next run is deferred and the original lease cannot publish twice');
+  $row=coreui_tci_bg_state($pdo,$bgUid)['items'][0];
+  tci_test($row['id']===$schedule && $row['repeat_minutes']===60 && is_string($row['next_run_at']), 'background: schedule visible to owner');
+  $pdo->prepare("UPDATE stu_personal_tci_background_tasks SET next_run_at=DATE_SUB(NOW(),INTERVAL 1 MINUTE) WHERE id=?")->execute([$schedule]);
+  $again=coreui_tci_bg_claim($pdo,$bgUid);
+  tci_test(is_array($again) && (int)$again['id']===$schedule && json_decode($again['seen_sources_json'],true)===$seen
+    && !coreui_tci_bg_no_update($pdo,$again,static fn()=>false,$hash,'no_new_sources'), 'background: due job remembers sources, revoked tool cannot settle');
+  tci_test(coreui_tci_bg_no_update($pdo,$again,static fn()=>true,$hash,'no_new_sources')
+    && $count("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE id=? AND status='queued' AND result_message_id=? AND next_run_at>NOW() AND error_code='no_new_sources'",[$schedule,$msg])===1
+    && coreui_tci_bg_claim($pdo,$bgUid)===null, 'background: no new sources reschedule without a duplicate message');
+  $pdo->prepare("UPDATE stu_personal_tci_background_tasks SET next_run_at=DATE_SUB(NOW(),INTERVAL 1 MINUTE) WHERE id=?")->execute([$schedule]);
+  $again=coreui_tci_bg_claim($pdo,$bgUid);
+  $withIrrelevant=coreui_tci_bg_new_sources([['url'=>'https://news.example/irrelevant']],$seen)['seen'];
+  tci_test(coreui_tci_bg_no_update($pdo,$again,static fn()=>true,$hash,'no_relevant_sources',$withIrrelevant)
+    && $count("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE id=? AND status='queued' AND result_message_id=? AND error_code='no_relevant_sources' AND seen_sources_json=?",[$schedule,$msg,json_encode($withIrrelevant,JSON_THROW_ON_ERROR)])===1,
+    'background: irrelevant source is remembered without creating a chat result');
+  coreui_tci_bg_update($pdo,$bgUid,$schedule,'pause');
+  tci_test(coreui_tci_bg_claim($pdo,$bgUid)===null,'background: paused recurrence never claims');
+  coreui_tci_bg_update($pdo,$bgUid,$schedule,'cancel');
+  $failed=coreui_tci_bg_create($pdo,$bgUid,'Previous failed news task');
+  $run=coreui_tci_bg_claim($pdo,$bgUid);
+  coreui_tci_bg_checkpoint($pdo,$run,'plan_json',['tool'=>'local','goal'=>'Old']);
+  coreui_tci_bg_settle($pdo,$run,'failed','invalid_plan');
+  tci_refused(static fn()=>coreui_tci_bg_update($pdo,$a,$failed,'retry_hourly'),'activity_not_found',404,'background: retry cannot cross accounts');
+  coreui_tci_bg_update($pdo,$bgUid,$failed,'retry_hourly');
+  tci_test($count("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE id=? AND status='queued' AND repeat_minutes=60 AND next_run_at IS NULL AND plan_json IS NULL AND evidence_json IS NULL AND error_code IS NULL AND attempts=0",[$failed])===1,
+    'background: retry from scratch and opt in to recurrence');
+  coreui_tci_bg_update($pdo,$bgUid,$failed,'cancel');
+  $bgCopy=coreui_account_export_build($pdo,$bgUid);
+  tci_test(count($bgCopy['personal_tci_background_tasks'])===4
+    && count(array_filter($bgCopy['personal_tci_background_tasks'],static fn($r)=>(int)$r['repeat_minutes']===60))===2
+    && !array_key_exists('seen_sources_json',$bgCopy['personal_tci_background_tasks'][0]),'background: account export includes intervals and next run, not internal source fingerprints');
 
   // 0.9.65: the ready TCI and its pet.
   $d = $mkUser("tci-d-{$tag}@coreui.invalid");

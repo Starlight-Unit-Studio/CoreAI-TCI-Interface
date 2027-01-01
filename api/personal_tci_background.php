@@ -12,11 +12,13 @@ require_once __DIR__ . '/console_task_jobs.php';
  */
 const COREUI_TCI_BG_LIMIT = 12;
 const COREUI_TCI_BG_LEASE_SECONDS = 3600;
+const COREUI_TCI_BG_REPEAT_MINUTES = [0,60,1440];
+const COREUI_TCI_BG_SEEN_MAX = 200;
 
 function coreui_tci_bg_ready(PDO $pdo): bool {
   try {
     $pdo->query('SELECT tci_id,user_id,enabled,cursor_message_id,last_review_at FROM stu_personal_tci_background_prefs LIMIT 0');
-    $pdo->query('SELECT id,tci_id,user_id,session_id,origin,status,lease_token,plan_json,evidence_json FROM stu_personal_tci_background_tasks LIMIT 0');
+    $pdo->query('SELECT id,tci_id,user_id,session_id,origin,status,lease_token,plan_json,evidence_json,repeat_minutes,next_run_at,seen_sources_json FROM stu_personal_tci_background_tasks LIMIT 0');
     return true;
   } catch (Throwable) { return false; }
 }
@@ -39,6 +41,8 @@ function coreui_tci_bg_public(array $row): array {
     'status'=>(string)$row['status'], 'priority'=>(int)$row['priority'],
     'result_message_id'=>(int)($row['result_message_id'] ?? 0),
     'error'=>(string)($row['error_code'] ?? ''),
+    'repeat_minutes'=>(int)($row['repeat_minutes']??0),
+    'next_run_at'=>!empty($row['next_run_unix'])?gmdate('c',(int)$row['next_run_unix']):null,
     'created_at'=>(string)$row['created_at'], 'updated_at'=>(string)$row['updated_at'],
   ];
 }
@@ -50,7 +54,7 @@ function coreui_tci_bg_state(PDO $pdo, int $uid): array {
   $q = $pdo->prepare('SELECT enabled FROM stu_personal_tci_background_prefs WHERE user_id=? AND tci_id=?');
   $q->execute([$uid,$tci['id']]);
   $enabled = (int)$q->fetchColumn() === 1;
-  $q = $pdo->prepare("SELECT * FROM stu_personal_tci_background_tasks WHERE user_id=? AND tci_id=? AND status <> 'skipped' "
+  $q = $pdo->prepare("SELECT *,UNIX_TIMESTAMP(next_run_at) AS next_run_unix FROM stu_personal_tci_background_tasks WHERE user_id=? AND tci_id=? AND status <> 'skipped' "
     . "ORDER BY CASE WHEN status IN ('queued','running','paused') THEN 0 ELSE 1 END, priority DESC, id DESC LIMIT 100");
   $q->execute([$uid,$tci['id']]);
   return ['ok'=>true,'available'=>coreui_tci_settings($pdo)['enabled'],'enabled'=>$enabled,
@@ -89,25 +93,42 @@ function coreui_tci_bg_set_enabled(PDO $pdo,int $uid,bool $on): void {
   });
 }
 
-function coreui_tci_bg_create(PDO $pdo,int $uid,mixed $raw): int {
+function coreui_tci_bg_create(PDO $pdo,int $uid,mixed $raw,mixed $repeat=0): int {
   $tci=coreui_tci_bg_require($pdo,$uid);
   $goal=coreui_tci_bg_goal($raw);
-  if ($goal==='') coreui_tci_fail('invalid_input',422);
+  if ($goal==='' || !is_int($repeat) || !in_array($repeat,COREUI_TCI_BG_REPEAT_MINUTES,true)) coreui_tci_fail('invalid_input',422);
   if ($tci['status']!=='active') coreui_tci_fail('tci_paused',409);
   $session=coreui_tci_chat_open($pdo,$uid,$tci);
-  return coreui_task_jobs_atomic($pdo,static function()use($pdo,$uid,$tci,$goal,$session):int {
+  return coreui_task_jobs_atomic($pdo,static function()use($pdo,$uid,$tci,$goal,$session,$repeat):int {
     coreui_tci_bg_lock_tci($pdo,$uid,$tci['id']);
     $q=$pdo->prepare("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE user_id=? AND tci_id=? AND status IN ('queued','running','paused')");
     $q->execute([$uid,$tci['id']]);
     if ((int)$q->fetchColumn()>=COREUI_TCI_BG_LIMIT) coreui_tci_fail('background_limit',409);
-    $q=$pdo->prepare("INSERT INTO stu_personal_tci_background_tasks (user_id,tci_id,session_id,origin,goal) VALUES (?,?,?,'manual',?)");
-    $q->execute([$uid,$tci['id'],$session['id'],$goal]);
+    $q=$pdo->prepare("INSERT INTO stu_personal_tci_background_tasks (user_id,tci_id,session_id,origin,goal,repeat_minutes) VALUES (?,?,?,'manual',?,?)");
+    $q->execute([$uid,$tci['id'],$session['id'],$goal,$repeat]);
     return (int)$pdo->lastInsertId();
   });
 }
 
 function coreui_tci_bg_update(PDO $pdo,int $uid,int $id,string $action): void {
   $tci=coreui_tci_bg_require($pdo,$uid);
+  if (in_array($action,['retry','retry_hourly','retry_daily'],true)) {
+    if ($tci['status']!=='active') coreui_tci_fail('tci_paused',409);
+    coreui_task_jobs_atomic($pdo,static function()use($pdo,$uid,$tci,$id,$action):void {
+      coreui_tci_bg_lock_tci($pdo,$uid,$tci['id']);
+      $q=$pdo->prepare("SELECT status,origin,repeat_minutes FROM stu_personal_tci_background_tasks WHERE id=? AND user_id=? AND tci_id=? FOR UPDATE");
+      $q->execute([$id,$uid,$tci['id']]); $row=$q->fetch(PDO::FETCH_ASSOC);
+      if (!$row) coreui_tci_fail('activity_not_found',404);
+      if ($row['status']!=='failed' || $row['origin']!=='manual') coreui_tci_fail('invalid_input',422);
+      $q=$pdo->prepare("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE user_id=? AND tci_id=? AND status IN ('queued','running','paused')");
+      $q->execute([$uid,$tci['id']]);
+      if ((int)$q->fetchColumn()>=COREUI_TCI_BG_LIMIT) coreui_tci_fail('background_limit',409);
+      $repeat=$action==='retry_hourly'?60:($action==='retry_daily'?1440:(int)$row['repeat_minutes']);
+      $q=$pdo->prepare("UPDATE stu_personal_tci_background_tasks SET status='queued',repeat_minutes=?,next_run_at=NULL,attempts=0,error_code=NULL,plan_json=NULL,evidence_json=NULL,lease_token=NULL,lease_until=NULL WHERE id=? AND user_id=? AND tci_id=? AND status='failed'");
+      $q->execute([$repeat,$id,$uid,$tci['id']]);
+    });
+    return;
+  }
   // A paused or cancelled worker loses its fencing token immediately. Its
   // in-flight read-only call can finish but can no longer publish anything.
   $fragment=match($action) {
@@ -200,14 +221,14 @@ function coreui_tci_bg_claim(PDO $pdo,?int $onlyUid=null): ?array {
     ."JOIN stu_console_sessions s ON s.id=b.session_id AND s.id=t.chat_session_id AND s.user_id=b.user_id AND s.personal_tci_id=t.id AND s.archived_at IS NULL AND s.locked_at IS NULL "
     ."LEFT JOIN stu_user_security sec ON sec.user_id=t.user_id "
     ."LEFT JOIN stu_personal_tci_background_prefs p ON p.tci_id=t.id AND p.user_id=t.user_id "
-    ."WHERE COALESCE(sec.lockdown,0)=0 AND (b.origin='manual' OR p.enabled=1) AND b.status='queued' AND t.status='active' AND NOT EXISTS (SELECT 1 FROM stu_console_agent_runs r "
+    ."WHERE COALESCE(sec.lockdown,0)=0 AND (b.origin='manual' OR p.enabled=1) AND b.status='queued' AND (b.next_run_at IS NULL OR b.next_run_at<=NOW()) AND t.status='active' AND NOT EXISTS (SELECT 1 FROM stu_console_agent_runs r "
     ."WHERE r.user_id=b.user_id AND r.session_id=b.session_id AND ((r.status='queued' AND r.updated_at>DATE_SUB(NOW(),INTERVAL 10 MINUTE)) OR (r.status='running' AND r.updated_at>DATE_SUB(NOW(),INTERVAL 3 MINUTE)))) "
     ."AND (".($onlyUid===null?"1=1":"b.user_id=".(int)$onlyUid).") ORDER BY b.priority DESC,b.id LIMIT 40");
   foreach ($q->fetchAll(PDO::FETCH_ASSOC) ?: [] as $job) {
     if (!coreui_tci_bg_scope($pdo,$job)) continue;
     $token=bin2hex(random_bytes(16));
     $q=$pdo->prepare("UPDATE stu_personal_tci_background_tasks SET status='running',attempts=attempts+1,lease_token=?,lease_until=DATE_ADD(NOW(),INTERVAL "
-      .COREUI_TCI_BG_LEASE_SECONDS." SECOND) WHERE id=? AND user_id=? AND tci_id=? AND status='queued'");
+      .COREUI_TCI_BG_LEASE_SECONDS." SECOND) WHERE id=? AND user_id=? AND tci_id=? AND status='queued' AND (next_run_at IS NULL OR next_run_at<=NOW())");
     $q->execute([$token,$job['id'],$job['user_id'],$job['tci_id']]);
     if ($q->rowCount()===1) return $job+['claim_token'=>$token];
   }
@@ -253,7 +274,11 @@ function coreui_tci_bg_tools(array $registry,array $job): array {
 }
 
 function coreui_tci_bg_parse_plan(string $raw,array $allowed,bool $initiative): ?array {
-  $d=json_decode(trim($raw),true);
+  $raw=trim($raw);
+  // Local and API Cores sometimes wrap an otherwise exact JSON response in
+  // a Markdown fence. Accept only one complete object, never arbitrary prose.
+  if (preg_match('~^```(?:json)?[ \t]*\R(.*?)\R?```$~isD',$raw,$m)===1) $raw=trim($m[1]);
+  $d=json_decode($raw,true);
   if (!is_array($d) || !is_string($d['tool']??null)) return null;
   $tool=$d['tool'];
   if ($tool==='none' && $initiative) return ['tool'=>'none','goal'=>'','query'=>''];
@@ -274,11 +299,44 @@ function coreui_tci_bg_source(PDO $pdo,array $job,bool $lock=false): ?array {
   return $row?array_map('strval',$row):null;
 }
 
+/** Return only new, valid source URLs; preserve a bounded history of hashes.
+ * URL-level deduplication is not a judgment about whether two articles cover the same event. */
+function coreui_tci_bg_new_sources(array $rows,mixed $previous): array {
+  $seen=[];
+  if (is_array($previous)) foreach ($previous as $h) if (is_string($h) && preg_match('/^[a-f0-9]{64}$/D',$h)) $seen[$h]=true;
+  $out=[];
+  foreach ($rows as $row) {
+    $url=is_array($row)?(string)($row['url']??''):'';
+    if (!preg_match('~^https?://[^\s]+$~iD',$url)) continue;
+    $key=hash('sha256',explode('#',$url,2)[0]);
+    if (isset($seen[$key])) continue;
+    $seen[$key]=true; $out[]=$row;
+  }
+  return ['rows'=>$out,'seen'=>array_slice(array_keys($seen),-COREUI_TCI_BG_SEEN_MAX)];
+}
+
+/** For a recurring web task with no new verified URLs: keep the schedule,
+ * publish no duplicate chat message or notification. Scope and lease are rechecked. */
+function coreui_tci_bg_no_update(PDO $pdo,array $job,callable $allow,string $sourceHash,string $reason,?array $seen=null): bool {
+  if (!in_array($reason,['no_new_sources','web_no_results','no_relevant_sources'],true) || $job['origin']!=='manual'
+      || !in_array((int)($job['repeat_minutes']??0),[60,1440],true)) return false;
+  return coreui_task_jobs_atomic($pdo,static function()use($pdo,$job,$allow,$sourceHash,$reason,$seen):bool {
+    coreui_tci_bg_lock_tci($pdo,(int)$job['user_id'],(string)$job['tci_id']);
+    if (!coreui_tci_bg_current($pdo,$job) || !$allow()) return false;
+    $source=coreui_tci_bg_source($pdo,$job,true);
+    if ($source===null || !hash_equals($sourceHash,hash('sha256',json_encode($source,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE)))) return false;
+    $q=$pdo->prepare("UPDATE stu_personal_tci_background_tasks SET status='queued',next_run_at=DATE_ADD(NOW(),INTERVAL repeat_minutes MINUTE),attempts=0,plan_json=NULL,evidence_json=NULL,lease_token=NULL,lease_until=NULL,error_code=?,seen_sources_json=COALESCE(?,seen_sources_json) WHERE id=? AND user_id=? AND tci_id=? AND status='running' AND lease_token=? AND repeat_minutes IN (60,1440)");
+    $encoded=$seen===null?null:json_encode(array_slice(array_values(array_filter($seen,static fn($h)=>is_string($h)&&preg_match('/^[a-f0-9]{64}$/D',$h))),-COREUI_TCI_BG_SEEN_MAX),JSON_THROW_ON_ERROR);
+    $q->execute([$reason,$encoded,$job['id'],$job['user_id'],$job['tci_id'],$job['claim_token']]);
+    return $q->rowCount()===1;
+  });
+}
+
 /** Commit one actual TCI message and its completion receipt together. Never
  * impersonate a human, attach it as a variant to an existing turn, or publish
  * if the identity, chat, source or capability has been revoked. */
-function coreui_tci_bg_complete(PDO $pdo,array $job,string $text,callable $allow,string $sourceHash): int {
-  return coreui_task_jobs_atomic($pdo,static function()use($pdo,$job,$text,$allow,$sourceHash):int {
+function coreui_tci_bg_complete(PDO $pdo,array $job,string $text,callable $allow,string $sourceHash,array $seen=[]): int {
+  return coreui_task_jobs_atomic($pdo,static function()use($pdo,$job,$text,$allow,$sourceHash,$seen):int {
     $uid=(int)$job['user_id']; $tid=(string)$job['tci_id']; $sid=(string)$job['session_id'];
     coreui_tci_bg_lock_tci($pdo,$uid,$tid);
     $q=$pdo->prepare("SELECT id FROM stu_personal_tci_background_tasks WHERE id=? AND user_id=? AND tci_id=? AND status='running' AND lease_token=? FOR UPDATE");
@@ -293,8 +351,15 @@ function coreui_tci_bg_complete(PDO $pdo,array $job,string $text,callable $allow
     $id=(int)$pdo->lastInsertId();
     if ($id<=0) throw new RuntimeException('background_message_missing');
     coreui_console_session_touch($pdo,$uid,$sid,$id);
-    $q=$pdo->prepare("UPDATE stu_personal_tci_background_tasks SET status='done',result_message_id=?,lease_token=NULL,lease_until=NULL,error_code=NULL WHERE id=? AND user_id=? AND tci_id=? AND lease_token=? AND status='running'");
-    $q->execute([$id,$job['id'],$uid,$tid,$job['claim_token']]);
+    $repeat=$job['origin']==='manual' && in_array((int)($job['repeat_minutes']??0),[60,1440],true);
+    if ($repeat) {
+      $seen=array_slice(array_values(array_filter($seen,static fn($h)=>is_string($h)&&preg_match('/^[a-f0-9]{64}$/D',$h))),-COREUI_TCI_BG_SEEN_MAX);
+      $q=$pdo->prepare("UPDATE stu_personal_tci_background_tasks SET status='queued',next_run_at=DATE_ADD(NOW(),INTERVAL repeat_minutes MINUTE),attempts=0,plan_json=NULL,evidence_json=NULL,seen_sources_json=?,result_message_id=?,lease_token=NULL,lease_until=NULL,error_code=NULL WHERE id=? AND user_id=? AND tci_id=? AND lease_token=? AND status='running' AND repeat_minutes IN (60,1440)");
+      $q->execute([json_encode($seen,JSON_THROW_ON_ERROR),$id,$job['id'],$uid,$tid,$job['claim_token']]);
+    } else {
+      $q=$pdo->prepare("UPDATE stu_personal_tci_background_tasks SET status='done',result_message_id=?,lease_token=NULL,lease_until=NULL,error_code=NULL WHERE id=? AND user_id=? AND tci_id=? AND lease_token=? AND status='running'");
+      $q->execute([$id,$job['id'],$uid,$tid,$job['claim_token']]);
+    }
     if ($q->rowCount()!==1) throw new RuntimeException('background_receipt_missing');
     return $id;
   });

@@ -511,6 +511,7 @@ html[data-coreui-theme="dark"] .tci-overview { background: rgba(6, 10, 20, 0.7);
 .tci-background-toggle { display: flex; align-items: center; gap: 10px; cursor: pointer; }
 .tci-background-toggle input { width: 20px; height: 20px; accent-color: var(--cx); }
 .tci-background-form { display: grid; gap: 8px; }
+.tci-background-form select { width: 100%; box-sizing: border-box; }
 .tci-background-form textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; color: inherit; border: 1px solid var(--line); background: var(--panel); padding: 8px; }
 .tci-background-card { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); overflow-wrap: anywhere; }
 .tci-background-card strong { white-space: pre-wrap; }

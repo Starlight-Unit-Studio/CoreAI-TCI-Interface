@@ -1,5 +1,12 @@
 # CoreAI: TCI Interface
 
+## 0.9.75 - Personal TCI recurring background tasks and recovery
+
+- Add explicit one-off, hourly and daily background tasks in Activities. New recurring jobs run first when the queue can serve them, then after the chosen interval; the existing serial Core queue, account rights and pause/cancel controls still apply. The private chat receives results with existing notification preferences.
+- Keep a bounded, per-task history of source URL fingerprints for repeating web work, skip duplicates and no-relevant-result reports, and display the next run. Empty searches do not produce fabricated result receipts. The Core reports relevant results in its own words with source links.
+- Show actionable errors for Core, planning, search and publication failures. A failed manual task can be retried from scratch, or made hourly/daily with an explicit choice. Accept a single fenced JSON plan and make one bounded repair attempt for malformed Core output; no change to tool authorization.
+- Add migration 082 for recurrence, due times and source fingerprints; existing jobs remain one-off. Account export includes recurrence and next-run time, not internal fingerprints. Extend the MariaDB, parser, mobile UI and preflight checks.
+
 ## 0.9.74 - Personal TCI automatic web form drafts
 
 - Add the opt-in Allowed level in the personal TCI's Approvals > Act on web pages. When an authenticated account explicitly names an HTTPS website in its own current task message, the browser may prepare form fields on that origin without a second website approval. The previous default remains Only with your approval.

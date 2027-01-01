@@ -11,7 +11,7 @@
   />
   <meta name="theme-color" content="#f0f4fa" />
   <meta name="color-scheme" content="light" />
-  <meta name="application-version" content="0.9.74" />
+  <meta name="application-version" content="0.9.75" />
   <meta name="application-name" content="CoreAI: TCI Interface" />
   <meta name="robots" content="noindex,nofollow" />
   <title>CoreAI: TCI Interface | Quantum Software</title>
@@ -23,9 +23,9 @@
   <link rel="stylesheet" href="./css/coreui-image-viewer.css?v=0313973833849871527956213" />
   <link rel="stylesheet" href="./css/coreui-chat-tci-layout.css?v=0692552423704018413771136" />
   <link rel="stylesheet" href="./css/coreui-feedback.css?v=0248446518621718122238802" />
-  <script src="./js/console-gate.js?v=0824621004425653898365011"></script>
+  <script src="./js/console-gate.js?v=0068407851431598672177601"></script>
   <script src="./js/coreui-preferences.js?v=0640482205043228853645977"></script>
-  <script src="./js/coreui-ui-lang-en.js?v=0429885060927309698956453"></script>
+  <script src="./js/coreui-ui-lang-en.js?v=0394552670203598068456633"></script>
   <script src="./js/coreui-ui-language.js?v=1205950517467291490836145"></script>
   <link rel="stylesheet" href="./css/coreui-projects.css?v=0291267436532057077454055" />
   <link rel="stylesheet" href="./css/coreui-project-files.css?v=0170985091358670413778928" />
@@ -39,7 +39,7 @@
   <link rel="stylesheet" href="./css/coreui-shell.css?v=0509962867709226412469373" />
   <link rel="stylesheet" href="./css/coreui-frame.css?v=0404023870794385261328423" />
   <link rel="stylesheet" href="./css/coreui-profile-crop.css?v=0852949496159567452926853" />
-  <link rel="stylesheet" href="./css/coreui-personal-tci.css?v=0075963888269797711757253" />
+  <link rel="stylesheet" href="./css/coreui-personal-tci.css?v=0352684772507223864759764" />
   <script src="./js/coreui-shell.js?v=0808257179647433334213551" defer></script>
   <script src="./js/coreui-welcome.js?v=0699503042756406137451240"></script>
 </head>
@@ -163,7 +163,7 @@
         <div class="brand-copy">
           <div class="brand-kicker">QUANTUM SOFTWARE</div>
           <div class="brand-title">COREAI:<span class="brand-product-part">TCI INTERFACE</span></div>
-          <div class="brand-signature">TERRA-NET MATRIX // N-73 // v0.9.74</div>
+          <div class="brand-signature">TERRA-NET MATRIX // N-73 // v0.9.75</div>
         </div>
       </div>
 
@@ -997,6 +997,12 @@
             <form id="tciBackgroundForm" class="tci-background-form">
               <label for="tciBackgroundGoal">Auftrag im Hintergrund</label>
               <textarea id="tciBackgroundGoal" maxlength="2000" rows="2" required placeholder="Was soll ich im Hintergrund erledigen?"></textarea>
+              <label for="tciBackgroundRepeat">Wiederholung</label>
+              <select id="tciBackgroundRepeat" class="tci-right-level">
+                <option value="0">Einmalig</option>
+                <option value="60">Stündlich</option>
+                <option value="1440">Täglich</option>
+              </select>
               <button type="submit" class="tci-activity-open" id="tciBackgroundAdd">Auftrag hinzufügen</button>
             </form>
             <p id="tciBackgroundNote" role="status" aria-live="polite" hidden></p>
@@ -1263,6 +1269,6 @@
   <script src="./js/coreui-shortcuts-app.js?v=0377632378607135633789546"></script>
   <script src="./js/coreui-app-tabs.js?v=1021257864745450613845131"></script>
   <script src="./js/coreui-profile-crop.js?v=1144379354558788010633861"></script>
-  <script src="./js/coreui-personal-tci.js?v=0073171424006517576147897"></script>
+  <script src="./js/coreui-personal-tci.js?v=0937839873526725501801004"></script>
 </body>
 </html>
