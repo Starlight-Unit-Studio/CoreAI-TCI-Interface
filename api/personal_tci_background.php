@@ -196,6 +196,57 @@ function coreui_tci_bg_create(PDO $pdo,int $uid,mixed $raw,mixed $repeat=0): int
   });
 }
 
+/** Edit the existing manual task, not a second copy. The old lease and
+ * checkpoints are invalidated atomically; a prior chat receipt remains intact.
+ * Saving a paused job keeps it paused. Saving a finished job restarts it. */
+function coreui_tci_bg_edit(PDO $pdo,int $uid,int $id,mixed $raw,mixed $repeat): void {
+  $tci=coreui_tci_bg_require($pdo,$uid);
+  $goal=coreui_tci_bg_goal($raw);
+  if ($id<=0 || $goal==='' || !is_int($repeat) || !in_array($repeat,COREUI_TCI_BG_REPEAT_MINUTES,true)) coreui_tci_fail('invalid_input',422);
+  coreui_task_jobs_atomic($pdo,static function()use($pdo,$uid,$tci,$id,$goal,$repeat):void {
+    $tid=$tci['id']; coreui_tci_bg_lock_tci($pdo,$uid,$tid);
+    $q=$pdo->prepare("SELECT status,origin,goal,repeat_minutes FROM stu_personal_tci_background_tasks WHERE id=? AND user_id=? AND tci_id=? FOR UPDATE");
+    $q->execute([$id,$uid,$tid]); $row=$q->fetch(PDO::FETCH_ASSOC);
+    if (!$row) coreui_tci_fail('activity_not_found',404);
+    if ($row['origin']!=='manual' || $row['status']==='skipped') coreui_tci_fail('invalid_input',422);
+    $live=in_array($row['status'],['queued','running','paused'],true);
+    $changed=$row['goal']!==$goal || (int)$row['repeat_minutes']!==$repeat;
+    if ($live && !$changed) return;
+    if ($row['status']!=='paused' && $tci['status']!=='active') coreui_tci_fail('tci_paused',409);
+    if (!$live) {
+      $q=$pdo->prepare("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE user_id=? AND tci_id=? AND status IN ('queued','running','paused')");
+      $q->execute([$uid,$tid]);
+      if ((int)$q->fetchColumn()>=COREUI_TCI_BG_LIMIT) coreui_tci_fail('background_limit',409);
+    }
+    $status=$row['status']==='paused'?'paused':'queued';
+    $q=$pdo->prepare("UPDATE stu_personal_tci_background_tasks SET goal=?,repeat_minutes=?,status=?,next_run_at=NULL,attempts=0,error_code=NULL,plan_json=NULL,evidence_json=NULL,lease_token=NULL,lease_until=NULL,seen_sources_json=IF(?,NULL,seen_sources_json) WHERE id=? AND user_id=? AND tci_id=? AND origin='manual'");
+    $q->execute([$goal,$repeat,$status,$row['goal']!==$goal?1:0,$id,$uid,$tid]);
+  });
+}
+
+/** Remove a task without deleting chat messages or workspace receipts.
+ * Recent initiative tombstones retain only quota/source fencing data until
+ * the rolling daily limit expires. Thus deleting history cannot buy more runs.
+ * The automatic Feed is a subscription; stop it in its own settings first. */
+function coreui_tci_bg_delete(PDO $pdo,int $uid,int $id): void {
+  $tci=coreui_tci_require($pdo,$uid,true);
+  if (!coreui_tci_bg_ready($pdo)) coreui_tci_fail('migration_required',503);
+  if ($id<=0) coreui_tci_fail('invalid_input',422);
+  coreui_task_jobs_atomic($pdo,static function()use($pdo,$uid,$tci,$id):void {
+    $tid=$tci['id']; coreui_tci_bg_lock_tci($pdo,$uid,$tid);
+    $q=$pdo->prepare("SELECT origin,status,created_at>=DATE_SUB(NOW(),INTERVAL 1 DAY) AS recent FROM stu_personal_tci_background_tasks WHERE id=? AND user_id=? AND tci_id=? FOR UPDATE");
+    $q->execute([$id,$uid,$tid]); $row=$q->fetch(PDO::FETCH_ASSOC);
+    if (!$row || $row['status']==='skipped') coreui_tci_fail('activity_not_found',404);
+    if ($row['origin']==='feed' && in_array($row['status'],['queued','running','paused'],true)) coreui_tci_fail('invalid_input',422);
+    if ($row['origin']==='initiative' && (int)$row['recent']===1) {
+      $q=$pdo->prepare("UPDATE stu_personal_tci_background_tasks SET status='skipped',goal='',plan_json=NULL,evidence_json=NULL,seen_sources_json=NULL,result_message_id=NULL,error_code=NULL,next_run_at=NULL,lease_token=NULL,lease_until=NULL WHERE id=? AND user_id=? AND tci_id=?");
+    } else {
+      $q=$pdo->prepare("DELETE FROM stu_personal_tci_background_tasks WHERE id=? AND user_id=? AND tci_id=?");
+    }
+    $q->execute([$id,$uid,$tid]);
+  });
+}
+
 function coreui_tci_bg_update(PDO $pdo,int $uid,int $id,string $action): void {
   $tci=coreui_tci_bg_require($pdo,$uid);
   if (in_array($action,['retry','retry_hourly','retry_daily'],true)) {
@@ -329,6 +380,8 @@ function coreui_tci_bg_offer_periodic(PDO $pdo,?int $onlyUid=null): void {
  * automatic replay is permitted for future adapters with side effects. */
 function coreui_tci_bg_claim(PDO $pdo,?int $onlyUid=null): ?array {
   if (!coreui_tci_bg_ready($pdo) || !coreui_tci_settings($pdo)['enabled'] || !empty(stu_maintenance_status($pdo)['enabled'])) return null;
+  // Remove redacted initiative deletion markers once they no longer count against the daily allowance.
+  $pdo->exec("DELETE FROM stu_personal_tci_background_tasks WHERE origin='initiative' AND status='skipped' AND goal='' AND created_at<DATE_SUB(NOW(),INTERVAL 1 DAY)");
   $pdo->exec("UPDATE stu_personal_tci_background_tasks SET status=CASE WHEN attempts>=3 AND origin<>'feed' THEN 'failed' ELSE 'queued' END,"
     ."error_code=CASE WHEN attempts>=3 THEN 'worker_lost' ELSE NULL END,next_run_at=CASE WHEN attempts>=3 AND origin='feed' THEN DATE_ADD(NOW(),INTERVAL repeat_minutes MINUTE) ELSE next_run_at END,plan_json=CASE WHEN attempts>=3 AND origin='feed' THEN NULL ELSE plan_json END,evidence_json=CASE WHEN attempts>=3 AND origin='feed' THEN NULL ELSE evidence_json END,attempts=CASE WHEN attempts>=3 AND origin='feed' THEN 0 ELSE attempts END,lease_token=NULL,lease_until=NULL WHERE status='running' AND lease_until<NOW()".($onlyUid===null?'':' AND user_id='.(int)$onlyUid));
   $q=$pdo->query("SELECT b.* FROM stu_personal_tci_background_tasks b JOIN stu_personal_tcis t ON t.id=b.tci_id AND t.user_id=b.user_id "

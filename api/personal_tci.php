@@ -20,6 +20,8 @@ declare(strict_types=1);
  * POST {"action":"personality","text":"..."}   0.9.66: how it talks with the person ('' keeps the preselected one)
  * POST {"action":"set_right","tool":"...","level":"..."}   0.9.69: one right; a right taken back stops what it covers
  *                                  at once; the answer is the approvals state with "changed" and "effects"
+ * POST {"action":"background_edit","id":123,"goal":"...","repeat_minutes":60}   revise a manual task
+ * POST {"action":"background_delete","id":123}   remove a task, retain its published chat receipts
  * POST {"action":"delete","confirm_name":"..."}   the TCI with its conversations, memories and picture
  * POST multipart action=picture, file, crop        its picture (square, like the account's own)
  * POST {"action":"picture_delete"}
@@ -166,6 +168,16 @@ try {
   }
   if ($action === 'background_create') {
     coreui_tci_bg_create($pdo,$uid,$body['goal']??null,$body['repeat_minutes']??0);
+    stu_json(coreui_tci_bg_state($pdo,$uid));
+  }
+  if ($action === 'background_edit') {
+    if (!is_int($body['id']??null) || $body['id']<=0) coreui_tci_fail('invalid_input',422);
+    coreui_tci_bg_edit($pdo,$uid,$body['id'],$body['goal']??null,$body['repeat_minutes']??null);
+    stu_json(coreui_tci_bg_state($pdo,$uid));
+  }
+  if ($action === 'background_delete') {
+    if (!is_int($body['id']??null) || $body['id']<=0) coreui_tci_fail('invalid_input',422);
+    coreui_tci_bg_delete($pdo,$uid,$body['id']);
     stu_json(coreui_tci_bg_state($pdo,$uid));
   }
   if ($action === 'background_update') {

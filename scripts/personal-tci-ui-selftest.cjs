@@ -198,6 +198,12 @@ function server(opts) {
         st.bgItems = st.bgItems || [];
         if (body.action === 'background_enable') st.bgEnabled = body.on;
         if (body.action === 'background_create') st.bgItems.push({id:900,goal:body.goal,status:'queued',origin:'manual',priority:1,result_message_id:0,repeat_minutes:body.repeat_minutes});
+        if (body.action === 'background_edit') {
+          const item = st.bgItems.find(x=>x.id===body.id);
+          if (!item || item.origin!=='manual') return fail('activity_not_found',404);
+          Object.assign(item,{goal:body.goal,repeat_minutes:body.repeat_minutes,status:item.status==='paused'?'paused':'queued',error:'',next_run_at:null});
+        }
+        if (body.action === 'background_delete') st.bgItems=st.bgItems.filter(x=>x.id!==body.id);
         if (body.action === 'background_update') {
           const item = st.bgItems.find(x=>x.id===body.id);
           if (!item) return fail('activity_not_found',404);
@@ -1008,7 +1014,9 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       const {tab,srv}=o;
       srv.st.bgItems=[
         {id:899,goal:'Failed news task',status:'failed',origin:'manual',priority:1,result_message_id:0,repeat_minutes:0,error:'invalid_plan'},
-        {id:898,goal:'Scheduled news task',status:'queued',origin:'manual',priority:1,result_message_id:0,repeat_minutes:1440,next_run_at:new Date(Date.now()+3600000).toISOString(),error:'no_new_sources'}
+        {id:898,goal:'Scheduled news task',status:'queued',origin:'manual',priority:1,result_message_id:0,repeat_minutes:1440,next_run_at:new Date(Date.now()+3600000).toISOString(),error:'no_new_sources'},
+        {id:897,goal:'Eigeninitiative',status:'failed',origin:'initiative',priority:0,result_message_id:0,repeat_minutes:0,error:'invalid_plan'},
+        {id:896,goal:'Old completed work',status:'done',origin:'manual',priority:1,result_message_id:501,repeat_minutes:0}
       ];
       await tab.click('#tciPetBtn');
       await tab.locator('#tciBackground').waitFor({state:'visible'});
@@ -1038,9 +1046,44 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       await old.getByRole('button',{name:'Stündlich wiederholen',exact:true}).click();
       await old.getByText('Stündlich',{exact:true}).waitFor();
       await old.getByText('Wartet',{exact:true}).waitFor();
+      // Edit a cancelled task, cancel the draft once, then explicitly restart it.
+      await card.getByRole('button',{name:'Bearbeiten',exact:true}).click();
+      eq(await tab.locator('#tciBgEditGoal').inputValue(),'<b>Private task</b>','background edit: prefilled existing text');
+      eq(await tab.locator('#tciBgEditRepeat').inputValue(),'60','background edit: prefilled interval');
+      await tab.fill('#tciBgEditGoal','Discard this edit');
+      await card.getByRole('button',{name:'Abbrechen',exact:true}).click();
+      eq(await card.locator('strong').textContent(),'<b>Private task</b>','background edit: cancel leaves task unchanged');
+      await card.getByRole('button',{name:'Bearbeiten',exact:true}).click();
+      await tab.fill('#tciBgEditGoal','Revised private task');
+      await tab.selectOption('#tciBgEditRepeat','1440');
+      await card.getByRole('button',{name:'Speichern und starten',exact:true}).click();
+      await card.getByText('Revised private task',{exact:true}).waitFor();
+      await card.getByText('Täglich',{exact:true}).waitFor();
+      const completed=tab.locator('[data-background-id="896"]');
+      await completed.getByRole('button',{name:'Im Chat ansehen',exact:true}).waitFor();
+      await completed.getByRole('button',{name:'Bearbeiten',exact:true}).click();
+      await tab.fill('#tciBgEditGoal','Updated completed work');
+      await completed.getByRole('button',{name:'Speichern und starten',exact:true}).click();
+      await completed.getByText('Updated completed work',{exact:true}).waitFor();
+      await completed.getByRole('button',{name:'Im Chat ansehen',exact:true}).waitFor();
+      // No request on cancelled confirmation; actual deletion removes the card.
+      const initiative=tab.locator('[data-background-id="897"]');
+      eq(await initiative.getByRole('button',{name:'Bearbeiten',exact:true}).count(),0,'background: autonomous initiative is not editable');
+      tab.once('dialog',d=>d.dismiss());
+      await initiative.getByRole('button',{name:'Löschen',exact:true}).click();
+      await initiative.waitFor({state:'visible'});
+      tab.once('dialog',d=>d.accept());
+      await initiative.getByRole('button',{name:'Löschen',exact:true}).click();
+      await initiative.waitFor({state:'detached'});
+      tab.once('dialog',d=>d.accept());
+      await completed.getByRole('button',{name:'Löschen',exact:true}).click();
+      await completed.waitFor({state:'detached'});
+      const edits=srv.st.posts.filter(p=>p.body?.action==='background_edit').map(p=>[p.body.id,p.body.goal,p.body.repeat_minutes]);
+      eq(edits,[[900,'Revised private task',1440],[896,'Updated completed work',0]],'background: edited text and recurrence sent for same id');
       eq(srv.st.posts.filter(p=>String(p.body?.action).startsWith('background_')).map(p=>[p.body.action,p.body.operation||'',p.csrf]),
         [['background_enable','','tok-tci'],['background_create','','tok-tci'],['background_update','high','tok-tci'],
-        ['background_update','pause','tok-tci'],['background_update','resume','tok-tci'],['background_update','cancel','tok-tci'],['background_update','retry_hourly','tok-tci']],
+        ['background_update','pause','tok-tci'],['background_update','resume','tok-tci'],['background_update','cancel','tok-tci'],['background_update','retry_hourly','tok-tci'],
+        ['background_edit','','tok-tci'],['background_edit','','tok-tci'],['background_delete','','tok-tci'],['background_delete','','tok-tci']],
         'background: controls use authenticated POST with CSRF');
       ok(!o.errors.length,'background: no page errors '+o.errors.join(' '));
       await o.ctx.close();

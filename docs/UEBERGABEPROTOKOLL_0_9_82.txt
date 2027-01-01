@@ -1,0 +1,10 @@
+CoreAI: TCI Interface 0.9.82 - Edit and delete personal TCI background tasks
+
+## 0.9.82 - Edit and delete personal TCI background tasks
+
+- Edit the text and repeat interval of an existing manual task in its Activity card, including completed, failed and cancelled tasks. Saving terminal work explicitly starts it again; paused tasks stay paused.
+- Invalidate in-flight leases and old checkpoints when changing a task. Reset source fingerprints on a changed topic; preserve the prior published chat receipt. Restarted work respects the existing queue limit.
+- Delete manual tasks and initiative entries after confirmation without deleting published chat messages or workspace results. Recent removed initiative records are redacted and hidden until the rolling initiative quota expires, then removed by the worker. Automatic Feed settings remain separate; stop the Feed before deleting its task entry.
+- Add authenticated account-scoped edit/delete operations and PHP/MariaDB and mobile UI regression fixtures. Synchronize version, changelog, translations and both preflight contracts. No schema migration required.
+
+Deployment: no new migration. Use the existing updater and deployment-specific preflight. Existing task rows, recurrence, chat messages and workspace entries remain compatible.

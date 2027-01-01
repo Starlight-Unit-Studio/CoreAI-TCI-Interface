@@ -584,3 +584,4 @@ Jede Version liegt als eigenstaendige UTF-8-TXT-Datei vor.
 * CHANGELOG_0_9_79.txt
 * CHANGELOG_0_9_80.txt
 * CHANGELOG_0_9_81.txt
+* CHANGELOG_0_9_82.txt

@@ -206,7 +206,7 @@
   }
   function render() {
     var t = tci();
-    if (background && (!t || background.tci_id !== t.id)) { background=null; bgEpoch++; renderBackground(); }
+    if (background && (!t || background.tci_id !== t.id)) { background=null; bgEditing=null; bgEpoch++; renderBackground(); }
     var reason = !current ? 'load_failed' : (!current.available ? String(current.reason || '') : (t ? '' : 'load_failed'));
     el.unavailable.hidden = !reason;
     el.unavailable.textContent = reason ? (REASONS[reason] || REASONS.load_failed) : '';
@@ -665,7 +665,7 @@
   });
 
   // Persistent background tasks have their own receipts, not invented chat turns.
-  var background = null, bgLoading = false, bgWriting = false, bgEpoch = 0;
+  var background = null, bgLoading = false, bgWriting = false, bgEpoch = 0, bgEditing = null;
   var BG_STATES = {queued:'Wartet', running:'Läuft', paused:'Pausiert', done:'Erledigt', failed:'Fehlgeschlagen', cancelled:'Abgebrochen'};
   function bgNote(text) {
     el.bgNote.textContent = text || '';
@@ -677,6 +677,37 @@
     button.disabled = bgWriting;
     button.addEventListener('click', fn);
     return button;
+  }
+  function bgEditCard(card, item) {
+    var draft = bgEditing;
+    var form = document.createElement('form'); form.className = 'tci-background-form';
+    form.setAttribute('data-background-edit', '');
+    var goal = document.createElement('textarea');
+    goal.id = 'tciBgEditGoal'; goal.rows = 4; goal.maxLength = 2000; goal.required = true; goal.value = draft.goal;
+    goal.disabled = bgWriting;
+    var goalLabel = node('label', '', 'Auftrag im Hintergrund'); goalLabel.htmlFor = goal.id;
+    goal.addEventListener('input', function () { draft.goal = goal.value; });
+    var repeat = el.bgRepeat.cloneNode(true); repeat.id = 'tciBgEditRepeat'; repeat.value = String(draft.repeat);
+    repeat.disabled = bgWriting;
+    var repeatLabel = node('label', '', 'Wiederholung'); repeatLabel.htmlFor = repeat.id;
+    repeat.addEventListener('change', function () { draft.repeat = Number(repeat.value); });
+    var restart = ['done','failed','cancelled'].indexOf(item.status) >= 0;
+    var hint = node('p', 'tci-activities-note', restart
+      ? 'Der Auftrag wird mit den gespeicherten Angaben neu gestartet. Bisherige Chatnachrichten bleiben erhalten.'
+      : 'Änderungen starten die Verarbeitung neu. Pausierte Aufträge bleiben pausiert.');
+    var controls = document.createElement('div'); controls.className = 'tci-background-actions';
+    var save = document.createElement('button'); save.type = 'submit';
+    save.textContent = restart ? 'Speichern und starten' : 'Auftrag speichern';
+    save.disabled = bgWriting || (background.paused && item.status !== 'paused');
+    controls.appendChild(save);
+    controls.appendChild(bgButton('Abbrechen', function () { bgEditing=null; renderBackground(); loadBackground(); }));
+    form.append(goalLabel, goal, repeatLabel, repeat, hint, controls);
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (!draft.goal.trim() || save.disabled) return;
+      mutateBackground({action:'background_edit',id:item.id,goal:draft.goal.trim(),repeat_minutes:draft.repeat});
+    });
+    card.appendChild(form);
   }
   function backgroundError(code) {
         var errors = {
@@ -744,6 +775,10 @@
           timing.appendChild(stamp); card.appendChild(timing);
         }
       }
+      // The edit draft lives independently of the polled task list.
+      if (bgEditing && bgEditing.id === item.id) {
+        bgEditCard(card, item); el.bgList.appendChild(card); return;
+      }
       var actions = document.createElement('div'); actions.className = 'tci-background-actions';
       function op(name, label) { actions.appendChild(bgButton(label, function () { mutateBackground({action:'background_update',id:item.id,operation:name}); })); }
       if (item.origin==='feed') actions.appendChild(bgButton('Feed verwalten',function () { closeOverview(false); workspaceOpen('feed'); }));
@@ -752,6 +787,18 @@
       if (item.status === 'paused') op('resume','Fortsetzen');
       if (item.status === 'queued' || item.status === 'paused') op(Number(item.priority) === 2 ? 'normal' : 'high', Number(item.priority) === 2 ? 'Normale Priorität' : 'Hohe Priorität');
       if (['queued','running','paused'].indexOf(item.status) >= 0) op('cancel','Abbrechen');
+      }
+      if (item.origin === 'manual') actions.appendChild(bgButton('Bearbeiten', function () {
+        bgEditing={id:item.id,goal:String(item.goal||''),repeat:repeat}; bgEpoch++; bgNote(''); renderBackground();
+        var field=document.getElementById('tciBgEditGoal'); if (field) field.focus();
+      }));
+      if (item.origin !== 'feed' || ['done','failed','cancelled'].indexOf(item.status) >= 0) {
+        actions.appendChild(bgButton('Löschen', function () {
+          if (window.confirm('Diesen Auftrag löschen? Bisherige Chatnachrichten bleiben erhalten.')) {
+            if (bgEditing && bgEditing.id===item.id) bgEditing=null;
+            mutateBackground({action:'background_delete',id:item.id});
+          }
+        }));
       }
       if (Number(item.result_message_id) > 0) actions.appendChild(bgButton('Im Chat ansehen', function () {
         closeOverview(false);
@@ -772,7 +819,7 @@
     });
   }
   function loadBackground() {
-    if (!activitiesShown() || bgLoading || bgWriting) return;
+    if (!activitiesShown() || bgLoading || bgWriting || bgEditing) return;
     var id = tci().id, epoch = bgEpoch;
     bgLoading = true;
     getJson(API + '?action=background').then(function (d) {
@@ -787,6 +834,9 @@
     post(body).then(function (d) {
       if (!tci() || tci().id !== id || d.tci_id !== id) return;
       background = d;
+      if (body.action === 'background_edit') bgEditing=null;
+      if (body.action === 'background_edit') bgNote('Auftrag gespeichert.');
+      if (body.action === 'background_delete') bgNote('Auftrag gelöscht.');
       if (body.action === 'background_create') { el.bgGoal.value = ''; el.bgRepeat.value = '0'; }
       if (body.action === 'background_create' && app.refresh) app.refresh();
     }).catch(function (err) {
@@ -1306,6 +1356,7 @@
     if (el.ov.hidden) return;
     closeMenu(false);
     closeEditMenu(false);
+    bgEditing=null; bgEpoch++;
     el.ov.hidden = true;
     if (activityOpen) closeActivity(false);
     scheduleActivities();
