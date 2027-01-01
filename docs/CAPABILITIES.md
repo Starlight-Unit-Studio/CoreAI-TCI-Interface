@@ -55,7 +55,7 @@ This is an inventory of **implemented, user-facing functions**, not a claim that
 - Inspect supported public PDF, CSV and JSON sources via bounded, guarded document adapters where available.
 - Retrieve current weather context using configured weather-data providers; normal search and browser navigation remain separate.
 - Respect account restrictions and **Lockdown** mode that disables web and browser access.
-- **Personal TCI workspace:** Account-scoped Feed (real published web summaries and recurring topics), Ideas (local initiative results), manual categorized Goals, and the existing Team Bridge link in the TCI drawer. Goal discussion drafts a chat message; no external bridge changes.
+- **Personal TCI workspace:** Account-scoped Feed (real published web summaries, optional manual topics and opt-in daily automatic discovery across 19 fixed public categories from locally analyzed private context), Ideas (local initiative proposals), categorized Goals (one-tap adoption of suggested goals, manual changes and progress), and the existing Team Bridge link in the TCI drawer. The automatic feed requires the existing web right and uses only fixed public search strings. Goal proposals and progress suggestions are based on new private conversation replies; goal discussion drafts a chat message. No silent goal status changes or external bridge changes.
 
 ### 3. Code, calculations, files and generated outputs
 

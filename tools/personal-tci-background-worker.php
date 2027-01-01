@@ -24,7 +24,7 @@ try {
   }
   // Existing automatic initiative consent permits local processing only. Never send
   // a private conversation review to an API because the owner changed the Core.
-  if ($job['origin']==='initiative' && coreui_provider_is_choice((string)$tci['turn_core'])) {
+  if ($job['origin']!=='manual' && coreui_provider_is_choice((string)$tci['turn_core'])) {
     $tci['turn_core']=coreui_tci_local_core($pdo);
     $tci['turn_external']=null;
     $tci['turn_external_unavailable']='';
@@ -52,7 +52,7 @@ try {
     'web'=>[
       'read_only'=>true,
       'authorize'=>static function(array $scope)use($pdo,$uid,$tid):bool {
-        if ($scope['origin']!=='manual' || (int)$scope['user_id']!==$uid || $scope['tci_id']!==$tid || !coreui_tci_rights_ready($pdo)) return false;
+        if (!in_array($scope['origin'],['manual','feed'],true) || (int)$scope['user_id']!==$uid || $scope['tci_id']!==$tid || !coreui_tci_rights_ready($pdo)) return false;
         coreui_tci_rights_forget();
         return coreui_tci_tool_allowed('web',$pdo) && ember_web_enabled();
       },
@@ -96,21 +96,42 @@ try {
     return ember_call_ollama($model,$system,$prompt,ember_timeout_for_model($model),
       ['__skills'=>'none','__suppress_fail_log'=>true],null,false,false);
   };
-  $repeat=$job['origin']==='manual' && in_array((int)($job['repeat_minutes']??0),[60,1440],true);
-  $feed=$repeat && str_starts_with((string)$job['goal'],'Feed-Thema: ');
+  $repeat=coreui_tci_bg_repeating($job);
+  $autoFeed=$job['origin']==='feed';
+  $initiative=$job['origin']==='initiative';
+  $feed=$autoFeed || ($repeat && str_starts_with((string)$job['goal'],'Feed-Thema: '));
   if ($feed && !isset($allowed()['web'])) { coreui_tci_bg_settle($pdo,$job,'failed','capability_unavailable'); exit; }
   $phase='worker_plan';
   $plan=json_decode((string)($job['plan_json']??''),true);
-  if (!is_array($plan)) {
+  if ($autoFeed && !is_array($plan)) {
+    // The local Core chooses only a fixed public topic ID. Neither private
+    // memories nor an invented query can ever be sent to a web provider.
+    $system=$identity."\nWähle anhand der lokal gespeicherten Interessen genau ein tatsächlich passendes öffentliches Nachrichtenthema aus dieser Liste: "
+      .json_encode(COREUI_TCI_PUBLIC_TOPICS,JSON_THROW_ON_ERROR)
+      .". Wechsle zwischen passenden Themen, wenn mehrere relevant sind. Keine privaten Personen, Konten, Adressen, Gesundheit oder Einzelfälle suchen. "
+      ."Wenn keine Interessen erkennbar sind, wähle none. Gib ausschließlich JSON mit einem Schlüssel topic und einer dieser IDs oder none zurück.";
+    $previous=array_search((string)$job['goal'],COREUI_TCI_PUBLIC_TOPICS,true);
+    $raw=$call($system,$sourceJson."\nZuletzt gewähltes öffentliches Thema: ".($previous===false?'none':$previous));
+    if (!coreui_tci_bg_current($pdo,$job)) exit;
+    if (!is_string($raw) || trim($raw)==='' || ember_is_fail_message($raw)) { coreui_tci_bg_settle($pdo,$job,'failed','core_no_response'); exit; }
+    $plan=is_string($raw)?coreui_tci_discovery_plan($raw):null;
+    if ($plan===null) { coreui_tci_bg_settle($pdo,$job,'failed','invalid_plan'); exit; }
+    if ($plan['tool']==='none') {
+      if (!coreui_tci_bg_no_update($pdo,$job,static fn()=>isset($allowed()['web']),$sourceHash,'no_topic')) coreui_tci_bg_settle($pdo,$job,'failed','source_changed');
+      exit;
+    }
+    $plan['source_sha256']=$sourceHash;
+    if (!coreui_tci_bg_checkpoint($pdo,$job,'plan_json',$plan,$plan['goal'])) exit;
+  } elseif (!is_array($plan)) {
     $choices=array_keys($allowed());
-    $initiative=$job['origin']==='initiative';
     $system=$identity."\nEntscheide anhand des Auftrags, ob ein konkreter, neuer, hilfreicher Folgeschritt möglich ist. "
       .($initiative?"Wenn kein sinnvoller offener Folgeschritt erkennbar ist, insbesondere bei Smalltalk oder erledigter Arbeit, wähle none. ":"Der ausdrücklich erteilte Auftrag ist zu bearbeiten. ")
       ."Keine erneute Wiederholung vorhandener Antworten. local bedeutet Analyse/Entwurf ohne externe Quelle. "
+      .($initiative?"Schlage einen zukünftigen, konkreten nächsten Schritt vor, statt ungefragt einen Auftrag auszuführen. Wenn ein neues längerfristiges Ziel klar aus den Worten der Person hervorgeht und noch nicht in active_goals enthalten ist, setze kind auf goal; sonst idea. Bei bereits erfassten Zielen darfst du einen belegten Fortschritt oder nächsten Schritt als Idee vorschlagen, niemals selbst den Status ändern. ":"")
       ."Für aktuelle Nachrichten, Live-Daten oder ausdrücklich verlangte Internetrecherche wähle web, wenn es erlaubt ist. Erfinde keine aktuellen Tatsachen. "
       .($feed?"Dieser Feed-Auftrag braucht eine öffentliche Websuche zu dem genannten Thema und eine Zusammenfassung neuer relevanter Nachrichten. Wähle ausschließlich web. ":"")
       ."Weitere aktuell erlaubte lesende Werkzeuge: ".json_encode($choices).". "
-      ."Gib NUR ein JSON-Objekt mit tool (local".($initiative?", none":"")." oder einer erlaubten Werkzeug-ID), goal (konkreter Arbeitsauftrag), query (öffentliche Suchanfrage, sonst leer) zurück. "
+      ."Gib NUR ein JSON-Objekt mit tool (local".($initiative?", none":"")." oder einer erlaubten Werkzeug-ID), goal (konkreter Arbeitsauftrag), query (öffentliche Suchanfrage, sonst leer)".($initiative?", kind (idea oder goal)":"")." zurück. "
       ."Keine sensiblen oder personenbezogenen Angaben in query. Wenn eine externe Handlung nötig wäre, erstelle nur einen Entwurf oder frage nach.";
     $raw=$call($system,$sourceJson);
     if (!coreui_tci_bg_current($pdo,$job)) { coreui_tci_bg_settle($pdo,$job,'queued'); exit; }
@@ -130,7 +151,10 @@ try {
     if (!coreui_tci_bg_checkpoint($pdo,$job,'plan_json',$plan,$initiative?$plan['goal']:null)) exit;
   }
   if (($plan['source_sha256']??'')!==$sourceHash) { coreui_tci_bg_settle($pdo,$job,'failed','source_changed'); exit; }
-  $plan=coreui_tci_bg_parse_plan(json_encode($plan,JSON_THROW_ON_ERROR),array_keys($allowed()),false);
+  $plan=$autoFeed
+    ?coreui_tci_discovery_plan(json_encode(['topic'=>$plan['topic']??''],JSON_THROW_ON_ERROR))
+    :coreui_tci_bg_parse_plan(json_encode($plan,JSON_THROW_ON_ERROR),array_keys($allowed()),$initiative);
+  if ($autoFeed && ($plan['tool']??'')!=='web') $plan=null;
   if (!$plan) { coreui_tci_bg_settle($pdo,$job,'failed','capability_unavailable'); exit; }
   $tool=$plan['tool'];
   if ($feed && $tool!=='web') { coreui_tci_bg_settle($pdo,$job,'failed','invalid_plan'); exit; }
@@ -146,6 +170,7 @@ try {
       // Last authorization check before the actual read. The result is checked
       // again before saving and before reporting. No unregistered call.
       if ($permitted[$tool]['authorize']($job)!==true) { coreui_tci_bg_settle($pdo,$job,'failed','capability_unavailable'); exit; }
+      if ($autoFeed && (!isset(COREUI_TCI_PUBLIC_TOPICS[$plan['topic']]) || $plan['query']!==COREUI_TCI_PUBLIC_TOPICS[$plan['topic']])) { coreui_tci_bg_settle($pdo,$job,'failed','invalid_plan'); exit; }
       $rows=$permitted[$tool]['read']($plan['query'],$job);
     }
     if (!coreui_tci_bg_current($pdo,$job)) { coreui_tci_bg_settle($pdo,$job,'queued'); exit; }
@@ -172,8 +197,9 @@ try {
     }
   }
   $phase='worker_report';
-  $report=$call($identity."\nErledige den konkreten Auftrag jetzt, als hilfreich-knappe eigenständige Chat-Nachricht. "
+  $report=$call($identity.($initiative?"\nFormuliere den konkreten nächsten Schritt oder das Ziel als unverbindlichen Vorschlag. Behaupte keine Ausführung und keinen nicht belegten Fortschritt. ":"\nErledige den konkreten Auftrag jetzt, als hilfreich-knappe eigenständige Chat-Nachricht. ")
     ."Bei fehlenden Quellen oder unerlaubten Handlungen benenne die Grenze und was noch fehlt. "
+    .($autoFeed?"Wähle anhand des lokalen Kontexts nur tatsächlich relevante Meldungen aus, erkläre gegebenenfalls ihren Nutzen für die Interessen der Person ohne unnötige private Einzelheiten. Beginne mit einer kurzen konkreten Nachrichtenüberschrift in der ersten Zeile. ":"")
     ."Keine erfundenen Quellen. Gib aktuelle Nachrichten mit Datum und Quellen in eigenen Worten wieder; kennzeichne Unsicherheit. "
     ."Verwende keine internen Werkzeugmarker. Wenn du eine Entscheidung brauchst, frage die Person."
     .($repeat && $tool==='web'?" Wenn keine neuen Treffer für den konkreten Auftrag relevant sind, antworte ausschließlich [KEIN_UPDATE].":''),
@@ -197,7 +223,7 @@ try {
     coreui_tci_bg_settle($pdo,$job,'failed','source_changed'); exit;
   }
   $phase='worker_publish';
-  $published=coreui_tci_bg_complete($pdo,$job,$report,$authorized,$sourceHash,$seen,$tool,$urls);
+  $published=coreui_tci_bg_complete($pdo,$job,$report,$authorized,$sourceHash,$seen,$tool,$urls,(string)($plan['kind']??''));
   if (!$published) { coreui_tci_bg_settle($pdo,$job,'queued'); exit; }
   // Existing notification preferences are authoritative, and no private task
   // text is put into a push or email. The actual result is in the private chat.

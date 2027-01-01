@@ -174,17 +174,18 @@ function server(opts) {
     if (file === '/api/personal_tci.php') {
       // Like the server: only its page asks for the ready TCI (ensure=1), and every answer to a POST has one.
       const ensure = () => { if (!st.tci && !o.reason && o.ensure) st.tci = readyTci(); };
-      if (method === 'GET' && url.searchParams.get('action') === 'workspace') {
-        return {ok:true,tci_id:st.tci.id,feed:o.feed||[],ideas:o.ideas||[],goals:st.goals||[],paused:false};
-      }
+      const workspaceState=()=>({ok:true,tci_id:st.tci.id,feed:o.feed||[],ideas:o.ideas||[],goal_suggestions:o.goalSuggestions||[],goals:st.goals||[],paused:false,auto_feed_enabled:!!st.autoFeed,initiative_enabled:!!st.bgEnabled,auto_feed_status:st.autoFeed?'queued':''});
+      if (method === 'GET' && url.searchParams.get('action') === 'workspace') return workspaceState();
+      if (method === 'POST' && body?.action === 'workspace_feed_auto') { st.autoFeed=body.on; return workspaceState(); }
+      if (method === 'POST' && body?.action === 'workspace_initiative') { st.bgEnabled=body.on; return workspaceState(); }
       if (method === 'POST' && body?.action === 'workspace_goal') {
         st.goals=st.goals||[];
         if (body.operation==='save') {
-          const goal={id:body.id||10,title:body.title,note:body.note,category:body.category,completed:false};
+          const goal={id:body.id||(10+st.goals.length),title:body.title,note:body.note,category:body.category,completed:false};
           if (body.id) Object.assign(st.goals.find(x=>x.id===body.id),goal); else st.goals.push(goal);
         } else if (body.operation==='delete') st.goals=st.goals.filter(x=>x.id!==body.id);
         else st.goals.find(x=>x.id===body.id).completed=body.operation==='complete';
-        return {ok:true,tci_id:st.tci.id,feed:o.feed||[],ideas:o.ideas||[],goals:st.goals,paused:false};
+        return workspaceState();
       }
       if (method === 'POST' && body?.action === 'workspace_feed_create') {
         return {ok:true,tci_id:st.tci.id,available:true,items:[],paused:false};
@@ -1033,7 +1034,7 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
 
     // Private TCI workspace lives in the drawer and uses the same server scope.
     {
-      const o=await open(browser,'app.html?area=tci',{server:{tci:readyTci(),feed:[{message_id:501,title:'<b>News</b>',text:'Synthetic summary',sources:['https://news.example/article','javascript:alert(1)']}],ideas:[{message_id:502,title:'Synthetic idea',text:'Local follow-up'}]},viewport:{width:390,height:844},mobile:true});
+      const o=await open(browser,'app.html?area=tci',{server:{tci:readyTci(),feed:[{message_id:501,title:'<b>News</b>',text:'Synthetic summary',sources:['https://news.example/article','javascript:alert(1)']}],ideas:[{message_id:502,title:'Synthetic idea',text:'Local follow-up'}],goalSuggestions:[{message_id:503,title:'Suggested project',text:'Next step'}]},viewport:{width:390,height:844},mobile:true});
       const {tab,srv}=o;
       await tab.click('#btnDrawer');
       await tab.locator('#sidebarTciFeed').waitFor();
@@ -1042,12 +1043,18 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       await tab.getByText('Synthetic summary',{exact:true}).waitFor();
       eq(await tab.locator('#tciWorkspaceList strong').textContent(),'<b>News</b>','workspace: source title is plain text');
       eq(await tab.locator('#tciWorkspaceList a').count(),1,'workspace: only HTTP(S) links rendered');
+      await tab.check('#tciFeedAuto');
+      await tab.getByText('Einstellung gespeichert.',{exact:true}).waitFor();
+      ok(srv.st.autoFeed && !srv.st.posts.some(p=>p.body?.action==='workspace_feed_create'),'workspace: automatic feed without topic input');
+      await tab.locator('#tciFeedManual summary').click();
       await tab.fill('#tciFeedTopic','Science');
       await tab.locator('#tciFeedForm button[type=submit]').click();
       await tab.getByText('Feed-Thema hinzugefügt.',{exact:true}).waitFor();
       eq(srv.st.posts.find(p=>p.body?.action==='workspace_feed_create').body.repeat_minutes,1440,'workspace: explicit daily feed');
       await tab.click('#tciWorkspaceClose'); await tab.click('#btnDrawer'); await tab.click('#sidebarTciIdeas');
       await tab.getByText('Synthetic idea',{exact:true}).waitFor();
+      await tab.check('#tciIdeasAuto');
+      await tab.getByText('Einstellung gespeichert.',{exact:true}).waitFor();
       await tab.click('#tciWorkspaceClose'); await tab.click('#btnDrawer'); await tab.click('#sidebarTciGoals');
       await tab.getByText('Noch keine Ziele.',{exact:true}).waitFor();
       await tab.fill('#tciGoalTitle','Private goal');
@@ -1061,6 +1068,13 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       await goal.getByText('Offen',{exact:true}).waitFor();
       await tab.reload(); await tab.click('#btnDrawer'); await tab.click('#sidebarTciGoals');
       await goal.getByText('Progress',{exact:true}).waitFor();
+      ok(await tab.locator('#tciGoalsAuto').isChecked(),'workspace: initiative setting shared across views');
+      await tab.getByRole('button',{name:'Als Ziel übernehmen',exact:true}).click();
+      await tab.locator('#tciWorkspaceList').getByText('Suggested project',{exact:true}).waitFor();
+      eq(await tab.locator('#tciGoalSuggestions li').count(),0,'workspace: adopted suggestion is hidden');
+      await tab.click('#tciWorkspaceClose'); await tab.click('#btnDrawer'); await tab.click('#sidebarTciFeed');
+      await tab.getByText('Synthetic summary',{exact:true}).waitFor();
+      ok(await tab.locator('#tciFeedAuto').isChecked(),'workspace: automatic feed consent persists');
       ok(srv.st.posts.filter(p=>p.body?.action==='workspace_goal').every(p=>p.csrf==='tok-tci'),'workspace: authenticated changes');
       ok(!o.errors.length,'workspace: no page errors '+o.errors.join(' '));
       await o.ctx.close();
