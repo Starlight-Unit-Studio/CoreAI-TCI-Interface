@@ -95,17 +95,32 @@ function coreui_tci_bg_set_enabled(PDO $pdo,int $uid,bool $on): void {
   });
 }
 
-/** Explicit opt-in; enabling creates exactly one durable daily automatic feed.
- * Revocation fences an in-flight call and preserves its past publications. */
-function coreui_tci_bg_feed_set(PDO $pdo,int $uid,bool $on): void {
+/** One durable periodic feed per personal TCI. Change its interval without
+ * restarting an active lease, clearing receipts, or adding another task.
+ * Revocation fences an in-flight call and preserves past publications. */
+function coreui_tci_bg_feed_set(PDO $pdo,int $uid,bool $on,mixed $repeat=null): void {
+  if ($repeat!==null && (!is_int($repeat) || !in_array($repeat,COREUI_TCI_FEED_MINUTES,true))) coreui_tci_fail('invalid_input',422);
   $tci=coreui_tci_bg_require($pdo,$uid);
   if ($on && $tci['status']!=='active') coreui_tci_fail('tci_paused',409);
   $sid=$on?coreui_tci_chat_open($pdo,$uid,$tci)['id']:(string)($tci['chat_session_id']??'');
-  coreui_task_jobs_atomic($pdo,static function()use($pdo,$uid,$tci,$sid,$on):void {
+  coreui_task_jobs_atomic($pdo,static function()use($pdo,$uid,$tci,$sid,$on,$repeat):void {
     $tid=$tci['id']; coreui_tci_bg_lock_tci($pdo,$uid,$tid);
     $q=$pdo->prepare('SELECT auto_feed_enabled FROM stu_personal_tci_background_prefs WHERE user_id=? AND tci_id=? FOR UPDATE');
     $q->execute([$uid,$tid]); $was=(int)$q->fetchColumn()===1;
-    if ($was===$on) return;
+    $q=$pdo->prepare("SELECT id,repeat_minutes,status FROM stu_personal_tci_background_tasks WHERE user_id=? AND tci_id=? AND origin='feed' ORDER BY id DESC LIMIT 1 FOR UPDATE");
+    $q->execute([$uid,$tid]); $row=$q->fetch(PDO::FETCH_ASSOC);
+    $prior=(int)($row['repeat_minutes']??0);
+    $interval=$repeat??(in_array($prior,COREUI_TCI_FEED_MINUTES,true)?$prior:COREUI_TCI_FEED_DEFAULT_MINUTES);
+    if (!$on && !$was) return;
+    if ($on && $was && $row && in_array($row['status'],['queued','running','paused'],true)) {
+      if ($prior!==$interval) {
+        // Keep the last completion as the base of a queued schedule. An active
+        // run finishes normally and uses the new interval when it settles.
+        $q=$pdo->prepare("UPDATE stu_personal_tci_background_tasks SET next_run_at=CASE WHEN status='queued' AND attempts=0 AND next_run_at IS NOT NULL THEN GREATEST(NOW(),TIMESTAMPADD(MINUTE,?-repeat_minutes,next_run_at)) ELSE next_run_at END,repeat_minutes=? WHERE id=? AND user_id=? AND tci_id=? AND origin='feed'");
+        $q->execute([$interval,$interval,$row['id'],$uid,$tid]);
+      }
+      return;
+    }
     if ($on) {
       $q=$pdo->prepare("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE user_id=? AND tci_id=? AND status IN ('queued','running','paused')");
       $q->execute([$uid,$tid]);
@@ -117,20 +132,19 @@ function coreui_tci_bg_feed_set(PDO $pdo,int $uid,bool $on): void {
       $q=$pdo->prepare("UPDATE stu_personal_tci_background_tasks SET status='cancelled',lease_token=NULL,lease_until=NULL,plan_json=NULL,evidence_json=NULL,error_code='feed_disabled' WHERE user_id=? AND tci_id=? AND origin='feed' AND status IN ('queued','running','paused')");
       $q->execute([$uid,$tid]); return;
     }
-    $q=$pdo->prepare("SELECT id FROM stu_personal_tci_background_tasks WHERE user_id=? AND tci_id=? AND origin='feed' ORDER BY id DESC LIMIT 1 FOR UPDATE");
-    $q->execute([$uid,$tid]); $id=$q->fetchColumn();
-    if ($id) {
-      $q=$pdo->prepare("UPDATE stu_personal_tci_background_tasks SET session_id=?,status='queued',next_run_at=NULL,attempts=0,plan_json=NULL,evidence_json=NULL,lease_token=NULL,lease_until=NULL,error_code=NULL WHERE id=? AND user_id=? AND tci_id=? AND origin='feed'");
-      $q->execute([$sid,$id,$uid,$tid]);
+    if ($row) {
+      $q=$pdo->prepare("UPDATE stu_personal_tci_background_tasks SET session_id=?,repeat_minutes=?,status='queued',next_run_at=NULL,attempts=0,plan_json=NULL,evidence_json=NULL,lease_token=NULL,lease_until=NULL,error_code=NULL WHERE id=? AND user_id=? AND tci_id=? AND origin='feed'");
+      $q->execute([$sid,$interval,$row['id'],$uid,$tid]);
     } else {
-      $q=$pdo->prepare("INSERT INTO stu_personal_tci_background_tasks (user_id,tci_id,session_id,origin,goal,repeat_minutes,priority) VALUES (?,?,?,'feed','Automatischer Feed',1440,0)");
-      $q->execute([$uid,$tid,$sid]);
+      $q=$pdo->prepare("INSERT INTO stu_personal_tci_background_tasks (user_id,tci_id,session_id,origin,goal,repeat_minutes,priority) VALUES (?,?,?,'feed','Automatischer Feed',?,0)");
+      $q->execute([$uid,$tid,$sid,$interval]);
     }
   });
 }
 
 function coreui_tci_bg_repeating(array $job): bool {
-  return in_array($job['origin'],['manual','feed'],true) && in_array((int)($job['repeat_minutes']??0),[60,1440],true);
+  $repeat=(int)($job['repeat_minutes']??0);
+  return $job['origin']==='feed'?in_array($repeat,COREUI_TCI_FEED_MINUTES,true):($job['origin']==='manual' && in_array($repeat,[60,1440],true));
 }
 
 function coreui_tci_bg_create(PDO $pdo,int $uid,mixed $raw,mixed $repeat=0): int {
@@ -257,7 +271,7 @@ function coreui_tci_bg_offer(PDO $pdo,?int $onlyUid=null): void {
 function coreui_tci_bg_claim(PDO $pdo,?int $onlyUid=null): ?array {
   if (!coreui_tci_bg_ready($pdo) || !coreui_tci_settings($pdo)['enabled'] || !empty(stu_maintenance_status($pdo)['enabled'])) return null;
   $pdo->exec("UPDATE stu_personal_tci_background_tasks SET status=CASE WHEN attempts>=3 AND origin<>'feed' THEN 'failed' ELSE 'queued' END,"
-    ."error_code=CASE WHEN attempts>=3 THEN 'worker_lost' ELSE NULL END,next_run_at=CASE WHEN attempts>=3 AND origin='feed' THEN DATE_ADD(NOW(),INTERVAL 1 DAY) ELSE next_run_at END,plan_json=CASE WHEN attempts>=3 AND origin='feed' THEN NULL ELSE plan_json END,evidence_json=CASE WHEN attempts>=3 AND origin='feed' THEN NULL ELSE evidence_json END,attempts=CASE WHEN attempts>=3 AND origin='feed' THEN 0 ELSE attempts END,lease_token=NULL,lease_until=NULL WHERE status='running' AND lease_until<NOW()".($onlyUid===null?'':' AND user_id='.(int)$onlyUid));
+    ."error_code=CASE WHEN attempts>=3 THEN 'worker_lost' ELSE NULL END,next_run_at=CASE WHEN attempts>=3 AND origin='feed' THEN DATE_ADD(NOW(),INTERVAL repeat_minutes MINUTE) ELSE next_run_at END,plan_json=CASE WHEN attempts>=3 AND origin='feed' THEN NULL ELSE plan_json END,evidence_json=CASE WHEN attempts>=3 AND origin='feed' THEN NULL ELSE evidence_json END,attempts=CASE WHEN attempts>=3 AND origin='feed' THEN 0 ELSE attempts END,lease_token=NULL,lease_until=NULL WHERE status='running' AND lease_until<NOW()".($onlyUid===null?'':' AND user_id='.(int)$onlyUid));
   $q=$pdo->query("SELECT b.* FROM stu_personal_tci_background_tasks b JOIN stu_personal_tcis t ON t.id=b.tci_id AND t.user_id=b.user_id "
     ."JOIN stu_users u ON u.id=b.user_id AND u.is_guest=0 AND (u.banned_until IS NULL OR u.banned_until<=NOW()) "
     ."JOIN stu_console_sessions s ON s.id=b.session_id AND s.id=t.chat_session_id AND s.user_id=b.user_id AND s.personal_tci_id=t.id AND s.archived_at IS NULL AND s.locked_at IS NULL "
@@ -296,7 +310,7 @@ function coreui_tci_bg_checkpoint(PDO $pdo,array $job,string $phase,array $data,
 function coreui_tci_bg_settle(PDO $pdo,array $job,string $status,?string $error=null): void {
   if (!in_array($status,['queued','failed','skipped'],true)) throw new InvalidArgumentException('background_status');
   if ($job['origin']==='feed' && $status==='failed') {
-    $q=$pdo->prepare("UPDATE stu_personal_tci_background_tasks SET status='queued',next_run_at=DATE_ADD(NOW(),INTERVAL 1 DAY),attempts=0,plan_json=NULL,evidence_json=NULL,lease_token=NULL,lease_until=NULL,error_code=? WHERE id=? AND user_id=? AND tci_id=? AND origin='feed' AND status='running' AND lease_token=?");
+    $q=$pdo->prepare("UPDATE stu_personal_tci_background_tasks SET status='queued',next_run_at=DATE_ADD(NOW(),INTERVAL repeat_minutes MINUTE),attempts=0,plan_json=NULL,evidence_json=NULL,lease_token=NULL,lease_until=NULL,error_code=? WHERE id=? AND user_id=? AND tci_id=? AND origin='feed' AND status='running' AND lease_token=?");
     $q->execute([$error,$job['id'],$job['user_id'],$job['tci_id'],$job['claim_token']]); return;
   }
 
@@ -372,7 +386,7 @@ function coreui_tci_bg_no_update(PDO $pdo,array $job,callable $allow,string $sou
     if (!coreui_tci_bg_current($pdo,$job) || !$allow()) return false;
     $source=coreui_tci_bg_source($pdo,$job,true);
     if ($source===null || !hash_equals($sourceHash,hash('sha256',json_encode($source,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE)))) return false;
-    $q=$pdo->prepare("UPDATE stu_personal_tci_background_tasks SET status='queued',next_run_at=DATE_ADD(NOW(),INTERVAL repeat_minutes MINUTE),attempts=0,plan_json=NULL,evidence_json=NULL,lease_token=NULL,lease_until=NULL,error_code=?,seen_sources_json=COALESCE(?,seen_sources_json) WHERE id=? AND user_id=? AND tci_id=? AND status='running' AND lease_token=? AND repeat_minutes IN (60,1440)");
+    $q=$pdo->prepare("UPDATE stu_personal_tci_background_tasks SET status='queued',next_run_at=DATE_ADD(NOW(),INTERVAL repeat_minutes MINUTE),attempts=0,plan_json=NULL,evidence_json=NULL,lease_token=NULL,lease_until=NULL,error_code=?,seen_sources_json=COALESCE(?,seen_sources_json) WHERE id=? AND user_id=? AND tci_id=? AND status='running' AND lease_token=? AND ((origin='feed' AND repeat_minutes IN (60,180,360,1440)) OR (origin='manual' AND repeat_minutes IN (60,1440)))");
     $encoded=$seen===null?null:json_encode(array_slice(array_values(array_filter($seen,static fn($h)=>is_string($h)&&preg_match('/^[a-f0-9]{64}$/D',$h))),-COREUI_TCI_BG_SEEN_MAX),JSON_THROW_ON_ERROR);
     $q->execute([$reason,$encoded,$job['id'],$job['user_id'],$job['tci_id'],$job['claim_token']]);
     return $q->rowCount()===1;
@@ -407,7 +421,7 @@ function coreui_tci_bg_complete(PDO $pdo,array $job,string $text,callable $allow
     $repeat=coreui_tci_bg_repeating($job);
     if ($repeat) {
       $seen=array_slice(array_values(array_filter($seen,static fn($h)=>is_string($h)&&preg_match('/^[a-f0-9]{64}$/D',$h))),-COREUI_TCI_BG_SEEN_MAX);
-      $q=$pdo->prepare("UPDATE stu_personal_tci_background_tasks SET status='queued',next_run_at=DATE_ADD(NOW(),INTERVAL repeat_minutes MINUTE),attempts=0,plan_json=NULL,evidence_json=NULL,seen_sources_json=?,result_message_id=?,lease_token=NULL,lease_until=NULL,error_code=NULL WHERE id=? AND user_id=? AND tci_id=? AND lease_token=? AND status='running' AND repeat_minutes IN (60,1440)");
+      $q=$pdo->prepare("UPDATE stu_personal_tci_background_tasks SET status='queued',next_run_at=DATE_ADD(NOW(),INTERVAL repeat_minutes MINUTE),attempts=0,plan_json=NULL,evidence_json=NULL,seen_sources_json=?,result_message_id=?,lease_token=NULL,lease_until=NULL,error_code=NULL WHERE id=? AND user_id=? AND tci_id=? AND lease_token=? AND status='running' AND ((origin='feed' AND repeat_minutes IN (60,180,360,1440)) OR (origin='manual' AND repeat_minutes IN (60,1440)))");
       $q->execute([json_encode($seen,JSON_THROW_ON_ERROR),$id,$job['id'],$uid,$tid,$job['claim_token']]);
     } else {
       $q=$pdo->prepare("UPDATE stu_personal_tci_background_tasks SET status='done',result_message_id=?,lease_token=NULL,lease_until=NULL,error_code=NULL WHERE id=? AND user_id=? AND tci_id=? AND lease_token=? AND status='running'");

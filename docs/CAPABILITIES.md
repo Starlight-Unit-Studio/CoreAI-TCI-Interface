@@ -55,7 +55,7 @@ This is an inventory of **implemented, user-facing functions**, not a claim that
 - Inspect supported public PDF, CSV and JSON sources via bounded, guarded document adapters where available.
 - Retrieve current weather context using configured weather-data providers; normal search and browser navigation remain separate.
 - Respect account restrictions and **Lockdown** mode that disables web and browser access.
-- **Personal TCI workspace:** Account-scoped Feed (real published web summaries, optional manual topics and opt-in daily automatic discovery across 19 fixed public categories from locally analyzed private context), Ideas (local initiative proposals), categorized Goals (one-tap adoption of suggested goals, manual changes and progress), and the existing Team Bridge link in the TCI drawer. The automatic feed requires the existing web right and uses only fixed public search strings. Goal proposals and progress suggestions are based on new private conversation replies; goal discussion drafts a chat message. No silent goal status changes or external bridge changes.
+- **Personal TCI workspace:** Account-scoped Feed (real published web summaries, optional manual topics and opt-in automatic discovery hourly by default or every three hours, six hours or daily across 19 fixed public categories from locally analyzed private context), Ideas (local initiative proposals), categorized Goals (one-tap adoption of suggested goals, manual changes and progress), and the existing Team Bridge link in the TCI drawer. The automatic feed requires the existing web right and uses only fixed public search strings. Goal proposals and progress suggestions are based on new private conversation replies; goal discussion drafts a chat message. No silent goal status changes or external bridge changes.
 
 ### 3. Code, calculations, files and generated outputs
 
@@ -164,7 +164,7 @@ Mara can list, search and read persisted PDF text layers, DOCX body text and sup
 - Direct Hugging Face Hub catalog browsing and one-click model installation in **Manage Cores** (in preparation). Compatible Hugging Face language models **already installed in Ollama** are usable as regular authorized chat models.
 - An unrestricted Codex/Claude-Code-equivalent coding IDE, general host terminal or unlimited self-executing agent.
 - Unsolicited scheduled conversations and broad background automations outside explicitly implemented events.
-- For the personal TCI: calendar-specific scheduling beyond hourly and daily intervals, a voice call, a voice of its own from the existing voices, a browser area, a card to share it, its own mailbox on the owner's mail domain, the team bridge as its plugin and several TCIs per person (planned).
+- For the personal TCI: calendar-specific scheduling beyond the available repeat intervals, a voice call, a voice of its own from the existing voices, a browser area, a card to share it, its own mailbox on the owner's mail domain, the team bridge as its plugin and several TCIs per person (planned).
 - Fully translated English/German UI, public creator profile, public chat-link sharing, and settings explicitly labeled **In preparation**.
 - Guaranteed vision/audio/image support on every model, browser access to every site, or equal performance on every CPU server.
 

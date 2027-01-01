@@ -1,5 +1,12 @@
 # CoreAI: TCI Interface
 
+## 0.9.78 - Periodic proactive feed
+
+- Automatic personal TCI news discovery defaults to hourly for new subscriptions. Choose hourly, every three hours, every six hours or daily in the Feed view. Existing daily subscriptions keep their chosen cadence until changed; consent remains separate.
+- Reuse the same durable feed task. An interval change during an active run preserves its lease, results and source fingerprints; the new interval sets the next run. For queued work recalculate the due time from the previous completion; no duplicate jobs or catch-up bursts. Empty results, failures and expired leases continue at the selected cadence.
+- Keep existing account rights, local interest classification, public query boundary and serial Core queue. Manual background task intervals are unchanged. No database migration or changes to the Team Bridge.
+- Extend the existing PHP/MariaDB and mobile UI tests for default, interval selection, persistence, invalid values and recurring run behavior.
+
 ## 0.9.77 - Proactive personal TCI discovery
 
 - The private Feed can now run automatically once a day after a separate opt-in, with no typed query. The local Core chooses one of 19 fixed public topic categories from the account's own recent TCI conversations, permitted memories and tracked goals. Only the server-defined public query reaches the existing authorized web search. The daily task waits when no suitable topic is found, skips duplicate sources and reschedules failed runs with a visible reason.

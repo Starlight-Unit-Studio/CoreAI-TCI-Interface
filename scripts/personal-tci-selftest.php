@@ -1200,7 +1200,15 @@ try {
     && !array_key_exists('seen_sources_json',$bgCopy['personal_tci_background_tasks'][0]),'background: account export includes intervals and next run, not internal source fingerprints');
 
   // 0.9.77: consent is separate, automatic feed needs no manually entered topic.
-  tci_test(!coreui_tci_workspace_state($pdo,$bgUid)['auto_feed_enabled'],'proactive feed: default off');
+  tci_test(!coreui_tci_workspace_state($pdo,$bgUid)['auto_feed_enabled']
+    && coreui_tci_workspace_state($pdo,$bgUid)['auto_feed_repeat_minutes']===60,'proactive feed: default off, hourly interval');
+  foreach ([0,15,61,2400,'60'] as $badInterval) {
+    tci_refused(static fn()=>coreui_tci_bg_feed_set($pdo,$bgUid,true,$badInterval),'invalid_input',422,'proactive feed: refuse unsupported or noninteger interval');
+  }
+  tci_refused(static fn()=>coreui_tci_bg_create($pdo,$bgUid,'Invalid manual repeat',180),'invalid_input',422,'background: manual intervals stay unchanged');
+  tci_test(coreui_tci_bg_repeating(['origin'=>'feed','repeat_minutes'=>180])
+    && coreui_tci_bg_repeating(['origin'=>'feed','repeat_minutes'=>360])
+    && !coreui_tci_bg_repeating(['origin'=>'manual','repeat_minutes'=>180]),'proactive feed: extra intervals are feed-only');
   coreui_tci_bg_feed_set($pdo,$bgUid,true);
   coreui_tci_bg_feed_set($pdo,$bgUid,true);
   tci_test(coreui_tci_workspace_state($pdo,$bgUid)['auto_feed_enabled']
@@ -1208,7 +1216,7 @@ try {
     && $count("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE user_id=? AND origin='feed'",[$bgUid])===1,
     'proactive feed: one durable task, independent initiative permission');
   $auto=coreui_tci_bg_claim($pdo,$bgUid);
-  tci_test(is_array($auto) && $auto['origin']==='feed' && (int)$auto['repeat_minutes']===1440,
+  tci_test(is_array($auto) && $auto['origin']==='feed' && (int)$auto['repeat_minutes']===60,
     'proactive feed: due immediately without an entered topic');
   $putMemory=$pdo->prepare("INSERT INTO ember_memories (fact,scope,user_id,character_id,fact_hash) VALUES (?,?,?,?,?)");
   foreach ([['Own TCI topic','character',$bgUid,$bgTci['id']],['Other TCI private topic','character',$a,$nova['id']],
@@ -1222,11 +1230,26 @@ try {
     && coreui_tci_bg_source($pdo,array_replace($auto,['user_id'=>$a]))===null,'proactive feed: exact private chat context');
   $autoHash=hash('sha256',json_encode($autoContext,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE));
   tci_refused(static fn()=>coreui_tci_bg_update($pdo,$bgUid,(int)$auto['id'],'pause'),'invalid_input',422,'proactive feed: only managed by feed consent');
+  coreui_tci_bg_feed_set($pdo,$bgUid,true,180);
+  tci_test(coreui_tci_bg_current($pdo,$auto) && coreui_tci_workspace_state($pdo,$bgUid)['auto_feed_repeat_minutes']===180,
+    'proactive feed: adjust an active interval without invalidating the lease');
   $autoMessage=coreui_tci_bg_complete($pdo,$auto,"Synthetic headline\nSynthetic evidence",static fn()=>true,$autoHash,$seen,'web',['https://news.example/a']);
   $autoState=coreui_tci_workspace_state($pdo,$bgUid);
   tci_test($autoMessage>0 && $autoState['feed'][0]['title']==='Synthetic headline'
     && $autoState['feed'][0]['message_id']===$autoMessage && $autoState['auto_feed_next']!==null
-    && coreui_tci_bg_claim($pdo,$bgUid)===null,'proactive feed: real private receipt, daily schedule and headline');
+    && $count("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE id=? AND repeat_minutes=180 AND TIMESTAMPDIFF(MINUTE,NOW(),next_run_at) BETWEEN 179 AND 180",[$auto['id']])===1
+    && coreui_tci_bg_claim($pdo,$bgUid)===null,'proactive feed: real private receipt and new interval after active run');
+  coreui_tci_bg_feed_set($pdo,$bgUid,true,360);
+  tci_test($count("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE id=? AND repeat_minutes=360 AND TIMESTAMPDIFF(MINUTE,NOW(),next_run_at) BETWEEN 359 AND 360 AND result_message_id=?",[$auto['id'],$autoMessage])===1,
+    'proactive feed: queued interval change retains receipt and schedules from last completion');
+  coreui_tci_bg_feed_set($pdo,$bgUid,true,1440);
+  coreui_tci_bg_feed_set($pdo,$bgUid,true);
+  tci_test(coreui_tci_workspace_state($pdo,$bgUid)['auto_feed_repeat_minutes']===1440
+    && $count("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE user_id=? AND origin='feed'",[$bgUid])===1,
+    'proactive feed: existing daily selection preserved and no duplicate task');
+  coreui_tci_bg_feed_set($pdo,$bgUid,true,60);
+  tci_test($count("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE id=? AND repeat_minutes=60 AND TIMESTAMPDIFF(MINUTE,NOW(),next_run_at) BETWEEN 59 AND 60",[$auto['id']])===1,
+    'proactive feed: changing to hourly advances next run');
   tci_test((int)coreui_account_export_build($pdo,$bgUid)['personal_tci_background_prefs'][0]['auto_feed_enabled']===1,
     'proactive feed: export consent');
   $pdo->prepare("UPDATE stu_personal_tci_background_tasks SET next_run_at=DATE_SUB(NOW(),INTERVAL 1 MINUTE) WHERE id=?")->execute([$auto['id']]);
@@ -1238,12 +1261,23 @@ try {
   coreui_tci_bg_feed_set($pdo,$bgUid,true);
   $again=coreui_tci_bg_claim($pdo,$bgUid);
   tci_test(is_array($again) && (int)$again['id']===(int)$auto['id']
-    && coreui_tci_bg_no_update($pdo,$again,static fn()=>true,$autoHash,'no_topic'),'proactive feed: no suitable topic is silent and rescheduled');
+    && (int)$again['repeat_minutes']===60 && coreui_tci_bg_no_update($pdo,$again,static fn()=>true,$autoHash,'no_topic')
+    && $count("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE id=? AND TIMESTAMPDIFF(MINUTE,NOW(),next_run_at) BETWEEN 59 AND 60",[$auto['id']])===1,
+    'proactive feed: no suitable topic is silent and rescheduled hourly');
   $pdo->prepare("UPDATE stu_personal_tci_background_tasks SET next_run_at=DATE_SUB(NOW(),INTERVAL 1 MINUTE) WHERE id=?")->execute([$auto['id']]);
   $again=coreui_tci_bg_claim($pdo,$bgUid);
+  coreui_tci_bg_feed_set($pdo,$bgUid,true,360);
   coreui_tci_bg_settle($pdo,$again,'failed','core_unavailable');
   tci_test(coreui_tci_workspace_state($pdo,$bgUid)['auto_feed_error']==='core_unavailable'
-    && coreui_tci_bg_claim($pdo,$bgUid)===null,'proactive feed: failed run waits until the next day');
+    && $count("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE id=? AND repeat_minutes=360 AND TIMESTAMPDIFF(MINUTE,NOW(),next_run_at) BETWEEN 359 AND 360",[$auto['id']])===1
+    && coreui_tci_bg_claim($pdo,$bgUid)===null,'proactive feed: failed run waits for the selected interval');
+  $pdo->prepare("UPDATE stu_personal_tci_background_tasks SET next_run_at=DATE_SUB(NOW(),INTERVAL 1 MINUTE) WHERE id=?")->execute([$auto['id']]);
+  $lost=coreui_tci_bg_claim($pdo,$bgUid);
+  tci_test(is_array($lost) && (int)$lost['repeat_minutes']===360,'proactive feed: reclaims selected cadence');
+  $pdo->prepare("UPDATE stu_personal_tci_background_tasks SET attempts=3,lease_until=DATE_SUB(NOW(),INTERVAL 1 SECOND) WHERE id=?")->execute([$auto['id']]);
+  tci_test(coreui_tci_bg_claim($pdo,$bgUid)===null && !coreui_tci_bg_current($pdo,$lost)
+    && $count("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE id=? AND status='queued' AND error_code='worker_lost' AND attempts=0 AND TIMESTAMPDIFF(MINUTE,NOW(),next_run_at) BETWEEN 359 AND 360",[$auto['id']])===1,
+    'proactive feed: exhausted lease retries reschedule at selected interval');
   coreui_tci_bg_feed_set($pdo,$bgUid,false);
   // Remove only the four synthetic discovery fixtures before existing memory assertions.
   $dropMemory=$pdo->prepare('DELETE FROM ember_memories WHERE fact_hash=? AND fact=?');

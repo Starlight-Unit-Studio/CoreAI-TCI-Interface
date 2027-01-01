@@ -3,6 +3,9 @@ declare(strict_types=1);
 require_once __DIR__ . '/personal_tci_store.php';
 require_once __DIR__ . '/console_task_jobs.php';
 
+const COREUI_TCI_FEED_MINUTES = [60,180,360,1440];
+const COREUI_TCI_FEED_DEFAULT_MINUTES = 60;
+
 const COREUI_TCI_GOAL_CATEGORIES = ['health','relationships','finance','career','interests','productivity','other'];
 
 function coreui_tci_workspace_ready(PDO $pdo): bool {
@@ -43,10 +46,11 @@ function coreui_tci_workspace_state(PDO $pdo,int $uid): array {
   $goals=array_map(static fn($r)=>array_replace($r,['id'=>(int)$r['id'],'completed'=>(bool)$r['completed']]),$q->fetchAll(PDO::FETCH_ASSOC));
   $q=$pdo->prepare('SELECT enabled,auto_feed_enabled FROM stu_personal_tci_background_prefs WHERE user_id=? AND tci_id=?');
   $q->execute([$uid,$tci['id']]); $prefs=$q->fetch(PDO::FETCH_ASSOC)?:[];
-  $q=$pdo->prepare("SELECT status,error_code,UNIX_TIMESTAMP(next_run_at) AS next_run_unix FROM stu_personal_tci_background_tasks WHERE user_id=? AND tci_id=? AND origin='feed' ORDER BY id DESC LIMIT 1");
+  $q=$pdo->prepare("SELECT status,error_code,repeat_minutes,UNIX_TIMESTAMP(next_run_at) AS next_run_unix FROM stu_personal_tci_background_tasks WHERE user_id=? AND tci_id=? AND origin='feed' ORDER BY id DESC LIMIT 1");
   $q->execute([$uid,$tci['id']]); $auto=$q->fetch(PDO::FETCH_ASSOC)?:[];
   return ['ok'=>true,'tci_id'=>$tci['id'],'feed'=>$items['feed'],'ideas'=>$items['idea'],'goal_suggestions'=>$items['goal'],'goals'=>$goals,
     'auto_feed_enabled'=>(int)($prefs['auto_feed_enabled']??0)===1,'initiative_enabled'=>(int)($prefs['enabled']??0)===1,
+    'auto_feed_repeat_minutes'=>in_array((int)($auto['repeat_minutes']??0),COREUI_TCI_FEED_MINUTES,true)?(int)$auto['repeat_minutes']:COREUI_TCI_FEED_DEFAULT_MINUTES,
     'auto_feed_status'=>$auto['status']??'','auto_feed_error'=>$auto['error_code']??'',
     'auto_feed_next'=>!empty($auto['next_run_unix'])?gmdate('c',(int)$auto['next_run_unix']):null,'paused'=>$tci['status']==='paused'];
 }
