@@ -170,11 +170,11 @@ function coreui_web_pace(): void {
 }
 
 /** One SearXNG request (page 0: without pageno), from the cache when it is fresh. */
-function coreui_web_searxng_fetch(string $variant, int $page, int $timeout): ?array {
+function coreui_web_searxng_fetch(string $variant, int $page, int $timeout, bool $news = false): ?array {
   $base = ember_web_url();
   $url = $base . (str_contains($base, '?') ? '&' : '?')
     . 'q=' . rawurlencode($variant)
-    . '&format=json&language=de&safesearch=1' . ($page > 0 ? '&pageno=' . $page : '');
+    . '&format=json&language=de&safesearch=1' . ($news ? '&categories=news&time_range=month' : '') . ($page > 0 ? '&pageno=' . $page : '');
   $ttl = coreui_web_cache_ttl();
   $key = sha1("searxng\n" . $url);
   $cached = coreui_web_cache_read($key, $ttl);

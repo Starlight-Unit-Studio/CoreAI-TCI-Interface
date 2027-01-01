@@ -56,16 +56,29 @@ try {
         coreui_tci_rights_forget();
         return coreui_tci_tool_allowed('web',$pdo) && ember_web_enabled();
       },
-      'read'=>static function(string $query,array $scope):array {
+      'read'=>static function(string $query,array $scope)use($pdo):array {
         $meta=null;
         // The existing search path and provider limits; no write/browser skill.
-        $rows=ember_web_search($query,5,12,$meta);
+        if (coreui_tci_news_task($scope)) {
+          // Prefer the provider's news category and recent time window. If it
+          // has no useful articles, try one dated, ordinary public search.
+          $response=coreui_web_searxng_fetch($query,0,12,true);
+          $rows=coreui_tci_news_candidates(ember_web_clean_rows(is_array($response['results']??null)?$response['results']:[],15));
+          if (!$rows && coreui_tci_bg_current($pdo,$scope)) {
+            coreui_tci_rights_forget();
+            if (coreui_tci_tool_allowed('web',$pdo) && ember_web_enabled()) {
+              $rows=ember_web_search($query.' latest articles '.gmdate('F Y'),12,12,$meta,false);
+            }
+          }
+        } else {
+          $rows=ember_web_search($query,5,12,$meta);
+        }
         $out=[];
         foreach ($rows as $r) {
           $url=(string)($r['url']??'');
           if (!preg_match('~^https?://[^\s]+$~iD',$url)) continue;
           $out[]=['title'=>mb_substr((string)($r['title']??''),0,200,'UTF-8'),
-            'url'=>mb_substr($url,0,1800,'UTF-8'),'content'=>mb_substr((string)($r['content']??''),0,1200,'UTF-8')];
+            'url'=>mb_substr($url,0,1800,'UTF-8'),'content'=>mb_substr((string)($r['content']??''),0,1200,'UTF-8'),'date'=>(string)($r['date']??'')];
         }
         return $out;
       },
@@ -99,7 +112,7 @@ try {
   $repeat=coreui_tci_bg_repeating($job);
   $autoFeed=$job['origin']==='feed';
   $initiative=$job['origin']==='initiative';
-  $feed=$autoFeed || ($repeat && str_starts_with((string)$job['goal'],'Feed-Thema: '));
+  $feed=coreui_tci_news_task($job);
   if ($feed && !isset($allowed()['web'])) { coreui_tci_bg_settle($pdo,$job,'failed','capability_unavailable'); exit; }
   $phase='worker_plan';
   $plan=json_decode((string)($job['plan_json']??''),true);
@@ -129,7 +142,7 @@ try {
       ."Keine erneute Wiederholung vorhandener Antworten. local bedeutet Analyse/Entwurf ohne externe Quelle. "
       .($initiative?"Schlage einen zukünftigen, konkreten nächsten Schritt vor, statt ungefragt einen Auftrag auszuführen. Wenn ein neues längerfristiges Ziel klar aus den Worten der Person hervorgeht und noch nicht in active_goals enthalten ist, setze kind auf goal; sonst idea. Bei bereits erfassten Zielen darfst du einen belegten Fortschritt oder nächsten Schritt als Idee vorschlagen, niemals selbst den Status ändern. ":"")
       ."Für aktuelle Nachrichten, Live-Daten oder ausdrücklich verlangte Internetrecherche wähle web, wenn es erlaubt ist. Erfinde keine aktuellen Tatsachen. "
-      .($feed?"Dieser Feed-Auftrag braucht eine öffentliche Websuche zu dem genannten Thema und eine Zusammenfassung neuer relevanter Nachrichten. Wähle ausschließlich web. ":"")
+      .($feed?"Dieser Nachrichtenauftrag braucht konkrete aktuelle Artikel, keine Presseportale oder allgemeinen Startseiten. Formuliere eine öffentliche Suchanfrage zu relevanten aktuellen Meldungen. Ist kein Themenbereich angegeben, suche nach wichtigen aktuellen Nachrichten, ohne nachzufragen. Wähle ausschließlich web. ":"")
       ."Weitere aktuell erlaubte lesende Werkzeuge: ".json_encode($choices).". "
       ."Gib NUR ein JSON-Objekt mit tool (local".($initiative?", none":"")." oder einer erlaubten Werkzeug-ID), goal (konkreter Arbeitsauftrag), query (öffentliche Suchanfrage, sonst leer)".($initiative?", kind (idea oder goal)":"")." zurück. "
       ."Keine sensiblen oder personenbezogenen Angaben in query. Wenn eine externe Handlung nötig wäre, erstelle nur einen Entwurf oder frage nach.";
@@ -184,37 +197,67 @@ try {
   $seen=is_array($seen)?$seen:[];
   if ($tool==='web') {
     $rows=is_array($evidence['rows']??null)?$evidence['rows']:[];
+    $hadHits=(bool)$rows;
+    if ($feed) $rows=coreui_tci_news_candidates($rows);
     $fresh=coreui_tci_bg_new_sources($rows,$repeat?$seen:[]);
     $evidence['rows']=$fresh['rows']; $seen=$fresh['seen'];
     if (!$fresh['rows']) {
       if ($repeat) {
-        $reason=$rows?'no_new_sources':'web_no_results';
+        $reason=$rows?'no_new_sources':($feed && $hadHits?'no_news_articles':'web_no_results');
         if (!coreui_tci_bg_no_update($pdo,$job,$authorized,$sourceHash,$reason)) coreui_tci_bg_settle($pdo,$job,'failed','capability_unavailable');
       } else {
-        coreui_tci_bg_settle($pdo,$job,'failed','web_no_results');
+        coreui_tci_bg_settle($pdo,$job,'failed',$feed && $hadHits?'no_news_articles':'web_no_results');
       }
       exit;
     }
   }
   $phase='worker_report';
-  $report=$call($identity.($initiative?"\nFormuliere den konkreten nächsten Schritt oder das Ziel als unverbindlichen Vorschlag. Behaupte keine Ausführung und keinen nicht belegten Fortschritt. ":"\nErledige den konkreten Auftrag jetzt, als hilfreich-knappe eigenständige Chat-Nachricht. ")
-    ."Bei fehlenden Quellen oder unerlaubten Handlungen benenne die Grenze und was noch fehlt. "
-    .($autoFeed?"Wähle anhand des lokalen Kontexts nur tatsächlich relevante Meldungen aus, erkläre gegebenenfalls ihren Nutzen für die Interessen der Person ohne unnötige private Einzelheiten. Beginne mit einer kurzen konkreten Nachrichtenüberschrift in der ersten Zeile. ":"")
-    ."Keine erfundenen Quellen. Gib aktuelle Nachrichten mit Datum und Quellen in eigenen Worten wieder; kennzeichne Unsicherheit. "
-    ."Verwende keine internen Werkzeugmarker. Wenn du eine Entscheidung brauchst, frage die Person."
-    .($repeat && $tool==='web'?" Wenn keine neuen Treffer für den konkreten Auftrag relevant sind, antworte ausschließlich [KEIN_UPDATE].":''),
-    json_encode(['task'=>$plan['goal'],'context'=>$source,'read_only_evidence'=>$evidence],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));
-  $noUpdate=$repeat && $tool==='web' && is_string($report) && trim($report)==='[KEIN_UPDATE]';
-  $report=is_string($report)?ember_sanitize_public_reply($report,''):'';
+  $newsReport=null;
+  if ($feed) {
+    $rows=array_values($evidence['rows']);
+    $numbered=[];
+    foreach ($rows as $i=>$row) $numbered[]=['source'=>$i+1]+$row;
+    $newsPrompt=$identity."\nWähle höchstens drei konkrete, neue, für den Auftrag relevante Nachrichten. "
+      ."Fasse ausschließlich belegte Informationen aus den jeweiligen Suchtreffern in eigenen Worten zusammen. "
+      ."Keine Rückfragen, keine Portallisten, keine Einleitung, keine erfundenen Daten, keine URLs in der Zusammenfassung. "
+      ."Nutze bei privatem Kontext nur relevante öffentliche Themen; gib keine persönlichen Details wieder. "
+      ."Gib NUR JSON zurück: {\"items\":[{\"source\":1,\"summary\":\"Konkrete Zusammenfassung der Meldung in eigenen Worten.\"}]}. "
+      ."source ist die Nummer des tatsächlichen Suchtreffers. Verwende {\"items\":[]} falls nichts relevant oder belegbar ist.";
+    $newsInput=json_encode(['task'=>$plan['goal'],'context'=>$source,'sources'=>$numbered],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+    $raw=$call($newsPrompt,$newsInput);
+    $newsReport=is_string($raw)?coreui_tci_news_report($raw,$rows):null;
+    if ($newsReport===null && coreui_tci_bg_current($pdo,$job) && $authorized()) {
+      $raw=$call($newsPrompt."\nAntworte ausschließlich mit dem vollständigen JSON-Objekt.",$newsInput);
+      $newsReport=is_string($raw)?coreui_tci_news_report($raw,$rows):null;
+    }
+    $noUpdate=$newsReport!==null && $newsReport['text']==='';
+    $report=$newsReport['text']??'';
+  } else {
+    $report=$call($identity.($initiative?"\nFormuliere den konkreten nächsten Schritt oder das Ziel als unverbindlichen Vorschlag. Behaupte keine Ausführung und keinen nicht belegten Fortschritt. ":"\nErledige den konkreten Auftrag jetzt, als hilfreich-knappe eigenständige Chat-Nachricht. ")
+      ."Bei fehlenden Quellen oder unerlaubten Handlungen benenne die Grenze und was noch fehlt. "
+      ."Keine erfundenen Quellen. Gib aktuelle Nachrichten mit Datum und Quellen in eigenen Worten wieder; kennzeichne Unsicherheit. "
+      ."Verwende keine internen Werkzeugmarker. Wenn du eine Entscheidung brauchst, frage die Person."
+      .($repeat && $tool==='web'?" Wenn keine neuen Treffer für den konkreten Auftrag relevant sind, antworte ausschließlich [KEIN_UPDATE].":''),
+      json_encode(['task'=>$plan['goal'],'context'=>$source,'read_only_evidence'=>$evidence],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));
+    $noUpdate=$repeat && $tool==='web' && is_string($report) && trim($report)==='[KEIN_UPDATE]';
+    $report=is_string($report)?ember_sanitize_public_reply($report,''):'';
+  }
   if (!coreui_tci_bg_current($pdo,$job)) { coreui_tci_bg_settle($pdo,$job,'queued'); exit; }
   if (!$authorized()) { coreui_tci_bg_settle($pdo,$job,'failed','capability_unavailable'); exit; }
+  if ($feed && $newsReport===null) {
+    // Invalid model output must not publish or consume the source history.
+    if (!$repeat) coreui_tci_bg_settle($pdo,$job,'failed','invalid_news_report');
+    elseif (!coreui_tci_bg_no_update($pdo,$job,$authorized,$sourceHash,'invalid_news_report')) coreui_tci_bg_settle($pdo,$job,'failed','capability_unavailable');
+    exit;
+  }
   if ($noUpdate) {
-    if (!coreui_tci_bg_no_update($pdo,$job,$authorized,$sourceHash,'no_relevant_sources',$seen)) coreui_tci_bg_settle($pdo,$job,'failed','capability_unavailable');
+    if (!$repeat) coreui_tci_bg_settle($pdo,$job,'skipped','no_relevant_sources');
+    elseif (!coreui_tci_bg_no_update($pdo,$job,$authorized,$sourceHash,'no_relevant_sources',$seen)) coreui_tci_bg_settle($pdo,$job,'failed','capability_unavailable');
     exit;
   }
   if (trim($report)==='' || ember_is_fail_message($report)) { coreui_tci_bg_settle($pdo,$job,'failed','empty_result'); exit; }
-  $urls=[];
-  if ($tool==='web') {
+  $urls=$feed?$newsReport['urls']:[];
+  if ($tool==='web' && !$feed) {
     foreach ($evidence['rows']??[] as $r) if (is_array($r) && isset($r['url']) && preg_match('~^https?://[^\s]+$~iD',(string)$r['url'])) $urls[]=(string)$r['url'];
     if ($urls) $report.="\n\nQuellen der Hintergrundrecherche:\n".implode("\n",array_unique($urls));
   }

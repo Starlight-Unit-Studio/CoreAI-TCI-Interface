@@ -380,7 +380,7 @@ function coreui_tci_bg_new_sources(array $rows,mixed $previous): array {
 /** For a recurring web task with no new verified URLs: keep the schedule,
  * publish no duplicate chat message or notification. Scope and lease are rechecked. */
 function coreui_tci_bg_no_update(PDO $pdo,array $job,callable $allow,string $sourceHash,string $reason,?array $seen=null): bool {
-  if (!in_array($reason,['no_new_sources','web_no_results','no_relevant_sources','no_topic'],true) || !coreui_tci_bg_repeating($job)) return false;
+  if (!in_array($reason,['no_new_sources','web_no_results','no_relevant_sources','no_topic','no_news_articles','invalid_news_report'],true) || !coreui_tci_bg_repeating($job)) return false;
   return coreui_task_jobs_atomic($pdo,static function()use($pdo,$job,$allow,$sourceHash,$reason,$seen):bool {
     coreui_tci_bg_lock_tci($pdo,(int)$job['user_id'],(string)$job['tci_id']);
     if (!coreui_tci_bg_current($pdo,$job) || !$allow()) return false;
@@ -413,7 +413,7 @@ function coreui_tci_bg_complete(PDO $pdo,array $job,string $text,callable $allow
     $id=(int)$pdo->lastInsertId();
     if ($id<=0) throw new RuntimeException('background_message_missing');
     coreui_console_session_touch($pdo,$uid,$sid,$id);
-    if ($job['origin']==='feed') {
+    if (coreui_tci_news_task($job) && $tool==='web') {
       $first=trim(explode("\n",trim($text),2)[0]," #*\t\r");
       if ($first!=='') $indexGoal=mb_substr($first,0,200,'UTF-8');
     }

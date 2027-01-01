@@ -985,6 +985,36 @@ tci_test(coreui_tci_bg_parse_plan($tciFenced,['web'],false)['query']==='Current 
   && coreui_tci_bg_parse_plan($tciFenced,[],false)===null
   && coreui_tci_bg_parse_plan("extra text ".$tciFenced,['web'],false)===null,
   'background: accept only an exact authorized JSON plan with optional Markdown fence');
+// 0.9.79: screenshot regression: news portals are not news articles.
+$newsTask=['origin'=>'manual','repeat_minutes'=>60,'goal'=>'Nach aktuellen News immer im Netz gucken und mich benachrichtigen'];
+tci_test(coreui_tci_news_task($newsTask) && coreui_tci_news_task(['origin'=>'feed','repeat_minutes'=>180])
+  && coreui_tci_news_task(['origin'=>'manual','repeat_minutes'=>1440,'goal'=>'Feed-Thema: GitHub'])
+  && !coreui_tci_news_task(['origin'=>'manual','repeat_minutes'=>60,'goal'=>'Wetter und Preise überwachen'])
+  && coreui_tci_news_task(array_replace($newsTask,['repeat_minutes'=>0]))
+  && !coreui_tci_news_task(['origin'=>'manual','repeat_minutes'=>0,'goal'=>'Schreibe einen fiktiven News Artikel']),
+  'news: previous one-off and recurring news research and feed topics share the evidence gate');
+$portalRows=[];
+foreach (['https://www.n-tv.de/','http://sz.de','https://www.nachrichten.at/','https://www.bild.de/','http://faz.net','https://example.test/news/index.html','https://example.test/category/technology-news'] as $url)
+  $portalRows[]=['url'=>$url,'title'=>'Current news from the world of technology','content'=>str_repeat('General news and reports from around the world. ',3)];
+$article=['url'=>'https://example.test/news/project-alpha-releases-new-version','title'=>'Project Alpha releases a new version','content'=>'Project Alpha version 3.2 ships with a new API and a migration tool for existing installations.', 'date'=>'2027-01-01'];
+$article2=['url'=>'https://github.com/example/project/releases/tag/version-3.2.1','title'=>'Project Alpha publishes maintenance update','content'=>'The maintenance update fixes a migration defect and includes an updated command-line client.', 'date'=>''];
+tci_test(coreui_tci_news_candidates($portalRows,'2027-01-01')===[],
+  'news: reject screenshot homepages and navigation pages');
+$articleRows=coreui_tci_news_candidates(array_merge($portalRows,[$article,$article2]),'2027-01-01');
+$expectedRows=array_map(static fn($r)=>['title'=>$r['title'],'url'=>$r['url'],'content'=>$r['content'],'date'=>$r['date']],[$article,$article2]);
+tci_test($articleRows===$expectedRows,'news: preserve exact article and release evidence in canonical field order');
+tci_test(coreui_tci_news_candidates([array_replace($article,['date'=>'2026-10-01']),array_replace($article,['content'=>'Too short']),array_replace($article,['url'=>'https://example.test@evil.test/news/read-this'])],'2027-01-01')===[],
+  'news: reject stale dates, insufficient excerpts and deceptive URLs');
+$summary='Project Alpha has released version 3.2 with a migration tool and a new API.';
+$validNews=coreui_tci_news_report(json_encode(['items'=>[['source'=>1,'summary'=>$summary]]]),[$article,$article2]);
+tci_test($validNews!==null && $validNews['urls']===[$article['url']] && str_starts_with($validNews['text'],$article['title']."\n")
+  && str_contains($validNews['text'],'2027-01-01') && !str_contains($validNews['text'],$article2['url'])
+  && coreui_tci_news_report('{"items":[]}',[$article])===['text'=>'','urls'=>[]]
+  && coreui_tci_news_report('Please tell me which topic you want.',[$article])===null
+  && coreui_tci_news_report(json_encode(['items'=>[['source'=>99,'summary'=>$summary]]]),[$article])===null
+  && coreui_tci_news_report(json_encode(['items'=>[['source'=>1,'summary'=>'Sag mir doch bitte über welches Thema du gerne hören möchtest.']]]),[$article])===null
+  && coreui_tci_news_report(json_encode(['items'=>[['source'=>1,'summary'=>$summary],['source'=>1,'summary'=>$summary]]]),[$article])===null,
+  'news: render only selected evidence; reject invented source IDs, questions, malformed prose and duplicate IDs');
 $newsA=['url'=>'https://news.example/a','title'=>'A'];
 $newsB=['url'=>'https://news.example/b','title'=>'B'];
 $firstNews=coreui_tci_bg_new_sources([$newsA,$newsA,['url'=>'not-a-url']],[]);
@@ -1179,6 +1209,12 @@ try {
   tci_test(coreui_tci_bg_no_update($pdo,$again,static fn()=>true,$hash,'no_relevant_sources',$withIrrelevant)
     && $count("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE id=? AND status='queued' AND result_message_id=? AND error_code='no_relevant_sources' AND seen_sources_json=?",[$schedule,$msg,json_encode($withIrrelevant,JSON_THROW_ON_ERROR)])===1,
     'background: irrelevant source is remembered without creating a chat result');
+  $pdo->prepare("UPDATE stu_personal_tci_background_tasks SET next_run_at=DATE_SUB(NOW(),INTERVAL 1 MINUTE) WHERE id=?")->execute([$schedule]);
+  $again=coreui_tci_bg_claim($pdo,$bgUid);
+  tci_test(coreui_tci_bg_no_update($pdo,$again,static fn()=>true,$hash,'invalid_news_report')
+    && $count("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE id=? AND status='queued' AND result_message_id=? AND next_run_at>NOW() AND error_code='invalid_news_report' AND seen_sources_json=?",[$schedule,$msg,json_encode($withIrrelevant,JSON_THROW_ON_ERROR)])===1
+    && count(coreui_tci_workspace_state($pdo,$bgUid)['feed'])===1,
+    'news: invalid summary reschedules without a new chat/feed entry or consuming source history');
   coreui_tci_bg_update($pdo,$bgUid,$schedule,'pause');
   tci_test(coreui_tci_bg_claim($pdo,$bgUid)===null,'background: paused recurrence never claims');
   coreui_tci_bg_update($pdo,$bgUid,$schedule,'cancel');

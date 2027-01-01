@@ -5076,6 +5076,8 @@
     'Die Websuche hat keine verwertbaren Quellen gefunden.': 'Web search returned no usable sources.',
     'Keine neuen Quellen seit dem letzten Bericht.': 'No new sources since the last report.',
     'Keine neuen passenden Ergebnisse gefunden.': 'No new relevant results found.',
+    'Keine konkreten Nachrichtenartikel gefunden.': 'No specific news articles found.',
+    'Keine verwertbare Nachrichtenzusammenfassung erstellt.': 'No usable news summary produced.',
     'Aktivitäten werden geladen …': 'Loading activities …',
     'Die Aktivitäten konnten nicht geladen werden. Versuche es gleich noch einmal.': 'The activities could not be loaded. Please try again in a moment.',
     'Ich wurde unterbrochen, bevor ich fertig war. Im Chat siehst du, ob ich weitermachen kann.': 'I was interrupted before I was done. The chat shows whether I can carry on.',

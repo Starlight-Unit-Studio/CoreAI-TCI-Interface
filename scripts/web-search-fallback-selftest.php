@@ -32,7 +32,7 @@ function ember_http_get_json(string $url, int $timeout = 6, string $userAgent = 
     $calls[] = ['wiki', $lang, (string)($args['gsrsearch'] ?? ''), $userAgent, microtime(true)];
     return $wiki[$lang . ':' . ($args['gsrsearch'] ?? '')] ?? ['batchcomplete'=>true];
   }
-  $calls[] = ['searx', (int)($args['pageno'] ?? 0), (string)($args['q'] ?? ''), $userAgent, microtime(true)];
+  $calls[] = ['searx', (int)($args['pageno'] ?? 0), (string)($args['q'] ?? ''), $userAgent, microtime(true), $args];
   $q = (string)($args['q'] ?? '');
   return array_key_exists($q, $searx) ? $searx[$q] : ['results'=>[]];
 }
@@ -207,6 +207,15 @@ file_put_contents($tmp . '/x.json', '{"results":[{"title":"t","url":"https://evi
 t(coreui_web_cache_read(sha1('x'), 600) !== null && coreui_web_cache_read('../x', 600) === null,
   'cache keys are hashes only, never a path out of the folder');
 @unlink($tmp . '/x.json');
+$cfg['STU_EMBER_WEB_CACHE_TTL'] = 0;
+
+// News searches request a recent news category and have a separate cache key.
+$cfg['STU_EMBER_WEB_CACHE_TTL'] = 600;
+$calls = [];
+coreui_web_searxng_fetch('Gemma 4', 1, 5, true);
+coreui_web_searxng_fetch('Gemma 4', 1, 5, true);
+t(count($calls) === 1 && ($calls[0][5]['categories'] ?? '') === 'news'
+  && ($calls[0][5]['time_range'] ?? '') === 'month', 'news search has a dedicated fresh category and cache entry');
 $cfg['STU_EMBER_WEB_CACHE_TTL'] = 0;
 
 // 9. Pacing: two requests keep the minimum distance; the lock file holds a time, nothing else.
