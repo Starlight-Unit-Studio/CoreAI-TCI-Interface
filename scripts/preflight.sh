@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.76: personal TCI background work.
+# CoreAI: TCI Interface 0.9.77: personal TCI background work.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -553,6 +553,7 @@ UI_FILES=(
   database/migrations/081_personal_tci_background.sql
   database/migrations/082_tci_background_schedule.sql
   database/migrations/083_tci_workspace.sql
+  database/migrations/084_tci_proactive_workspace.sql
   api/console_task_journal.php
   scripts/task-journal-selftest.php
   scripts/task-goals-selftest.php
@@ -891,6 +892,8 @@ UI_FILES=(
   api/personal_tci_activities.php
   api/personal_tci_rights.php
   api/personal_tci_background.php
+  api/personal_tci_workspace.php
+  api/personal_tci_discovery.php
   scripts/personal-tci-selftest.php
   scripts/tci-orchestration-selftest.php
   js/coreui-personal-tci.js

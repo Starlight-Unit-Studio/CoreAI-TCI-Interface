@@ -971,6 +971,14 @@ tci_test(coreui_tci_bg_parse_plan('{"tool":"none"}',[],true)['tool']==='none'
   && coreui_tci_bg_parse_plan('{"tool":"future_connector","goal":"Read","query":"Test"}',[],false)===null
   && coreui_tci_bg_parse_plan('{"tool":"future_connector","goal":"Read","query":"Test"}',['future_connector'],false)['query']==='Test',
   'background: skip only initiative and no invented tools');
+tci_test(coreui_tci_discovery_plan('{"topic":"github"}')['query']===COREUI_TCI_PUBLIC_TOPICS['github']
+  && coreui_tci_discovery_plan('{"topic":"none"}')['tool']==='none'
+  && coreui_tci_discovery_plan('{"topic":"github","query":"private data"}')===null
+  && coreui_tci_discovery_plan('{"topic":"private data"}')===null,
+  'proactive feed: only fixed public topics or no search, never model-provided queries');
+tci_test(coreui_tci_bg_parse_plan('{"tool":"local","goal":"Build project","query":"","kind":"goal"}',[],true)['kind']==='goal'
+  && !isset(coreui_tci_bg_parse_plan('{"tool":"web","goal":"Read","query":"News","kind":"goal"}',['web'],true)['kind']),
+  'initiative: only local goal proposals');
 // 0.9.75: a single fenced plan is valid, prose and unapproved tools still fail.
 $tciFenced="```json\n".'{"tool":"web","goal":"Read news","query":"Current news"}'."\n```";
 tci_test(coreui_tci_bg_parse_plan($tciFenced,['web'],false)['query']==='Current news'
@@ -1190,6 +1198,76 @@ try {
   tci_test(count($bgCopy['personal_tci_background_tasks'])===4
     && count(array_filter($bgCopy['personal_tci_background_tasks'],static fn($r)=>(int)$r['repeat_minutes']===60))===2
     && !array_key_exists('seen_sources_json',$bgCopy['personal_tci_background_tasks'][0]),'background: account export includes intervals and next run, not internal source fingerprints');
+
+  // 0.9.77: consent is separate, automatic feed needs no manually entered topic.
+  tci_test(!coreui_tci_workspace_state($pdo,$bgUid)['auto_feed_enabled'],'proactive feed: default off');
+  coreui_tci_bg_feed_set($pdo,$bgUid,true);
+  coreui_tci_bg_feed_set($pdo,$bgUid,true);
+  tci_test(coreui_tci_workspace_state($pdo,$bgUid)['auto_feed_enabled']
+    && !coreui_tci_workspace_state($pdo,$bgUid)['initiative_enabled']
+    && $count("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE user_id=? AND origin='feed'",[$bgUid])===1,
+    'proactive feed: one durable task, independent initiative permission');
+  $auto=coreui_tci_bg_claim($pdo,$bgUid);
+  tci_test(is_array($auto) && $auto['origin']==='feed' && (int)$auto['repeat_minutes']===1440,
+    'proactive feed: due immediately without an entered topic');
+  $putMemory=$pdo->prepare("INSERT INTO ember_memories (fact,scope,user_id,character_id,fact_hash) VALUES (?,?,?,?,?)");
+  foreach ([['Own TCI topic','character',$bgUid,$bgTci['id']],['Other TCI private topic','character',$a,$nova['id']],
+    ['Other chat account topic','user',$bgUid,null],['Global topic','global',null,null]] as $memory) {
+    $putMemory->execute([...$memory,md5($tag.$memory[0])]);
+  }
+  $autoContext=coreui_tci_bg_source($pdo,$auto);
+  tci_test(is_array($autoContext) && str_contains($autoContext['messages'],'New synthetic request')
+    && str_contains($autoContext['memories'],'Own TCI topic') && !str_contains($autoContext['memories'],'Other TCI private topic')
+    && !str_contains($autoContext['memories'],'Other chat account topic') && !str_contains($autoContext['memories'],'Global topic')
+    && coreui_tci_bg_source($pdo,array_replace($auto,['user_id'=>$a]))===null,'proactive feed: exact private chat context');
+  $autoHash=hash('sha256',json_encode($autoContext,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE));
+  tci_refused(static fn()=>coreui_tci_bg_update($pdo,$bgUid,(int)$auto['id'],'pause'),'invalid_input',422,'proactive feed: only managed by feed consent');
+  $autoMessage=coreui_tci_bg_complete($pdo,$auto,"Synthetic headline\nSynthetic evidence",static fn()=>true,$autoHash,$seen,'web',['https://news.example/a']);
+  $autoState=coreui_tci_workspace_state($pdo,$bgUid);
+  tci_test($autoMessage>0 && $autoState['feed'][0]['title']==='Synthetic headline'
+    && $autoState['feed'][0]['message_id']===$autoMessage && $autoState['auto_feed_next']!==null
+    && coreui_tci_bg_claim($pdo,$bgUid)===null,'proactive feed: real private receipt, daily schedule and headline');
+  tci_test((int)coreui_account_export_build($pdo,$bgUid)['personal_tci_background_prefs'][0]['auto_feed_enabled']===1,
+    'proactive feed: export consent');
+  $pdo->prepare("UPDATE stu_personal_tci_background_tasks SET next_run_at=DATE_SUB(NOW(),INTERVAL 1 MINUTE) WHERE id=?")->execute([$auto['id']]);
+  $again=coreui_tci_bg_claim($pdo,$bgUid);
+  tci_test(is_array($again) && (int)$again['id']===(int)$auto['id'],'proactive feed: repeat claims same task');
+  coreui_tci_bg_feed_set($pdo,$bgUid,false);
+  tci_test(!coreui_tci_bg_current($pdo,$again) && coreui_tci_bg_complete($pdo,$again,'Revoked',static fn()=>true,$autoHash)===0,
+    'proactive feed: opt-out fences active publication');
+  coreui_tci_bg_feed_set($pdo,$bgUid,true);
+  $again=coreui_tci_bg_claim($pdo,$bgUid);
+  tci_test(is_array($again) && (int)$again['id']===(int)$auto['id']
+    && coreui_tci_bg_no_update($pdo,$again,static fn()=>true,$autoHash,'no_topic'),'proactive feed: no suitable topic is silent and rescheduled');
+  $pdo->prepare("UPDATE stu_personal_tci_background_tasks SET next_run_at=DATE_SUB(NOW(),INTERVAL 1 MINUTE) WHERE id=?")->execute([$auto['id']]);
+  $again=coreui_tci_bg_claim($pdo,$bgUid);
+  coreui_tci_bg_settle($pdo,$again,'failed','core_unavailable');
+  tci_test(coreui_tci_workspace_state($pdo,$bgUid)['auto_feed_error']==='core_unavailable'
+    && coreui_tci_bg_claim($pdo,$bgUid)===null,'proactive feed: failed run waits until the next day');
+  coreui_tci_bg_feed_set($pdo,$bgUid,false);
+  // Remove only the four synthetic discovery fixtures before existing memory assertions.
+  $dropMemory=$pdo->prepare('DELETE FROM ember_memories WHERE fact_hash=? AND fact=?');
+  foreach (['Own TCI topic','Other TCI private topic','Other chat account topic','Global topic'] as $fact) {
+    $dropMemory->execute([md5($tag.$fact),$fact]);
+  }
+
+  coreui_tci_bg_set_enabled($pdo,$bgUid,true);
+  $pdo->prepare("INSERT INTO stu_chat_messages (channel,session_id,user_id,character_id,character_name,message) VALUES ('console',?,?,?,?,?)")
+    ->execute([$bgSession['id'],$bgUid,'operator_'.$bgUid,'Operator','I want to learn a new skill this year']);
+  $req=(int)$pdo->lastInsertId();
+  $pdo->prepare("INSERT INTO stu_chat_messages (channel,session_id,user_id,character_id,character_name,message,reply_to_id) VALUES ('console',?,?,?,?,?,?)")
+    ->execute([$bgSession['id'],$bgUid,$bgTci['id'],$bgTci['name'],'Synthetic reply',$req]);
+  coreui_tci_bg_offer($pdo,$bgUid);
+  $proposal=coreui_tci_bg_claim($pdo,$bgUid);
+  tci_test(is_array($proposal) && $proposal['origin']==='initiative','initiative: claim goal proposal');
+  $proposalHash=hash('sha256',json_encode(coreui_tci_bg_source($pdo,$proposal),JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE));
+  coreui_tci_bg_checkpoint($pdo,$proposal,'plan_json',['tool'=>'local','kind'=>'goal','goal'=>'Learn a new skill'],'Learn a new skill');
+  $proposalMessage=coreui_tci_bg_complete($pdo,$proposal,'Choose a skill and draft a learning plan.',static fn()=>true,$proposalHash,[],'local',[],'goal');
+  $proposalState=coreui_tci_workspace_state($pdo,$bgUid);
+  tci_test($proposalMessage>0 && $proposalState['goal_suggestions'][0]['message_id']===$proposalMessage
+    && $proposalState['goals']===[] && coreui_tci_workspace_state($pdo,$a)['goal_suggestions']===[],
+    'initiative: private proposal, no goal silently created');
+  coreui_tci_bg_set_enabled($pdo,$bgUid,false);
 
   // 0.9.65: the ready TCI and its pet.
   $d = $mkUser("tci-d-{$tag}@coreui.invalid");

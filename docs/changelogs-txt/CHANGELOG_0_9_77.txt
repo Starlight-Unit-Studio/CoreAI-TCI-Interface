@@ -1,0 +1,7 @@
+## 0.9.77 - Proactive personal TCI discovery
+
+- The private Feed can now run automatically once a day after a separate opt-in, with no typed query. The local Core chooses one of 19 fixed public topic categories from the account's own recent TCI conversations, permitted memories and tracked goals. Only the server-defined public query reaches the existing authorized web search. The daily task waits when no suitable topic is found, skips duplicate sources and reschedules failed runs with a visible reason.
+- Existing opt-in local initiative now generates concrete idea and goal proposals from new conversation replies, taking active goals into account. Accept a proposed goal with one tap; manual topics and goals remain optional. Existing tracked goals are never silently completed or modified.
+- Automatic discovery and initiative stay on a local Core even if an external API Core is selected. Revoking the feed opt-in fences active publication. No new external connector, browser writes or Team Bridge changes.
+- Migration 084 adds the independent feed preference and job/proposal types. Include consent in account export; extend the MariaDB, parser, mobile browser and preflight checks.
+

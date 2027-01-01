@@ -138,6 +138,12 @@ try {
 
   $body = stu_read_json_body();
   $action = strtolower(trim((string)($body['action'] ?? '')));
+  if ($action === 'workspace_feed_auto' || $action === 'workspace_initiative') {
+    if (!is_bool($body['on']??null)) coreui_tci_fail('invalid_input',422);
+    if ($action==='workspace_feed_auto') coreui_tci_bg_feed_set($pdo,$uid,$body['on']);
+    else coreui_tci_bg_set_enabled($pdo,$uid,$body['on']);
+    stu_json(coreui_tci_workspace_state($pdo,$uid));
+  }
   if ($action === 'workspace_feed_create') {
     $topic=is_string($body['topic']??null)?trim($body['topic']):'';
     $repeat=$body['repeat_minutes']??null;
