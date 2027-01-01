@@ -1,5 +1,12 @@
 # CoreAI: TCI Interface
 
+## 0.9.76 - Personal TCI workspace
+
+- Add private Feed, Ideas and Goals views in the personal TCI drawer; keep Mara's chat and link to the existing Team Bridge. The global mobile navigation stays unchanged.
+- Create hourly/daily feed topics using the existing background queue and authorized web search. Index actual published web summaries and locally initiated follow-ups with their real chat message, never fabricate entries or duplicate the chat.
+- Create, edit, complete, reopen, discuss or delete account-scoped goals with categories and progress notes. Goal tracking is manual; discussion prepares a chat draft without sending.
+- Add migration 083 and private account export/deletion coverage. Extend database and mobile UI tests. Existing background results are not retroactively classified, and the external Team Bridge connection is not changed.
+
 ## 0.9.75 - Personal TCI recurring background tasks and recovery
 
 - Add explicit one-off, hourly and daily background tasks in Activities. New recurring jobs run first when the queue can serve them, then after the chosen interval; the existing serial Core queue, account rights and pause/cancel controls still apply. The private chat receives results with existing notification preferences.

@@ -97,6 +97,8 @@ try {
       ['__skills'=>'none','__suppress_fail_log'=>true],null,false,false);
   };
   $repeat=$job['origin']==='manual' && in_array((int)($job['repeat_minutes']??0),[60,1440],true);
+  $feed=$repeat && str_starts_with((string)$job['goal'],'Feed-Thema: ');
+  if ($feed && !isset($allowed()['web'])) { coreui_tci_bg_settle($pdo,$job,'failed','capability_unavailable'); exit; }
   $phase='worker_plan';
   $plan=json_decode((string)($job['plan_json']??''),true);
   if (!is_array($plan)) {
@@ -106,6 +108,7 @@ try {
       .($initiative?"Wenn kein sinnvoller offener Folgeschritt erkennbar ist, insbesondere bei Smalltalk oder erledigter Arbeit, wähle none. ":"Der ausdrücklich erteilte Auftrag ist zu bearbeiten. ")
       ."Keine erneute Wiederholung vorhandener Antworten. local bedeutet Analyse/Entwurf ohne externe Quelle. "
       ."Für aktuelle Nachrichten, Live-Daten oder ausdrücklich verlangte Internetrecherche wähle web, wenn es erlaubt ist. Erfinde keine aktuellen Tatsachen. "
+      .($feed?"Dieser Feed-Auftrag braucht eine öffentliche Websuche zu dem genannten Thema und eine Zusammenfassung neuer relevanter Nachrichten. Wähle ausschließlich web. ":"")
       ."Weitere aktuell erlaubte lesende Werkzeuge: ".json_encode($choices).". "
       ."Gib NUR ein JSON-Objekt mit tool (local".($initiative?", none":"")." oder einer erlaubten Werkzeug-ID), goal (konkreter Arbeitsauftrag), query (öffentliche Suchanfrage, sonst leer) zurück. "
       ."Keine sensiblen oder personenbezogenen Angaben in query. Wenn eine externe Handlung nötig wäre, erstelle nur einen Entwurf oder frage nach.";
@@ -130,6 +133,7 @@ try {
   $plan=coreui_tci_bg_parse_plan(json_encode($plan,JSON_THROW_ON_ERROR),array_keys($allowed()),false);
   if (!$plan) { coreui_tci_bg_settle($pdo,$job,'failed','capability_unavailable'); exit; }
   $tool=$plan['tool'];
+  if ($feed && $tool!=='web') { coreui_tci_bg_settle($pdo,$job,'failed','invalid_plan'); exit; }
   $authorized=static fn():bool=>$providerAllowed() && ($tool==='local' || isset($allowed()[$tool]));
   $phase='worker_search';
   $evidence=json_decode((string)($job['evidence_json']??''),true);
@@ -183,8 +187,8 @@ try {
     exit;
   }
   if (trim($report)==='' || ember_is_fail_message($report)) { coreui_tci_bg_settle($pdo,$job,'failed','empty_result'); exit; }
+  $urls=[];
   if ($tool==='web') {
-    $urls=[];
     foreach ($evidence['rows']??[] as $r) if (is_array($r) && isset($r['url']) && preg_match('~^https?://[^\s]+$~iD',(string)$r['url'])) $urls[]=(string)$r['url'];
     if ($urls) $report.="\n\nQuellen der Hintergrundrecherche:\n".implode("\n",array_unique($urls));
   }
@@ -193,7 +197,7 @@ try {
     coreui_tci_bg_settle($pdo,$job,'failed','source_changed'); exit;
   }
   $phase='worker_publish';
-  $published=coreui_tci_bg_complete($pdo,$job,$report,$authorized,$sourceHash,$seen);
+  $published=coreui_tci_bg_complete($pdo,$job,$report,$authorized,$sourceHash,$seen,$tool,$urls);
   if (!$published) { coreui_tci_bg_settle($pdo,$job,'queued'); exit; }
   // Existing notification preferences are authoritative, and no private task
   // text is put into a push or email. The actual result is in the private chat.

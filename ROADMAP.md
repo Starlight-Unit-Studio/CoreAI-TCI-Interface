@@ -319,3 +319,5 @@ Seit 0.9.64 beschreiben README und Capabilities nur den gelieferten ersten Teil 
 **Personal TCI form drafts (0.9.74):** Optional automatic access for form preparation on an explicitly named HTTPS origin, with existing per-submit confirmation and revocation. Recurring and scheduled background tasks remain planned.
 
 **Personal TCI recurring background work (0.9.75):** One-off, hourly and daily tasks, retry of failed manual tasks, due times, bounded source URL deduplication, and explicit error states. Calendar-specific times, additional repeat intervals and future connector integrations remain planned.
+
+**Personal TCI workspace (0.9.76):** Private Feed, Ideas and manual goal tracking in the TCI drawer, with the existing Team Bridge. Automatic goal progress tracking and live external bridge validation remain open.

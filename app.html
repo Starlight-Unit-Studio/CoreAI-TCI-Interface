@@ -11,7 +11,7 @@
   />
   <meta name="theme-color" content="#f0f4fa" />
   <meta name="color-scheme" content="light" />
-  <meta name="application-version" content="0.9.75" />
+  <meta name="application-version" content="0.9.76" />
   <meta name="application-name" content="CoreAI: TCI Interface" />
   <meta name="robots" content="noindex,nofollow" />
   <title>CoreAI: TCI Interface | Quantum Software</title>
@@ -23,9 +23,9 @@
   <link rel="stylesheet" href="./css/coreui-image-viewer.css?v=0313973833849871527956213" />
   <link rel="stylesheet" href="./css/coreui-chat-tci-layout.css?v=0692552423704018413771136" />
   <link rel="stylesheet" href="./css/coreui-feedback.css?v=0248446518621718122238802" />
-  <script src="./js/console-gate.js?v=0068407851431598672177601"></script>
+  <script src="./js/console-gate.js?v=0022200859393721858729996"></script>
   <script src="./js/coreui-preferences.js?v=0640482205043228853645977"></script>
-  <script src="./js/coreui-ui-lang-en.js?v=0394552670203598068456633"></script>
+  <script src="./js/coreui-ui-lang-en.js?v=0574838586158613032897312"></script>
   <script src="./js/coreui-ui-language.js?v=1205950517467291490836145"></script>
   <link rel="stylesheet" href="./css/coreui-projects.css?v=0291267436532057077454055" />
   <link rel="stylesheet" href="./css/coreui-project-files.css?v=0170985091358670413778928" />
@@ -39,7 +39,7 @@
   <link rel="stylesheet" href="./css/coreui-shell.css?v=0509962867709226412469373" />
   <link rel="stylesheet" href="./css/coreui-frame.css?v=0404023870794385261328423" />
   <link rel="stylesheet" href="./css/coreui-profile-crop.css?v=0852949496159567452926853" />
-  <link rel="stylesheet" href="./css/coreui-personal-tci.css?v=0352684772507223864759764" />
+  <link rel="stylesheet" href="./css/coreui-personal-tci.css?v=0047493933505756936739523" />
   <script src="./js/coreui-shell.js?v=0808257179647433334213551" defer></script>
   <script src="./js/coreui-welcome.js?v=0699503042756406137451240"></script>
 </head>
@@ -163,7 +163,7 @@
         <div class="brand-copy">
           <div class="brand-kicker">QUANTUM SOFTWARE</div>
           <div class="brand-title">COREAI:<span class="brand-product-part">TCI INTERFACE</span></div>
-          <div class="brand-signature">TERRA-NET MATRIX // N-73 // v0.9.75</div>
+          <div class="brand-signature">TERRA-NET MATRIX // N-73 // v0.9.76</div>
         </div>
       </div>
 
@@ -203,6 +203,18 @@
              On that page the first row leads back to Mara's chat (#mara: it stays there, also as start screen). -->
         <div class="projects-nav-heading coreui-side-link-row coreui-tci-only">
           <a id="sidebarMaraChat" class="sidebar-projects-link" href="app.html#mara"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 5.5h15v10h-9l-4.5 3.5v-3.5H4.5z"/></svg><span>Maras Chat</span></a>
+        </div>
+        <div class="projects-nav-heading coreui-side-link-row coreui-tci-only">
+          <button id="sidebarTciFeed" class="sidebar-projects-link" type="button" aria-haspopup="dialog" aria-controls="tciWorkspace" data-tci-workspace="feed"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1"/><path d="M8 8h8M8 12h8M8 16h5"/></svg><span>Feed</span></button>
+        </div>
+        <div class="projects-nav-heading coreui-side-link-row coreui-tci-only">
+          <button id="sidebarTciIdeas" class="sidebar-projects-link" type="button" aria-haspopup="dialog" aria-controls="tciWorkspace" data-tci-workspace="ideas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 22h4M8 15a7 7 0 1 1 8 0l-1 2H9z"/></svg><span>Ideen</span></button>
+        </div>
+        <div class="projects-nav-heading coreui-side-link-row coreui-tci-only">
+          <button id="sidebarTciGoals" class="sidebar-projects-link" type="button" aria-haspopup="dialog" aria-controls="tciWorkspace" data-tci-workspace="goals"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1"/><path d="m8 12 3 3 5-6"/></svg><span>Ziele</span></button>
+        </div>
+        <div class="projects-nav-heading coreui-side-link-row coreui-tci-only">
+          <a id="sidebarTciTeamBridge" class="sidebar-projects-link" href="team.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 19a6 6 0 0 1 12 0M16 5a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 5"/></svg><span>Team-Brücke</span></a>
         </div>
         <div class="projects-nav-heading coreui-side-link-row coreui-desktop-area" data-coreui-tci-link>
           <a id="sidebarPersonalTci" class="sidebar-projects-link" href="app.html?area=tci"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/><path d="M18.5 3.5v3M17 5h3"/></svg><span>Persönliche TCI</span></a>
@@ -952,6 +964,46 @@
        name), and a bar with two areas: Unterhaltungen and Identität (its personality and its memory).
        0.9.67: no bar and no list of conversations any more; Identität stands directly below the name.
        0.9.68: a bar with two areas again: Aktivitäten (what it worked on, from its real runs) and Identität. -->
+  <div class="tci-overview" id="tciWorkspace" role="dialog" aria-modal="true" aria-labelledby="tciWorkspaceTitle" hidden>
+    <div class="tci-overview-panel tci-workspace-panel">
+      <div class="tci-overview-bar">
+        <h2 id="tciWorkspaceTitle">Feed</h2>
+        <button class="tci-icon-btn" id="tciWorkspaceClose" type="button" aria-label="Schließen" title="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      </div>
+      <p class="tci-activities-note" id="tciWorkspaceNote" role="status" hidden></p>
+      <section id="tciWorkspaceFeed" hidden>
+        <form class="tci-background-form" id="tciFeedForm">
+          <label for="tciFeedTopic">Feed-Thema</label>
+          <textarea id="tciFeedTopic" rows="2" maxlength="1600" required placeholder="Welche Themen interessieren dich?"></textarea>
+          <label for="tciFeedRepeat">Wiederholung</label>
+          <select id="tciFeedRepeat" class="tci-right-level"><option value="60">Stündlich</option><option value="1440" selected>Täglich</option></select>
+          <button class="tci-activity-open" type="submit">Feed-Thema hinzufügen</button>
+        </form>
+        <p class="tci-activities-note">Neue relevante Treffer erscheinen im privaten Chat und hier. Verwalte die laufenden Recherchen unter Aktivitäten.</p>
+        <button type="button" class="tci-activity-open" id="tciFeedActivities">Hintergrundaufgaben verwalten</button>
+      </section>
+      <section id="tciWorkspaceIdeas" hidden>
+        <p class="tci-activities-note">Hier erscheinen tatsächliche Vorschläge und Folgeaufgaben aus der erlaubten Eigeninitiative deiner TCI.</p>
+        <button type="button" class="tci-activity-open" id="tciIdeasActivities">Eigeninitiative verwalten</button>
+      </section>
+      <section id="tciWorkspaceGoals" hidden>
+        <form id="tciGoalForm" class="tci-background-form">
+          <label for="tciGoalTitle">Ziel</label>
+          <input id="tciGoalTitle" maxlength="200" required placeholder="Was möchtest du erreichen?">
+          <label for="tciGoalCategory">Kategorie</label>
+          <select id="tciGoalCategory" class="tci-right-level">
+            <option value="health">Gesundheit</option><option value="relationships">Beziehungen</option><option value="finance">Finanzen</option><option value="career">Karriere</option><option value="interests">Interessen</option><option value="productivity">Produktivität</option><option value="other" selected>Etwas anderes</option>
+          </select>
+          <label for="tciGoalNote">Notizen und Fortschritt</label>
+          <textarea id="tciGoalNote" rows="3" maxlength="4000"></textarea>
+          <button id="tciGoalSave" class="tci-activity-open" type="submit">Ziel speichern</button>
+          <button id="tciGoalCancel" class="tci-activity-open" type="button" hidden>Bearbeitung abbrechen</button>
+        </form>
+      </section>
+      <ul class="tci-activities-list" id="tciWorkspaceList"></ul>
+    </div>
+  </div>
+
   <div class="tci-overview" id="tciOverview" role="dialog" aria-modal="true" aria-labelledby="tciOverviewName" hidden>
     <div class="tci-overview-panel">
       <div class="tci-overview-bar">
@@ -1269,6 +1321,6 @@
   <script src="./js/coreui-shortcuts-app.js?v=0377632378607135633789546"></script>
   <script src="./js/coreui-app-tabs.js?v=1021257864745450613845131"></script>
   <script src="./js/coreui-profile-crop.js?v=1144379354558788010633861"></script>
-  <script src="./js/coreui-personal-tci.js?v=0937839873526725501801004"></script>
+  <script src="./js/coreui-personal-tci.js?v=0829497595699517480258871"></script>
 </body>
 </html>
