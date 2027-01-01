@@ -1245,6 +1245,11 @@ try {
   tci_test(coreui_tci_workspace_state($pdo,$bgUid)['auto_feed_error']==='core_unavailable'
     && coreui_tci_bg_claim($pdo,$bgUid)===null,'proactive feed: failed run waits until the next day');
   coreui_tci_bg_feed_set($pdo,$bgUid,false);
+  // Remove only the four synthetic discovery fixtures before existing memory assertions.
+  $dropMemory=$pdo->prepare('DELETE FROM ember_memories WHERE fact_hash=? AND fact=?');
+  foreach (['Own TCI topic','Other TCI private topic','Other chat account topic','Global topic'] as $fact) {
+    $dropMemory->execute([md5($tag.$fact),$fact]);
+  }
 
   coreui_tci_bg_set_enabled($pdo,$bgUid,true);
   $pdo->prepare("INSERT INTO stu_chat_messages (channel,session_id,user_id,character_id,character_name,message) VALUES ('console',?,?,?,?,?)")
