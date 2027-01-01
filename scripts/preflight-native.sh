@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CoreAI: TCI Interface 0.9.78: personal TCI background work.
+# CoreAI: TCI Interface 0.9.79: personal TCI background work.
 set -Eeuo pipefail
 IFS=$'\n\t'
 

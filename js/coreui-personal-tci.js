@@ -680,7 +680,9 @@
           web_no_results:'Die Websuche hat keine verwertbaren Quellen gefunden.',
           no_new_sources:'Keine neuen Quellen seit dem letzten Bericht.',
           no_topic:'Noch kein passendes öffentliches Thema erkannt.',
-          no_relevant_sources:'Keine neuen passenden Ergebnisse gefunden.'
+          no_relevant_sources:'Keine neuen passenden Ergebnisse gefunden.',
+          no_news_articles:'Keine konkreten Nachrichtenartikel gefunden.',
+          invalid_news_report:'Keine verwertbare Nachrichtenzusammenfassung erstellt.'
         };
     return errors[code] || 'Der Auftrag konnte nicht abgeschlossen werden.';
   }

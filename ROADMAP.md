@@ -325,3 +325,5 @@ Seit 0.9.64 beschreiben README und Capabilities nur den gelieferten ersten Teil 
 **Proactive personal TCI workspace (0.9.77):** Opt-in automatic daily Feed, locally inferred public interests and private idea/goal suggestions from new conversations. Broader topic discovery, automatic goal progress updates, connector integration and live external bridge validation remain open.
 
 **Periodic proactive feed (0.9.78):** Automatic feed subscriptions default to hourly; users can choose one, three, six or 24 hours while keeping the same private recurring task and prior publications. Existing subscriptions retain their interval until changed. Calendar-specific times remain planned.
+
+**Article-backed personal TCI news (0.9.79):** Recurring news uses recent search results, article-level source checks and validated structured summaries with actual source titles, dates when supplied and links. Unusable reports remain silent and reschedule. Full article reading and stronger cross-source fact verification remain future work.

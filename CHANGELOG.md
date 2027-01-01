@@ -1,5 +1,12 @@
 # CoreAI: TCI Interface
 
+## 0.9.79 - Article-backed personal TCI news
+
+- Background news and automatic or explicit recurring feed requests now prefer the recent news search category, followed by a dated public search when needed. Reject portal homepages, navigation pages, Wikipedia, insufficient excerpts and explicitly stale publication dates.
+- The Core returns a structured selection of concrete article summaries. Only actual selected source titles, publication dates when available and URLs are rendered. Search excerpts are not represented as full articles; unknown dates are labeled. Invalid result formats receive one bounded retry and never become chat messages.
+- Empty, irrelevant or invalid news reports keep the recurring schedule without sending filler, requests for a topic or duplicate notifications. Invalid reports do not consume source history. Other background work keeps its existing behavior, authorization and privacy boundary.
+- Add screenshot regression fixtures, source selection and error handling tests, and news category/cache tests. No new migration.
+
 ## 0.9.78 - Periodic proactive feed
 
 - Automatic personal TCI news discovery defaults to hourly for new subscriptions. Choose hourly, every three hours, every six hours or daily in the Feed view. Existing daily subscriptions keep their chosen cadence until changed; consent remains separate.
