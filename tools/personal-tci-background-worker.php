@@ -6,14 +6,17 @@ require_once dirname(__DIR__).'/api/db.php';
 require_once dirname(__DIR__).'/api/helpers.php';
 require_once dirname(__DIR__).'/api/personal_tci_background.php';
 
+$phase='worker_bootstrap';
 try {
   $pdo=stu_pdo();
   if (!coreui_tci_bg_ready($pdo)) exit;
-  coreui_tci_bg_offer($pdo);
+  // A failed optional initiative review must never block user-assigned jobs.
+  try { coreui_tci_bg_offer($pdo); } catch (Throwable) { fwrite(STDERR,"Personal TCI initiative review failed.\n"); }
   $job=coreui_tci_bg_claim($pdo);
   if (!$job) exit;
   define('STU_CHAT_LIB',1);
   require_once dirname(__DIR__).'/api/chat.php';
+  $phase='worker_core';
   $uid=(int)$job['user_id']; $tid=(string)$job['tci_id'];
   $tci=coreui_tci_for_session($pdo,$uid,(string)$job['session_id']);
   if (!$tci || $tci['id']!==$tid || !coreui_tci_bg_current($pdo,$job)) {
@@ -93,6 +96,8 @@ try {
     return ember_call_ollama($model,$system,$prompt,ember_timeout_for_model($model),
       ['__skills'=>'none','__suppress_fail_log'=>true],null,false,false);
   };
+  $repeat=$job['origin']==='manual' && in_array((int)($job['repeat_minutes']??0),[60,1440],true);
+  $phase='worker_plan';
   $plan=json_decode((string)($job['plan_json']??''),true);
   if (!is_array($plan)) {
     $choices=array_keys($allowed());
@@ -100,12 +105,22 @@ try {
     $system=$identity."\nEntscheide anhand des Auftrags, ob ein konkreter, neuer, hilfreicher Folgeschritt möglich ist. "
       .($initiative?"Wenn kein sinnvoller offener Folgeschritt erkennbar ist, insbesondere bei Smalltalk oder erledigter Arbeit, wähle none. ":"Der ausdrücklich erteilte Auftrag ist zu bearbeiten. ")
       ."Keine erneute Wiederholung vorhandener Antworten. local bedeutet Analyse/Entwurf ohne externe Quelle. "
+      ."Für aktuelle Nachrichten, Live-Daten oder ausdrücklich verlangte Internetrecherche wähle web, wenn es erlaubt ist. Erfinde keine aktuellen Tatsachen. "
       ."Weitere aktuell erlaubte lesende Werkzeuge: ".json_encode($choices).". "
       ."Gib NUR ein JSON-Objekt mit tool (local".($initiative?", none":"")." oder einer erlaubten Werkzeug-ID), goal (konkreter Arbeitsauftrag), query (öffentliche Suchanfrage, sonst leer) zurück. "
       ."Keine sensiblen oder personenbezogenen Angaben in query. Wenn eine externe Handlung nötig wäre, erstelle nur einen Entwurf oder frage nach.";
     $raw=$call($system,$sourceJson);
     if (!coreui_tci_bg_current($pdo,$job)) { coreui_tci_bg_settle($pdo,$job,'queued'); exit; }
-    $plan=coreui_tci_bg_parse_plan((string)$raw,array_keys($allowed()),$initiative);
+    if (!is_string($raw) || trim($raw)==='' || ember_is_fail_message($raw)) { coreui_tci_bg_settle($pdo,$job,'failed','core_no_response'); exit; }
+    $plan=coreui_tci_bg_parse_plan($raw,array_keys($allowed()),$initiative);
+    if ($plan===null) {
+      // One bounded retry for a Core that answered in prose instead of JSON.
+      // Do not feed the malformed response back or broaden any tool permission.
+      $raw=$call($system."\nNur ein vollständiges JSON-Objekt, keine Erläuterung. Beispiel: {\"tool\":\"local\",\"goal\":\"Entwurf erstellen\",\"query\":\"\"}",$sourceJson);
+      if (!coreui_tci_bg_current($pdo,$job)) { coreui_tci_bg_settle($pdo,$job,'queued'); exit; }
+      if (!is_string($raw) || trim($raw)==='' || ember_is_fail_message($raw)) { coreui_tci_bg_settle($pdo,$job,'failed','core_no_response'); exit; }
+      $plan=coreui_tci_bg_parse_plan($raw,array_keys($allowed()),$initiative);
+    }
     if ($plan===null) { coreui_tci_bg_settle($pdo,$job,'failed','invalid_plan'); exit; }
     if ($plan['tool']==='none') { coreui_tci_bg_settle($pdo,$job,'skipped'); exit; }
     $plan['source_sha256']=$sourceHash;
@@ -116,6 +131,7 @@ try {
   if (!$plan) { coreui_tci_bg_settle($pdo,$job,'failed','capability_unavailable'); exit; }
   $tool=$plan['tool'];
   $authorized=static fn():bool=>$providerAllowed() && ($tool==='local' || isset($allowed()[$tool]));
+  $phase='worker_search';
   $evidence=json_decode((string)($job['evidence_json']??''),true);
   if (!is_array($evidence)) {
     if (!coreui_tci_bg_current($pdo,$job) || !$authorized()) { coreui_tci_bg_settle($pdo,$job,'queued'); exit; }
@@ -135,14 +151,37 @@ try {
   }
   if (($evidence['tool']??'')!==$tool || !$authorized()) { coreui_tci_bg_settle($pdo,$job,'failed','capability_unavailable'); exit; }
   if (!coreui_tci_bg_current($pdo,$job)) { coreui_tci_bg_settle($pdo,$job,'queued'); exit; }
+  $seen=json_decode((string)($job['seen_sources_json']??''),true);
+  $seen=is_array($seen)?$seen:[];
+  if ($tool==='web') {
+    $rows=is_array($evidence['rows']??null)?$evidence['rows']:[];
+    $fresh=coreui_tci_bg_new_sources($rows,$repeat?$seen:[]);
+    $evidence['rows']=$fresh['rows']; $seen=$fresh['seen'];
+    if (!$fresh['rows']) {
+      if ($repeat) {
+        $reason=$rows?'no_new_sources':'web_no_results';
+        if (!coreui_tci_bg_no_update($pdo,$job,$authorized,$sourceHash,$reason)) coreui_tci_bg_settle($pdo,$job,'failed','capability_unavailable');
+      } else {
+        coreui_tci_bg_settle($pdo,$job,'failed','web_no_results');
+      }
+      exit;
+    }
+  }
+  $phase='worker_report';
   $report=$call($identity."\nErledige den konkreten Auftrag jetzt, als hilfreich-knappe eigenständige Chat-Nachricht. "
     ."Bei fehlenden Quellen oder unerlaubten Handlungen benenne die Grenze und was noch fehlt. "
-    ."Keine erfundenen Quellen. Bei leeren Suchergebnissen sage, dass nichts verifiziert werden konnte. "
-    ."Verwende keine internen Werkzeugmarker. Wenn du eine Entscheidung brauchst, frage die Person.",
+    ."Keine erfundenen Quellen. Gib aktuelle Nachrichten mit Datum und Quellen in eigenen Worten wieder; kennzeichne Unsicherheit. "
+    ."Verwende keine internen Werkzeugmarker. Wenn du eine Entscheidung brauchst, frage die Person."
+    .($repeat && $tool==='web'?" Wenn keine neuen Treffer für den konkreten Auftrag relevant sind, antworte ausschließlich [KEIN_UPDATE].":''),
     json_encode(['task'=>$plan['goal'],'context'=>$source,'read_only_evidence'=>$evidence],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));
+  $noUpdate=$repeat && $tool==='web' && is_string($report) && trim($report)==='[KEIN_UPDATE]';
   $report=is_string($report)?ember_sanitize_public_reply($report,''):'';
   if (!coreui_tci_bg_current($pdo,$job)) { coreui_tci_bg_settle($pdo,$job,'queued'); exit; }
   if (!$authorized()) { coreui_tci_bg_settle($pdo,$job,'failed','capability_unavailable'); exit; }
+  if ($noUpdate) {
+    if (!coreui_tci_bg_no_update($pdo,$job,$authorized,$sourceHash,'no_relevant_sources',$seen)) coreui_tci_bg_settle($pdo,$job,'failed','capability_unavailable');
+    exit;
+  }
   if (trim($report)==='' || ember_is_fail_message($report)) { coreui_tci_bg_settle($pdo,$job,'failed','empty_result'); exit; }
   if ($tool==='web') {
     $urls=[];
@@ -153,7 +192,8 @@ try {
   if ($latest===null || !hash_equals($sourceHash,hash('sha256',json_encode($latest,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE)))) {
     coreui_tci_bg_settle($pdo,$job,'failed','source_changed'); exit;
   }
-  $published=coreui_tci_bg_complete($pdo,$job,$report,$authorized,$sourceHash);
+  $phase='worker_publish';
+  $published=coreui_tci_bg_complete($pdo,$job,$report,$authorized,$sourceHash,$seen);
   if (!$published) { coreui_tci_bg_settle($pdo,$job,'queued'); exit; }
   // Existing notification preferences are authoritative, and no private task
   // text is put into a push or email. The actual result is in the private chat.
@@ -163,7 +203,7 @@ try {
   ]); } catch (Throwable) {}
 } catch (Throwable $e) {
   if (isset($pdo,$job) && is_array($job)) {
-    try { coreui_tci_bg_settle($pdo,$job,'failed','worker_error'); } catch (Throwable) {}
+    try { coreui_tci_bg_settle($pdo,$job,'failed',$phase); } catch (Throwable) {}
   }
   fwrite(STDERR,"Personal TCI background worker could not process a task.\n");
   exit(1);

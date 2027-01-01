@@ -143,7 +143,7 @@ try {
     stu_json(coreui_tci_bg_state($pdo,$uid));
   }
   if ($action === 'background_create') {
-    coreui_tci_bg_create($pdo,$uid,$body['goal']??null);
+    coreui_tci_bg_create($pdo,$uid,$body['goal']??null,$body['repeat_minutes']??0);
     stu_json(coreui_tci_bg_state($pdo,$uid));
   }
   if ($action === 'background_update') {

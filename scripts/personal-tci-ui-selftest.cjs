@@ -180,12 +180,19 @@ function server(opts) {
       if (method === 'POST' && body && String(body.action).startsWith('background_')) {
         st.bgItems = st.bgItems || [];
         if (body.action === 'background_enable') st.bgEnabled = body.on;
-        if (body.action === 'background_create') st.bgItems.push({id:900,goal:body.goal,status:'queued',origin:'manual',priority:1,result_message_id:0});
+        if (body.action === 'background_create') st.bgItems.push({id:900,goal:body.goal,status:'queued',origin:'manual',priority:1,result_message_id:0,repeat_minutes:body.repeat_minutes});
         if (body.action === 'background_update') {
           const item = st.bgItems.find(x=>x.id===body.id);
           if (!item) return fail('activity_not_found',404);
-          const ops = {pause:'paused',resume:'queued',cancel:'cancelled'};
-          if (ops[body.operation]) item.status=ops[body.operation];
+          const ops = {pause:'paused',resume:'queued',cancel:'cancelled',retry:'queued',retry_hourly:'queued',retry_daily:'queued'};
+          if (ops[body.operation]) {
+            item.status=ops[body.operation];
+            if (body.operation.startsWith('retry')) {
+              item.error=''; item.next_run_at=null;
+              if (body.operation==='retry_hourly') item.repeat_minutes=60;
+              if (body.operation==='retry_daily') item.repeat_minutes=1440;
+            }
+          }
           else item.priority=body.operation==='high'?2:1;
         }
         return {ok:true,tci_id:st.tci.id,available:!!o.background,enabled:!!st.bgEnabled,items:st.bgItems,paused:false};
@@ -969,25 +976,41 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
     {
       const o = await open(browser,'app.html?area=tci',{server:{tci:readyTci(),background:true},viewport:{width:390,height:844},mobile:true});
       const {tab,srv}=o;
+      srv.st.bgItems=[
+        {id:899,goal:'Failed news task',status:'failed',origin:'manual',priority:1,result_message_id:0,repeat_minutes:0,error:'invalid_plan'},
+        {id:898,goal:'Scheduled news task',status:'queued',origin:'manual',priority:1,result_message_id:0,repeat_minutes:1440,next_run_at:new Date(Date.now()+3600000).toISOString(),error:'no_new_sources'}
+      ];
       await tab.click('#tciPetBtn');
       await tab.locator('#tciBackground').waitFor({state:'visible'});
       ok(!(await tab.locator('#tciBackgroundEnabled').isChecked()),'background: opt-in is off initially');
       await tab.locator('#tciBackgroundEnabled').check();
       await tab.waitForFunction(()=>document.querySelector('#tciBackgroundEnabled').checked && !document.querySelector('#tciBackgroundEnabled').disabled);
+      eq(await tab.locator('#tciBackgroundRepeat').inputValue(),'0','background: one-off is the default');
+      await tab.selectOption('#tciBackgroundRepeat','60');
       await tab.fill('#tciBackgroundGoal','<b>Private task</b>');
       await tab.click('#tciBackgroundAdd');
       const card=tab.locator('[data-background-id="900"]');
       await card.waitFor({state:'visible'});
       eq(await card.locator('strong').textContent(),'<b>Private task</b>','background: title is text, not HTML');
+      await card.getByText('Stündlich',{exact:true}).waitFor();
+      eq(srv.st.posts.find(p=>p.body?.action==='background_create').body.repeat_minutes,60,'background: hourly interval explicitly sent');
+      const scheduled=tab.locator('[data-background-id="898"]');
+      await scheduled.getByText('Nächster Lauf:',{exact:true}).waitFor();
+      await scheduled.getByText('Keine neuen Quellen seit dem letzten Bericht.',{exact:true}).waitFor();
+      const old=tab.locator('[data-background-id="899"]');
+      await old.getByText('Der Core konnte keinen gültigen Arbeitsplan erstellen.',{exact:true}).waitFor();
       await card.getByRole('button',{name:'Hohe Priorität',exact:true}).click();
       await card.getByRole('button',{name:'Normale Priorität',exact:true}).waitFor();
       await card.getByRole('button',{name:'Pausieren',exact:true}).click();
       await card.getByRole('button',{name:'Fortsetzen',exact:true}).click();
       await card.getByRole('button',{name:'Abbrechen',exact:true}).click();
       await card.getByText('Abgebrochen',{exact:true}).waitFor();
+      await old.getByRole('button',{name:'Stündlich wiederholen',exact:true}).click();
+      await old.getByText('Stündlich',{exact:true}).waitFor();
+      await old.getByText('Wartet',{exact:true}).waitFor();
       eq(srv.st.posts.filter(p=>String(p.body?.action).startsWith('background_')).map(p=>[p.body.action,p.body.operation||'',p.csrf]),
         [['background_enable','','tok-tci'],['background_create','','tok-tci'],['background_update','high','tok-tci'],
-        ['background_update','pause','tok-tci'],['background_update','resume','tok-tci'],['background_update','cancel','tok-tci']],
+        ['background_update','pause','tok-tci'],['background_update','resume','tok-tci'],['background_update','cancel','tok-tci'],['background_update','retry_hourly','tok-tci']],
         'background: controls use authenticated POST with CSRF');
       ok(!o.errors.length,'background: no page errors '+o.errors.join(' '));
       await o.ctx.close();

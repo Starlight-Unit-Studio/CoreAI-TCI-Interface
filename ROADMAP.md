@@ -317,3 +317,5 @@ Seit 0.9.64 beschreiben README und Capabilities nur den gelieferten ersten Teil 
 **Mobile sidebar (0.9.71):** The operator requested removal of duplicate area links on phones only. This UI correction occupies 0.9.71; the planned personal-TCI background and scheduled-task milestones remain open.
 
 **Personal TCI form drafts (0.9.74):** Optional automatic access for form preparation on an explicitly named HTTPS origin, with existing per-submit confirmation and revocation. Recurring and scheduled background tasks remain planned.
+
+**Personal TCI recurring background work (0.9.75):** One-off, hourly and daily tasks, retry of failed manual tasks, due times, bounded source URL deduplication, and explicit error states. Calendar-specific times, additional repeat intervals and future connector integrations remain planned.
