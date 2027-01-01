@@ -1081,7 +1081,9 @@ tci_test(coreui_tci_bg_goal(str_repeat('x',2001))==='' && coreui_tci_bg_goal(' '
   'background: bounded nonempty goals');
 tci_test(str_contains($src('tools/personal-tci-background-worker.php'), "PHP_SAPI !== 'cli'")
   && str_contains($src('tools/ember_browse_worker.py'), 'personal-tci-background-worker.php')
-  && str_contains($src('api/personal_tci.php'), "action === 'background_create'"),
+  && str_contains($src('api/personal_tci.php'), "action === 'background_create'")
+  && str_contains($src('api/personal_tci.php'), "action === 'background_edit'")
+  && str_contains($src('api/personal_tci.php'), "action === 'background_delete'"),
   'background: CLI-only worker and authenticated API wiring');
 
 $dbWanted = is_file($root . '/api/config.local.php') || getenv('COREUI_SELFTEST_DB') === '1';
@@ -1321,6 +1323,8 @@ try {
     && coreui_tci_bg_source($pdo,array_replace($auto,['user_id'=>$a]))===null,'proactive feed: exact private chat context');
   $autoHash=hash('sha256',json_encode($autoContext,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE));
   tci_refused(static fn()=>coreui_tci_bg_update($pdo,$bgUid,(int)$auto['id'],'pause'),'invalid_input',422,'proactive feed: only managed by feed consent');
+  tci_refused(static fn()=>coreui_tci_bg_edit($pdo,$bgUid,(int)$auto['id'],'Replace automatic feed',60),'invalid_input',422,'background edit: automatic feed stays managed by its separate consent');
+  tci_refused(static fn()=>coreui_tci_bg_delete($pdo,$bgUid,(int)$auto['id']),'invalid_input',422,'background delete: stop automatic feed before deleting its entry');
   coreui_tci_bg_feed_set($pdo,$bgUid,true,180);
   tci_test(coreui_tci_bg_current($pdo,$auto) && coreui_tci_workspace_state($pdo,$bgUid)['auto_feed_repeat_minutes']===180,
     'proactive feed: adjust an active interval without invalidating the lease');
@@ -1444,6 +1448,60 @@ try {
     && array_key_exists('initiative_evidence_json',$export['personal_tci_updates'][0]),
     'companion: account export includes derived thread state and receipt evidence');
   coreui_tci_bg_set_enabled($pdo,$bgUid,false);
+
+  // 0.9.82: old tasks can be edited in place or removed without deleting
+  // published chat content, changing another account, or reviving stale work.
+  tci_refused(static fn()=>coreui_tci_bg_edit($pdo,$a,$bgId,'Other account',60),'activity_not_found',404,'background edit: owner only');
+  tci_refused(static fn()=>coreui_tci_bg_delete($pdo,$a,$bgId),'activity_not_found',404,'background delete: owner only');
+  tci_refused(static fn()=>coreui_tci_bg_edit($pdo,$bgUid,$bgId,' ',60),'invalid_input',422,'background edit: reject empty task');
+  tci_refused(static fn()=>coreui_tci_bg_edit($pdo,$bgUid,$bgId,'Valid goal','60'),'invalid_input',422,'background edit: reject invalid interval type');
+  tci_refused(static fn()=>coreui_tci_bg_edit($pdo,$bgUid,$bgId,'Valid goal',180),'invalid_input',422,'background edit: reject unsupported manual interval');
+  tci_refused(static fn()=>coreui_tci_bg_edit($pdo,$bgUid,(int)$initJob['id'],'Replace initiative',60),'invalid_input',422,'background edit: an automatic initiative is not a manual task');
+  coreui_tci_bg_edit($pdo,$bgUid,$bgId,'Revised completed task',60);
+  tci_test($count("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE id=? AND goal='Revised completed task' AND status='queued' AND repeat_minutes=60 AND result_message_id=?",[$bgId,$bgResult])===1,
+    'background edit: completed task restarts in place and retains the prior chat receipt');
+  $edited=coreui_tci_bg_claim($pdo,$bgUid);
+  tci_test(is_array($edited) && (int)$edited['id']===$bgId && $edited['goal']==='Revised completed task','background edit: worker receives the revised text');
+  $editorHash=hash('sha256',json_encode(coreui_tci_bg_source($pdo,$edited),JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE));
+  coreui_tci_bg_checkpoint($pdo,$edited,'plan_json',['tool'=>'local','goal'=>'Old plan']);
+  coreui_tci_bg_checkpoint($pdo,$edited,'evidence_json',['tool'=>'local','rows'=>[]]);
+  $pdo->prepare("UPDATE stu_personal_tci_background_tasks SET seen_sources_json=? WHERE id=?")->execute([json_encode([hash('sha256','old topic')]),$bgId]);
+  coreui_tci_bg_edit($pdo,$bgUid,$bgId,'Changed while running',1440);
+  tci_test(!coreui_tci_bg_current($pdo,$edited)
+    && coreui_tci_bg_complete($pdo,$edited,'Stale result',static fn()=>true,$editorHash)===0
+    && $count("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE id=? AND status='queued' AND repeat_minutes=1440 AND plan_json IS NULL AND evidence_json IS NULL AND seen_sources_json IS NULL AND lease_token IS NULL AND attempts=0 AND next_run_at IS NULL",[$bgId])===1,
+    'background edit: invalidate lease, old plan and changed-topic fingerprints');
+  $newRun=coreui_tci_bg_claim($pdo,$bgUid);
+  tci_test(is_array($newRun) && $newRun['goal']==='Changed while running' && $newRun['claim_token']!==$edited['claim_token'],'background edit: fresh claim');
+  coreui_tci_bg_delete($pdo,$bgUid,$bgId);
+  tci_test(!coreui_tci_bg_current($pdo,$newRun)
+    && $count("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE id=?",[$bgId])===0
+    && $count("SELECT COUNT(*) FROM stu_chat_messages WHERE id=? AND user_id=? AND deleted_at IS NULL",[$bgResult,$bgUid])===1,
+    'background delete: revoke running lease, remove the task, preserve its real chat message');
+  tci_refused(static fn()=>coreui_tci_bg_delete($pdo,$bgUid,$bgId),'activity_not_found',404,'background delete: no stale task');
+  coreui_tci_bg_edit($pdo,$bgUid,$schedule,'Reschedule cancelled task',60);
+  coreui_tci_bg_update($pdo,$bgUid,$schedule,'pause');
+  coreui_tci_bg_edit($pdo,$bgUid,$schedule,'Edit while paused',0);
+  tci_test($count("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE id=? AND status='paused' AND repeat_minutes=0 AND goal='Edit while paused'",[$schedule])===1
+    && coreui_tci_bg_claim($pdo,$bgUid)===null,'background edit: preserve pause, even when changing recurrence');
+  coreui_tci_bg_delete($pdo,$bgUid,$schedule);
+  $quotaBefore=$count("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE user_id=? AND origin='initiative' AND created_at>=DATE_SUB(NOW(),INTERVAL 1 DAY)",[$bgUid]);
+  coreui_tci_bg_delete($pdo,$bgUid,(int)$initJob['id']);
+  tci_test(!in_array((int)$initJob['id'],array_column(coreui_tci_bg_state($pdo,$bgUid)['items'],'id'),true)
+    && $count("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE id=? AND status='skipped' AND goal='' AND plan_json IS NULL AND evidence_json IS NULL AND result_message_id IS NULL",[$initJob['id']])===1
+    && $count("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE user_id=? AND origin='initiative' AND created_at>=DATE_SUB(NOW(),INTERVAL 1 DAY)",[$bgUid])===$quotaBefore,
+    'background delete: recent initiative removed from list, redacted, quota not reset');
+  $pdo->prepare("UPDATE stu_personal_tci_background_tasks SET created_at=DATE_SUB(NOW(),INTERVAL 25 HOUR) WHERE id=?")->execute([$initJob['id']]);
+  coreui_tci_bg_claim($pdo,$bgUid);
+  tci_test($count("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE id=?",[$initJob['id']])===0,'background delete: expired quota marker removed by worker');
+  coreui_tci_bg_delete($pdo,$bgUid,(int)$auto['id']);
+  tci_test($count("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE id=?",[$auto['id']])===0
+    && in_array($autoMessage,array_column(coreui_tci_workspace_state($pdo,$bgUid)['feed'],'message_id'),true),
+    'background delete: stopped feed entry removed without deleting published feed receipts');
+  $limitTasks=[];
+  for ($i=0;$i<COREUI_TCI_BG_LIMIT;$i++) $limitTasks[]=coreui_tci_bg_create($pdo,$bgUid,'Limit test '.$i);
+  tci_refused(static fn()=>coreui_tci_bg_edit($pdo,$bgUid,$failed,'Restart beyond limit',0),'background_limit',409,'background edit: restarting old tasks respects the queue limit');
+  foreach ($limitTasks as $id) coreui_tci_bg_delete($pdo,$bgUid,$id);
 
   // 0.9.65: the ready TCI and its pet.
   $d = $mkUser("tci-d-{$tag}@coreui.invalid");

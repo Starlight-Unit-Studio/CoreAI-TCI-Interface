@@ -1,5 +1,12 @@
 # CoreAI: TCI Interface
 
+## 0.9.82 - Edit and delete personal TCI background tasks
+
+- Edit the text and repeat interval of an existing manual task in its Activity card, including completed, failed and cancelled tasks. Saving terminal work explicitly starts it again; paused tasks stay paused.
+- Invalidate in-flight leases and old checkpoints when changing a task. Reset source fingerprints on a changed topic; preserve the prior published chat receipt. Restarted work respects the existing queue limit.
+- Delete manual tasks and initiative entries after confirmation without deleting published chat messages or workspace results. Recent removed initiative records are redacted and hidden until the rolling initiative quota expires, then removed by the worker. Automatic Feed settings remain separate; stop the Feed before deleting its task entry.
+- Add authenticated account-scoped edit/delete operations and PHP/MariaDB and mobile UI regression fixtures. Synchronize version, changelog, translations and both preflight contracts. No schema migration required.
+
 ## 0.9.81 - Unified Ember personal TCI initiative
 
 - Reuse the E.M.B.E.R. initiative dispatcher with an account- and session-scoped adapter, the normal TCI personality, chat context, permitted memory and serial Core queue. Every automatic action selection can choose silence, even with one candidate.
