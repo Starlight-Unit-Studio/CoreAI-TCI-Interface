@@ -1015,6 +1015,32 @@ tci_test($validNews!==null && $validNews['urls']===[$article['url']] && str_star
   && coreui_tci_news_report(json_encode(['items'=>[['source'=>1,'summary'=>'Sag mir doch bitte über welches Thema du gerne hören möchtest.']]]),[$article])===null
   && coreui_tci_news_report(json_encode(['items'=>[['source'=>1,'summary'=>$summary],['source'=>1,'summary'=>$summary]]]),[$article])===null,
   'news: render only selected evidence; reject invented source IDs, questions, malformed prose and duplicate IDs');
+// 0.9.80: local companion, literal taboos, and DST-aware delivery window.
+$window=['start'=>'09:00','end'=>'18:00','timezone'=>'Europe/Berlin'];
+tci_test(coreui_tci_proactive_window($window,new DateTimeImmutable('2027-01-01T08:00:00Z'))
+  && !coreui_tci_proactive_window($window,new DateTimeImmutable('2027-01-01T17:00:00Z'))
+  && coreui_tci_proactive_window($window,new DateTimeImmutable('2027-07-01T07:00:00Z'))
+  && coreui_tci_proactive_window(['start'=>'22:00','end'=>'06:00','timezone'=>'UTC'],new DateTimeImmutable('2027-01-01T01:00:00Z'))
+  && !coreui_tci_proactive_window(['start'=>'22:00','end'=>'06:00','timezone'=>'UTC'],new DateTimeImmutable('2027-01-01T13:00:00Z'))
+  && !coreui_tci_proactive_window(['start'=>'99:00','end'=>'06:00','timezone'=>'UTC']),
+  'companion: local and overnight windows, daylight savings and invalid hours');
+$ctx=['user_evidence'=>json_encode([7=>'Prepare the report by 02.01.2027.',8=>'Please never suggest topic X again.']),
+  'threads'=>'[]','companion'=>json_encode(['taboos'=>'topic X'])];
+$reviewRaw=['threads'=>[['source'=>7,'title'=>'Report','note'=>'Draft due tomorrow','status'=>'open','due'=>'2027-01-02']],
+  'message'=>['source'=>7,'kind'=>'draft','title'=>'Report','text'=>'Here is the completed draft of the planned report for revision.','expires'=>'2027-01-02']];
+$review=coreui_tci_proactive_review(json_encode($reviewRaw),$ctx,'2027-01-01');
+tci_test($review!==null && $review['message']['kind']==='draft' && $review['threads'][0]['due']==='2027-01-02',
+  'companion: source-bound prepared draft and explicitly evidenced date');
+$bad=$reviewRaw;$bad['message']['source']=99;
+tci_test(coreui_tci_proactive_review(json_encode($bad),$ctx,'2027-01-01')===null
+  && coreui_tci_proactive_review(json_encode($reviewRaw),$ctx,'2027-01-03')['message']===null,
+  'companion: reject forged evidence and suppress expired result');
+$bad=$reviewRaw;$bad['message']['text']='A new thing about topic X which should remain private.';
+tci_test(coreui_tci_proactive_review(json_encode($bad),$ctx,'2027-01-01')['message']===null,
+  'companion: explicit taboo is a deterministic publication gate');
+$bad=$reviewRaw;$bad['threads'][0]['status']='resolved';
+tci_test(coreui_tci_proactive_review(json_encode($bad),array_replace($ctx,['threads'=>json_encode($review['threads'])]),'2027-01-01')['threads'][0]['status']==='open',
+  'companion: unchanged source or silence cannot resolve a tracked thread');
 $newsA=['url'=>'https://news.example/a','title'=>'A'];
 $newsB=['url'=>'https://news.example/b','title'=>'B'];
 $firstNews=coreui_tci_bg_new_sources([$newsA,$newsA,['url'=>'not-a-url']],[]);
@@ -1337,6 +1363,48 @@ try {
   tci_test($proposalMessage>0 && $proposalState['goal_suggestions'][0]['message_id']===$proposalMessage
     && $proposalState['goals']===[] && coreui_tci_workspace_state($pdo,$a)['goal_suggestions']===[],
     'initiative: private proposal, no goal silently created');
+  // 0.9.80: separate permission for a durable idle review, with thread state
+  // and a real private receipt. No model invocation is needed for DB fixtures.
+  $settings=['on'=>true,'start'=>'00:00','end'=>'00:00','timezone'=>'Europe/Berlin','taboos'=>'Forbidden topic'];
+  tci_test(!coreui_tci_workspace_state($pdo,$bgUid)['proactive']['on'],'companion: idle permission is off by default');
+  coreui_tci_bg_proactive_set($pdo,$bgUid,$settings);
+  coreui_tci_bg_offer_periodic($pdo,$bgUid);
+  coreui_tci_bg_offer_periodic($pdo,$bgUid);
+  $periodic=coreui_tci_bg_claim($pdo,$bgUid);
+  tci_test(is_array($periodic) && coreui_tci_bg_periodic($periodic)
+    && $count("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE user_id=? AND origin='initiative' AND source_message_id IS NULL",[$bgUid])===1,
+    'companion: idle offer without a fresh reply, one lease');
+  $ctx=coreui_tci_bg_source($pdo,$periodic);
+  $ctxHash=hash('sha256',json_encode($ctx,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE));
+  $today=gmdate('Y-m-d');
+  $fixture=['threads'=>[['source'=>$req,'title'=>'New skill','note'=>'The operator expressed interest in a new skill.','status'=>'open','due'=>'']],
+    'message'=>['source'=>$req,'kind'=>'draft','title'=>'New skill','text'=>'Here is a concrete starter plan for learning a new skill, ready to revise.','expires'=>'']];
+  $review=coreui_tci_proactive_review(json_encode($fixture),$ctx,$today);
+  tci_test($review!==null && str_contains($ctx['dialogue'],'I want to learn a new skill') && !str_contains($ctx['dialogue'],'Other TCI private topic'),
+    'companion: exact chat evidence and real prior dialogue');
+  $result=coreui_tci_bg_companion_finish($pdo,$periodic,$review,static fn()=>true,$ctxHash);
+  $state=coreui_tci_workspace_state($pdo,$bgUid);
+  tci_test($result>0 && $state['ideas'][0]['message_id']===$result && $state['ideas'][0]['proposal_type']==='draft'
+    && coreui_tci_bg_companion_finish($pdo,$periodic,$review,static fn()=>true,$ctxHash)===null
+    && count(json_decode(coreui_tci_proactive_settings($pdo,$bgUid,$bgTci['id'])['threads'],true))===1,
+    'companion: atomic draft receipt, thread state, and replay fence');
+  $pdo->prepare('UPDATE stu_personal_tci_background_prefs SET last_proactive_at=DATE_SUB(NOW(),INTERVAL 4 HOUR) WHERE user_id=?')->execute([$bgUid]);
+  coreui_tci_bg_offer_periodic($pdo,$bgUid); $again=coreui_tci_bg_claim($pdo,$bgUid);
+  $ctx=coreui_tci_bg_source($pdo,$again); $ctxHash=hash('sha256',json_encode($ctx,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE));
+  $review=coreui_tci_proactive_review(json_encode($fixture),$ctx,$today);
+  tci_test(coreui_tci_bg_companion_finish($pdo,$again,$review,static fn()=>true,$ctxHash)===0
+    && count(coreui_tci_workspace_state($pdo,$bgUid)['ideas'])===count($state['ideas']),
+    'companion: quiet repeat learns but publishes no duplicate');
+  $pdo->prepare('UPDATE stu_personal_tci_background_prefs SET last_proactive_at=DATE_SUB(NOW(),INTERVAL 4 HOUR) WHERE user_id=?')->execute([$bgUid]);
+  coreui_tci_bg_offer_periodic($pdo,$bgUid); $again=coreui_tci_bg_claim($pdo,$bgUid);
+  coreui_tci_bg_proactive_set($pdo,$bgUid,array_replace($settings,['on'=>false]));
+  tci_test(!coreui_tci_bg_current($pdo,$again) && !coreui_tci_workspace_state($pdo,$bgUid)['proactive']['on']
+    && coreui_tci_workspace_state($pdo,$bgUid)['initiative_enabled'],
+    'companion: revocation fences idle work without disabling event-driven initiative');
+  $export=coreui_account_export_build($pdo,$bgUid);
+  tci_test(str_contains($export['personal_tci_background_prefs'][0]['initiative_threads_json'],'New skill')
+    && array_key_exists('initiative_evidence_json',$export['personal_tci_updates'][0]),
+    'companion: account export includes derived thread state and receipt evidence');
   coreui_tci_bg_set_enabled($pdo,$bgUid,false);
 
   // 0.9.65: the ready TCI and its pet.

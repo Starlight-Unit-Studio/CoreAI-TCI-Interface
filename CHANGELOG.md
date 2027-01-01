@@ -1,5 +1,13 @@
 # CoreAI: TCI Interface
 
+## 0.9.80 - Proactive personal TCI companion
+
+- Add a separately enabled, private companion review that runs even without new chat messages. The existing serial local Core queue checks at most once per three hours, shares the eight-per-day initiative budget, and may remain silent.
+- Keep a bounded, source-linked working state of open/waiting/resolved threads, explicit corrections and preferences. Include current tracked goals and permitted memories, reject unsupported source IDs and expired proposals, and check recent conversations again before delivering an unsolicited result.
+- Prefer useful prepared drafts, ideas, goal proposals and concrete next steps to filler. Deduplicate recent deliveries; normally publish at most one local companion message per rolling day, with a second allowed for a verified near-term deadline. Goal changes remain user-controlled.
+- Add a configurable local-time delivery window and literal topic exclusions in Ideas. The delivery window also covers other automated feed/initiative notifications. Preserve existing explicit manual work and separate web-search consent; only fixed public feed queries leave the installation.
+- Add contextual follow-up buttons that fill the composer without sending, and Markdown downloads of prepared private results. Extend the account export, migration gates, worker and workspace tests. No autonomous external writes or new connector access.
+
 ## 0.9.79 - Article-backed personal TCI news
 
 - Background news and automatic or explicit recurring feed requests now prefer the recent news search category, followed by a dated public search when needed. Reject portal homepages, navigation pages, Wikipedia, insufficient excerpts and explicitly stale publication dates.

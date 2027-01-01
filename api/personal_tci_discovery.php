@@ -125,3 +125,124 @@ function coreui_tci_news_report(string $raw,array $rows): ?array {
   }
   return ['text'=>$blocks?implode("\n\n",$blocks)."\n\nZusammenfassung anhand der verfügbaren Suchtreffer.":'','urls'=>$urls];
 }
+
+/** Delivery windows use the account's IANA time zone, including DST and
+ * overnight windows. Equal times mean all day; malformed data fails closed. */
+function coreui_tci_proactive_window(array $prefs,?DateTimeImmutable $now=null): bool {
+  $start=$prefs['start']??'00:00'; $end=$prefs['end']??'00:00';
+  if (!is_string($start) || !is_string($end) || !preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/D',$start)
+      || !preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/D',$end)) return false;
+  try { $zone=new DateTimeZone((string)($prefs['timezone']??'UTC')); }
+  catch (Throwable) { return false; }
+  $time=($now??new DateTimeImmutable('now'))->setTimezone($zone)->format('H:i');
+  return $start===$end || ($start<$end?($time>=$start && $time<$end):($time>=$start || $time<$end));
+}
+
+function coreui_tci_proactive_settings(PDO $pdo,int $uid,string $tid,bool $lock=false): array {
+  $q=$pdo->prepare('SELECT proactive_enabled,proactive_start,proactive_end,proactive_timezone,proactive_taboos,initiative_threads_json FROM stu_personal_tci_background_prefs WHERE user_id=? AND tci_id=?'.($lock?' FOR UPDATE':''));
+  $q->execute([$uid,$tid]); $r=$q->fetch(PDO::FETCH_ASSOC)?:[];
+  return ['on'=>(int)($r['proactive_enabled']??0)===1,'start'=>(string)($r['proactive_start']??'00:00'),
+    'end'=>(string)($r['proactive_end']??'00:00'),'timezone'=>(string)($r['proactive_timezone']??'UTC'),
+    'taboos'=>(string)($r['proactive_taboos']??''),'threads'=>(string)($r['initiative_threads_json']??'[]')];
+}
+
+/** Literal taboo phrases are a deterministic second gate in addition to the
+ * local Core's interpretation. Never send the list itself to external tools. */
+function coreui_tci_proactive_taboo(string $text,string $taboos): bool {
+  foreach (preg_split('/\R/u',$taboos)?:[] as $phrase) {
+    $phrase=trim($phrase);
+    if ($phrase!=='' && mb_stripos($text,$phrase,0,'UTF-8')!==false) return true;
+  }
+  return false;
+}
+
+function coreui_tci_proactive_date(mixed $value): string {
+  if (!is_string($value) || !preg_match('/^\d{4}-\d{2}-\d{2}$/D',$value)) return '';
+  $d=DateTimeImmutable::createFromFormat('!Y-m-d',$value,new DateTimeZone('UTC'));
+  return $d && $d->format('Y-m-d')===$value?$value:'';
+}
+
+function coreui_tci_proactive_due(string $date,string $evidence): string {
+  if ($date==='') return '';
+  $d=DateTimeImmutable::createFromFormat('!Y-m-d',$date,new DateTimeZone('UTC'));
+  if (!$d) return '';
+  return str_contains($evidence,$date) || str_contains($evidence,$d->format('d.m.Y')) || str_contains($evidence,$d->format('j.n.Y'))?$date:'';
+}
+
+/** Inspect recent private dialogue including corrections, previous outreach,
+ * completed goals, and still-accessible evidence of older open threads.
+ * All values are bounded and retained locally. A deleted source is not reused. */
+function coreui_tci_proactive_context(PDO $pdo,array $job,array $prefs,bool $lock=false): array {
+  $uid=(int)$job['user_id']; $tid=(string)$job['tci_id']; $sid=(string)$job['session_id'];
+  $suffix=$lock?' FOR UPDATE':'';
+  $q=$pdo->prepare("SELECT id,character_id,message,created_at FROM stu_chat_messages WHERE user_id=? AND session_id=? AND channel='console' AND deleted_at IS NULL ORDER BY id DESC LIMIT 16".$suffix);
+  $q->execute([$uid,$sid]); $recent=array_reverse($q->fetchAll(PDO::FETCH_ASSOC));
+  $dialogue=[]; $evidence=[];
+  foreach ($recent as $r) {
+    $user=$r['character_id']!==$tid; $id=(int)$r['id']; $text=mb_substr((string)$r['message'],0,400,'UTF-8');
+    $dialogue[]=['id'=>$id,'speaker'=>$user?'operator':'tci','at'=>$r['created_at'],'text'=>$text];
+    if ($user) $evidence[$id]=$text;
+  }
+  $previous=json_decode($prefs['threads']??'[]',true);
+  $threads=[];
+  foreach (array_slice(is_array($previous)?$previous:[],0,20) as $t) {
+    $id=(int)($t['source']??0);
+    if ($id<=0) continue;
+    if (!isset($evidence[$id])) {
+      $q=$pdo->prepare("SELECT message FROM stu_chat_messages WHERE id=? AND user_id=? AND session_id=? AND channel='console' AND character_id<>? AND deleted_at IS NULL".$suffix);
+      $q->execute([$id,$uid,$sid,$tid]); $msg=$q->fetchColumn();
+      if ($msg===false) continue;
+      $evidence[$id]=mb_substr((string)$msg,0,400,'UTF-8');
+    }
+    $threads[]=$t;
+  }
+  $q=$pdo->prepare('SELECT title,note,completed FROM stu_personal_tci_goals WHERE user_id=? AND tci_id=? ORDER BY updated_at DESC,id DESC LIMIT 12'.$suffix);
+  $q->execute([$uid,$tid]); $goals=[];
+  foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) $goals[]=['title'=>mb_substr($r['title'],0,200,'UTF-8'),'note'=>mb_substr($r['note'],0,300,'UTF-8'),'completed'=>(bool)$r['completed']];
+  unset($prefs['threads']);
+  $encode=static fn($v)=>json_encode($v,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE);
+  return ['dialogue'=>$encode($dialogue),'user_evidence'=>$encode($evidence),'threads'=>$encode($threads),'tracked_goals'=>$encode($goals),'companion'=>$encode($prefs)];
+}
+
+/** Validate a single local review. A thread or proposed message must point at
+ * the supplied real user utterance. No model-selected tool or external action. */
+function coreui_tci_proactive_review(string $raw,array $context,string $today): ?array {
+  $raw=trim($raw);
+  if (preg_match('~^```(?:json)?[ \t]*\R(.*?)\R?```$~isD',$raw,$m)===1) $raw=trim($m[1]);
+  $d=json_decode($raw,true);
+  if (!is_array($d) || count($d)!==2 || !array_key_exists('message',$d) || !is_array($d['threads']??null) || !array_is_list($d['threads']) || count($d['threads'])>20) return null;
+  $evidence=json_decode($context['user_evidence']??'{}',true);
+  $prior=json_decode($context['threads']??'[]',true);
+  $prefs=json_decode($context['companion']??'{}',true);
+  $taboos=(string)($prefs['taboos']??'');
+  $threads=[];
+  foreach (is_array($prior)?$prior:[] as $t) if (isset($evidence[$t['source']??0]) && !coreui_tci_proactive_taboo($t['title'].' '.$t['note'],$taboos)) $threads[mb_strtolower($t['title'],'UTF-8')]=$t;
+  foreach ($d['threads'] as $t) {
+    if (!is_array($t) || !is_int($t['source']??null) || !isset($evidence[$t['source']]) || !is_string($t['title']??null)
+        || !is_string($t['note']??null) || !in_array($t['status']??null,['open','waiting','resolved','preference'],true)) return null;
+    $title=trim($t['title']); $note=trim($t['note']);
+    if ($title==='' || mb_strlen($title,'UTF-8')>160 || mb_strlen($note,'UTF-8')>500) return null;
+    if (coreui_tci_proactive_taboo($title.' '.$note,$taboos)) continue;
+    $key=mb_strtolower($title,'UTF-8'); $old=$threads[$key]??null;
+    // Do not infer completion from an old reference or mere silence.
+    if ($old && ($t['source']<$old['source'] || ($t['status']==='resolved' && $old['status']!=='resolved' && $t['source']===$old['source']))) continue;
+    $due=$t['status']==='preference'?'':coreui_tci_proactive_due(coreui_tci_proactive_date($t['due']??null),$evidence[$t['source']]);
+    $threads[$key]=['source'=>$t['source'],'title'=>$title,'note'=>$note,'status'=>$t['status'],'due'=>$due];
+  }
+  $threads=array_values($threads);
+  usort($threads,static fn($a,$b)=>$b['source']<=>$a['source']);
+  $preferences=array_slice(array_values(array_filter($threads,static fn($t)=>$t['status']==='preference')),0,8);
+  $threads=array_merge($preferences,array_slice(array_values(array_filter($threads,static fn($t)=>$t['status']!=='preference')),0,12));
+  $message=$d['message'];
+  if ($message===null) return ['threads'=>$threads,'message'=>null];
+  if (!is_array($message) || !is_int($message['source']??null) || !isset($evidence[$message['source']])
+      || !in_array($message['kind']??null,['idea','goal','draft','checkin'],true)
+      || !is_string($message['title']??null) || !is_string($message['text']??null)) return null;
+  $title=trim($message['title']); $text=trim($message['text']);
+  if ($title==='' || mb_strlen($title,'UTF-8')>160 || mb_strlen($text,'UTF-8')<20 || mb_strlen($text,'UTF-8')>6000) return null;
+  $expires=coreui_tci_proactive_due(coreui_tci_proactive_date($message['expires']??null),$evidence[$message['source']]);
+  if ($expires==='' && is_string($message['expires']??null) && trim($message['expires'])!=='') return ['threads'=>$threads,'message'=>null];
+  if (($expires!=='' && $expires<$today) || coreui_tci_proactive_taboo($title.' '.$text,$taboos)) return ['threads'=>$threads,'message'=>null];
+  foreach ($threads as $thread) if (mb_strtolower($thread['title'],'UTF-8')===mb_strtolower($title,'UTF-8') && ($thread['status']==='resolved' || ($thread['due']!=='' && $thread['due']<$today))) return ['threads'=>$threads,'message'=>null];
+  return ['threads'=>$threads,'message'=>['source'=>$message['source'],'kind'=>$message['kind'],'title'=>$title,'text'=>$text,'expires'=>$expires]];
+}

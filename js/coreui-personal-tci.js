@@ -495,6 +495,8 @@
     feed.disabled = disabled || (!!(wsData && wsData.paused) && !wsData.auto_feed_enabled);
     $('tciFeedAutoRepeat').disabled = disabled || !!(wsData && wsData.paused);
     ['tciIdeasAuto','tciGoalsAuto'].forEach(function (id) { $(id).disabled = disabled || (!!(wsData && wsData.paused) && !wsData.initiative_enabled); });
+    $('tciProactiveOn').disabled = disabled || !wsData || !wsData.initiative_enabled || (!!wsData.paused && !(wsData.proactive && wsData.proactive.on));
+    ['tciProactiveStart','tciProactiveEnd','tciProactiveZone','tciProactiveTaboos','tciProactiveSave'].forEach(function(id) { $(id).disabled=disabled; });
   }
   function workspaceMutation(body, success, after) {
     if (!usable() || !wsData || wsWriting) return;
@@ -502,7 +504,7 @@
     wsWriting = true; workspaceControls(); workspaceNote('');
     post(body).then(function (d) {
       if (epoch !== wsEpoch || !tci() || id !== tci().id || d.tci_id !== id) return;
-      if (body.action === 'workspace_goal' || body.action === 'workspace_feed_auto' || body.action === 'workspace_initiative') wsData = d;
+      if (body.action === 'workspace_goal' || body.action === 'workspace_feed_auto' || body.action === 'workspace_initiative' || body.action === 'workspace_proactive') wsData = d;
       if (body.action === 'workspace_goal') workspaceResetGoal();
       if (after) after();
       renderWorkspace(); workspaceNote(success);
@@ -514,6 +516,11 @@
   }
   function workspaceButton(parent,label,fn) {
     var b=node('button','',label); b.type='button'; b.addEventListener('click',fn); parent.appendChild(b);
+  }
+  function workspaceDownload(item) {
+    var name=String(item.title || 'TCI').replace(/[^\p{L}\p{N}._ -]/gu,'_').slice(0,90).trim() || 'TCI';
+    var url=URL.createObjectURL(new Blob([String(item.text || '')],{type:'text/markdown;charset=utf-8'}));
+    var a=document.createElement('a'); a.href=url; a.download=name+'.md'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){URL.revokeObjectURL(url);},1000);
   }
   function workspaceText(text) { return window.CoreUIUiLanguage ? window.CoreUIUiLanguage.t(text) : text; }
   function workspaceDiscuss(text, messageId) {
@@ -533,6 +540,12 @@
     $('tciFeedAuto').checked = wsData.auto_feed_enabled === true;
     $('tciFeedAutoRepeat').value = String(wsData.auto_feed_repeat_minutes || 60);
     $('tciIdeasAuto').checked = $('tciGoalsAuto').checked = wsData.initiative_enabled === true;
+    var proactive=wsData.proactive || {};
+    $('tciProactiveOn').checked=proactive.on===true;
+    $('tciProactiveStart').value=proactive.start || '00:00';
+    $('tciProactiveEnd').value=proactive.end || '00:00';
+    $('tciProactiveZone').value=proactive.timezone || (Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
+    $('tciProactiveTaboos').value=proactive.taboos || '';
     var status = $('tciFeedAutoStatus'); status.replaceChildren();
     if (wsData.auto_feed_enabled) {
       status.appendChild(node('span','',wsData.paused?'Pausiert':(BG_STATES[wsData.auto_feed_status] || 'Wartet')));
@@ -593,6 +606,7 @@
         });
         if (sources.childElementCount) card.appendChild(sources);
         workspaceButton(actions,'Im Chat ansehen',function () { closeWorkspace(false); app.revealMessage(item.message_id); });
+        if (item.proposal_type==='draft') workspaceButton(actions,'Entwurf herunterladen',function () { workspaceDownload(item); });
         if (!wsData.paused) {
           workspaceButton(actions,'Diskutieren',function () { workspaceDiscuss(workspaceText('Ich möchte diesen Eintrag mit dir besprechen:')+' '+item.title,item.message_id); });
           if (wsView==='ideas') workspaceButton(actions,'Als Aufgabe übernehmen',function () {
@@ -622,6 +636,10 @@
   });
   ['tciIdeasAuto','tciGoalsAuto'].forEach(function (id) {
     $(id).addEventListener('change',function () { workspaceMutation({action:'workspace_initiative',on:this.checked},'Einstellung gespeichert.'); });
+  });
+  $('tciProactiveForm').addEventListener('submit',function (e) {
+    e.preventDefault();
+    workspaceMutation({action:'workspace_proactive',on:$('tciProactiveOn').checked,start:$('tciProactiveStart').value,end:$('tciProactiveEnd').value,timezone:$('tciProactiveZone').value.trim(),taboos:$('tciProactiveTaboos').value},'Einstellung gespeichert.');
   });
   $('tciFeedForm').addEventListener('submit',function (e) {
     e.preventDefault(); var topic=$('tciFeedTopic').value.trim();
