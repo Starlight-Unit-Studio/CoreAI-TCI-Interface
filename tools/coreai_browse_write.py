@@ -85,6 +85,17 @@ def origin(url):
     return scheme + "://" + host + (":" + str(port) if port is not None else "")
 
 
+def explicit_https_origins(message):
+    """Only exact HTTPS origins actually named in the person's message (not model/page text)."""
+    sites = set()
+    for match in re.finditer(r"(?<![\w:/@.-])https://[^\s<>\"'`]+", str(message or ""), re.I):
+        url = match.group(0).rstrip(".,;:!?)]}")
+        site = origin(url)
+        if site and site.startswith("https://"):
+            sites.add(site)
+    return sites
+
+
 def page(url):
     """Origin and path for the card and the log, no query string or fragment (same as PHP)."""
     base = origin(url)
@@ -362,14 +373,86 @@ class WriteGate:
             return ""
         return str((row or {}).get("write_scope") or "")
 
-    def _granted_site(self, site):
+    def _automatic_draft_allowed(self, site):
+        """Check the persisted account, TCI, current human turn, and explicit opt-in again.
+
+        The model's goal/start URL and website content are not authorization. Missing tables,
+        deleted turns, unknown levels and DB errors never grant automatic writing.
+        """
+        if not site or not site.startswith("https://"):
+            return False
+        try:
+            with self.conn.cursor() as cur:
+                cur.execute(
+                    "SELECT m.message, a.value AS tci_settings FROM stu_ember_browse_jobs j "
+                    "JOIN stu_console_sessions s ON s.id=j.session_id AND s.user_id=j.recipient_uid "
+                    "JOIN stu_personal_tcis t ON t.id=s.personal_tci_id AND t.user_id=s.user_id AND t.status='active' "
+                    "JOIN stu_users u ON u.id=s.user_id AND u.is_guest=0 "
+                    "JOIN stu_personal_tci_rights r ON r.tci_id=t.id AND r.user_id=t.user_id "
+                    "AND r.tool='browse_write' AND r.level='allow' "
+                    "LEFT JOIN stu_personal_tci_rights b ON b.tci_id=t.id AND b.user_id=t.user_id AND b.tool='browse' "
+                    "JOIN stu_chat_messages m ON m.id=j.trigger_message_id AND m.session_id=s.id AND m.user_id=s.user_id "
+                    "AND m.channel='console' AND m.alliance_id IS NULL AND m.deleted_at IS NULL AND m.reply_to_id IS NULL "
+                    "JOIN stu_characters c ON c.id=m.character_id AND c.user_id=s.user_id "
+                    "LEFT JOIN stu_app_settings a ON a.k='personal_tci' "
+                    "WHERE j.id=%s AND j.recipient_uid=%s AND j.trigger_user_id=j.recipient_uid "
+                    "AND j.channel='console' AND j.status='running' AND j.write_scope='write' "
+                    "AND (b.level IS NULL OR b.level='allow') LIMIT 1",
+                    (self.job_id, self.uid),
+                )
+                row = cur.fetchone()
+            if not row:
+                return False
+            raw = row.get("tci_settings")
+            if raw not in (None, ""):
+                settings = json.loads(raw)
+                if not isinstance(settings, dict) or settings.get("version") != 1 or settings.get("enabled") is not True:
+                    return False
+            return site in explicit_https_origins(row.get("message"))
+        except Exception:
+            return False
+
+    def auto_site(self, url, title=""):
+        """Grant draft access only from the user's saved permission and explicit task address.
+
+        Existing commit confirmations remain mandatory. The same expiry, origin boundary,
+        stop/revocation controls and audit table are used as for a manually granted site.
+        """
+        site = origin(url)
+        if not site or not self.enabled() or not self._automatic_draft_allowed(site):
+            return False
+        if self._granted_site(site):
+            return True
+        # A previous refusal/revocation of this site in the same job must not be bypassed.
         with self.conn.cursor() as cur:
             cur.execute(
                 "SELECT id FROM stu_ember_browse_writes WHERE job_id=%s AND user_id=%s AND kind='site' "
+                "AND origin=%s AND status IN ('denied','revoked','expired') LIMIT 1",
+                (self.job_id, self.uid, site),
+            )
+            if cur.fetchone():
+                return False
+            cur.execute(
+                "INSERT INTO stu_ember_browse_writes (job_id,user_id,kind,origin,run_key,wait_seq,label,page,"
+                "status,reason,expires_at,decided_at) VALUES (%s,%s,'site',%s,%s,%s,%s,%s,"
+                "'granted','tci_auto_draft',DATE_ADD(NOW(), INTERVAL %s SECOND),NOW())",
+                (self.job_id, self.uid, site, self.run_key, int(self.pause.seq),
+                 redact(title)[:160], page(url), SITE_SECONDS),
+            )
+            write_id = int(cur.lastrowid)
+        log_event(self.conn, self.job_id, self.uid, write_id, site, "site_auto_granted", "tci_auto_draft")
+        return bool(self.enabled() and self._granted_site(site))
+
+    def _granted_site(self, site):
+        with self.conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, reason FROM stu_ember_browse_writes WHERE job_id=%s AND user_id=%s AND kind='site' "
                 "AND status='granted' AND origin=%s AND run_key=%s AND expires_at > NOW() ORDER BY id DESC LIMIT 1",
                 (self.job_id, self.uid, site, self.run_key),
             )
             row = cur.fetchone()
+        if row and row.get("reason") == "tci_auto_draft" and not self._automatic_draft_allowed(site):
+            return 0
         return int(row["id"]) if row else 0
 
     def _status(self, write_id):
@@ -491,7 +574,7 @@ class WriteGate:
         site = origin(url)
         if not site or not self.enabled():
             return False
-        if self._granted_site(site):
+        if self._granted_site(site) or self.auto_site(url, title):
             return True
         write_id = self._insert("site", site, url, label=title)
         log_event(self.conn, self.job_id, self.uid, write_id, site, "site_asked", page(url))
@@ -568,6 +651,10 @@ class WriteGate:
                 )
             log_event(self.conn, self.job_id, self.uid, write_id, site, "commit_changed", f"{action}: {label}")
             return "changed"
+        if not self.enabled() or not self._granted_site(site):
+            if self._expire(write_id, "not_usable"):
+                log_event(self.conn, self.job_id, self.uid, write_id, site, "commit_expired")
+            return "expired"
         # One statement decides: the code, this run, this content, in time, the site still allowed.
         with self.conn.cursor() as cur:
             cur.execute(

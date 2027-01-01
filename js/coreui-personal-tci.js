@@ -808,7 +808,7 @@
   var RIGHT_NAMES = {
     web: ['Websuche', 'Im Netz nach aktuellen Antworten suchen.'],
     browse: ['Webseiten ansehen', 'Webseiten im Browser öffnen und lesen.'],
-    browse_write: ['Auf Webseiten handeln', 'Formulare ausfüllen und absenden. Jede Website erlaubst du, jedes Absenden bestätigst du.'],
+    browse_write: ['Auf Webseiten handeln', 'Mit Erlaubt fülle ich Formulare auf einer im Auftrag genannten HTTPS-Website ohne Rückfrage aus. Eingaben können bereits an die Website übertragen werden. Für andere Websites und jedes Absenden frage ich dich weiterhin.'],
     research: ['Gründliche Recherche', 'Viele Quellen durchsehen und einen Bericht schreiben.'],
     image: ['Bilder erstellen', 'Bilder nach deiner Beschreibung machen.'],
     python: ['Code ausführen', 'Kleine Programme zum Rechnen und Auswerten ausführen.']
@@ -816,7 +816,7 @@
   var LEVEL_NAMES = {allow: 'Erlaubt', ask: 'Nur mit deiner Freigabe', auto: 'Startet von selbst', deny: 'Nicht erlaubt'};
   var LEVEL_FOR = {research: {ask: 'Wartet auf deinen Start'}};
   var HISTORY_TEXT = {
-    site_granted: 'Website erlaubt', site_denied: 'Website abgelehnt', site_expired: 'Erlaubnis abgelaufen',
+    site_granted: 'Website erlaubt', site_auto_granted: 'Website für Formularentwurf automatisch erlaubt', site_denied: 'Website abgelehnt', site_expired: 'Erlaubnis abgelaufen',
     site_revoked: 'Erlaubnis widerrufen', commit_confirmed: 'Absenden bestätigt', commit_denied: 'Absenden abgelehnt',
     commit_expired: 'Rückfrage abgelaufen', commit_changed: 'Seite hatte sich geändert, nichts abgesendet',
     commit_done: 'Abgesendet', commit_failed: 'Absenden fehlgeschlagen', commit_unclear: 'Absenden nicht sicher bestätigt',

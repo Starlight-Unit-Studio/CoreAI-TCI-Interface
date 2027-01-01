@@ -1,0 +1,5 @@
+CoreAI: TCI Interface 0.9.74 - Personal TCI automatic web form drafts
+
+- Add the opt-in Allowed level in the personal TCI's Approvals > Act on web pages. When an authenticated account explicitly names an HTTPS website in its own current task message, the browser may prepare form fields on that origin without a second website approval. The previous default remains Only with your approval.
+- The worker verifies the personal TCI, task owner, current persisted human message, tool rights and site origin independently of model output. It records the site grant in the approval history, honors revocation and expiry, and still asks for other websites and every externally visible commit. Form input may already reach the website. Guest accounts and Mara's ordinary chat do not receive automatic draft grants.
+- Keep existing browser safety boundaries and single-use commit confirmations. Extend the permission, worker and mobile UI regression tests. No database migration or changes to background task scheduling.
