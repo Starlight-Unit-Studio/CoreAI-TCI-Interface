@@ -9,8 +9,8 @@ declare(strict_types=1);
  *   the server switched off stays off (the tool switches in api/chat.php ask both, coreui_tci_tool_allowed), and a
  *   right never reaches Mara's chats. It holds in every request of the TCI's chat (coreui_tci_current()) and in the
  *   endpoints that act on its chat's tasks (api/console_browse_write.php, api/deep_research.php).
- * - Levels: web, browse, image, python: allow or deny. browse_write (acting on a website): ask (each website and each
- *   action that others see asks the person, as in Mara's chat) or deny. research: auto (the plan starts after its
+ * - Levels: web, browse, image, python: allow or deny. browse_write (acting on a website): allow (drafts on explicitly named HTTPS sites),
+ *   ask (each website asks the person, as in Mara's chat) or deny. Each submit still needs confirmation. research: auto (the plan starts after its
  *   countdown), ask (the plan waits for Starten) or deny. Document, archive and skill have no right of their own.
  * - A level this version does not know allows nothing; a TCI whose row is gone may use no tool with a right.
  * - Taking a right back works at once (coreui_tci_rights_revoke): writing in the browser stops in its running tasks
@@ -26,7 +26,7 @@ declare(strict_types=1);
 const COREUI_TCI_RIGHTS = [
   'web' => ['levels' => ['allow', 'deny'], 'default' => 'allow'],
   'browse' => ['levels' => ['allow', 'deny'], 'default' => 'allow'],
-  'browse_write' => ['levels' => ['ask', 'deny'], 'default' => 'ask'],
+  'browse_write' => ['levels' => ['allow', 'ask', 'deny'], 'default' => 'ask'],
   'research' => ['levels' => ['auto', 'ask', 'deny'], 'default' => 'auto'],
   'image' => ['levels' => ['allow', 'deny'], 'default' => 'allow'],
   'python' => ['levels' => ['allow', 'deny'], 'default' => 'allow'],
@@ -44,7 +44,7 @@ const COREUI_TCI_APPROVALS_MAX = 100;
 const COREUI_TCI_APPROVAL_GRANTS_MAX = 20;
 /** The browser's own log entries that the history shows (api/browse_write.php, tools/coreai_browse_write.py). */
 const COREUI_TCI_APPROVAL_BROWSER_EVENTS = [
-  'site_granted', 'site_denied', 'site_expired', 'site_revoked',
+  'site_granted', 'site_auto_granted', 'site_denied', 'site_expired', 'site_revoked',
   'commit_confirmed', 'commit_denied', 'commit_expired', 'commit_changed', 'commit_done', 'commit_failed', 'commit_unclear',
   'write_stopped',
 ];
@@ -161,6 +161,9 @@ function coreui_tci_rights_prompt(array $levels): string {
       . 'darum, sag ihr ehrlich, dass sie es dir in deinen Freigaben nicht erlaubt hat und es in deinem Profil unter '
       . 'Freigaben ändern kann.';
   }
+  if ($levels['browse_write'] === 'allow') {
+    $lines[] = '- Auf Webseiten handeln: Du darfst Formulare auf einer HTTPS-Website, deren Adresse die Person im aktuellen Auftrag ausdrücklich genannt hat, ohne zusätzliche Rückfrage vorbereiten. Andere Websites und das Absenden oder andere sichtbare Änderungen benötigen weiterhin die Freigabe. Geschützte Aktionen bleiben ausgeschlossen.';
+  }
   if ($levels['research'] === 'ask') {
     $lines[] = '- Gründliche Recherche: Dein Plan startet nicht von selbst. Die Person startet ihn, wenn sie ihn gelesen hat.';
   }
@@ -220,7 +223,7 @@ function coreui_tci_right_set(PDO $pdo, int $uid, mixed $tool, mixed $level): ar
     throw $e;
   }
   coreui_tci_rights_forget();
-  return ['changed' => true, 'effects' => coreui_tci_rights_revoke($pdo, $uid, $tci, $tool, $level)];
+  return ['changed' => true, 'effects' => coreui_tci_rights_revoke($pdo, $uid, $tci, $tool, $level, $before)];
 }
 
 function coreui_tci_rights_no_effects(): array {
@@ -228,11 +231,12 @@ function coreui_tci_rights_no_effects(): array {
 }
 
 /** What a right taken back stops at once in the TCI's conversations (see the file's header). */
-function coreui_tci_rights_revoke(PDO $pdo, int $uid, array $tci, string $tool, string $level): array {
+function coreui_tci_rights_revoke(PDO $pdo, int $uid, array $tci, string $tool, string $level, string $before = ''): array {
   $out = coreui_tci_rights_no_effects();
   $sessions = coreui_tci_session_ids($pdo, $uid, (string)$tci['id']);
   if ($sessions === []) return $out;
-  if ($level === 'deny' && ($tool === 'browse_write' || $tool === 'browse')) {
+  if (($level === 'deny' && ($tool === 'browse_write' || $tool === 'browse'))
+      || ($tool === 'browse_write' && $before === 'allow' && $level === 'ask')) {
     $out['writing_stopped'] = coreui_tci_revoke_writing($pdo, $uid, $sessions);
   }
   if ($level === 'deny' && $tool === 'browse') $out['tasks_stopped'] = coreui_tci_revoke_browser($pdo, $uid, $sessions);
@@ -525,8 +529,8 @@ function coreui_tci_activity_decision(PDO $pdo, int $uid, string $sessionId, str
  * 0.9.69 (operator, 30.12.2026: a personal TCI works on its own, around the clock): in the TCI's chat the + menu only
  * attaches files. The TCI itself starts a thorough research ([DEEP: ...]) and a browser task that may change things on
  * websites ([ERLEDIGEN: ...]) when the request needs it or the person asks for it. Its rights decide (research,
- * browse_write), the owner's and the server's switches as before, and in the browser the person still allows each
- * website and confirms each submit (api/browse_write.php). In Mara's chats neither marker means anything.
+ * browse_write), the owner's and the server's switches as before, and in the browser the person allows each website unless the
+ * explicit HTTPS draft permission applies, and confirms each submit (api/browse_write.php). In Mara's chats neither marker means anything.
  */
 const COREUI_TCI_DEEP_MARKER_RE = '~\[[ \t]*DEEP[ \t]*:\s*([^\]\r\n]+)\]~iu';
 const COREUI_TCI_TASK_MARKER_RE = '~\[[ \t]*ERLEDIGEN[ \t]*:\s*([^\]\r\n]+)\]~iu';
@@ -590,7 +594,10 @@ function coreui_tci_autonomy_prompt(array $levels, bool $deepOn, bool $taskOn): 
   if ($taskOn && $levels['browse'] !== 'deny' && $levels['browse_write'] !== 'deny') {
     $lines[] = '- Soll im Browser etwas erledigt werden, das auf einer Webseite etwas ändert (ein Formular ausfüllen, '
       . 'etwas eintragen, buchen oder absenden), oder bittet die Person darum, antworte nur mit '
-      . '[ERLEDIGEN: konkreter Auftrag]. Die Person erlaubt jede Webseite und bestätigt jedes Absenden selbst.';
+      . '[ERLEDIGEN: konkreter Auftrag]. '
+      . ($levels['browse_write'] === 'allow'
+        ? 'Auf einer ausdrücklich im Auftrag genannten HTTPS-Website darfst du Formulare direkt vorbereiten. Jede andere Website und jedes Absenden brauchen eine Freigabe.'
+        : 'Die Person erlaubt jede Webseite und bestätigt jedes Absenden selbst.');
   }
   if ($lines === []) return '';
   return "Du arbeitest selbstständig (die Person muss dafür nichts im Menü wählen):\n" . implode("\n", $lines)

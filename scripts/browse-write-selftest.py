@@ -529,6 +529,65 @@ try:
     check(not any(value in everything for value in ("Danke für", "sieben", "SECRET", "C" * 43, "D" * 43)),
           "no value, query string or code in the tables or the worker's log")
 
+    # --- 0.9.74: only the opted-in, active personal TCI on the human turn's exact HTTPS origin.
+    # This fixture is added after the original cases so their receipt IDs and assertions stay unchanged.
+    db.db.executescript("""
+      ALTER TABLE stu_ember_browse_jobs ADD COLUMN trigger_message_id INTEGER;
+      ALTER TABLE stu_ember_browse_jobs ADD COLUMN trigger_user_id INTEGER;
+      CREATE TABLE stu_console_sessions (id TEXT PRIMARY KEY,user_id INTEGER,personal_tci_id TEXT);
+      CREATE TABLE stu_personal_tcis (id TEXT PRIMARY KEY,user_id INTEGER,status TEXT);
+      CREATE TABLE stu_personal_tci_rights (tci_id TEXT,user_id INTEGER,tool TEXT,level TEXT);
+      CREATE TABLE stu_users (id INTEGER PRIMARY KEY,is_guest INTEGER);
+      CREATE TABLE stu_characters (id TEXT PRIMARY KEY,user_id INTEGER);
+      CREATE TABLE stu_chat_messages (id INTEGER PRIMARY KEY,session_id TEXT,user_id INTEGER,channel TEXT,
+        alliance_id INTEGER,deleted_at TEXT,reply_to_id INTEGER,character_id TEXT,message TEXT);
+      CREATE TABLE stu_app_settings (k TEXT PRIMARY KEY,value TEXT);
+      INSERT INTO stu_console_sessions VALUES ('chat-0001',5,'tci_test');
+      INSERT INTO stu_personal_tcis VALUES ('tci_test',5,'active');
+      INSERT INTO stu_users VALUES (5,0);
+      INSERT INTO stu_characters VALUES ('operator',5);
+      INSERT INTO stu_personal_tci_rights VALUES ('tci_test',5,'browse_write','allow');
+      INSERT INTO stu_chat_messages VALUES (900,'chat-0001',5,'console',NULL,NULL,NULL,'operator',
+        'Fill the form at https://forum.example/form.');
+    """)
+    check(wr.explicit_https_origins("Fill https://forum.example/form. https://other.example:8443/path "
+                                   "http://insecure.example https://user@fake.example") ==
+          {"https://forum.example", "https://other.example:8443"}, "exact HTTPS origins from the actual human text")
+    auto = make_job(80)
+    db.db.execute("UPDATE stu_ember_browse_jobs SET trigger_message_id=900,trigger_user_id=5 WHERE id=80")
+    tick_before = person.ticks
+    check(auto.site(URL) and auto.draft_ok(URL) and closed(80) and person.ticks == tick_before,
+          "opted-in exact origin obtains draft access without a pause")
+    check(events(80) == ["site_auto_granted"] and not auto.draft_ok("https://forum.example.evil/")
+          and not auto.auto_site("https://other.example/") and not auto.auto_site("http://forum.example/"),
+          "audit notes the auto permission, but no other origin or scheme is authorized")
+    # Even here, outgoing effects keep the actual one-time confirmation.
+    before_ran = len(ran)
+    person.plan = [lambda: sim_deny(80)]
+    check(auto.commit(URL,"send","Antwort senden",FIELDS,perform(),same_page()) == "denied"
+          and len(ran) == before_ran and "commit_asked" in events(80), "automatic draft never authorizes submission")
+    db.db.execute("UPDATE stu_personal_tci_rights SET level='ask' WHERE tool='browse_write'")
+    check(not auto.draft_ok(URL) and not auto.auto_site(URL), "downgrading withdraws existing automatic grant")
+    db.db.execute("UPDATE stu_personal_tci_rights SET level='allow' WHERE tool='browse_write'")
+    for sql, restore, why in [
+        ("UPDATE stu_personal_tcis SET status='paused'", "UPDATE stu_personal_tcis SET status='active'", "paused TCI"),
+        ("UPDATE stu_console_sessions SET personal_tci_id=NULL", "UPDATE stu_console_sessions SET personal_tci_id='tci_test'", "Mara chat"),
+        ("UPDATE stu_chat_messages SET character_id='tci_test'", "UPDATE stu_chat_messages SET character_id='operator'", "assistant text"),
+        ("UPDATE stu_chat_messages SET deleted_at='gone'", "UPDATE stu_chat_messages SET deleted_at=NULL", "deleted turn"),
+        ("UPDATE stu_chat_messages SET user_id=6", "UPDATE stu_chat_messages SET user_id=5", "other account turn"),
+        ("UPDATE stu_chat_messages SET session_id='different'", "UPDATE stu_chat_messages SET session_id='chat-0001'", "other chat"),
+        ("UPDATE stu_ember_browse_jobs SET trigger_user_id=6 WHERE id=80", "UPDATE stu_ember_browse_jobs SET trigger_user_id=5 WHERE id=80", "other trigger account"),
+        ("UPDATE stu_users SET is_guest=1", "UPDATE stu_users SET is_guest=0", "guest"),
+        ("INSERT INTO stu_app_settings VALUES ('personal_tci','{\"version\":1,\"enabled\":false}')", "DELETE FROM stu_app_settings", "owner disabled"),
+        ("INSERT INTO stu_personal_tci_rights VALUES ('tci_test',5,'browse','deny')", "DELETE FROM stu_personal_tci_rights WHERE tool='browse'", "browser denied"),
+    ]:
+        db.db.execute(sql)
+        check(not auto.draft_ok(URL) and not auto.auto_site(URL), why + " must not get automatic draft access")
+        db.db.execute(restore)
+    db.db.execute("UPDATE stu_ember_browse_jobs SET write_scope=NULL WHERE id=80")
+    check(not auto.draft_ok(URL) and not auto.auto_site(URL), "stop immediately revokes auto writing")
+    check(len(ran) == before_ran, "no additional external action was performed")
+
     # ------------------------------------------------------------------------- Part 3
     if php_ok:
         child_db = FakeDb(str(tmp / "php.sqlite"))

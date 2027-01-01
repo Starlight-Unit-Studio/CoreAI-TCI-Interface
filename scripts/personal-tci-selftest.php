@@ -455,7 +455,7 @@ coreui_tci_bind(null);
 // --- 6c. 0.9.69: what the TCI may do (api/personal_tci_rights.php, migration 079). ---
 $defaults = ['web' => 'allow', 'browse' => 'allow', 'browse_write' => 'ask', 'research' => 'auto', 'image' => 'allow', 'python' => 'allow'];
 tci_test(array_map(static fn(array $r): array => $r['levels'], COREUI_TCI_RIGHTS) === ['web' => ['allow', 'deny'], 'browse' => ['allow', 'deny'],
-  'browse_write' => ['ask', 'deny'], 'research' => ['auto', 'ask', 'deny'], 'image' => ['allow', 'deny'], 'python' => ['allow', 'deny']],
+  'browse_write' => ['allow', 'ask', 'deny'], 'research' => ['auto', 'ask', 'deny'], 'image' => ['allow', 'deny'], 'python' => ['allow', 'deny']],
   'the tools with a right and their levels');
 tci_test(array_map(static fn(array $r): string => $r['default'], COREUI_TCI_RIGHTS) === $defaults, 'each right starts where it was before 0.9.69');
 tci_test(!isset(COREUI_TCI_RIGHTS['document']) && !isset(COREUI_TCI_RIGHTS['archive']) && !isset(COREUI_TCI_RIGHTS['skill']),
@@ -463,9 +463,9 @@ tci_test(!isset(COREUI_TCI_RIGHTS['document']) && !isset(COREUI_TCI_RIGHTS['arch
 tci_test(coreui_tci_rights_levels([]) === $defaults, 'nothing stored: every tool keeps its default');
 tci_test(coreui_tci_rights_levels(['research' => 'ask', 'web' => 'deny']) === array_merge($defaults, ['web' => 'deny', 'research' => 'ask']),
   'a stored level counts, the tools in their order');
-tci_test(coreui_tci_rights_levels(['web' => 'sometimes', 'browse' => 7, 'browse_write' => 'allow', 'research' => ''])
+tci_test(coreui_tci_rights_levels(['web' => 'sometimes', 'browse' => 7, 'browse_write' => 'unexpected', 'research' => ''])
   === ['web' => 'deny', 'browse' => 'deny', 'browse_write' => 'deny', 'research' => 'deny', 'image' => 'allow', 'python' => 'allow'],
-  'a level this version does not know allows nothing (fail-closed), also allow where only ask exists');
+  'a level this version does not know allows nothing (fail-closed), also an unknown browser write level');
 tci_test(!array_key_exists('mail', coreui_tci_rights_levels(['mail' => 'allow'])), 'an unknown tool gets no level');
 
 // The system text: nothing while everything keeps its default; what is denied, named; research that waits.
@@ -504,7 +504,10 @@ $rl2->exec('CREATE TABLE stu_personal_tci_approvals (id INTEGER PRIMARY KEY AUTO
   created_at TEXT NOT NULL DEFAULT \'2026-12-29 10:00:00\')');
 tci_test(coreui_tci_rights_ready($rl2) && coreui_tci_rights($rl2, 7, $rTci2['id']) === $defaults, 'with migration 079 and no row: the defaults');
 tci_refused(static fn() => coreui_tci_right_set($rl2, 7, 'mail', 'deny'), 'invalid_input', 422, 'an unknown tool');
-tci_refused(static fn() => coreui_tci_right_set($rl2, 7, 'browse_write', 'allow'), 'invalid_input', 422, 'acting on websites never without asking');
+tci_refused(static fn() => coreui_tci_right_set($rl2, 7, 'browse_write', 'auto'), 'invalid_input', 422, 'unknown browser write level is refused');
+tci_test(coreui_tci_rights_levels(['browse_write'=>'allow'])['browse_write']==='allow'
+  && str_contains(coreui_tci_rights_prompt(['browse_write'=>'allow']), 'ohne zusätzliche Rückfrage')
+  && str_contains(coreui_tci_autonomy_prompt(['browse_write'=>'allow'],false,true), 'jedes Absenden brauchen eine Freigabe'), 'opt-in covers drafts on explicitly named HTTPS sites, not submissions');
 tci_refused(static fn() => coreui_tci_right_set($rl2, 7, 'web', ['deny']), 'invalid_input', 422, 'a level that is no text');
 tci_refused(static fn() => coreui_tci_right_set($rl2, 8, 'web', 'deny'), 'tci_not_found', 404, 'an account without a TCI');
 coreui_tci_rights_forget();
@@ -1515,6 +1518,20 @@ try {
   tci_test(coreui_tci_right_set($pdo, $p, 'browse_write', 'deny')['changed'] === false
     && $count('SELECT COUNT(*) FROM stu_personal_tci_approvals WHERE user_id = ?', [$p]) === 1, 'rights: the same level again logs nothing');
   tci_test($count('SELECT COUNT(*) FROM stu_personal_tci_rights WHERE tci_id = ?', [$qTci['id']]) === 0, 'rights: another account\'s TCI is untouched');
+
+  // 0.9.74: opting in and returning to ask fences already issued automatic draft grants.
+  tci_test(coreui_tci_right_set($pdo,$p,'browse_write','allow')['changed']===true
+    && coreui_tci_rights($pdo,$p,$lumen['id'])['browse_write']==='allow', 'rights: opt-in is persisted for its own TCI');
+  $jAuto = $bJob($p,$lChat,'running','write');
+  $gAuto = $bWrite($jAuto,$p,'https://draft.example','granted');
+  $pdo->prepare("UPDATE stu_ember_browse_writes SET reason='tci_auto_draft' WHERE id=?")->execute([$gAuto]);
+  coreui_browse_write_log($pdo,$jAuto,$p,$gAuto,'https://draft.example','site_auto_granted','tci_auto_draft');
+  tci_test(array_filter(coreui_tci_approval_history($pdo,$p,$lumen),static fn(array $h):bool=>$h['event']==='site_auto_granted')!==[], 'rights: automatic draft grant appears in history');
+  $askAgain=coreui_tci_right_set($pdo,$p,'browse_write','ask');
+  tci_test($askAgain['effects']['writing_stopped']===1 && $scope($jAuto)===null
+    && $scope($jM)==='write' && $scope($jQ)==='write', 'rights: downgrade fences its automatic grants and leaves other chats alone');
+  $pdo->prepare("UPDATE stu_ember_browse_jobs SET status='done' WHERE id=?")->execute([$jAuto]);
+  coreui_tci_right_set($pdo,$p,'browse_write','deny');
 
   // The browser taken back: its tasks end (a waiting one through its run, a queued one directly), Mara's stay.
   $pAsk = static function (string $text, int $ago) use ($pdo, $p, $lChat): int {

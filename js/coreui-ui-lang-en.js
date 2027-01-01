@@ -5023,7 +5023,7 @@
     'Code ausführen': 'Run code',
     'Im Netz nach aktuellen Antworten suchen.': 'Search the web for current answers.',
     'Webseiten im Browser öffnen und lesen.': 'Open and read web pages in the browser.',
-    'Formulare ausfüllen und absenden. Jede Website erlaubst du, jedes Absenden bestätigst du.': 'Fill in and submit forms. You allow each website and confirm each submit.',
+    'Mit Erlaubt fülle ich Formulare auf einer im Auftrag genannten HTTPS-Website ohne Rückfrage aus. Eingaben können bereits an die Website übertragen werden. Für andere Websites und jedes Absenden frage ich dich weiterhin.': 'With Allowed, I fill in forms on an HTTPS website named in the request without asking. Inputs may already be transmitted to the website. I still ask about other websites and every submission.',
     'Viele Quellen durchsehen und einen Bericht schreiben.': 'Go through many sources and write a report.',
     'Bilder nach deiner Beschreibung machen.': 'Make images from your description.',
     'Kleine Programme zum Rechnen und Auswerten ausführen.': 'Run small programs to calculate and analyse.',
@@ -5044,6 +5044,7 @@
     'Laufende Recherchen sind abgebrochen.': 'Running research has been cancelled.',
     'Offene Recherchepläne warten jetzt auf deinen Start.': 'Open research plans now wait for you to start them.',
     'Website erlaubt': 'Website allowed',
+    'Website für Formularentwurf automatisch erlaubt': 'Website automatically allowed for form draft',
     'Website abgelehnt': 'Website refused',
     'Erlaubnis abgelaufen': 'Permission expired',
     'Erlaubnis widerrufen': 'Permission taken back',
@@ -6295,7 +6296,7 @@
     [/^Gespeichert\. Das gilt ab sofort\.((?: [^.]+\.)+)$/, function (m, t) {
       return 'Saved. This applies right away.' + m[1].match(/ [^.]+\./g).map(function (part) { return ' ' + t(part.slice(1)); }).join('');
     }],
-    [/^(Website erlaubt|Website abgelehnt|Erlaubnis abgelaufen|Erlaubnis widerrufen|Absenden bestätigt|Absenden abgelehnt|Rückfrage abgelaufen|Abgesendet|Absenden fehlgeschlagen|Absenden nicht sicher bestätigt|Schreiben beendet|Recherche gestartet|Recherche abgebrochen): (.+)$/,
+    [/^(Website erlaubt|Website für Formularentwurf automatisch erlaubt|Website abgelehnt|Erlaubnis abgelaufen|Erlaubnis widerrufen|Absenden bestätigt|Absenden abgelehnt|Rückfrage abgelaufen|Abgesendet|Absenden fehlgeschlagen|Absenden nicht sicher bestätigt|Schreiben beendet|Recherche gestartet|Recherche abgebrochen): (.+)$/,
       function (m, t) { return t(m[1]) + ': ' + m[2]; }],
     [/^(Websuche|Webseiten ansehen|Auf Webseiten handeln|Gründliche Recherche|Bilder erstellen|Code ausführen): ([^()]+?)(?: \(vorher ([^()]+)\))?$/,
       function (m, t) { return t(m[1]) + ': ' + t(m[2]) + (m[3] ? ' (before: ' + t(m[3]) + ')' : ''); }],

@@ -109,7 +109,7 @@ function sampleActivities() {
 }
 
 // 0.9.69: its rights, a website permission and decisions, as api/personal_tci.php sends them (synthetic hosts only).
-const LEVELS = {web: ['allow', 'deny'], browse: ['allow', 'deny'], browse_write: ['ask', 'deny'], research: ['auto', 'ask', 'deny'],
+const LEVELS = {web: ['allow', 'deny'], browse: ['allow', 'deny'], browse_write: ['allow', 'ask', 'deny'], research: ['auto', 'ask', 'deny'],
   image: ['allow', 'deny'], python: ['allow', 'deny']};
 function sampleApprovals() {
   return {ok: true, available: true, reason: '', rights: Object.keys(LEVELS).map(tool => ({tool, level: LEVELS[tool][0], levels: LEVELS[tool],
@@ -1084,7 +1084,7 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
         ['browse_write', 'Auf Webseiten handeln', 'ask', false], ['research', 'Gründliche Recherche', 'auto', false],
         ['image', 'Bilder erstellen', 'allow', true], ['python', 'Code ausführen', 'allow', false]],
         'approvals: each right with its level; one is switched off on this server');
-      eq([r[2][4], r[3][4]], [['Nur mit deiner Freigabe', 'Nicht erlaubt'], ['Startet von selbst', 'Wartet auf deinen Start', 'Nicht erlaubt']],
+      eq([r[2][4], r[3][4]], [['Erlaubt', 'Nur mit deiner Freigabe', 'Nicht erlaubt'], ['Startet von selbst', 'Wartet auf deinen Start', 'Nicht erlaubt']],
         'approvals: the levels in words');
       eq(await text(tab, '#tciRightsList [data-tool="image"] .tci-right-sub'), 'Auf diesem Server abgeschaltet.', 'approvals: why it cannot be changed');
       eq(await tab.$$eval('#tciGrantsList .tci-grant', l => l.map(n => n.querySelector('strong').textContent + ' ' + n.querySelector('small').textContent)),
@@ -1106,6 +1106,10 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
         [{session_id: 'cs_tcitest1', job_id: 77, decision: 'stop'}], 'approvals: a revoked permission ends the writing of that task');
       await tab.waitForFunction(() => document.querySelector('#tciGrantsList .tci-approvals-empty'));
       eq(await text(tab, '#tciGrantsList'), 'Gerade darf ich auf keiner Website handeln.', 'approvals: no website permission left');
+      await tab.selectOption('#tciRight_browse_write', 'allow');
+      await tab.waitForFunction(() => document.getElementById('tciRight_browse_write').value==='allow' && !document.getElementById('tciRight_browse_write').disabled);
+      eq(srv.st.posts.filter(p=>p.file==='/api/personal_tci.php' && p.body && p.body.action==='set_right').slice(-1).map(p=>[p.body.tool,p.body.level,p.csrf]),[['browse_write','allow','tok-tci']],'approvals: opt in saved with CSRF');
+      eq((await text(tab,'[data-tool="browse_write"] .tci-right-sub')).includes('jedes Absenden frage ich dich weiterhin'),true,'approvals: actual limits explained');
       await tab.selectOption('#tciRight_browse_write', 'deny');
       await tab.waitForFunction(() => /In laufenden/.test(document.getElementById('tciToast').textContent));
       eq(await text(tab, '#tciToast'), 'Gespeichert. Das gilt ab sofort. In laufenden Aufträgen ändere ich nichts mehr.', 'approvals: what the change stopped');

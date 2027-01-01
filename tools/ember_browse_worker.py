@@ -1565,7 +1565,7 @@ ACTION_WRITE = (
     "7. AUFGABE IM BROWSER: Die Person hat dich gebeten, das ZIEL selbst im Browser zu erledigen, nicht nur "
     "nachzulesen. Oeffne die passende Seite, fuelle die Felder einzeln aus und klicke dann den Knopf, der es "
     "abschickt, sendet, speichert oder veroeffentlicht. Vor dem ersten Eintrag auf einer Webseite fragt CoreAI "
-    "die Person um Erlaubnis, und jedes Abschicken bestaetigt sie einzeln; du klickst den Knopf einfach, die "
+    "die Person um Erlaubnis, sofern sie dies nicht schon in ihren Freigaben erlaubt hat. Jedes Abschicken bestaetigt sie einzeln; du klickst den Knopf einfach, die "
     "Rueckfrage uebernimmt CoreAI. Was abgelehnt wurde oder bei dem unklar ist, ob es angekommen ist, wiederholst "
     "du nie. Melde mit \"done\" genau, was erledigt ist und was nicht.\n"
     "   Um Text an einen vorhandenen Inhalt anzuhaengen (ein Abschnitt am Ende eines Wiki-Artikels, ein Satz in "
@@ -4626,6 +4626,13 @@ def run_browse(cfg, job, log, push_frame=None, say=None, user_message="", handof
             if not site or site in wstate["denied_sites"]:
                 return False
             if write_io.draft_ok(url):
+                return True
+            auto_site = getattr(write_io, "auto_site", None)
+            if callable(auto_site) and auto_site(url, write_page_title()):
+                cancellation_fence(force=True)
+                if write_ended() or not write_io.draft_ok(url):
+                    return False
+                tell(f"{name} darf das Formular auf {urlsplit(url).hostname or site} vorbereiten")
                 return True
             if wstate["asks"] >= WRITE_MAX_ASKS:
                 raise BrowseBlocked("Genug Rückfragen für diesen Auftrag; melde mit done, was erledigt ist")
