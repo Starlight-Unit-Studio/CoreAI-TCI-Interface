@@ -494,7 +494,7 @@ UI_FILES=(
   database/migrations/079_personal_tci_rights.sql
   database/migrations/080_team_bridge_group_chat.sql
   database/migrations/081_personal_tci_background.sql
-  database/migrations/082_personal_tci_background_schedule.sql
+  database/migrations/082_tci_background_schedule.sql
   api/console_task_journal.php
   scripts/task-journal-selftest.php
   scripts/task-goals-selftest.php

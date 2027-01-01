@@ -1070,7 +1070,7 @@ try {
     && preg_match('/^\d{4}-\d\d-\d\dT/', (string)$public['created_at']) === 1, 'what the browser sees: no account id, no path');
 
   // 0.9.72: persistent controls and fenced result publication. All data is synthetic and rolled back.
-  tci_test(coreui_tci_bg_ready($pdo), 'background: migrations 081 and 082 available');
+  tci_test(coreui_tci_bg_ready($pdo) && (bool)$pdo->query("SELECT version FROM stu_schema_migrations WHERE version='082_tci_background_schedule'")->fetchColumn(), 'background: migrations 081 and 082 available');
   $bgUid=$mkUser("tci-bg-{$tag}@coreui.invalid");
   $bgTci=coreui_tci_save($pdo,$bgUid,['name'=>'Background Tester']);
   $bgSession=coreui_console_session_create($pdo,$bgUid,'Background','',$bgTci['id']);
