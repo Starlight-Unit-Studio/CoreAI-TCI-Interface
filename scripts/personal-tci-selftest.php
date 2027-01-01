@@ -998,10 +998,13 @@ foreach (['https://www.n-tv.de/','http://sz.de','https://www.nachrichten.at/','h
   $portalRows[]=['url'=>$url,'title'=>'Current news from the world of technology','content'=>str_repeat('General news and reports from around the world. ',3)];
 $article=['url'=>'https://example.test/news/project-alpha-releases-new-version','title'=>'Project Alpha releases a new version','content'=>'Project Alpha version 3.2 ships with a new API and a migration tool for existing installations.', 'date'=>'2027-01-01'];
 $article2=['url'=>'https://github.com/example/project/releases/tag/version-3.2.1','title'=>'Project Alpha publishes maintenance update','content'=>'The maintenance update fixes a migration defect and includes an updated command-line client.', 'date'=>''];
-tci_test(coreui_tci_news_candidates($portalRows,'2027-01-01')===[]
-  && coreui_tci_news_candidates(array_merge($portalRows,[$article,$article2]),'2027-01-01')===[$article,$article2]
-  && coreui_tci_news_candidates([array_replace($article,['date'=>'2026-10-01']),array_replace($article,['content'=>'Too short']),array_replace($article,['url'=>'https://example.test@evil.test/news/read-this'])],'2027-01-01')===[],
-  'news: reject screenshot homepages, navigation, stale dated results and insufficient evidence; keep article and release URLs');
+tci_test(coreui_tci_news_candidates($portalRows,'2027-01-01')===[],
+  'news: reject screenshot homepages and navigation pages');
+$articleRows=coreui_tci_news_candidates(array_merge($portalRows,[$article,$article2]),'2027-01-01');
+$expectedRows=array_map(static fn($r)=>['title'=>$r['title'],'url'=>$r['url'],'content'=>$r['content'],'date'=>$r['date']],[$article,$article2]);
+tci_test($articleRows===$expectedRows,'news: preserve exact article and release evidence in canonical field order');
+tci_test(coreui_tci_news_candidates([array_replace($article,['date'=>'2026-10-01']),array_replace($article,['content'=>'Too short']),array_replace($article,['url'=>'https://example.test@evil.test/news/read-this'])],'2027-01-01')===[],
+  'news: reject stale dates, insufficient excerpts and deceptive URLs');
 $summary='Project Alpha has released version 3.2 with a migration tool and a new API.';
 $validNews=coreui_tci_news_report(json_encode(['items'=>[['source'=>1,'summary'=>$summary]]]),[$article,$article2]);
 tci_test($validNews!==null && $validNews['urls']===[$article['url']] && str_starts_with($validNews['text'],$article['title']."\n")
