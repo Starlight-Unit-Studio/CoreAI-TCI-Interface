@@ -1260,12 +1260,12 @@ try {
   tci_test(is_array($run) && (int)$run['id']===$schedule && (int)$run['repeat_minutes']===60,'background: first recurring execution is due immediately');
   $hash=hash('sha256',json_encode(coreui_tci_bg_source($pdo,$run),JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE));
   $seen=coreui_tci_bg_new_sources([['url'=>'https://news.example/a']],[])['seen'];
-  $msg=coreui_tci_bg_complete($pdo,$run,'First synthetic news summary',static fn()=>true,$hash,$seen,'web',['https://news.example/a','javascript:alert(1)']);
+  $msg=coreui_tci_bg_complete($pdo,$run,'First synthetic article summary',static fn()=>true,$hash,$seen,'web',['https://news.example/a','javascript:alert(1)']);
   tci_test($msg>0 && $count("SELECT COUNT(*) FROM stu_personal_tci_background_tasks WHERE id=? AND status='queued' AND repeat_minutes=60 AND next_run_at>NOW() AND attempts=0 AND plan_json IS NULL AND evidence_json IS NULL AND result_message_id=?",[$schedule,$msg])===1
     && coreui_tci_bg_claim($pdo,$bgUid)===null && coreui_tci_bg_complete($pdo,$run,'Duplicate',static fn()=>true,$hash,$seen)===0,
     'background: next run is deferred and the original lease cannot publish twice');
   $feed=coreui_tci_workspace_state($pdo,$bgUid)['feed'];
-  tci_test(count($feed)===1 && $feed[0]['message_id']===$msg && $feed[0]['text']==='First synthetic news summary' && $feed[0]['sources']===['https://news.example/a']
+  tci_test(count($feed)===1 && $feed[0]['message_id']===$msg && $feed[0]['text']==='First synthetic article summary' && $feed[0]['sources']===['https://news.example/a']
     && coreui_tci_workspace_state($pdo,$a)['feed']===[], 'workspace: only real indexed private news, safe links');
   tci_test(count(coreui_account_export_build($pdo,$bgUid)['personal_tci_updates'])===2,'workspace: export includes the prior local result and the news receipt');
   tci_test($feed[0]['actions']['kind']==='news' && coreui_tci_result_actions_map($pdo,$bgUid,$bgTci['id'],$bgSession['id'],[$msg])[$msg]['kind']==='news','feedback: chat and Feed expose server-owned result type');

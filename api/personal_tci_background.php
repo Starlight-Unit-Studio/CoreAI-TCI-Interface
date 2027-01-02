@@ -563,7 +563,7 @@ function coreui_tci_bg_complete(PDO $pdo,array $job,string $text,callable $allow
       $first=trim(explode("\n",trim($text),2)[0]," #*\t\r");
       if ($first!=='') $indexGoal=mb_substr($first,0,200,'UTF-8');
     }
-    coreui_tci_workspace_index($pdo,array_replace($job,['goal'=>(string)$indexGoal]),$id,$tool,$urls,$kind,$initiativeEvidence);
+    coreui_tci_workspace_index($pdo,$job,$id,$tool,$urls,$kind,$initiativeEvidence,(string)$indexGoal);
     $repeat=coreui_tci_bg_repeating($job);
     if ($repeat) {
       $seen=array_slice(array_values(array_filter($seen,static fn($h)=>is_string($h)&&preg_match('/^[a-f0-9]{64}$/D',$h))),-COREUI_TCI_BG_SEEN_MAX);

@@ -19,15 +19,15 @@ function coreui_tci_workspace_ready(PDO $pdo): bool {
 
 /** Only worker-confirmed, published results become entries. The source list is
  * from the read-only tool, not from claims in the generated report. */
-function coreui_tci_workspace_index(PDO $pdo,array $job,int $message,string $tool,array $urls,string $proposalKind='',?array $initiativeEvidence=null): void {
+function coreui_tci_workspace_index(PDO $pdo,array $job,int $message,string $tool,array $urls,string $proposalKind='',?array $initiativeEvidence=null,?string $resultTitle=null): void {
   if (!coreui_tci_workspace_ready($pdo)) return;
   $urls=array_slice(array_values(array_unique(array_filter($urls,static fn($url)=>is_string($url)
     && strlen($url)<=4096 && preg_match('~^https?://[^\s]+$~iD',$url) && filter_var($url,FILTER_VALIDATE_URL)!==false))),0,30);
   $kind=$job['origin']==='initiative' && $tool==='local'?($proposalKind==='goal'?'goal':'idea'):(in_array($job['origin'],['manual','feed','initiative'],true) && $tool==='web' && $urls?'feed':'result');
-  $actionKind=$kind==='feed'?(function_exists('coreui_tci_news_task') && coreui_tci_news_task($job)?'news':'research'):
+  $actionKind=$kind==='feed'?((function_exists('coreui_tci_news_task') && coreui_tci_news_task($job)) || ($job['origin']==='initiative' && ($initiativeEvidence['kind']??'')==='research')?'news':'research'):
     ($kind==='goal'?'task':($kind==='idea'?match($proposalKind){'checkin'=>'checkin','task'=>'task','draft'=>'research',default=>'idea'}:'research'));
   $q=$pdo->prepare('INSERT INTO stu_personal_tci_updates (message_id,user_id,tci_id,session_id,kind,title,sources_json,initiative_evidence_json,action_kind) VALUES (?,?,?,?,?,?,?,?,?)');
-  $q->execute([$message,$job['user_id'],$job['tci_id'],$job['session_id'],$kind,(string)$job['goal'],json_encode($urls,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES),$initiativeEvidence===null?null:json_encode($initiativeEvidence,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$actionKind]);
+  $q->execute([$message,$job['user_id'],$job['tci_id'],$job['session_id'],$kind,$resultTitle??(string)$job['goal'],json_encode($urls,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES),$initiativeEvidence===null?null:json_encode($initiativeEvidence,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$actionKind]);
 }
 
 /** Server-owned message type. Legacy articles were indexed as feed; legacy
