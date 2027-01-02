@@ -207,7 +207,7 @@ function coreui_account_export_build(PDO $pdo, int $uid): array {
     'personal_tci_goals' => coreui_export_rows($pdo,
       'SELECT id,tci_id,title,note,category,completed,created_at,updated_at FROM stu_personal_tci_goals WHERE user_id=? ORDER BY id', [$uid]),
     'personal_tci_updates' => coreui_export_rows($pdo,
-      'SELECT i.message_id,i.tci_id,i.session_id,i.kind,i.title,i.sources_json,i.initiative_evidence_json FROM stu_personal_tci_updates i JOIN stu_chat_messages m ON m.id=i.message_id AND m.user_id=i.user_id AND m.deleted_at IS NULL WHERE i.user_id=? ORDER BY i.message_id', [$uid]),
+      'SELECT i.message_id,i.tci_id,i.session_id,i.kind,i.title,i.sources_json,i.initiative_evidence_json,i.action_kind,i.feedback,i.feedback_at FROM stu_personal_tci_updates i JOIN stu_chat_messages m ON m.id=i.message_id AND m.user_id=i.user_id AND m.deleted_at IS NULL WHERE i.user_id=? ORDER BY i.message_id', [$uid]),
     'personal_tci_background_tasks' => coreui_export_rows($pdo,
       'SELECT id,tci_id,session_id,origin,source_message_id,goal,status,priority,attempts,result_message_id,error_code,repeat_minutes,next_run_at,created_at,updated_at FROM stu_personal_tci_background_tasks WHERE user_id=? ORDER BY id', [$uid]),
     'ai_settings' => coreui_ai_settings_load($pdo, $uid),

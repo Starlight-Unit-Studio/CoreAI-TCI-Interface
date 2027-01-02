@@ -7,6 +7,7 @@ require_once __DIR__ . '/console_session_store.php';
 require_once __DIR__ . '/console_action_store.php';
 require_once __DIR__ . '/console_agent_runs.php';
 require_once __DIR__ . '/console_branch_store.php';
+require_once __DIR__ . '/personal_tci_workspace.php';
 
 $pdo = stu_pdo();
 $uid = stu_require_user_id();
@@ -173,6 +174,13 @@ $emberName = strtolower(ember_character_name());
 // wrote its status line and answer that way) still stands on the assistant's side and is cleaned like an answer;
 // the TCI's own messages carry its id. The person's character cannot be called Mara (name_reserved).
 $tciConversation = function_exists('coreui_tci_current') && coreui_tci_current() !== null;
+$resultActionsMap = [];
+if ($tciConversation) {
+  $bound=coreui_tci_current();
+  if (($bound['chat_session_id']??'')===$sessionId) try {
+    $resultActionsMap=coreui_tci_result_actions_map($pdo,(int)$uid,(string)$bound['id'],$sessionId,$messageIds);
+  } catch (Throwable $e) { /* rolling migration: ordinary history remains available */ }
+}
 $maraCid = $tciConversation ? strtolower(ember_mara_character_id()) : '';
 $showThinking = (bool)(coreui_ai_settings_load($pdo, (int)$uid)['thinking_enabled'] ?? true);
 $feedbackMap = [];
@@ -216,6 +224,7 @@ foreach ($rows as &$row) {
   $row['thinking_content'] = ($isEmber && $showThinking)
     ? ember_public_thinking_from_storage(isset($row['thinking_content']) ? (string)$row['thinking_content'] : null)
     : null;
+  if ($isEmber && isset($resultActionsMap[$id])) $row['tci_result_actions']=$resultActionsMap[$id];
   $row['feedback'] = $isEmber ? ($feedbackMap[$id] ?? null) : null;
   $row['generation'] = $isEmber ? ($generationMap[$id] ?? null) : null;
   $row['agent_run'] = $isEmber ? ($agentRunMap[$id] ?? null) : null;

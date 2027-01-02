@@ -179,6 +179,16 @@ function server(opts) {
       if (method === 'POST' && body?.action === 'workspace_feed_auto') { st.autoFeed=body.on; if (body.on && body.repeat_minutes) st.autoFeedRepeat=body.repeat_minutes; return workspaceState(); }
       if (method === 'POST' && body?.action === 'workspace_initiative') { st.bgEnabled=body.on; return workspaceState(); }
       if (method === 'POST' && body?.action === 'workspace_proactive') { st.proactive={on:body.on,public_web:body.public_web,start:body.start,end:body.end,timezone:body.timezone,taboos:body.taboos}; return workspaceState(); }
+      if (method === 'POST' && body?.action === 'result_feedback') {
+        if (st.feedbackFail) return fail('personal_tci_failed',500);
+        const item=o.messages.find(x=>x.id===body.id);
+        const ws=[...(o.feed||[]),...(o.ideas||[]),...(o.goalSuggestions||[])].find(x=>x.message_id===body.id);
+        const actions=item?.tci_result_actions || ws?.actions;
+        if (!actions) return fail('activity_not_found',404);
+        actions.feedback=body.feedback;
+        if (ws?.actions) ws.actions.feedback=body.feedback;
+        return {ok:true,tci_id:st.tci.id,message_id:body.id,actions};
+      }
       if (method === 'POST' && body?.action === 'workspace_goal') {
         st.goals=st.goals||[];
         if (body.operation==='save') {
@@ -888,7 +898,11 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       const messages = [
         {id: 101, message: 'Suche Zugverbindungen nach Testhausen', character_name: 'Test Person', is_ember: false, created_at: ago(10 * MIN)},
         {id: 108, message: 'Ich schaue nach.', character_name: 'ember', is_ember: true, reply_to_id: 101, created_at: ago(9 * MIN)},
-        {id: 109, message: 'Vorbereiteter Entwurf\n\nKonkreter lokaler Vorschlag.', character_name: 'ember', is_ember: true, reply_to_id: null, created_at: ago(8 * MIN)},
+        {id: 109, message: 'Vorbereiteter Entwurf\n\nKonkreter lokaler Vorschlag.', character_name: 'ember', is_ember: true, reply_to_id: null, created_at: ago(8 * MIN), tci_result_actions:{kind:'research',title:'Vorbereiteter Entwurf',feedback:'',replies:[]}},
+        {id: 110, message: 'Heizungsförderung: Artikel', character_name:'ember',is_ember:true,reply_to_id:null,created_at:ago(7*MIN),tci_result_actions:{kind:'news',title:'Heizungsförderung: Artikel',feedback:'',replies:[]}},
+        {id: 111, message: 'Eine passende Idee', character_name:'ember',is_ember:true,reply_to_id:null,created_at:ago(6*MIN),tci_result_actions:{kind:'idea',title:'Eine passende Idee',feedback:'',replies:[]}},
+        {id: 112, message: 'Ein offener Schritt', character_name:'ember',is_ember:true,reply_to_id:null,created_at:ago(5*MIN),tci_result_actions:{kind:'task',title:'Ein offener Schritt',feedback:'',replies:[]}},
+        {id: 113, message: 'Guten Morgen!', character_name:'ember',is_ember:true,reply_to_id:null,created_at:ago(4*MIN),tci_result_actions:{kind:'checkin',title:'Guten Morgen',feedback:'',replies:['Guten Morgen, Nova!','Was steht an?']}},
       ];
       const o = await open(browser, 'app.html?area=tci', {server: {tci, sessions: [chat], messages, activities: sampleActivities(), activitiesTotal: 64, gone: [104]}});
       const {tab, srv} = o;
@@ -905,6 +919,40 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       const download=tab.waitForEvent('download');
       await proactive.getByRole('button',{name:'Als Markdown speichern',exact:true}).click();
       eq((await download).suggestedFilename(),'Vorbereiteter Entwurf.md','companion: Markdown download');
+      const news=tab.locator('[data-message-id="110"]');
+      eq(await news.getByRole('button',{name:'Erledigt',exact:true}).count(),0,'feedback: news is not a task');
+      eq(await news.getByRole('button',{name:'Als Markdown speichern',exact:true}).count(),0,'feedback: no generic download on news');
+      await tab.fill('#inputMessage','Mein Entwurf');
+      await news.getByRole('button',{name:'Nicht interessiert',exact:true}).click();
+      await news.getByText('Nicht erneut vorschlagen.',{exact:true}).waitFor();
+      eq(posts(srv,'result_feedback').slice(-1).map(p=>[p.body,p.csrf]),[[{action:'result_feedback',id:110,feedback:'dismissed'},'tok-tci']],'feedback: direct authenticated mutation, no chat turn');
+      eq(await tab.locator('#inputMessage').inputValue(),'Mein Entwurf','feedback: negative vote preserves draft');
+      eq(srv.st.posts.filter(p=>p.file==='/api/chat.php').length,0,'feedback: no synthetic chat message');
+      await news.getByRole('button',{name:'Rückmeldung zurücknehmen',exact:true}).click();
+      await news.getByRole('button',{name:'Nicht interessiert',exact:true}).waitFor();
+      eq(posts(srv,'result_feedback').slice(-1)[0].body.feedback,'','feedback: explicit undo');
+      srv.st.feedbackFail=true;
+      await news.getByRole('button',{name:'Nicht interessiert',exact:true}).click();
+      await news.getByText('Rückmeldung konnte nicht gespeichert werden.',{exact:true}).waitFor();
+      eq(await news.getByText('Nicht erneut vorschlagen.',{exact:true}).count(),0,'feedback: failed save does not pretend to learn');
+      srv.st.feedbackFail=false;
+      await news.getByRole('button',{name:'Mehr davon',exact:true}).click();
+      await news.getByText('Interesse gespeichert.',{exact:true}).waitFor();
+      const idea=tab.locator('[data-message-id="111"]');
+      const task=tab.locator('[data-message-id="112"]');
+      await idea.getByRole('button',{name:'Verwerfen',exact:true}).click();
+      await idea.getByText('Nicht erneut vorschlagen.',{exact:true}).waitFor();
+      await task.getByRole('button',{name:'Erledigt',exact:true}).click();
+      await task.getByText('Als erledigt gespeichert.',{exact:true}).waitFor();
+      const spontaneous=tab.locator('[data-message-id="113"]');
+      await tab.fill('#inputMessage','');
+      await spontaneous.getByRole('button',{name:'Guten Morgen, Nova!',exact:true}).click();
+      eq(await tab.locator('#inputMessage').inputValue(),'Guten Morgen, Nova!','feedback: model-selected conversational reply remains an editable draft');
+      eq(await spontaneous.getByRole('button',{name:'Nicht interessiert',exact:true}).count(),0,'feedback: no irrelevant feedback for a spontaneous greeting');
+      await tab.reload();
+      await news.getByText('Interesse gespeichert.',{exact:true}).waitFor();
+      await task.getByText('Als erledigt gespeichert.',{exact:true}).waitFor();
+      ok(true,'feedback: server state restored after reload');
       await tab.fill('#inputMessage','');
       await tab.click('#tciPetBtn');
       await tab.waitForSelector('#tciActivitiesList .tci-activity');
@@ -1091,7 +1139,7 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
 
     // Private TCI workspace lives in the drawer and uses the same server scope.
     {
-      const o=await open(browser,'app.html?area=tci',{server:{tci:readyTci(),feed:[{message_id:501,title:'<b>News</b>',text:'Synthetic summary',sources:['https://news.example/article','javascript:alert(1)']}],ideas:[{message_id:502,title:'Synthetic idea',text:'Local follow-up'}],goalSuggestions:[{message_id:503,title:'Suggested project',text:'Next step'}]},viewport:{width:390,height:844},mobile:true});
+      const o=await open(browser,'app.html?area=tci',{server:{tci:readyTci(),feed:[{message_id:501,title:'<b>News</b>',text:'Synthetic summary',sources:['https://news.example/article','javascript:alert(1)'],actions:{kind:'news',title:'<b>News</b>',feedback:'',replies:[]}}],ideas:[{message_id:502,title:'Synthetic idea',text:'Local follow-up'}],goalSuggestions:[{message_id:503,title:'Suggested project',text:'Next step'}]},viewport:{width:390,height:844},mobile:true});
       const {tab,srv}=o;
       await tab.click('#btnDrawer');
       await tab.locator('#sidebarTciFeed').waitFor();
@@ -1100,6 +1148,9 @@ const posts = (srv, action) => srv.st.posts.filter(p => p.file === '/api/persona
       await tab.getByText('Synthetic summary',{exact:true}).waitFor();
       eq(await tab.locator('#tciWorkspaceList strong').textContent(),'<b>News</b>','workspace: source title is plain text');
       eq(await tab.locator('#tciWorkspaceList a').count(),1,'workspace: only HTTP(S) links rendered');
+      await tab.locator('#tciWorkspaceList').getByRole('button',{name:'Nicht interessiert',exact:true}).click();
+      await tab.locator('#tciWorkspaceList').getByText('Nicht erneut vorschlagen.',{exact:true}).waitFor();
+      eq(posts(srv,'result_feedback').slice(-1)[0].body,{action:'result_feedback',id:501,feedback:'dismissed'},'workspace: same persisted feedback in Feed');
       eq(await tab.locator('#tciFeedAutoRepeat').inputValue(),'60','workspace: hourly automatic feed default');
       await tab.check('#tciFeedAuto');
       await tab.getByText('Einstellung gespeichert.',{exact:true}).waitFor();

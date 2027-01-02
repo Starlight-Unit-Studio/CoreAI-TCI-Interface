@@ -1,5 +1,12 @@
 # CoreAI: TCI Interface
 
+## 0.9.83 - Contextual personal TCI actions and durable feedback
+
+- Replace generic independent-message controls with server-validated result types, including news, ideas, open-step proposals, research results and model-generated conversation reply drafts. Follow-up drafts remain editable and never send automatically.
+- Persist explicit positive, dismissed and resolved feedback on the owned result receipt, with visible status, revision and undo. Add the same feedback controls in Feed, Ideas and goal suggestions; do not generate fake user chat turns or change unrelated goals or tasks.
+- Include feedback in the local TCI decision and memory context, and reject previously dismissed or resolved exact titles/source URLs. Filter strong matching dismissed public news topics and rank explicitly interesting news locally, including for recurring API-Core news tasks without sharing private feedback with the provider. Changed feedback fences stale background publication.
+- Add migration 087 and account export coverage, PHP/MariaDB and mobile UI tests for persistence, correction, access isolation, local ranking, undo and stale snapshots. Preserve existing source checks, worker, Core queue and consent boundaries.
+
 ## 0.9.82 - Edit and delete personal TCI background tasks
 
 - Edit the text and repeat interval of an existing manual task in its Activity card, including completed, failed and cancelled tasks. Saving terminal work explicitly starts it again; paused tasks stay paused.
