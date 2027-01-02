@@ -1087,7 +1087,7 @@ function ember_mem_block(PDO $pdo, int $uid, string $characterId, int $limit = 1
   $rows = ember_mem_pick($top, $hits, $limit);
   $chat = ember_mem_chat_session();
   $feedbackBlock='';
-  $bound=coreui_tci_current();
+  $bound=function_exists('coreui_tci_current')?coreui_tci_current():null;
   if ($bound && $bound['id']===$characterId && (int)$bound['user_id']===$uid && ($bound['chat_session_id']??'')===$chat && !coreui_provider_is_choice((string)($bound['turn_core']??''))) {
     $facts=[];
     foreach (coreui_tci_result_feedback_context($pdo,$uid,$characterId,$chat) as $f) {
