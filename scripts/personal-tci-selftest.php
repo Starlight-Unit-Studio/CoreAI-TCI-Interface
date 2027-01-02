@@ -1238,7 +1238,8 @@ try {
     'background: account export includes work and preferences');
 
   // 0.9.76: manual goals belong only to the exact account and personal TCI.
-  tci_test(coreui_tci_workspace_ready($pdo),'workspace: migration ready');
+  tci_test(coreui_tci_workspace_ready($pdo) && (bool)$pdo->query("SELECT version FROM stu_schema_migrations WHERE version='087_tci_result_feedback'")->fetchColumn()
+    && str_contains((string)$pdo->query("SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='stu_personal_tci_updates' AND COLUMN_NAME='kind'")->fetchColumn(),"'result'"),'workspace: migration ready including feedback receipts after replay');
   coreui_tci_workspace_goal($pdo,$bgUid,['operation'=>'save','id'=>0,'title'=>'Synthetic goal','note'=>'First note','category'=>'productivity']);
   $tracked=coreui_tci_workspace_state($pdo,$bgUid)['goals'][0];
   tci_test($tracked['title']==='Synthetic goal' && !$tracked['completed'],'workspace: persisted goal');
