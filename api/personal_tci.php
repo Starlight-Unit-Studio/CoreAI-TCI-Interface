@@ -20,6 +20,7 @@ declare(strict_types=1);
  * POST {"action":"personality","text":"..."}   0.9.66: how it talks with the person ('' keeps the preselected one)
  * POST {"action":"set_right","tool":"...","level":"..."}   0.9.69: one right; a right taken back stops what it covers
  *                                  at once; the answer is the approvals state with "changed" and "effects"
+ * POST {"action":"result_feedback","id":123,"feedback":"dismissed"}  direct private result feedback (empty clears it)
  * POST {"action":"background_edit","id":123,"goal":"...","repeat_minutes":60}   revise a manual task
  * POST {"action":"background_delete","id":123}   remove a task, retain its published chat receipts
  * POST {"action":"delete","confirm_name":"..."}   the TCI with its conversations, memories and picture
@@ -157,6 +158,7 @@ try {
     coreui_tci_bg_create($pdo,$uid,'Feed-Thema: '.$topic,$repeat);
     stu_json(coreui_tci_bg_state($pdo,$uid));
   }
+  if ($action === 'result_feedback') stu_json(coreui_tci_result_feedback($pdo,$uid,$body['id']??null,$body['feedback']??null));
   if ($action === 'workspace_goal') {
     coreui_tci_workspace_goal($pdo,$uid,$body);
     stu_json(coreui_tci_workspace_state($pdo,$uid));

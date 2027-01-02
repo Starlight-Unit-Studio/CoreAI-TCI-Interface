@@ -505,6 +505,10 @@
     post(body).then(function (d) {
       if (epoch !== wsEpoch || !tci() || id !== tci().id || d.tci_id !== id) return;
       if (body.action === 'workspace_goal' || body.action === 'workspace_feed_auto' || body.action === 'workspace_initiative' || body.action === 'workspace_proactive') wsData = d;
+      if (body.action === 'result_feedback') {
+        ['feed','ideas','goal_suggestions'].forEach(function(key){(wsData[key]||[]).forEach(function(item){if(Number(item.message_id)===Number(d.message_id)) item.actions=d.actions;});});
+        window.dispatchEvent(new CustomEvent('coreai:tci-result-feedback',{detail:d}));
+      }
       if (body.action === 'workspace_goal') workspaceResetGoal();
       if (after) after();
       renderWorkspace(); workspaceNote(success);
@@ -516,6 +520,18 @@
   }
   function workspaceButton(parent,label,fn) {
     var b=node('button','',label); b.type='button'; b.addEventListener('click',fn); parent.appendChild(b);
+  }
+  function workspaceFeedback(actions,item) {
+    var a=item.actions;
+    if (!a || a.kind==='checkin') return;
+    function save(value){workspaceMutation({action:'result_feedback',id:Number(item.message_id),feedback:value},'Rückmeldung gespeichert.');}
+    if (a.kind==='news' && a.feedback!=='interested') workspaceButton(actions,'Mehr davon',function(){save('interested');});
+    if (a.feedback!=='dismissed') workspaceButton(actions,a.kind==='idea'?'Verwerfen':'Nicht interessiert',function(){save('dismissed');});
+    if (a.kind==='task' && a.feedback!=='resolved') workspaceButton(actions,'Erledigt',function(){save('resolved');});
+    if (a.feedback) {
+      actions.appendChild(node('span','tci-activities-note',({interested:'Interesse gespeichert.',dismissed:'Nicht erneut vorschlagen.',resolved:'Als erledigt gespeichert.'})[a.feedback]||''));
+      workspaceButton(actions,'Rückmeldung zurücknehmen',function(){save('');});
+    }
   }
   function workspaceDownload(item) {
     var name=String(item.title || 'TCI').replace(/[^\p{L}\p{N}._ -]/gu,'_').slice(0,90).trim() || 'TCI';
@@ -573,6 +589,7 @@
         workspaceButton(actions,'Als Ziel übernehmen',function () {
           workspaceMutation({action:'workspace_goal',operation:'save',id:0,title:title,note:String(item.text || '').slice(0,4000),category:'other'},'Ziel gespeichert.');
         });
+        workspaceFeedback(actions,item);
         card.appendChild(actions); suggestions.appendChild(card);
       });
     }
@@ -615,6 +632,7 @@
           });
         }
       }
+      if (wsView!=='goals') workspaceFeedback(actions,item);
       card.appendChild(actions); wsList.appendChild(card);
     });
     workspaceControls();

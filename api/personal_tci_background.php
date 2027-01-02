@@ -463,7 +463,11 @@ function coreui_tci_bg_parse_plan(string $raw,array $allowed,bool $initiative): 
 }
 
 function coreui_tci_bg_source(PDO $pdo,array $job,bool $lock=false): ?array {
-  if ($job['origin']==='manual') return ['goal'=>$job['goal']];
+  if ($job['origin']==='manual') {
+    $context=['goal'=>$job['goal']];
+    if (coreui_tci_bg_repeating($job) && coreui_tci_news_task($job)) $context['feedback']=json_encode(coreui_tci_result_feedback_context($pdo,(int)$job['user_id'],(string)$job['tci_id'],(string)$job['session_id'],$lock),JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE);
+    return $context;
+  }
   $prefs=coreui_tci_proactive_settings($pdo,(int)$job['user_id'],(string)$job['tci_id'],$lock);
   if ($job['origin']==='feed') {
     $context=coreui_tci_discovery_context($pdo,$job,$lock);
@@ -544,6 +548,11 @@ function coreui_tci_bg_complete(PDO $pdo,array $job,string $text,callable $allow
     if ($source===null || !hash_equals($sourceHash,hash('sha256',json_encode($source,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE)))) return 0;
     $tci=coreui_tci_for_user($pdo,$uid);
     if (!$tci || $tci['id']!==$tid || trim($text)==='') return 0;
+    // Feedback changed during inference invalidates the source hash above.
+    // An ignored exact result must never bypass the local filtering at delivery.
+    $feedback=json_decode($source['feedback']??'[]',true)?:[];
+    $headline=trim(explode("\n",trim($text),2)[0]," #*\t\r");
+    if (coreui_tci_feedback_blocks($feedback,$initiativeEvidence['title']??$headline,$urls)) return 0;
     $q=$pdo->prepare("INSERT INTO stu_chat_messages (channel,alliance_id,session_id,user_id,character_id,character_name,message,reply_to_id,created_at) VALUES ('console',NULL,?,?,?,?,?,NULL,NOW())");
     $q->execute([$sid,$uid,$tid,$tci['name'],$text]);
     $id=(int)$pdo->lastInsertId();
@@ -593,8 +602,9 @@ function coreui_tci_bg_companion_finish(PDO $pdo,array $job,array $review,callab
       }
       $expiry=$message['expires'];
       if (!$duplicate && ($expiry==='' || $expiry>=$today)
-          && !coreui_tci_proactive_taboo($message['title'].' '.$message['text'],$prefs['taboos'])) {
-        $meta=['source'=>$message['source'],'kind'=>$message['kind'],'title'=>$message['title'],'expires'=>$expiry];
+          && !coreui_tci_proactive_taboo($message['title'].' '.$message['text'],$prefs['taboos'])
+          && !coreui_tci_feedback_blocks(json_decode($source['feedback']??'[]',true)?:[],$message['title'],$urls)) {
+        $meta=['source'=>$message['source'],'kind'=>$message['kind'],'title'=>$message['title'],'expires'=>$expiry,'replies'=>$message['replies']??[]];
         $id=coreui_tci_bg_complete($pdo,$job,$publishedText,$allow,$hash,$seen,$urls?'web':'local',$urls,$message['kind'],$meta);
         if ($id===0) return null;
       }

@@ -49,7 +49,8 @@ function coreui_tci_discovery_context(PDO $pdo,array $job,bool $lock=false): ?ar
   $goals=coreui_tci_discovery_goals($pdo,$uid,$tid,$lock);
   // Size bounds before the local Core. No global memory, other chat, or other account.
   $bounded=static fn(array $rows):string=>mb_strcut(implode("\n",array_map('strval',$rows)),0,160000,'UTF-8');
-  return ['messages'=>$bounded($messages),'memories'=>$bounded($memories),'goals'=>$goals];
+  return ['messages'=>$bounded($messages),'memories'=>$bounded($memories),'goals'=>$goals,
+    'feedback'=>json_encode(coreui_tci_result_feedback_context($pdo,$uid,$tid,$sid,$lock),JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE)];
 }
 
 function coreui_tci_discovery_goals(PDO $pdo,int $uid,string $tid,bool $lock=false): string {
@@ -247,7 +248,7 @@ function coreui_tci_proactive_review(string $raw,array $context,string $today): 
   $message=$d['message'];
   if ($message===null) return ['threads'=>$threads,'message'=>null];
   if (!is_array($message) || !is_int($message['source']??null) || !isset($evidence[$message['source']])
-      || !in_array($message['kind']??null,['idea','goal','draft','checkin','research'],true)
+      || !in_array($message['kind']??null,['idea','goal','draft','checkin','research','task'],true)
       || !is_string($message['title']??null) || !is_string($message['text']??null)) return null;
   $title=trim($message['title']); $text=trim($message['text']);
   if ($title==='' || mb_strlen($title,'UTF-8')>160 || mb_strlen($text,'UTF-8')<($message['kind']==='checkin'?2:20) || mb_strlen($text,'UTF-8')>6000) return null;
@@ -255,7 +256,9 @@ function coreui_tci_proactive_review(string $raw,array $context,string $today): 
   if ($expires==='' && is_string($message['expires']??null) && trim($message['expires'])!=='') return ['threads'=>$threads,'message'=>null];
   if (($expires!=='' && $expires<$today) || coreui_tci_proactive_taboo($title.' '.$text,$taboos)) return ['threads'=>$threads,'message'=>null];
   foreach ($threads as $thread) if (mb_strtolower($thread['title'],'UTF-8')===mb_strtolower($title,'UTF-8') && ($thread['status']==='resolved' || ($thread['due']!=='' && $thread['due']<$today))) return ['threads'=>$threads,'message'=>null];
-  return ['threads'=>$threads,'message'=>['source'=>$message['source'],'kind'=>$message['kind'],'title'=>$title,'text'=>$text,'expires'=>$expires]];
+  if (coreui_tci_feedback_blocks(json_decode($context['feedback']??'[]',true)?:[],$title)) return ['threads'=>$threads,'message'=>null];
+  return ['threads'=>$threads,'message'=>['source'=>$message['source'],'kind'=>$message['kind'],'title'=>$title,'text'=>$text,'expires'=>$expires,
+    'replies'=>$message['kind']==='checkin'?coreui_tci_result_replies($message['replies']??[]):[]]];
 }
 
 /** Select complete evidence from the owned snapshot for the current model
@@ -276,12 +279,14 @@ function coreui_tci_initiative_fit(array $context,int $tokens): array {
   $threads=json_decode($context['threads']??'[]',true)?:[];
   $history=json_decode($context['research_history']??'[]',true)?:[];
   $goals=json_decode($context['tracked_goals']??'[]',true)?:[];
+  $feedback=array_map(static fn($f)=>['title'=>$f['title'],'kind'=>$f['kind'],'feedback'=>$f['feedback'],'excerpt'=>mb_substr($f['excerpt']??'',0,350,'UTF-8')],json_decode($context['feedback']??'[]',true)?:[]);
   $encode=static fn($v)=>json_encode($v,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE);
   return [
-    'user_evidence'=>$encode($fit($evidence,(int)($budget*0.55))),
-    'threads'=>$encode(array_values($fit($threads,(int)($budget*0.20)))),
+    'user_evidence'=>$encode($fit($evidence,(int)($budget*0.45))),
+    'threads'=>$encode(array_values($fit($threads,(int)($budget*0.15)))),
     'tracked_goals'=>$encode(array_values($fit($goals,(int)($budget*0.10)))),
-    'research_history'=>$encode(array_values($fit($history,(int)($budget*0.15)))),
+    'research_history'=>$encode(array_values($fit($history,(int)($budget*0.10)))),
+    'feedback'=>$encode(array_values($fit($feedback,(int)($budget*0.20)))),
     'companion'=>$context['companion']??'{}',
   ];
 }
@@ -305,6 +310,7 @@ function coreui_tci_public_query(string $query,array $context,array $privateName
   }
   $private=json_decode($context['user_evidence']??'{}',true)?:[];
   $private[]=(string)($context['memories']??'');
+  foreach (json_decode($context['feedback']??'[]',true)?:[] as $f) if (in_array($f['kind']??'',['idea','task','checkin'],true)) $private[]=(string)($f['title']??'').' '.(string)($f['excerpt']??'');
   foreach ($private as $line) {
     $words=explode(' ',$normalized((string)$line));
     for ($i=0;$i+3<count($words);$i++) {

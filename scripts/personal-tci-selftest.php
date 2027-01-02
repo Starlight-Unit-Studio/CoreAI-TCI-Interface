@@ -1077,6 +1077,23 @@ $nextNews=coreui_tci_bg_new_sources([$newsA,['url'=>'https://news.example/a#part
 tci_test($firstNews['rows']===[$newsA] && $nextNews['rows']===[$newsB] && count($nextNews['seen'])===2
   && coreui_tci_bg_new_sources([$newsA,$newsB],$nextNews['seen'])['rows']===[],
   'background: deduplicate source URLs between recurring reports');
+// 0.9.83: contextual actions are validated, preference feedback is not a request.
+$negative=[['kind'=>'news','title'=>'Heizungsförderung: Stichtag Januar 2027','feedback'=>'dismissed','sources'=>['https://news.example/heat']]];
+$positive=['kind'=>'news','title'=>'PostgreSQL logical replication improvements','feedback'=>'interested','sources'=>[]];
+$heat=['title'=>'Heizungsförderung für neue Anlagen','url'=>'https://news.example/other-heat'];
+$dbNews=['title'=>'PostgreSQL logical replication release','url'=>'https://news.example/db'];
+$different=['title'=>'New telescope images','url'=>'https://news.example/space'];
+tci_test(coreui_tci_feedback_blocks($negative,'Other title',['https://news.example/heat#details'])
+  && coreui_tci_feedback_filter_sources([$heat,$different,$dbNews],[$positive,...$negative])===[$dbNews,$different]
+  && coreui_tci_feedback_filter_sources([$heat],[])===[$heat], 'feedback: local negative topic filtering and positive ranking independent of the Core');
+tci_test(coreui_tci_result_feedback_allowed('task','resolved') && !coreui_tci_result_feedback_allowed('news','resolved')
+  && !coreui_tci_result_feedback_allowed('checkin','interested') && coreui_tci_result_feedback_allowed('news',''), 'feedback: contextual whitelist and revocation');
+tci_test(coreui_tci_result_actions(['kind'=>'feed','title'=>'Legacy headline','message'=>"title\nZusammenfassung anhand der verfügbaren Suchtreffer."])['kind']==='news'
+  && coreui_tci_result_actions(['kind'=>'feed','title'=>'Legacy web research'])['kind']==='research', 'feedback: legacy receipts remain usable without guessing an unknown article');
+$checkin=$reviewRaw;$checkin['message']['kind']='checkin';$checkin['message']['replies']=['Tell me more','<script>','Tell me more'];
+tci_test(coreui_tci_proactive_review(json_encode($checkin),$ctx,'2027-01-01')['message']['replies']===['Tell me more'], 'feedback: model-generated conversational reply drafts are bounded and non-executable');
+tci_test(coreui_tci_proactive_review(json_encode($reviewRaw),array_replace($ctx,['feedback'=>json_encode([['title'=>'Report','kind'=>'task','feedback'=>'resolved']])]),'2027-01-01')['message']===null,
+  'feedback: a completed topic blocks an unsolicited repeat');
 tci_test(coreui_tci_bg_goal(str_repeat('x',2001))==='' && coreui_tci_bg_goal(' ')==='',
   'background: bounded nonempty goals');
 tci_test(str_contains($src('tools/personal-tci-background-worker.php'), "PHP_SAPI !== 'cli'")
@@ -1250,7 +1267,25 @@ try {
   $feed=coreui_tci_workspace_state($pdo,$bgUid)['feed'];
   tci_test(count($feed)===1 && $feed[0]['message_id']===$msg && $feed[0]['text']==='First synthetic news summary' && $feed[0]['sources']===['https://news.example/a']
     && coreui_tci_workspace_state($pdo,$a)['feed']===[], 'workspace: only real indexed private news, safe links');
-  tci_test(count(coreui_account_export_build($pdo,$bgUid)['personal_tci_updates'])===1,'workspace: update export');
+  tci_test(count(coreui_account_export_build($pdo,$bgUid)['personal_tci_updates'])===2,'workspace: export includes the prior local result and the news receipt');
+  tci_test($feed[0]['actions']['kind']==='news' && coreui_tci_result_actions_map($pdo,$bgUid,$bgTci['id'],$bgSession['id'],[$msg])[$msg]['kind']==='news','feedback: chat and Feed expose server-owned result type');
+  tci_refused(static fn()=>coreui_tci_result_feedback($pdo,$a,$msg,'dismissed'),'activity_not_found',404,'feedback: reject a foreign receipt');
+  tci_refused(static fn()=>coreui_tci_result_feedback($pdo,$bgUid,$bgRequest,'dismissed'),'activity_not_found',404,'feedback: reject ordinary user messages');
+  tci_refused(static fn()=>coreui_tci_result_feedback($pdo,$bgUid,$msg,'resolved'),'invalid_input',422,'feedback: a news article is not a task');
+  $beforeFeedback=$count('SELECT COUNT(*) FROM stu_chat_messages WHERE user_id=? AND session_id=?',[$bgUid,$bgSession['id']]);
+  coreui_tci_result_feedback($pdo,$bgUid,$msg,'dismissed');
+  $f=coreui_tci_result_feedback_context($pdo,$bgUid,$bgTci['id'],$bgSession['id']);
+  tci_test(count($f)===1 && $f[0]['feedback']==='dismissed' && $f[0]['id']===$msg
+    && coreui_tci_feedback_blocks($f,'Different title',['https://news.example/a'])
+    && coreui_tci_result_feedback_context($pdo,$a,$bgTci['id'],$bgSession['id'])===[]
+    && $count('SELECT COUNT(*) FROM stu_chat_messages WHERE user_id=? AND session_id=?',[$bgUid,$bgSession['id']])===$beforeFeedback, 'feedback: durable private preference without a chat turn');
+  $exports=coreui_account_export_build($pdo,$bgUid)['personal_tci_updates'];
+  tci_test(count(array_filter($exports,static fn($r)=>(int)$r['message_id']===$msg && $r['feedback']==='dismissed' && $r['feedback_at']!==null))===1,'feedback: account export carries the actual choice');
+  tci_test(str_contains(coreui_tci_bg_source($pdo,$run)['feedback'],'dismissed'),'feedback: next explicit recurring news job receives feedback in source snapshot');
+  coreui_tci_result_feedback($pdo,$bgUid,$msg,'interested');
+  tci_test(coreui_tci_result_actions_map($pdo,$bgUid,$bgTci['id'],$bgSession['id'],[$msg])[$msg]['feedback']==='interested','feedback: revised decision replaces the previous choice');
+  coreui_tci_result_feedback($pdo,$bgUid,$msg,'');
+  tci_test(coreui_tci_result_feedback_context($pdo,$bgUid,$bgTci['id'],$bgSession['id'])===[],'feedback: undo removes the learning signal');
   $row=coreui_tci_bg_state($pdo,$bgUid)['items'][0];
   tci_test($row['id']===$schedule && $row['repeat_minutes']===60 && is_string($row['next_run_at']), 'background: schedule visible to owner');
   $pdo->prepare("UPDATE stu_personal_tci_background_tasks SET next_run_at=DATE_SUB(NOW(),INTERVAL 1 MINUTE) WHERE id=?")->execute([$schedule]);
@@ -1275,7 +1310,10 @@ try {
   coreui_tci_bg_update($pdo,$bgUid,$schedule,'pause');
   tci_test(coreui_tci_bg_claim($pdo,$bgUid)===null,'background: paused recurrence never claims');
   coreui_tci_bg_update($pdo,$bgUid,$schedule,'cancel');
+  coreui_tci_result_feedback($pdo,$bgUid,$msg,'dismissed');
   $pdo->prepare('UPDATE stu_chat_messages SET deleted_at=NOW() WHERE id=?')->execute([$msg]);
+  tci_test(coreui_tci_result_feedback_context($pdo,$bgUid,$bgTci['id'],$bgSession['id'])===[],'feedback: deleted chat receipt is no longer learned');
+  tci_refused(static fn()=>coreui_tci_result_feedback($pdo,$bgUid,$msg,'interested'),'activity_not_found',404,'feedback: deleted receipt cannot be changed');
   tci_test(coreui_tci_workspace_state($pdo,$bgUid)['feed']===[],'workspace: deleted message is hidden');
 
   $failed=coreui_tci_bg_create($pdo,$bgUid,'Previous failed news task');
@@ -1396,6 +1434,9 @@ try {
   tci_test($proposalMessage>0 && $proposalState['goal_suggestions'][0]['message_id']===$proposalMessage
     && $proposalState['goals']===[] && coreui_tci_workspace_state($pdo,$a)['goal_suggestions']===[],
     'initiative: private proposal, no goal silently created');
+  coreui_tci_result_feedback($pdo,$bgUid,$proposalMessage,'resolved');
+  tci_test(coreui_tci_workspace_state($pdo,$bgUid)['goal_suggestions'][0]['actions']['feedback']==='resolved'
+    && coreui_tci_workspace_state($pdo,$bgUid)['goals']===[], 'feedback: marking a proposed step resolved changes its own state, not an unrelated goal');
   // 0.9.80: separate permission for a durable idle review, with thread state
   // and a real private receipt. No model invocation is needed for DB fixtures.
   $settings=['on'=>true,'public_web'=>true,'start'=>'00:00','end'=>'00:00','timezone'=>'Europe/Berlin','taboos'=>'Forbidden topic'];
@@ -1410,12 +1451,18 @@ try {
     'companion: idle offer without a fresh reply, one lease');
   $ctx=coreui_tci_bg_source($pdo,$periodic);
   $ctxHash=hash('sha256',json_encode($ctx,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE));
+  tci_test(str_contains($ctx['feedback'],'resolved') && str_contains(coreui_tci_initiative_fit($ctx,8192)['feedback'],'Learn a new skill'),'feedback: durable correction enters model-sized local decision context');
   $today=gmdate('Y-m-d');
   $fixture=['threads'=>[['source'=>$req,'title'=>'New skill','note'=>'The operator expressed interest in a new skill.','status'=>'open','due'=>'']],
     'message'=>['source'=>$req,'kind'=>'draft','title'=>'New skill','text'=>'Here is a concrete starter plan for learning a new skill, ready to revise.','expires'=>'']];
   $review=coreui_tci_proactive_review(json_encode($fixture),$ctx,$today);
   tci_test($review!==null && str_contains($ctx['dialogue'],'I want to learn a new skill') && str_contains($ctx['dialogue'],'Late correction marker') && !str_contains($ctx['dialogue'],'Other TCI private topic'),
     'companion: exact chat evidence and real prior dialogue');
+  coreui_tci_result_feedback($pdo,$bgUid,$proposalMessage,'');
+  tci_test(coreui_tci_bg_companion_finish($pdo,$periodic,$review,static fn()=>true,$ctxHash)===null,'feedback: mid-run feedback change fences stale publication');
+  $ctx=coreui_tci_bg_source($pdo,$periodic);
+  $ctxHash=hash('sha256',json_encode($ctx,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE));
+  $review=coreui_tci_proactive_review(json_encode($fixture),$ctx,$today);
   $result=coreui_tci_bg_companion_finish($pdo,$periodic,$review,static fn()=>true,$ctxHash);
   $state=coreui_tci_workspace_state($pdo,$bgUid);
   tci_test($result>0 && $state['ideas'][0]['message_id']===$result && $state['ideas'][0]['proposal_type']==='draft'

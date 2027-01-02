@@ -2216,35 +2216,94 @@
     return wrapper;
   }
 
-  // Independent TCI results use the existing Terran reply-button styling.
-  // Choosing a follow-up only fills the composer; never sends or changes a goal.
-  function buildTciIndependentActions(text,sessionId) {
+  // The actual result receipt defines the available actions. Feedback is an
+  // authenticated mutation, not a synthetic chat turn or a model instruction.
+  function buildTciIndependentActions(text,sessionId,record) {
     if (!sessionId || !String(text || '').trim()) return null;
     var wrapper=document.createElement('div'); wrapper.className='ember-suggested-replies tci-independent-actions';
     wrapper.setAttribute('role','group'); wrapper.setAttribute('aria-label','Eigenständige TCI-Nachricht');
-    var title=String(text).trim().split(/\r?\n/,1)[0].replace(/^#+\s*/,'').slice(0,160);
-    function button(label,fn) {
+    var meta=record.tci_result_actions || null;
+    var title=String(meta && meta.title || String(text).trim().split(/\r?\n/,1)[0].replace(/^#+\s*/,'')).slice(0,200);
+    var kind=meta && meta.kind || 'legacy';
+    var busy=false, error='';
+    function active() { var ses=activeSession(); return ses && String(ses.id)===String(sessionId); }
+    function button(label,fn,raw) {
       var b=document.createElement('button'); b.type='button'; b.className='ember-suggested-reply'; b.textContent=label;
-      b.addEventListener('click',function () { var ses=activeSession(); if(ses && String(ses.id)===String(sessionId)) fn(); });
+      if (raw) b.setAttribute('data-no-translate','');
+      b.disabled=busy; b.addEventListener('click',function () { if(active() && !busy) fn(); });
       wrapper.appendChild(b);
     }
-    function draft(prefix) {
+    function draft(prefix,raw) {
       if (!inputEl || inputEl.disabled || state.editingMessage) return;
       var translated=window.CoreUIUiLanguage ? window.CoreUIUiLanguage.t(prefix) : prefix;
-      setComposerText((inputEl.value?inputEl.value+'\n\n':'')+translated+' '+title);
+      setComposerText((inputEl.value?inputEl.value+'\n\n':'')+(raw?prefix:translated+' '+title));
       inputEl.focus();
     }
-    if (showSuggestedPrompts) {
-      button('Besprechen',function(){draft('Lass uns darüber sprechen:');});
-      button('Schon erledigt',function(){draft('Das ist bereits erledigt:');});
+    function save(value,after) {
+      if (!meta || !state.tci || !state.csrfToken) return;
+      var tciId=String(state.tci.id); busy=true; error=''; render();
+      fetch(API_BASE+'/personal_tci.php',{method:'POST',credentials:'include',cache:'no-store',
+        headers:{'Content-Type':'application/json','X-CoreUI-CSRF':state.csrfToken},
+        body:JSON.stringify({action:'result_feedback',id:Number(record.id),feedback:value})})
+        .then(function(r){return r.json().then(function(d){if(!r.ok || !d.ok || !d.actions || Number(d.message_id)!==Number(record.id) || String(d.tci_id)!==tciId) throw new Error('feedback_failed'); return d;});})
+        .then(function(d){
+          if (!state.tci || String(state.tci.id)!==tciId) return;
+          meta=d.actions; record.tci_result_actions=meta;
+          (state.messageCacheBySession[sessionId]||[]).forEach(function(m){if(Number(m.id)===Number(record.id)) m.tci_result_actions=meta;});
+          if (!wrapper.isConnected && active()) window.dispatchEvent(new CustomEvent('coreai:tci-result-feedback',{detail:d}));
+          if (after && active()) after();
+        }).catch(function(){error='Rückmeldung konnte nicht gespeichert werden.';})
+        .finally(function(){busy=false;render();});
     }
-    button('Als Markdown speichern',function(){
+    function follow(label,prefix) { button(label,function(){
+      if (!inputEl || inputEl.disabled || state.editingMessage) return;
+      save('interested',function(){draft(prefix);});
+    }); }
+    function download() {
       var filename=title.replace(/[^\p{L}\p{N}._ -]/gu,'_').slice(0,90).trim() || 'TCI';
       var url=URL.createObjectURL(new Blob([String(text)],{type:'text/markdown;charset=utf-8'}));
       var a=document.createElement('a'); a.href=url; a.download=filename+'.md'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){URL.revokeObjectURL(url);},1000);
-    });
-    return wrapper;
+    }
+    function render() {
+      wrapper.replaceChildren();
+      if (showSuggestedPrompts) {
+        if (kind==='checkin') {
+          (Array.isArray(meta.replies)?meta.replies:[]).slice(0,3).forEach(function(reply){button(String(reply),function(){draft(String(reply),true);},true);});
+        } else {
+          button('Besprechen',function(){draft('Lass uns darüber sprechen:');});
+          if (kind==='news') follow('Mehr erfahren','Erzähl mir mehr über:');
+          if (kind==='idea') follow('Umsetzen','Lass uns diese Idee umsetzen:');
+          if (kind==='task') follow('Weiterverfolgen','Lass uns diesen offenen Schritt weiterverfolgen:');
+          if (kind==='research') follow('Vertiefen','Vertiefe dieses Ergebnis:');
+        }
+      }
+      if (meta && kind!=='checkin') {
+        if (kind==='news' && meta.feedback!=='interested') button('Mehr davon',function(){save('interested');});
+        if (meta.feedback!=='dismissed') button(kind==='idea'?'Verwerfen':'Nicht interessiert',function(){save('dismissed');});
+        if (kind==='task' && meta.feedback!=='resolved') button('Erledigt',function(){save('resolved');});
+        if (meta.feedback) {
+          var note=document.createElement('span'); note.className='msg-feedback-status'; note.setAttribute('role','status');
+          note.textContent=({'interested':'Interesse gespeichert.','dismissed':'Nicht erneut vorschlagen.','resolved':'Als erledigt gespeichert.'})[meta.feedback] || '';
+          wrapper.appendChild(note); button('Rückmeldung zurücknehmen',function(){save('');});
+        }
+      }
+      if (kind==='research' || kind==='legacy') button('Als Markdown speichern',download);
+      if (error || busy) { var status=document.createElement('span'); status.className='msg-feedback-status'; status.setAttribute('role','status'); status.textContent=error || 'Rückmeldung wird gespeichert…'; wrapper.appendChild(status); }
+    }
+    render();
+    return wrapper.childElementCount?wrapper:null;
   }
+
+  // Keep the loaded chat in sync if feedback was given in Feed/Ideas/Goals.
+  window.addEventListener('coreai:tci-result-feedback',function(e){
+    var d=e.detail, ses=activeSession();
+    if (!TCI_MODE || !d || !ses || !state.tci || String(d.tci_id)!==String(state.tci.id)) return;
+    var record=(state.messageCacheBySession[String(ses.id)]||[]).find(function(m){return Number(m.id)===Number(d.message_id);});
+    if (!record) return;
+    record.tci_result_actions=d.actions;
+    var row=messagesInner.querySelector('[data-message-id="'+Number(record.id)+'"] .tci-independent-actions');
+    if (row) { var changed=buildTciIndependentActions(record.message,String(ses.id),record); if(changed) row.replaceWith(changed); else row.remove(); }
+  });
 
   // Same TCI identity in live, saved and browser work messages.
   // The display name remains account-specific, never hardcoded into HTML.
@@ -2393,7 +2452,7 @@
       var suggestionRow = buildSuggestedReplyButtons(text, String(record.session_id || (activeSession() && activeSession().id) || ''));
       if (suggestionRow) content.appendChild(suggestionRow);
     } else if (TCI_MODE && role==='ember' && !deepCard && !deepNotice && messageId>0 && record && !Number(record.reply_to_id)) {
-      var independent=buildTciIndependentActions(text,String(record.session_id||(activeSession()&&activeSession().id)||''));
+      var independent=buildTciIndependentActions(text,String(record.session_id||(activeSession()&&activeSession().id)||''),record);
       if (independent) content.appendChild(independent);
     }
 
